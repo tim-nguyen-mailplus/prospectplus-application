@@ -233,22 +233,46 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                             return;
                         }
 
-                        const isSession2FAVerified = check2FAVerified(user.uid);
-                        const isRevoked = profileData.requires2FA && profileData.twoFactorVerifiedAt === null;
-                        if (isRevoked) {
-                            clear2FAVerifiedStorage(user.uid);
+                        // Check 2FA requirement via server (checks franchisee2FAEnabled setting and user requires2FA)
+                        let serverRequires2FA = Boolean(profileData.requires2FA);
+                        try {
+                            const res = await fetch('/api/auth/2fa/send', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ uid: user.uid, email: user.email, action: 'check_status' }),
+                            });
+                            if (res.ok) {
+                                const data = await res.json();
+                                if (typeof data.requires2FA === 'boolean') {
+                                    serverRequires2FA = data.requires2FA;
+                                }
+                            }
+                        } catch (e) {
+                            console.warn('[useAuth] Error verifying 2FA status:', e);
                         }
-                        if (profileData.requires2FA && (!isSession2FAVerified || isRevoked)) {
-                            setIs2FAVerified(false);
-                        } else {
+
+                        if (!serverRequires2FA) {
+                            set2FAVerifiedStorage(user.uid);
                             setIs2FAVerified(true);
+                        } else {
+                            const isSession2FAVerified = check2FAVerified(user.uid);
+                            const isRevoked = profileData.twoFactorVerifiedAt === null;
+                            if (isRevoked) {
+                                clear2FAVerifiedStorage(user.uid);
+                            }
+                            if (!isSession2FAVerified || isRevoked) {
+                                setIs2FAVerified(false);
+                            } else {
+                                setIs2FAVerified(true);
+                            }
                         }
 
                         const displayName = `${profileData.firstName || ''} ${profileData.lastName || ''}`.trim();
                         const fullProfile: UserProfile = { 
                             uid: user.uid, 
                             displayName: displayName || user.email || '',
-                            ...profileData 
+                            ...profileData,
+                            requires2FA: serverRequires2FA,
                         };
                         const savedRole = typeof window !== 'undefined' ? localStorage.getItem(`activeRole_${user.uid}`) as UserRole : null;
                         const validRole = savedRole && (fullProfile.assignedRoles?.includes(savedRole) || fullProfile.role === savedRole) ? savedRole : null;
@@ -327,7 +351,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     useEffect(() => {
         const isSessionVerified = typeof window !== 'undefined' && user ? check2FAVerified(user.uid) : true;
         const needsEmailVerification = user && !user.emailVerified;
-        const needs2FA = user && userProfile?.requires2FA && !isSessionVerified;
+        const needs2FA = user && userProfile?.requires2FA && !isSessionVerified && !is2FAVerified;
 
         if (
             !loading && 
@@ -344,7 +368,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             !pathname.startsWith('/lpo-opportunity') && 
             !pathname.startsWith('/hotel-leads') && 
             !pathname.startsWith('/book') && 
-            !pathname.startsWith('/localmile-registration') &&
+            !pathname.startsWith('/localmile-registration') && 
             !pathname.startsWith('/deed-of-variation') &&
             !pathname.startsWith('/confidentiality-deed') &&
             !pathname.startsWith('/fact-sheet') &&
@@ -354,7 +378,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         ) {
             router.push('/signin');
         }
-    }, [user, userProfile, loading, router, pathname]);
+    }, [user, userProfile, loading, router, pathname, is2FAVerified]);
 
 
     const sendEmailVerificationLink = useCallback(async (email: string, uid?: string) => {
@@ -436,9 +460,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                         }
                     }
                     
+                    set2FAVerifiedStorage(loggedInUser.uid);
                     setIs2FAVerified(true);
                     const displayName = `${profileData.firstName || ''} ${profileData.lastName || ''}`.trim();
-                    const fullProfile: UserProfile = { uid: loggedInUser.uid, displayName: displayName || loggedInUser.email || '', ...profileData };
+                    const fullProfile: UserProfile = { 
+                        uid: loggedInUser.uid, 
+                        displayName: displayName || loggedInUser.email || '', 
+                        ...profileData,
+                        requires2FA: Boolean(sendData?.requires2FA),
+                    };
                     if (typeof window !== 'undefined') {
                         localStorage.removeItem(`activeRole_${loggedInUser.uid}`);
                         const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });

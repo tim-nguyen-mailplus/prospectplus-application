@@ -9,7 +9,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { useToast } from '@/hooks/use-toast';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, addDoc, doc, updateDoc, deleteDoc, getDoc } from 'firebase/firestore';
-import { Loader2, Plus, Save, Trash2, FileText, Code, Type, Copy, ChevronDown, AlignLeft, HelpCircle, Image as ImageIcon, Sparkles, ChevronRight, TestTube, Send } from 'lucide-react';
+import { Loader2, Plus, Save, Trash2, FileText, Code, Type, Copy, ChevronDown, AlignLeft, HelpCircle, Image as ImageIcon, Sparkles, ChevronRight, TestTube, Send, Users, ShieldCheck, CheckCircle2, AlertTriangle, Smartphone } from 'lucide-react';
 import { BrandProfile } from '@/lib/types';
 import { Snippet } from '@/components/marketing/snippet-builder';
 import { VisualIframeEditor } from '@/components/ui/visual-iframe-editor';
@@ -121,6 +121,14 @@ export function TemplateBuilder() {
   const [testRecipientEmail, setTestRecipientEmail] = useState('');
   const [sendingTest, setSendingTest] = useState(false);
 
+  // Franchisee Broadcast states
+  const [isFranchiseeBroadcastModalOpen, setIsFranchiseeBroadcastModalOpen] = useState(false);
+  const [sendingFranchiseeBroadcast, setSendingFranchiseeBroadcast] = useState(false);
+  const [loadingFranchiseeStats, setLoadingFranchiseeStats] = useState(false);
+  const [franchiseeStats, setFranchiseeStats] = useState<{ totalFranchisees: number; withMobile: number; missingMobile: number } | null>(null);
+  const [broadcastSubject, setBroadcastSubject] = useState('');
+  const [confirmFranchiseeBroadcast, setConfirmFranchiseeBroadcast] = useState(false);
+
   const handleSendTestEmail = async () => {
     if (!testRecipientEmail || !testRecipientEmail.includes('@')) {
       toast({
@@ -141,13 +149,21 @@ export function TemplateBuilder() {
 
     setSendingTest(true);
     try {
+      const previewLink = `${typeof window !== 'undefined' ? window.location.origin : 'https://prospectplus.com.au'}/franchisee/update-details`;
+      const processedHtml = body
+        .replace(/\{\{\s*(?:franchisee_contact_update_link|Franchisee\.ContactUpdateLink|contact_update_link|contact_update_url|update_link)\s*\}\}/gi, previewLink)
+        .replace(/\{\{\s*(?:Franchisee\.Name|franchisee_name|franchise_name)\s*\}\}/gi, 'Sample MailPlus Franchise')
+        .replace(/\{\{\s*(?:Franchisee\.MainContact|Contact\.Name|first_name|name)\s*\}\}/gi, userProfile?.displayName || user?.displayName || 'Franchise Owner')
+        .replace(/\{\{\s*(?:Franchisee\.Email|email)\s*\}\}/gi, testRecipientEmail)
+        .replace(/\{\{\s*Franchisee\.Mobile\s*\}\}/gi, '0412 345 678');
+
       const res = await fetch('/api/campaigns/send-custom-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           to: testRecipientEmail,
           subject: subject,
-          html: body,
+          html: processedHtml,
           isTemplate: true
         })
       });
@@ -379,6 +395,148 @@ export function TemplateBuilder() {
     }, 0);
   };
 
+  // Insert Franchisee Contact Update Button (CTA)
+  const handleInsertFranchiseeButton = () => {
+    const buttonHtml = `
+<table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 24px 0;">
+  <tr>
+    <td align="center">
+      <a href="{{franchisee_contact_update_link}}" target="_blank" style="display: inline-block; background-color: #095c7b; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 700; padding: 14px 32px; border-radius: 6px; box-shadow: 0 4px 6px -1px rgba(9, 92, 123, 0.25); font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+        Review &amp; Confirm Your Details
+      </a>
+    </td>
+  </tr>
+</table>
+`;
+    insertContent(buttonHtml);
+    toast({
+      title: 'Button Inserted',
+      description: 'Franchisee Contact Update Page button added to editor.',
+    });
+  };
+
+  // Load official Franchisee 2FA and Contact Update notice template
+  const handleLoadFranchisee2FATemplate = () => {
+    setSelectedTemplate(null);
+    setName('Franchisee 2FA & Contact Verification');
+    setSubject('Action Required: Confirm Your Contact & 2FA Details | MailPlus');
+    setBody(
+`<h2 style="color: #095c7b; margin-top: 0; font-size: 22px;">Confirm Your Contact & Two-Factor Authentication Details</h2>
+
+<p style="font-size: 15px;">Hello <strong>{{Franchisee.MainContact}}</strong>,</p>
+
+<p style="font-size: 14px; line-height: 1.6;">As part of our commitment to platform security and safeguarding your franchise business in <strong>Prospect+</strong>, Two-Factor Authentication (2FA) is being introduced for all franchisee logins.</p>
+
+<p style="font-size: 14px; line-height: 1.6;">Please click the button below to confirm or update your <strong>registered mobile number</strong> (used for SMS verification codes) and your <strong>personal backup email</strong>:</p>
+
+<table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 24px 0;">
+  <tr>
+    <td align="center">
+      <a href="{{franchisee_contact_update_link}}" target="_blank" style="display: inline-block; background-color: #095c7b; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 700; padding: 14px 32px; border-radius: 6px; box-shadow: 0 4px 6px -1px rgba(9, 92, 123, 0.25); font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+        Review &amp; Confirm Your Details
+      </a>
+    </td>
+  </tr>
+</table>
+
+<table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 20px 0 24px; background-color: #f8fafc; border-radius: 8px; padding: 16px; border: 1px solid #e2e8f0;">
+  <tr>
+    <td width="32" valign="top" style="font-size: 14px; line-height: 1.5; color: #095c7b; font-weight: bold;">&#9656;</td>
+    <td style="font-size: 13px; color: #4a5568; line-height: 1.5;">Your link is prefilled with your active account details for <strong>{{Franchisee.Name}}</strong>.</td>
+  </tr>
+  <tr>
+    <td width="32" valign="top" style="font-size: 14px; line-height: 1.5; color: #095c7b; font-weight: bold; padding-top: 8px;">&#9656;</td>
+    <td style="font-size: 13px; color: #4a5568; line-height: 1.5; padding-top: 8px;">When signing in, you will be able to choose between <strong>SMS codes</strong> or <strong>Google Authenticator</strong>.</td>
+  </tr>
+  <tr>
+    <td width="32" valign="top" style="font-size: 14px; line-height: 1.5; color: #095c7b; font-weight: bold; padding-top: 8px;">&#9656;</td>
+    <td style="font-size: 13px; color: #4a5568; line-height: 1.5; padding-top: 8px;">This link is unique to your login account and will remain active for 14 days.</td>
+  </tr>
+</table>
+
+<div style="border-top: 1px solid #edf2f7; padding-top: 20px; margin-top: 24px; font-size: 13px; color: #718096;">
+  <p style="margin: 0;">Kind regards,</p>
+  <p style="margin: 4px 0 0 0; font-weight: 700; color: #2d3748;">MailPlus National Operations & IT</p>
+  <p style="margin: 2px 0 0 0; color: #718096;">mailplusit@mailplus.com.au</p>
+</div>`
+    );
+    setAllowedEditRoles(['everyone']);
+    setPermissionType('everyone');
+    toast({
+      title: 'Template Loaded',
+      description: 'Loaded official Franchisee 2FA & Contact Verification template.',
+    });
+  };
+
+  const handleOpenFranchiseeBroadcastModal = async () => {
+    if (!subject || !body) {
+      toast({
+        variant: 'destructive',
+        title: 'Validation Error',
+        description: 'Template subject and body content are required before broadcasting.'
+      });
+      return;
+    }
+    setBroadcastSubject(subject);
+    setConfirmFranchiseeBroadcast(false);
+    setIsFranchiseeBroadcastModalOpen(true);
+    setLoadingFranchiseeStats(true);
+    try {
+      const res = await fetch('/api/admin/franchisees/send-contact-update-links');
+      const data = await res.json();
+      if (data.success && data.stats) {
+        setFranchiseeStats(data.stats);
+      }
+    } catch (e) {
+      console.error('Failed to fetch franchisee stats:', e);
+    } finally {
+      setLoadingFranchiseeStats(false);
+    }
+  };
+
+  const handleSendFranchiseeBroadcast = async () => {
+    if (!confirmFranchiseeBroadcast) {
+      toast({
+        variant: 'destructive',
+        title: 'Confirmation Required',
+        description: 'Please check the confirmation box to proceed.'
+      });
+      return;
+    }
+
+    setSendingFranchiseeBroadcast(true);
+    try {
+      const res = await fetch('/api/admin/franchisees/send-contact-update-links', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          all: true,
+          subject: broadcastSubject || subject,
+          html: body,
+          templateName: name || 'Franchisee Broadcast'
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast({
+          title: 'Broadcast Dispatched',
+          description: data.message || 'Dispatched emails to all active franchisees.',
+        });
+        setIsFranchiseeBroadcastModalOpen(false);
+      } else {
+        throw new Error(data.message || 'Failed to dispatch broadcast emails.');
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Broadcast Failed',
+        description: err.message || 'Could not send broadcast emails to franchisees.',
+      });
+    } finally {
+      setSendingFranchiseeBroadcast(false);
+    }
+  };
+
   const handleSave = async () => {
     if (!name || !subject || !body) {
       toast({
@@ -599,9 +757,21 @@ export function TemplateBuilder() {
               </DialogContent>
             </Dialog>
 
-            <Button size="sm" onClick={handleNewTemplate} className="h-8 bg-primary hover:bg-primary/90 text-primary-foreground gap-1">
-              <Plus className="h-4 w-4" /> New
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" className="h-8 bg-primary hover:bg-primary/90 text-primary-foreground gap-1">
+                  <Plus className="h-4 w-4" /> New <ChevronDown className="h-3 w-3 ml-0.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={handleNewTemplate}>
+                  <FileText className="h-3.5 w-3.5 mr-2" /> Blank Template
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleLoadFranchisee2FATemplate}>
+                  <ShieldCheck className="h-3.5 w-3.5 mr-2 text-[#095c7b]" /> Franchisee 2FA &amp; Contact Notice
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </CardHeader>
 
@@ -845,6 +1015,14 @@ export function TemplateBuilder() {
             </div>
               <Button
                 type="button"
+                onClick={handleOpenFranchiseeBroadcastModal}
+                className="h-9 bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 shadow-sm font-semibold"
+              >
+                <Users className="h-4 w-4" />
+                Send to All Franchisees
+              </Button>
+              <Button
+                type="button"
                 variant="outline"
                 onClick={() => setIsTestModalOpen(true)}
                 className="h-9 border-purple-200 text-purple-700 hover:bg-purple-50 gap-1.5"
@@ -888,12 +1066,14 @@ export function TemplateBuilder() {
                     <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{Prospect.ProspectPlusID}}')}>Prospect+ ID</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{SalesRep.Name}}')}>Sales Rep Name</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{Franchisee.Name}}')}>Franchisee Name</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{AccountManager.Name}}')}>AM Name</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{Lead.City}}')}>Lead City</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{Schedule.ServiceDate}}')}>Scheduled Service Date</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{Franchisee.MainContact}}')}>Franchisee Contact Name</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{Franchisee.Email}}')}>Franchisee Email</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{Franchisee.Mobile}}')}>Franchisee Mobile</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{franchisee_contact_update_link}}')}>Franchisee Contact Update Link</DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{AccountManager.Name}}')}>AM Name</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{Lead.City}}')}>Lead City</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{Schedule.ServiceDate}}')}>Scheduled Service Date</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{Contact.LocalMilePlusAuthLink}}')}>LocalMile Plus Link</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{Lead.LocalMileActivationLink}}')}>LocalMile Activation Link</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{Lead.LocalMileSecurityCode}}')}>LocalMile Security Code</DropdownMenuItem>
@@ -1015,6 +1195,19 @@ export function TemplateBuilder() {
             </div>
             
             <div className="flex gap-2 flex-wrap">
+              {/* Insert Franchisee Button Quick Action */}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleInsertFranchiseeButton}
+                className="h-8 text-xs px-3 border-blue-200 text-[#095c7b] bg-blue-50/60 hover:bg-blue-100/80 gap-1.5 font-semibold"
+                disabled={!isEditable}
+                title="Insert styled button linking to Franchisee Contact Update Page"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-[#095c7b]" />
+                + Contact Update Button
+              </Button>
+
               {/* Placeholders */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -1022,12 +1215,24 @@ export function TemplateBuilder() {
                     Placeholders <ChevronDown className="ml-1 h-3 w-3" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
+                <DropdownMenuContent align="end" className="max-h-96 overflow-y-auto w-64">
+                  <DropdownMenuLabel className="text-[10px] text-[#095c7b] uppercase font-bold tracking-wider">Franchisee 2FA &amp; Security</DropdownMenuLabel>
+                  <DropdownMenuItem onClick={handleInsertFranchiseeButton}>
+                    <ShieldCheck className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" /> + Franchisee Update Button (CTA)
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => insertContent('{{franchisee_contact_update_link}}')}>
+                    + Franchisee Update Link URL
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => insertContent('{{Franchisee.Name}}')}>+ Franchisee Name</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => insertContent('{{Franchisee.MainContact}}')}>+ Franchisee Contact Name</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => insertContent('{{Franchisee.Email}}')}>+ Franchisee Email</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => insertContent('{{Franchisee.Mobile}}')}>+ Franchisee Mobile</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Prospect &amp; Contacts</DropdownMenuLabel>
                   <DropdownMenuItem onClick={() => insertContent('{{Contact.Name}}')}>+ Contact Name</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{Company.Name}}')}>+ Company Name</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{Prospect.ProspectPlusID}}')}>+ Prospect+ ID</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{SalesRep.Name}}')}>+ Sales Rep Name</DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => insertContent('{{Franchisee.Name}}')}>+ Franchisee Name</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Name}}')}>+ AM Name</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Mobile}}')}>+ AM Mobile</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Calendly}}')}>+ AM Calendly</DropdownMenuItem>
@@ -1043,9 +1248,6 @@ export function TemplateBuilder() {
                   <DropdownMenuItem onClick={() => insertContent('{{Lead.LocalMileSecurityCode}}')}>+ LocalMile Security Code</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{acceptUrl}}')}>+ Accept URL (SCF Link)</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{Schedule.ServiceDate}}')}>+ Scheduled Service Date</DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => insertContent('{{Franchisee.MainContact}}')}>+ Franchisee Contact Name</DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => insertContent('{{Franchisee.Email}}')}>+ Franchisee Email</DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => insertContent('{{Franchisee.Mobile}}')}>+ Franchisee Mobile</DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => insertContent('{{Receiver.Name}}')}>+ Receiver Name</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{Receiver.CompanyName}}')}>+ Receiver Company Name</DropdownMenuItem>
@@ -1182,6 +1384,137 @@ export function TemplateBuilder() {
             >
               {sendingTest ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
               Send Test Email
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Broadcast to All Franchisees Modal */}
+      <Dialog open={isFranchiseeBroadcastModalOpen} onOpenChange={setIsFranchiseeBroadcastModalOpen}>
+        <DialogContent className="sm:max-w-[550px]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-[#095c7b]">
+              <Users className="h-5 w-5" /> Send Template to All Franchisees
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Broadcast this email template to all active franchisee users across Australia.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
+            {/* Recipient KPI Summary */}
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-900 border rounded-lg space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">Target Audience</span>
+                {loadingFranchiseeStats ? (
+                  <span className="text-[11px] text-muted-foreground flex items-center gap-1">
+                    <Loader2 className="h-3 w-3 animate-spin" /> Counting recipients...
+                  </span>
+                ) : (
+                  <span className="font-bold text-[#095c7b]">
+                    {franchiseeStats?.totalFranchisees ?? 0} Active Franchisees
+                  </span>
+                )}
+              </div>
+              {franchiseeStats && (
+                <div className="grid grid-cols-2 gap-2 pt-1 border-t text-[11px] text-muted-foreground">
+                  <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
+                    <Smartphone className="h-3.5 w-3.5" />
+                    <span>{franchiseeStats.withMobile} have mobile registered</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    <span>{franchiseeStats.missingMobile} missing mobile number</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Template Information */}
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Template Name</label>
+                <div className="font-medium text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-950 p-2 rounded border">
+                  {name || 'Untitled Template'}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Email Subject</label>
+                <Input
+                  value={broadcastSubject}
+                  onChange={(e) => setBroadcastSubject(e.target.value)}
+                  placeholder="Subject line for email..."
+                  className="bg-white text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Dynamic Link Verification Alert */}
+            {(() => {
+              const hasUpdateLink =
+                body.includes('franchisee_contact_update_link') ||
+                body.includes('Franchisee.ContactUpdateLink') ||
+                body.includes('contact_update_url') ||
+                body.includes('contact_update_link') ||
+                body.includes('update_link');
+
+              if (hasUpdateLink) {
+                return (
+                  <div className="p-3 bg-emerald-50/80 border border-emerald-200 text-emerald-900 rounded-lg flex items-start gap-2.5">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <div className="leading-relaxed">
+                      <strong>Dynamic Magic Link Detected:</strong> Each franchisee will receive an individually encrypted 14-day token. Clicking the button in their email will direct them to the Franchisee Contact Update Page with their registered mobile and email prefilled.
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="p-3 bg-amber-50/80 border border-amber-200 text-amber-900 rounded-lg flex items-start gap-2.5">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="leading-relaxed">
+                    <strong>Notice:</strong> This template does not currently contain the <code>{'{{franchisee_contact_update_link}}'}</code> placeholder. Franchisees will receive this email without an automated link to update their 2FA and mobile details. (Use the <strong>+ Contact Update Button</strong> in the editor if you wish to include it).
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Confirmation Checkbox */}
+            <div className="flex items-start gap-2.5 p-3 rounded-lg border bg-slate-50/60 dark:bg-slate-900/60">
+              <Checkbox
+                id="confirm-franchisee-broadcast"
+                checked={confirmFranchiseeBroadcast}
+                onCheckedChange={(checked) => setConfirmFranchiseeBroadcast(Boolean(checked))}
+                className="mt-0.5"
+              />
+              <label htmlFor="confirm-franchisee-broadcast" className="text-xs text-slate-700 dark:text-slate-300 leading-snug cursor-pointer select-none">
+                I confirm this template should be dispatched to all <strong>{franchiseeStats?.totalFranchisees ?? 'active'}</strong> franchisee accounts.
+              </label>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" size="sm" onClick={() => setIsFranchiseeBroadcastModalOpen(false)} disabled={sendingFranchiseeBroadcast}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              disabled={sendingFranchiseeBroadcast || !confirmFranchiseeBroadcast || !broadcastSubject || (franchiseeStats?.totalFranchisees ?? 0) === 0}
+              onClick={handleSendFranchiseeBroadcast}
+              className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-2 font-semibold shadow-sm"
+            >
+              {sendingFranchiseeBroadcast ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Dispatching Emails...
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4" />
+                  Dispatch to All Franchisees
+                </>
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>

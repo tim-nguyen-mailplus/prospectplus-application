@@ -6,6 +6,111 @@ import { generateFranchiseeProfileToken } from '@/lib/franchisee-token';
 
 const db = getFirestore(adminApp);
 
+export async function GET() {
+  try {
+    const usersSnap = await db.collection('users').get();
+    let totalFranchisees = 0;
+    let withMobile = 0;
+    let missingMobile = 0;
+    const sampleRecipients: Array<{ name: string; email: string; franchiseeName: string }> = [];
+
+    usersSnap.forEach((docSnap) => {
+      const u = docSnap.data() || {};
+      if (u.disabled) return;
+
+      const roleStr = (u.role || u.activeRole || '').toString().toLowerCase();
+      const assigned = Array.isArray(u.assignedRoles)
+        ? u.assignedRoles.map((r: any) => String(r).toLowerCase())
+        : [];
+      const isFran = roleStr === 'franchisee' || assigned.includes('franchisee');
+
+      if (!isFran) return;
+
+      totalFranchisees++;
+      const mob = (u.mobileNumber || u.phoneNumber || '').toString().trim();
+      if (mob) {
+        withMobile++;
+      } else {
+        missingMobile++;
+      }
+
+      if (sampleRecipients.length < 5 && u.email) {
+        sampleRecipients.push({
+          name: u.displayName || `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email,
+          email: u.email.trim(),
+          franchiseeName: u.franchisee || 'MailPlus Franchise',
+        });
+      }
+    });
+
+    return NextResponse.json({
+      success: true,
+      stats: {
+        totalFranchisees,
+        withMobile,
+        missingMobile,
+      },
+      sampleRecipients,
+    });
+  } catch (error: any) {
+    console.error('[Franchisee Stats GET Error]:', error);
+    return NextResponse.json(
+      { success: false, message: error.message || 'Failed to fetch franchisee stats' },
+      { status: 500 }
+    );
+  }
+}
+
+function wrapFranchiseeEmailBody(innerContent: string): string {
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MailPlus Notification</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f4f7f8; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f4f7f8; padding: 20px 0;">
+    <tr>
+      <td align="center">
+        <table class="container" align="center" width="600" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
+          <!-- Brand Banner -->
+          <tr>
+            <td align="center" style="background-color: #095c7b; padding: 25px 20px; text-align: center;">
+              <img src="https://lh3.googleusercontent.com/d/1hhLMkl8NmyhkhDT9jDg9AYIhbIRsjQQD" alt="MailPlus Logo" width="135" style="display: inline-block; vertical-align: middle; border: 0; outline: none; text-decoration: none; max-height: 42px; width: auto;" />
+            </td>
+          </tr>
+
+          <!-- Main Content -->
+          <tr>
+            <td style="padding: 36px 32px; color: #2d3748; line-height: 1.6; font-size: 14px;">
+              ${innerContent}
+            </td>
+          </tr>
+
+          <!-- Standard Brand Footer -->
+          <tr>
+            <td align="center" style="background-color: #f8fafb; padding: 30px 20px; text-align: center; border-top: 1px solid #edf2f7; font-size: 12px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+              <p style="margin: 0 0 6px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                <strong style="font-weight: 700; color: #4a5568;">MailPlus</strong> | Business logistics, made simple.
+              </p>
+              <p style="margin: 0 0 15px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                Powered by MailPlus Australia
+              </p>
+              <p style="margin: 0; font-size: 11px; color: #a0aec0; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                &copy; 2026 MailPlus. All rights reserved. <br />
+                If you have questions regarding this notice, please contact your State Franchise Manager or MailPlus IT.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
 export async function POST(request: Request) {
   try {
     let body: any = {};
@@ -13,7 +118,7 @@ export async function POST(request: Request) {
       body = await request.json();
     } catch {}
 
-    const { targetUid, all = true } = body || {};
+    const { targetUid, all = true, subject: customSubject, html: customHtml, templateName } = body || {};
 
     // Determine Base URL
     const hostHeader = request.headers.get('host') || '';
@@ -24,7 +129,14 @@ export async function POST(request: Request) {
 
     // Fetch target franchisee users
     const usersSnap = await db.collection('users').get();
-    const franchiseeUsers: Array<{ uid: string; email: string; name: string; franchiseeId?: string; franchiseeName?: string }> = [];
+    const franchiseeUsers: Array<{
+      uid: string;
+      email: string;
+      name: string;
+      mobile?: string;
+      franchiseeId?: string;
+      franchiseeName?: string;
+    }> = [];
 
     usersSnap.forEach((docSnap) => {
       const u = docSnap.data() || {};
@@ -45,6 +157,7 @@ export async function POST(request: Request) {
           uid: docSnap.id,
           email: u.email.trim(),
           name: u.displayName || `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email,
+          mobile: (u.mobileNumber || u.phoneNumber || '').toString().trim(),
           franchiseeId: u.franchiseeId || u.franchiseeInternalId || '',
           franchiseeName: u.franchisee || 'MailPlus Franchise',
         });
@@ -71,8 +184,26 @@ export async function POST(request: Request) {
 
         const updateLink = `${baseUrl}/franchisee/update-details?token=${encodeURIComponent(token)}`;
 
-        // HTML Email Template strictly conforming to table-based layout rules in .agents/AGENTS.md
-        const emailHtml = `
+        let emailHtml = '';
+
+        if (customHtml && typeof customHtml === 'string' && customHtml.trim().length > 0) {
+          // Replace dynamic placeholders in custom template
+          let processedHtml = customHtml
+            .replace(/\{\{\s*(?:franchisee_contact_update_link|Franchisee\.ContactUpdateLink|contact_update_link|contact_update_url|update_link)\s*\}\}/gi, updateLink)
+            .replace(/\{\{\s*(?:Franchisee\.Name|franchisee_name|franchise_name)\s*\}\}/gi, fUser.franchiseeName || 'MailPlus Franchise')
+            .replace(/\{\{\s*(?:Franchisee\.MainContact|Contact\.Name|first_name|name)\s*\}\}/gi, fUser.name)
+            .replace(/\{\{\s*(?:Franchisee\.Email|email)\s*\}\}/gi, fUser.email)
+            .replace(/\{\{\s*Franchisee\.Mobile\s*\}\}/gi, fUser.mobile || '')
+            .replace(/\{\{\s*unsubscribe_link\s*\}\}/gi, `${baseUrl}/unsubscribe?email=${encodeURIComponent(fUser.email)}`);
+
+          const isAlreadyWrapped =
+            processedHtml.trim().toLowerCase().startsWith('<!doctype') ||
+            processedHtml.trim().toLowerCase().startsWith('<html');
+
+          emailHtml = isAlreadyWrapped ? processedHtml : wrapFranchiseeEmailBody(processedHtml);
+        } else {
+          // Default built-in branded email layout conforming strictly to .agents/AGENTS.md
+          emailHtml = `
 <!DOCTYPE html>
 <html>
 <head>
@@ -184,12 +315,18 @@ export async function POST(request: Request) {
     </tr>
   </table>
 </body>
-</html>
-        `;
+</html>`;
+        }
+
+        let emailSubject = customSubject || 'Action Required: Confirm Your Contact & 2FA Details | MailPlus';
+        emailSubject = emailSubject
+          .replace(/\{\{\s*(?:Franchisee\.Name|franchisee_name|franchise_name)\s*\}\}/gi, fUser.franchiseeName || 'MailPlus Franchise')
+          .replace(/\{\{\s*(?:Franchisee\.MainContact|Contact\.Name|first_name|name)\s*\}\}/gi, fUser.name)
+          .replace(/\{\{\s*(?:Franchisee\.Email|email)\s*\}\}/gi, fUser.email);
 
         await sendPhysicalEmail({
           to: fUser.email,
-          subject: 'Action Required: Confirm Your Contact & 2FA Details | MailPlus',
+          subject: emailSubject,
           html: emailHtml,
           customFrom: 'MailPlus Support <mailplusit@mailplus.com.au>',
         });

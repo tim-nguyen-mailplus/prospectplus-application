@@ -14,10 +14,10 @@ import {
   Phone, 
   ShieldCheck, 
   ShieldX, 
-  Send, 
   Smartphone, 
   AlertTriangle,
-  RefreshCw,
+  Mail,
+  ChevronRight,
   Users
 } from 'lucide-react';
 import { UserManagementTable } from '@/components/admin/user-management-table';
@@ -34,7 +34,6 @@ export default function AdminSettingsPage() {
   const [franchisee2FAEnabled, setFranchisee2FAEnabled] = useState(false);
   const [loading2FASettings, setLoading2FASettings] = useState(true);
   const [saving2FASettings, setSaving2FASettings] = useState(false);
-  const [sendingBroadcastEmail, setSendingBroadcastEmail] = useState(false);
   const [stats, setStats] = useState<{ totalFranchisees: number; withMobile: number; missingMobile: number }>({
     totalFranchisees: 0,
     withMobile: 0,
@@ -106,39 +105,6 @@ export default function AdminSettingsPage() {
       });
     } finally {
       setSaving2FASettings(false);
-    }
-  };
-
-  const handleSendBroadcastUpdateEmails = async () => {
-    const confirmed = window.confirm(
-      `Send contact & 2FA review email links to all ${stats.totalFranchisees} active franchisee users?\n\nEach franchisee will receive a personalized, secure link with their details prefilled.`
-    );
-    if (!confirmed) return;
-
-    setSendingBroadcastEmail(true);
-    try {
-      const res = await fetch('/api/admin/franchisees/send-contact-update-links', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ all: true }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        toast({
-          title: 'Update Emails Dispatched',
-          description: data.message,
-        });
-      } else {
-        throw new Error(data.message || 'Failed to send update links.');
-      }
-    } catch (err: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Dispatch Failed',
-        description: err.message || 'Could not send contact update emails.',
-      });
-    } finally {
-      setSendingBroadcastEmail(false);
     }
   };
 
@@ -259,21 +225,12 @@ export default function AdminSettingsPage() {
               type="button"
               variant="outline"
               size="sm"
-              disabled={sendingBroadcastEmail || stats.totalFranchisees === 0}
-              onClick={handleSendBroadcastUpdateEmails}
+              onClick={() => router.push('/admin/marketing')}
               className="bg-white dark:bg-slate-950 text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/10 font-semibold flex items-center gap-1.5 shadow-sm"
             >
-              {sendingBroadcastEmail ? (
-                <>
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                  Dispatching Emails...
-                </>
-              ) : (
-                <>
-                  <Send className="h-3.5 w-3.5" />
-                  Send Contact & 2FA Update Links via Email
-                </>
-              )}
+              <Mail className="h-3.5 w-3.5" />
+              Manage Franchisee Email Templates & Broadcasts
+              <ChevronRight className="h-3.5 w-3.5 opacity-70" />
             </Button>
           </div>
         </CardContent>

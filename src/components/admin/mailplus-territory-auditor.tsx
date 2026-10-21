@@ -85,6 +85,32 @@ const COMMON_LOST_REASONS = [
   'Business inactive / duplicate record',
 ];
 
+function formatBucketDisplay(bucketKey?: string): string {
+  if (!bucketKey) return 'Unassigned';
+  const clean = bucketKey.trim().toLowerCase();
+  switch (clean) {
+    case 'account_manager':
+      return 'Account Manager';
+    case 'field_sales':
+      return 'Field Sales';
+    case 'outbound':
+      return 'Outbound';
+    case 'inbound':
+      return 'Inbound';
+    case 'customer_success':
+      return 'Customer Success';
+    case 'nurture':
+      return 'Nurture';
+    case 'lpo_plus':
+    case 'lpo_network':
+      return 'LPO Network';
+    case 'corporate':
+      return 'Corporate / Multisite';
+    default:
+      return bucketKey.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+}
+
 export function MailPlusTerritoryAuditor() {
   const { userProfile } = useAuth();
   const { toast } = useToast();
@@ -107,6 +133,10 @@ export function MailPlusTerritoryAuditor() {
   const [stateFilter, setStateFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [distanceFilter, setDistanceFilter] = useState<string>('all');
+  const [sourceFilter, setSourceFilter] = useState<string>('all');
+  const [bucketFilter, setBucketFilter] = useState<string>('all');
+  const [dialerFilter, setDialerFilter] = useState<string>('all');
+  const [accountManagerFilter, setAccountManagerFilter] = useState<string>('all');
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -363,8 +393,23 @@ export function MailPlusTerritoryAuditor() {
         const matchesPostcode = (lead.address?.zip || lead.zip || '').toLowerCase().includes(query);
         const matchesStreet = (lead.address?.street || lead.address?.address1 || lead.street || '').toLowerCase().includes(query);
         const matchesNearestZee = audit?.nearestFranchisee?.name.toLowerCase().includes(query) || false;
+        const matchesDialer = (lead.dialerAssigned || '').toLowerCase().includes(query);
+        const matchesAM = (lead.accountManagerAssigned || '').toLowerCase().includes(query);
+        const matchesSource = (lead.customerSource || lead.source || lead.leadSource || '').toLowerCase().includes(query);
+        const matchesBucket = (lead.bucket || '').toLowerCase().includes(query);
 
-        if (!matchesName && !matchesId && !matchesSuburb && !matchesPostcode && !matchesStreet && !matchesNearestZee) {
+        if (
+          !matchesName &&
+          !matchesId &&
+          !matchesSuburb &&
+          !matchesPostcode &&
+          !matchesStreet &&
+          !matchesNearestZee &&
+          !matchesDialer &&
+          !matchesAM &&
+          !matchesSource &&
+          !matchesBucket
+        ) {
           return false;
         }
       }
@@ -390,6 +435,46 @@ export function MailPlusTerritoryAuditor() {
         if (distanceFilter === 'gt50' && audit.distanceOutsideKm <= 50) return false;
       }
 
+      // Source filter
+      if (sourceFilter !== 'all') {
+        const src = (lead.customerSource || lead.source || lead.leadSource || '').trim();
+        if (sourceFilter === 'unassigned') {
+          if (src !== '') return false;
+        } else if (src.toLowerCase() !== sourceFilter.toLowerCase()) {
+          return false;
+        }
+      }
+
+      // Bucket filter
+      if (bucketFilter !== 'all') {
+        const b = (lead.bucket || '').trim();
+        if (bucketFilter === 'unassigned') {
+          if (b !== '') return false;
+        } else if (b.toLowerCase() !== bucketFilter.toLowerCase()) {
+          return false;
+        }
+      }
+
+      // Dialer Assigned filter
+      if (dialerFilter !== 'all') {
+        const d = (lead.dialerAssigned || '').trim();
+        if (dialerFilter === 'unassigned') {
+          if (d !== '' && d.toLowerCase() !== 'unassigned') return false;
+        } else if (d.toLowerCase() !== dialerFilter.toLowerCase()) {
+          return false;
+        }
+      }
+
+      // Account Manager Assigned filter
+      if (accountManagerFilter !== 'all') {
+        const am = (lead.accountManagerAssigned || '').trim();
+        if (accountManagerFilter === 'unassigned') {
+          if (am !== '' && am.toLowerCase() !== 'unassigned') return false;
+        } else if (am.toLowerCase() !== accountManagerFilter.toLowerCase()) {
+          return false;
+        }
+      }
+
       return true;
     });
   }, [
@@ -400,13 +485,28 @@ export function MailPlusTerritoryAuditor() {
     stateFilter,
     statusFilter,
     distanceFilter,
+    sourceFilter,
+    bucketFilter,
+    dialerFilter,
+    accountManagerFilter,
   ]);
 
   // Reset pagination when filters change
   useEffect(() => {
     setCurrentPage(1);
     setJumpPageInput('');
-  }, [categoryTab, debouncedSearchTerm, stateFilter, statusFilter, distanceFilter, pageSize]);
+  }, [
+    categoryTab,
+    debouncedSearchTerm,
+    stateFilter,
+    statusFilter,
+    distanceFilter,
+    sourceFilter,
+    bucketFilter,
+    dialerFilter,
+    accountManagerFilter,
+    pageSize,
+  ]);
 
   // Pagination logic
   const effectivePageSize = useMemo(() => {
@@ -442,6 +542,66 @@ export function MailPlusTerritoryAuditor() {
     const statuses = new Set(scopedLeads.map((l) => l.status).filter(Boolean));
     return Array.from(statuses).sort();
   }, [scopedLeads]);
+
+  const uniqueSources = useMemo(() => {
+    const sources = new Set(
+      scopedLeads
+        .map((l) => (l.customerSource || l.source || l.leadSource || '').trim())
+        .filter(Boolean)
+    );
+    return Array.from(sources).sort((a, b) => a.localeCompare(b));
+  }, [scopedLeads]);
+
+  const uniqueBuckets = useMemo(() => {
+    const buckets = new Set(
+      scopedLeads
+        .map((l) => (l.bucket || '').trim())
+        .filter(Boolean)
+    );
+    return Array.from(buckets).sort((a, b) => a.localeCompare(b));
+  }, [scopedLeads]);
+
+  const uniqueDialers = useMemo(() => {
+    const dialers = new Set(
+      scopedLeads
+        .map((l) => (l.dialerAssigned || '').trim())
+        .filter((d) => Boolean(d) && d.toLowerCase() !== 'unassigned')
+    );
+    return Array.from(dialers).sort((a, b) => a.localeCompare(b));
+  }, [scopedLeads]);
+
+  const uniqueAccountManagers = useMemo(() => {
+    const ams = new Set(
+      scopedLeads
+        .map((l) => (l.accountManagerAssigned || '').trim())
+        .filter((am) => Boolean(am) && am.toLowerCase() !== 'unassigned')
+    );
+    return Array.from(ams).sort((a, b) => a.localeCompare(b));
+  }, [scopedLeads]);
+
+  const hasActiveFilters = Boolean(
+    searchTerm ||
+    stateFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    distanceFilter !== 'all' ||
+    categoryTab !== 'all' ||
+    sourceFilter !== 'all' ||
+    bucketFilter !== 'all' ||
+    dialerFilter !== 'all' ||
+    accountManagerFilter !== 'all'
+  );
+
+  const handleClearFilters = () => {
+    setSearchTerm('');
+    setStateFilter('all');
+    setStatusFilter('all');
+    setDistanceFilter('all');
+    setCategoryTab('all');
+    setSourceFilter('all');
+    setBucketFilter('all');
+    setDialerFilter('all');
+    setAccountManagerFilter('all');
+  };
 
   // 5. Individual Reassignment Action
   const handleAssignLead = async (lead: Lead, targetFranchisee: Franchisee | { id: string; internalId: string; name: string }, newStatus?: LeadStatus) => {
@@ -1002,7 +1162,7 @@ export function MailPlusTerritoryAuditor() {
           <div className="relative w-full md:w-80">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <Input
-              placeholder="Search company, suburb, postcode, lead ID..."
+              placeholder="Search company, suburb, postcode, rep, source..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-9 h-9 text-xs"
@@ -1012,7 +1172,7 @@ export function MailPlusTerritoryAuditor() {
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             {/* Distance Filter */}
             <Select value={distanceFilter} onValueChange={setDistanceFilter}>
-              <SelectTrigger className="w-[155px] h-9 text-xs">
+              <SelectTrigger className="w-[150px] h-9 text-xs">
                 <SelectValue placeholder="Distance" />
               </SelectTrigger>
               <SelectContent>
@@ -1027,7 +1187,7 @@ export function MailPlusTerritoryAuditor() {
 
             {/* State Filter */}
             <Select value={stateFilter} onValueChange={setStateFilter}>
-              <SelectTrigger className="w-[120px] h-9 text-xs">
+              <SelectTrigger className="w-[115px] h-9 text-xs">
                 <SelectValue placeholder="State" />
               </SelectTrigger>
               <SelectContent>
@@ -1040,7 +1200,7 @@ export function MailPlusTerritoryAuditor() {
 
             {/* Status Filter */}
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-[145px] h-9 text-xs">
+              <SelectTrigger className="w-[140px] h-9 text-xs">
                 <SelectValue placeholder="Lead Status" />
               </SelectTrigger>
               <SelectContent>
@@ -1050,24 +1210,94 @@ export function MailPlusTerritoryAuditor() {
                 ))}
               </SelectContent>
             </Select>
-
-            {(searchTerm || stateFilter !== 'all' || statusFilter !== 'all' || distanceFilter !== 'all' || categoryTab !== 'all') && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setSearchTerm('');
-                  setStateFilter('all');
-                  setStatusFilter('all');
-                  setDistanceFilter('all');
-                  setCategoryTab('all');
-                }}
-                className="h-9 text-xs text-slate-500 hover:text-slate-900"
-              >
-                Clear Filters
-              </Button>
-            )}
           </div>
+        </div>
+
+        {/* Secondary Filters Row: Bucket, Source, Dialer Assigned, Account Manager Assigned */}
+        <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100">
+          <span className="text-xs font-medium text-slate-500 mr-1 hidden sm:inline">Filters:</span>
+
+          {/* Bucket Filter */}
+          <Select value={bucketFilter} onValueChange={setBucketFilter}>
+            <SelectTrigger className="w-[145px] h-8 text-xs bg-slate-50/70 border-slate-200">
+              <SelectValue placeholder="Bucket" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Buckets</SelectItem>
+              <SelectItem value="unassigned">Unassigned Bucket</SelectItem>
+              {uniqueBuckets.map((b) => (
+                <SelectItem key={b} value={b}>
+                  {formatBucketDisplay(b)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {/* Source Filter */}
+          <Select value={sourceFilter} onValueChange={setSourceFilter}>
+            <SelectTrigger className="w-[145px] h-8 text-xs bg-slate-50/70 border-slate-200">
+              <SelectValue placeholder="Lead Source" />
+            </SelectTrigger>
+            <SelectContent className="max-h-60">
+              <SelectItem value="all">All Sources</SelectItem>
+              <SelectItem value="unassigned">No Source / Blank</SelectItem>
+              {uniqueSources.map((s) => (
+                <SelectItem key={s} value={s}>
+                  {s}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {/* Dialer Assigned Filter */}
+          <Select value={dialerFilter} onValueChange={setDialerFilter}>
+            <SelectTrigger className="w-[155px] h-8 text-xs bg-slate-50/70 border-slate-200">
+              <SelectValue placeholder="Dialer Rep" />
+            </SelectTrigger>
+            <SelectContent className="max-h-60">
+              <SelectItem value="all">All Dialers</SelectItem>
+              <SelectItem value="unassigned">Unassigned Dialer</SelectItem>
+              {uniqueDialers.map((d) => (
+                <SelectItem key={d} value={d}>
+                  {d}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {/* Account Manager Filter */}
+          <Select value={accountManagerFilter} onValueChange={setAccountManagerFilter}>
+            <SelectTrigger className="w-[165px] h-8 text-xs bg-slate-50/70 border-slate-200">
+              <SelectValue placeholder="Account Manager" />
+            </SelectTrigger>
+            <SelectContent className="max-h-60">
+              <SelectItem value="all">All Account Managers</SelectItem>
+              <SelectItem value="unassigned">Unassigned AM</SelectItem>
+              {uniqueAccountManagers.map((am) => (
+                <SelectItem key={am} value={am}>
+                  {am}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {/* Clear Filters Button */}
+          {hasActiveFilters && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleClearFilters}
+              className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+            >
+              Clear Filters
+            </Button>
+          )}
+
+          {hasActiveFilters && (
+            <span className="text-[11px] text-slate-500 ml-auto hidden md:inline">
+              Showing {filteredLeads.length} of {scopedLeads.length} leads
+            </span>
+          )}
         </div>
 
         {/* 4. Action Toolbar & Bulk Controls */}
@@ -1315,7 +1545,30 @@ export function MailPlusTerritoryAuditor() {
                           >
                             {lead.status || 'New'}
                           </Badge>
+                          {lead.bucket && (
+                            <Badge 
+                              variant="outline"
+                              className="text-[10px] py-0 px-1.5 h-4 text-sky-700 bg-sky-50 border-sky-200"
+                            >
+                              {formatBucketDisplay(lead.bucket)}
+                            </Badge>
+                          )}
+                          {(lead.customerSource || lead.source || lead.leadSource) && (
+                            <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                              {lead.customerSource || lead.source || lead.leadSource}
+                            </span>
+                          )}
                         </div>
+                        {(lead.dialerAssigned || lead.accountManagerAssigned) && (
+                          <div className="text-[11px] text-slate-500 flex items-center gap-2 pt-0.5">
+                            {lead.dialerAssigned && (
+                              <span>Dialer: <strong className="text-slate-700 font-medium">{lead.dialerAssigned}</strong></span>
+                            )}
+                            {lead.accountManagerAssigned && (
+                              <span>AM: <strong className="text-slate-700 font-medium">{lead.accountManagerAssigned}</strong></span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </TableCell>
 

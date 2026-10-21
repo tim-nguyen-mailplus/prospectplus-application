@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useAuth } from '@/hooks/use-auth';
+import { useAuth, set2FAVerifiedStorage } from '@/hooks/use-auth';
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -126,6 +126,9 @@ function SignInContent() {
             } else {
               setMfaStage('verify_sms');
             }
+          } else if (data.success && !data.requires2FA) {
+            set2FAVerifiedStorage(user.uid);
+            router.replace('/');
           }
         } catch (e) {
           console.error('[2FA Auto-Init Error]:', e);
@@ -133,7 +136,7 @@ function SignInContent() {
       };
       init2FAChallenge();
     }
-  }, [authLoading, user, is2FAVerified, is2FAModalOpen, mfaUid]);
+  }, [authLoading, user, is2FAVerified, is2FAModalOpen, mfaUid, router]);
 
   // Countdown timer for 2FA resend
   useEffect(() => {

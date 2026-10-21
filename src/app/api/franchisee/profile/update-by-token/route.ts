@@ -99,13 +99,23 @@ export async function POST(request: Request) {
       }
     }
 
-    // 3. Update Firestore `users/{uid}`
+    // 3. Check security settings and update Firestore `users/{uid}`
+    let franchisee2FAEnabled = false;
+    try {
+      const secSnap = await db.doc('system_settings/security').get();
+      if (secSnap.exists) {
+        franchisee2FAEnabled = Boolean(secSnap.data()?.franchisee2FAEnabled);
+      }
+    } catch (secErr) {
+      console.warn('[Update Profile By Token] Error checking security settings:', secErr);
+    }
+
     const userUpdates: Record<string, any> = {
       mobileNumber: canonicalMobile,
       phoneNumber: canonicalMobile,
       personalEmail: cleanPersonalEmail,
       twoFactorMethod: twoFactorMethod === 'totp' ? 'totp' : 'sms',
-      requires2FA: true,
+      requires2FA: franchisee2FAEnabled,
       updatedAt: new Date().toISOString(),
     };
 
