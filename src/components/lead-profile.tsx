@@ -215,6 +215,7 @@ import { SofDialog } from './standing-order-form'
 import { ManualSofUploadDialog } from './manual-sof-upload-dialog'
 import { ManageAdditionalAddressesDialog } from './manage-additional-addresses-dialog'
 import { ClosestAusPostBanner } from './closest-auspost-banner'
+import { TerritoryCoverageBanner } from './territory-coverage-banner'
 import { TaggedAddress } from '@/lib/types'
 import { Alert, AlertTitle, AlertDescription } from './ui/alert'
 import { initiateLocalMileTrial, initiateMPProductsTrial, resendLocalMileEmail, recreateLocalMileCode } from '@/services/netsuite-localmile-proxy'
@@ -1874,11 +1875,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [isDiscoveryLoading, setIsDiscoveryLoading] = useState(false);
   const [isServiceSelectionOpen, setIsServiceSelectionOpen] = useState(false);
   const [isManageServicesOpen, setIsManageServicesOpen] = useState(false);
-  const [serviceCatalog, setServiceCatalog] = useState<any[]>([]);
   const [serviceSelectionMode, setServiceSelectionMode] = useState<'Free Trial' | 'Signup' | 'Quote' | 'Resend SCF' | 'Confirm Signup' | 'Resell'>('Signup');
   const [isManualScfUploadOpen, setIsManualScfUploadOpen] = useState(false);
   const [manualScfTargetId, setManualScfTargetId] = useState<string | undefined>(undefined);
   const [isMissingScfAlertOpen, setIsMissingScfAlertOpen] = useState(false);
+  const [serviceCatalog, setServiceCatalog] = useState<any[]>([]);
+  const [isAcceptedQuoteWarningOpen, setIsAcceptedQuoteWarningOpen] = useState(false);
 
   useEffect(() => {
     getServices().then(setServiceCatalog).catch(err => console.error("Error fetching services for email template:", err));
@@ -5159,6 +5161,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 }
               }
               await ensureFranchiseeIdField(); 
+              if (isQuoteAccepted) {
+                setIsAcceptedQuoteWarningOpen(true);
+                return;
+              }
               setServiceSelectionMode('Quote'); 
               setIsServiceSelectionOpen(true); 
             })); 
@@ -6747,6 +6753,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             ausPostLpoName={ausPostLpoName}
                             ausPostLpoCompany={ausPostLpoCompany}
                             lpoConnectActive={lpoConnectActive}
+                        />
+
+                        {/* Territory Coverage & Boundary Proximity */}
+                        <TerritoryCoverageBanner 
+                            lead={lead}
+                            onLeadUpdated={(updatedLead) => setLead(updatedLead)}
                         />
                         
                         <div className="mt-4 pt-3 border-t flex items-center justify-between">
@@ -8475,6 +8487,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 })()}
 
                 <LeadProducts lead={lead} onSendQuote={() => {
+                    if (!isCompanyProfile && isScfAcceptedForLead(lead)) {
+                        setIsAcceptedQuoteWarningOpen(true);
+                        return;
+                    }
                     setServiceSelectionMode(isCompanyProfile ? 'Resell' : 'Quote');
                     setIsServiceSelectionOpen(true);
                 }} />
@@ -10173,6 +10189,68 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         }));
       }}
     />
+    <AlertDialog open={isAcceptedQuoteWarningOpen} onOpenChange={setIsAcceptedQuoteWarningOpen}>
+      <AlertDialogContent className="w-[calc(100vw-32px)] sm:max-w-lg">
+        <AlertDialogHeader>
+          <div className="flex items-center gap-2.5 text-[#095c7b]">
+            <div className="p-2 bg-emerald-100 rounded-full shrink-0">
+              <CheckCircle2 className="h-5 w-5 text-emerald-700" />
+            </div>
+            <AlertDialogTitle className="text-lg">Quote Already Accepted</AlertDialogTitle>
+          </div>
+          <AlertDialogDescription className="space-y-3 pt-2 text-sm text-slate-600 dark:text-slate-400">
+            <span>
+              <strong className="text-slate-900 dark:text-slate-100">{lead.companyName || (lead as any).name || 'This lead'}</strong> already has an accepted Service Commencement Form (SCF){' '}
+              {lead.scfAcceptedAt || scfLinks.some(s => s.status === 'Accepted') ? (
+                <>on <strong>{safeFormatDate(lead.scfAcceptedAt || scfLinks.find(s => s.status === 'Accepted')?.acceptedAt, 'PPp')}</strong></>
+              ) : ''}.
+            </span>
+            <div className="bg-slate-50 dark:bg-slate-900/50 p-3.5 rounded-lg border text-xs text-slate-700 dark:text-slate-300 space-y-2 mt-2">
+              <p className="font-semibold text-slate-900 dark:text-slate-100">Recommended Next Steps:</p>
+              <ul className="list-disc list-inside space-y-1.5 text-slate-600 dark:text-slate-400">
+                <li>
+                  <strong>Proceed to Signup:</strong> Finalize customer onboarding in NetSuite / ShipMate and mark the lead as Won without creating a duplicate SCF.
+                </li>
+                <li>
+                  <strong>Send Direct Email:</strong> To send next steps or onboarding emails without generating new contracts, click on the contact&apos;s email address.
+                </li>
+                <li>
+                  <strong>Create Revised Quote:</strong> If the customer requested different rates or services and requires a brand-new proposal.
+                </li>
+              </ul>
+            </div>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter className="flex flex-col sm:flex-row gap-2 pt-2 sm:justify-end">
+          <AlertDialogCancel onClick={() => setIsAcceptedQuoteWarningOpen(false)}>Cancel</AlertDialogCancel>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setIsAcceptedQuoteWarningOpen(false);
+              setResendScfId(undefined);
+              setServiceSelectionMode('Quote');
+              setIsServiceSelectionOpen(true);
+            }}
+            className="w-full sm:w-auto text-slate-700 border-slate-300 hover:bg-slate-50"
+          >
+            Create Revised Quote
+          </Button>
+          <AlertDialogAction
+            onClick={() => {
+              setIsAcceptedQuoteWarningOpen(false);
+              setResendScfId(undefined);
+              setServiceSelectionMode('Signup');
+              setIsServiceSelectionOpen(true);
+            }}
+            className="w-full sm:w-auto bg-[#095c7b] hover:bg-[#064258] text-white"
+          >
+            <Briefcase className="mr-2 h-4 w-4" />
+            Proceed to Signup
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     <ManualScfUploadDialog
       isOpen={isManualScfUploadOpen}
       onOpenChange={setIsManualScfUploadOpen}

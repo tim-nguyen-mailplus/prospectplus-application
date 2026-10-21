@@ -8,6 +8,8 @@ import { Franchisee, Operator, SuburbMapping } from '@/lib/types';
 import { getOperatorsForFranchisee } from '@/services/firebase';
 import { FranchiseeSwitcher } from '@/components/franchisee-switcher';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import Link from 'next/link';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -26,7 +28,9 @@ import {
   Store,
   Briefcase,
   Layers,
-  Truck
+  Truck,
+  KeyRound,
+  ShieldCheck
 } from 'lucide-react';
 
 import { AccessDenied } from '@/components/access-denied';
@@ -305,14 +309,22 @@ export default function MyFranchiseClient() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* User Profile Linked Details */}
             <Card className="shadow-sm border-slate-200">
-              <CardHeader className="bg-slate-50 border-b border-slate-100 pb-3">
-                <CardTitle className="text-base font-bold flex items-center gap-2 text-slate-800">
-                  <User className="h-4 w-4 text-[#095c7b]" />
-                  User Account & Profile Details
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  Personal credentials and attributes linked to your user login profile
-                </CardDescription>
+              <CardHeader className="bg-slate-50 border-b border-slate-100 pb-3 flex flex-row items-center justify-between space-y-0">
+                <div>
+                  <CardTitle className="text-base font-bold flex items-center gap-2 text-slate-800">
+                    <User className="h-4 w-4 text-[#095c7b]" />
+                    User Account & Profile Details
+                  </CardTitle>
+                  <CardDescription className="text-xs mt-0.5">
+                    Personal credentials and attributes linked to your user login profile
+                  </CardDescription>
+                </div>
+                <Button asChild size="sm" variant="outline" className="border-[#095c7b] text-[#095c7b] hover:bg-[#095c7b]/10 text-xs font-semibold gap-1.5 h-8">
+                  <Link href="/franchisee/update-details">
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Edit Contact & 2FA
+                  </Link>
+                </Button>
               </CardHeader>
               <CardContent className="p-5 space-y-4 text-sm">
                 <div className="grid grid-cols-2 gap-4 border-b border-slate-100 pb-3">
@@ -339,10 +351,13 @@ export default function MyFranchiseClient() {
 
                 <div className="grid grid-cols-2 gap-4 border-b border-slate-100 pb-3">
                   <div>
-                    <span className="text-xs font-semibold text-slate-400 block uppercase">Active System Role</span>
-                    <Badge variant="outline" className="font-semibold text-xs mt-0.5 border-[#095c7b] text-[#095c7b] bg-[#095c7b]/5">
-                      {userProfile?.activeRole || 'Franchisee'}
-                    </Badge>
+                    <span className="text-xs font-semibold text-slate-400 block uppercase">2FA Method</span>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                      <span className="font-medium text-slate-800 text-xs">
+                        {userProfile?.twoFactorMethod === 'totp' ? 'Authenticator App (TOTP)' : 'SMS Verification'}
+                      </span>
+                    </div>
                   </div>
                   <div>
                     <span className="text-xs font-semibold text-slate-400 block uppercase">Franchisee Relationship</span>
@@ -352,11 +367,20 @@ export default function MyFranchiseClient() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-2 gap-4 border-b border-slate-100 pb-3">
+                  <div>
+                    <span className="text-xs font-semibold text-slate-400 block uppercase">Active System Role</span>
+                    <Badge variant="outline" className="font-semibold text-xs mt-0.5 border-[#095c7b] text-[#095c7b] bg-[#095c7b]/5">
+                      {userProfile?.activeRole || 'Franchisee'}
+                    </Badge>
+                  </div>
                   <div>
                     <span className="text-xs font-semibold text-slate-400 block uppercase">ABN</span>
                     <span className="font-mono text-xs font-medium text-slate-800">{userProfile?.abn || franchiseeDoc?.prospectPlusId || 'N/A'}</span>
                   </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4">
                   <div>
                     <span className="text-xs font-semibold text-slate-400 block uppercase">Address Details</span>
                     <span className="text-xs font-medium text-slate-800">

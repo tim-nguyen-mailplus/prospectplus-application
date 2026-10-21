@@ -23,10 +23,24 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import Link from 'next/link';
 import { FullScreenLoader, Loader } from '@/components/ui/loader';
-import { ShieldCheck, Smartphone, KeyRound, RefreshCw, ArrowLeft, Mail, CheckCircle2, AlertTriangle, ShieldAlert } from 'lucide-react';
+import { 
+  ShieldCheck, 
+  Smartphone, 
+  KeyRound, 
+  RefreshCw, 
+  ArrowLeft, 
+  ArrowRight,
+  Mail, 
+  CheckCircle2, 
+  AlertTriangle, 
+  ShieldAlert,
+  ChevronRight,
+  Info
+} from 'lucide-react';
 
 function SignInContent() {
   const [email, setEmail] = useState('');
@@ -38,14 +52,20 @@ function SignInContent() {
   // 2FA Verification State
   const [is2FAModalOpen, setIs2FAModalOpen] = useState(false);
   const [mfaUid, setMfaUid] = useState<string | null>(null);
-  const [mfaMethod, setMfaMethod] = useState<'sms' | 'totp' | 'totp_setup_needed'>('sms');
+  const [mfaStage, setMfaStage] = useState<'select_method' | 'confirm_mobile' | 'verify_sms' | 'totp' | 'totp_setup'>('select_method');
+  const [mfaMethod, setMfaMethod] = useState<'sms' | 'totp'>('sms');
   const [mfaMaskedMobile, setMfaMaskedMobile] = useState<string>('');
+  const [mfaLastDigits, setMfaLastDigits] = useState<string>('');
+  const [mfaInputMobile, setMfaInputMobile] = useState<string>('');
   const [mfaSecret, setMfaSecret] = useState<string>('');
   const [mfaQrDataUrl, setMfaQrDataUrl] = useState<string>('');
   const [mfaOtpCode, setMfaOtpCode] = useState('');
   const [isVerifying2FA, setIsVerifying2FA] = useState(false);
+  const [isConfirmingMobile, setIsConfirmingMobile] = useState(false);
   const [isResending2FA, setIsResending2FA] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [isFranchiseeMfa, setIsFranchiseeMfa] = useState(false);
+  const [mfaHasMobile, setMfaHasMobile] = useState(true);
 
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -60,8 +80,8 @@ function SignInContent() {
     loading: authLoading, 
     isSigningIn, 
     sendPasswordReset,
-    sendEmailVerificationLink,
     verify2FACode,
+    confirm2FAMobileAndSend,
     resend2FACode,
   } = useAuth();
   const { toast } = useToast();
@@ -77,22 +97,35 @@ function SignInContent() {
 
   // If user is already authenticated in Firebase Auth session but requires 2FA and not yet verified
   useEffect(() => {
-    if (!authLoading && user && user.emailVerified && userProfile?.requires2FA && !is2FAVerified && !is2FAModalOpen && !mfaUid) {
+    if (!authLoading && user && user.emailVerified && !is2FAVerified && !is2FAModalOpen && !mfaUid) {
       const init2FAChallenge = async () => {
         try {
           const res = await fetch('/api/auth/2fa/send', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uid: user.uid, email: user.email }),
+            body: JSON.stringify({ uid: user.uid, email: user.email, action: 'check_status' }),
           });
           const data = await res.json();
-          if (data.success) {
+          if (data.success && data.requires2FA) {
+            const isFranchisee = Boolean(data.isFranchisee);
             setMfaUid(user.uid);
-            setMfaMethod((data.method as any) || (userProfile.twoFactorMethod as any) || 'sms');
+            setIsFranchiseeMfa(isFranchisee);
+            setMfaHasMobile(Boolean(data.hasMobile));
+            setMfaLastDigits(data.lastDigits || '');
             setMfaMaskedMobile(data.maskedMobile || '');
             setMfaSecret(data.secret || '');
             setMfaQrDataUrl(data.qrDataUrl || '');
             setIs2FAModalOpen(true);
+
+            if (isFranchisee) {
+              setMfaStage('select_method');
+            } else if (data.method === 'totp') {
+              setMfaStage('totp');
+            } else if (data.method === 'totp_setup_needed') {
+              setMfaStage('totp_setup');
+            } else {
+              setMfaStage('verify_sms');
+            }
           }
         } catch (e) {
           console.error('[2FA Auto-Init Error]:', e);
@@ -100,7 +133,7 @@ function SignInContent() {
       };
       init2FAChallenge();
     }
-  }, [authLoading, user, userProfile, is2FAVerified, is2FAModalOpen, mfaUid]);
+  }, [authLoading, user, is2FAVerified, is2FAModalOpen, mfaUid]);
 
   // Countdown timer for 2FA resend
   useEffect(() => {
@@ -125,25 +158,28 @@ function SignInContent() {
 
       // Check for 2FA Challenge Requirement
       if (result && result.requires2FA) {
+        const isFranchisee = Boolean(result.isFranchisee);
         setMfaUid(result.uid);
-        setMfaMethod((result.method as any) || 'sms');
+        setIsFranchiseeMfa(isFranchisee);
+        setMfaHasMobile(Boolean(result.hasMobile));
+        setMfaLastDigits(result.lastDigits || '');
         setMfaMaskedMobile(result.maskedMobile || '');
         setMfaSecret(result.secret || '');
         setMfaQrDataUrl(result.qrDataUrl || '');
         setMfaOtpCode('');
+        setMfaInputMobile('');
         setIs2FAModalOpen(true);
         setResendCooldown(30);
 
-        if (result.method === 'sms') {
-          toast({
-            title: "2FA SMS Code Sent",
-            description: `A 6-digit code was sent to ${result.maskedMobile || 'your mobile'}.`,
-          });
+        if (isFranchisee) {
+          // ONLY franchisee users get to choose their 2FA method
+          setMfaStage('select_method');
+        } else if (result.method === 'totp') {
+          setMfaStage('totp');
         } else if (result.method === 'totp_setup_needed') {
-          toast({
-            title: "Google Authenticator Setup",
-            description: "Scan the QR code to connect your authenticator app.",
-          });
+          setMfaStage('totp_setup');
+        } else {
+          setMfaStage('verify_sms');
         }
         return;
       }
@@ -158,7 +194,7 @@ function SignInContent() {
       } else if (error.code === 'auth/user-disabled-custom' || error.code === 'auth/user-disabled') {
           errorMessage = "Your account has been disabled. Please contact an administrator for access.";
       } else if (error.code === 'auth/2fa-no-mobile' || error.code === 'NO_MOBILE_NUMBER') {
-          errorMessage = error.message || "2FA is required for your account, but no mobile number is registered. Please contact a Super Administrator.";
+          errorMessage = error.message || "2FA is required for your account, but no mobile number is registered. Please contact an administrator.";
       } else {
           errorMessage = error.message;
       }
@@ -170,6 +206,80 @@ function SignInContent() {
     }
   };
 
+  // Handler: Franchisee chooses SMS
+  const handleSelectSms = () => {
+    setMfaMethod('sms');
+    setMfaInputMobile('');
+    setMfaStage('confirm_mobile');
+  };
+
+  // Handler: Franchisee confirms registered mobile (Step 1A)
+  const handleConfirmMobileSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfaUid || !mfaInputMobile.trim()) {
+      toast({
+        variant: 'destructive',
+        title: 'Mobile Required',
+        description: 'Please enter your registered mobile number.',
+      });
+      return;
+    }
+
+    setIsConfirmingMobile(true);
+    try {
+      const data = await confirm2FAMobileAndSend(mfaUid, mfaInputMobile.trim());
+      setMfaMaskedMobile(data.maskedMobile || '');
+      setMfaStage('verify_sms');
+      setResendCooldown(30);
+      toast({
+        title: 'SMS Code Sent',
+        description: `A 6-digit verification code has been dispatched to ${data.maskedMobile || 'your mobile'}.`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Mobile Mismatch',
+        description: err.message || 'The mobile number entered does not match your registered profile.',
+      });
+    } finally {
+      setIsConfirmingMobile(false);
+    }
+  };
+
+  // Handler: Franchisee chooses Google Authenticator
+  const handleSelectTotp = async () => {
+    setMfaMethod('totp');
+    setIsVerifying2FA(true);
+    try {
+      const res = await fetch('/api/auth/2fa/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uid: mfaUid, email, method: 'totp' }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        if (data.method === 'totp_setup_needed') {
+          setMfaSecret(data.secret || '');
+          setMfaQrDataUrl(data.qrDataUrl || '');
+          setMfaStage('totp_setup');
+        } else {
+          setMfaStage('totp');
+        }
+      } else {
+        throw new Error(data.message || 'Failed to initialize Google Authenticator.');
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Authenticator Setup Error',
+        description: err.message || 'Could not initialize Google Authenticator.',
+      });
+    } finally {
+      setIsVerifying2FA(false);
+    }
+  };
+
+  // Handler: Submit 6-digit OTP code (for either SMS or TOTP)
   const handleVerify2FASubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!mfaUid || !mfaOtpCode || mfaOtpCode.trim().length !== 6) {
@@ -183,10 +293,12 @@ function SignInContent() {
 
     setIsVerifying2FA(true);
     try {
+      const activeMethod = (mfaStage === 'totp' || mfaStage === 'totp_setup') ? 'totp' : 'sms';
       await verify2FACode(
         mfaUid, 
         mfaOtpCode.trim(), 
-        mfaMethod === 'totp_setup_needed' ? mfaSecret : undefined
+        mfaStage === 'totp_setup' ? mfaSecret : undefined,
+        activeMethod
       );
 
       toast({
@@ -215,12 +327,10 @@ function SignInContent() {
     try {
       const data = await resend2FACode(mfaUid);
       setResendCooldown(30);
-      if (data.method === 'sms') {
-        toast({
-          title: "New SMS Code Sent",
-          description: `A fresh 6-digit code has been sent to ${data.maskedMobile || 'your phone'}.`,
-        });
-      }
+      toast({
+        title: "New SMS Code Sent",
+        description: `A fresh 6-digit code has been sent to ${data.maskedMobile || 'your phone'}.`,
+      });
     } catch (error: any) {
       toast({
         variant: "destructive",
@@ -238,6 +348,7 @@ function SignInContent() {
     setMfaOtpCode('');
     setMfaSecret('');
     setMfaQrDataUrl('');
+    setMfaStage('select_method');
     await signOut();
   };
 
@@ -279,51 +390,352 @@ function SignInContent() {
     <>
     <div className="flex items-center justify-center min-h-screen bg-background p-4">
       {is2FAModalOpen ? (
-        /* 2FA Challenge Card */
-        <Card className={`w-full ${mfaMethod === 'totp_setup_needed' ? 'max-w-lg' : 'max-w-md'} shadow-2xl border-border animate-in fade-in zoom-in-95 duration-200`}>
-          <CardHeader className="text-center pb-4">
-            <div className="mx-auto w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center mb-3">
-              {mfaMethod === 'sms' ? (
-                <Smartphone className="w-6 h-6 text-primary" />
-              ) : (
-                <KeyRound className="w-6 h-6 text-primary" />
-              )}
-            </div>
-            <CardTitle className="text-xl font-bold text-foreground">
-              {mfaMethod === 'totp_setup_needed' 
-                ? "Set Up Google Authenticator" 
-                : mfaMethod === 'totp' 
-                  ? "Google Authenticator 2FA" 
-                  : "Two-Factor Verification"}
-            </CardTitle>
-            <CardDescription className="text-xs max-w-sm mx-auto">
-              {mfaMethod === 'totp_setup_needed' ? (
-                "Scan the QR code below using Google Authenticator on your mobile device to complete initial setup."
-              ) : mfaMethod === 'totp' ? (
-                "Open Google Authenticator on your phone and enter the current 6-digit verification code."
-              ) : (
-                <>Enter the 6-digit code sent to <strong className="text-foreground">{mfaMaskedMobile || 'your mobile'}</strong> to complete sign in.</>
-              )}
-            </CardDescription>
-          </CardHeader>
+        /* 2FA Challenge Container */
+        <Card className={`w-full ${mfaStage === 'select_method' ? 'max-w-xl' : mfaStage === 'totp_setup' ? 'max-w-lg' : 'max-w-md'} shadow-2xl border-border animate-in fade-in zoom-in-95 duration-200`}>
+          
+          {/* STAGE 0: METHOD SELECTION */}
+          {mfaStage === 'select_method' && (
+            <>
+              <CardHeader className="text-center pb-3">
+                <div className="mx-auto w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center mb-2">
+                  <ShieldCheck className="w-6 h-6 text-[#095c7b]" />
+                </div>
+                <CardTitle className="text-xl font-bold text-foreground">
+                  Two-Factor Authentication
+                </CardTitle>
+                <CardDescription className="text-xs max-w-sm mx-auto">
+                  Please select your preferred 2FA method to complete sign in.
+                </CardDescription>
+              </CardHeader>
 
-          <CardContent className="space-y-4">
-            {mfaMethod === 'totp_setup_needed' && (
-              <div className="space-y-4">
+              <CardContent className="space-y-4">
+                {/* Option A: SMS */}
+                <div 
+                  onClick={mfaHasMobile ? handleSelectSms : () => {
+                    toast({
+                      variant: 'destructive',
+                      title: 'SMS 2FA Unavailable',
+                      description: 'No mobile number is registered for your account. Please use Google Authenticator, or contact an administrator to register your mobile.',
+                    });
+                  }}
+                  className={`group relative border-2 rounded-xl p-4 transition-all ${
+                    mfaHasMobile 
+                      ? 'border-slate-200 dark:border-slate-800 hover:border-[#095c7b] dark:hover:border-[#095c7b] cursor-pointer hover:shadow-md bg-card' 
+                      : 'border-slate-200/60 dark:border-slate-800/60 bg-slate-50 dark:bg-slate-900/40 opacity-60 cursor-not-allowed border-dashed'
+                  }`}
+                >
+                  <div className="flex items-start gap-3.5">
+                    <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 transition-transform ${
+                      mfaHasMobile ? 'bg-blue-50 text-[#095c7b] group-hover:scale-105' : 'bg-slate-200 dark:bg-slate-800 text-slate-400'
+                    }`}>
+                      <Smartphone className="w-5 h-5" />
+                    </div>
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between">
+                        <h3 className={`font-bold text-sm ${mfaHasMobile ? 'text-foreground group-hover:text-[#095c7b]' : 'text-slate-500 dark:text-slate-400'}`}>
+                          SMS Text Message
+                        </h3>
+                        {mfaHasMobile ? (
+                          <Badge variant="outline" className="text-[10px] font-semibold">Recommended</Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-[10px] font-semibold text-amber-600 border-amber-300 bg-amber-50 dark:bg-amber-950/40">
+                            No Mobile Registered
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {mfaHasMobile 
+                          ? 'Receive a 6-digit one-time code on your mobile phone.' 
+                          : 'SMS 2FA cannot be used without a registered mobile number. Please choose Google Authenticator.'}
+                      </p>
+                      
+                      {/* Steps Checklist */}
+                      {mfaHasMobile && (
+                        <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-4 h-4 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center text-[10px] font-bold">1</span>
+                            <span>Confirm your mobile number ending in <strong>...{mfaLastDigits || '4567'}</strong></span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-4 h-4 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center text-[10px] font-bold">2</span>
+                            <span>Receive a 6-digit security code via SMS</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-4 h-4 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center text-[10px] font-bold">3</span>
+                            <span>Enter code to authenticate and sign in</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    {mfaHasMobile && (
+                      <ChevronRight className="w-5 h-5 text-slate-400 group-hover:text-[#095c7b] group-hover:translate-x-0.5 transition-all shrink-0 self-center" />
+                    )}
+                  </div>
+                </div>
+
+                {/* Option B: Google Authenticator */}
+                <div 
+                  onClick={handleSelectTotp}
+                  className="group relative border-2 border-slate-200 dark:border-slate-800 hover:border-[#095c7b] dark:hover:border-[#095c7b] rounded-xl p-4 cursor-pointer transition-all hover:shadow-md bg-card"
+                >
+                  <div className="flex items-start gap-3.5">
+                    <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                      <KeyRound className="w-5 h-5" />
+                    </div>
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between">
+                        <h3 className="font-bold text-sm text-foreground group-hover:text-[#095c7b] transition-colors">
+                          Google Authenticator (TOTP)
+                        </h3>
+                        <Badge variant="outline" className="text-[10px] font-semibold text-emerald-700 border-emerald-300">App-Based</Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Generate dynamic 6-digit codes without relying on mobile network reception.
+                      </p>
+
+                      {/* Steps Checklist */}
+                      <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+                        <div className="flex items-center gap-1.5">
+                          <span className="w-4 h-4 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center text-[10px] font-bold">1</span>
+                          <span>Open Google Authenticator on your mobile device</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="w-4 h-4 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center text-[10px] font-bold">2</span>
+                          <span>Scan QR code (first time) or locate current code</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="w-4 h-4 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center text-[10px] font-bold">3</span>
+                          <span>Enter code to authenticate and sign in</span>
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-5 h-5 text-slate-400 group-hover:text-[#095c7b] group-hover:translate-x-0.5 transition-all shrink-0 self-center" />
+                  </div>
+                </div>
+
+                <div className="pt-2 text-center">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-xs text-muted-foreground hover:text-foreground"
+                    onClick={handleCancel2FA}
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5 mr-1" /> Back to Sign In
+                  </Button>
+                </div>
+              </CardContent>
+            </>
+          )}
+
+          {/* STAGE 1A: CONFIRM MOBILE NUMBER */}
+          {mfaStage === 'confirm_mobile' && (
+            <>
+              <CardHeader className="text-center pb-3">
+                <div className="mx-auto w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center mb-2">
+                  <Smartphone className="w-6 h-6 text-[#095c7b]" />
+                </div>
+                <CardTitle className="text-xl font-bold text-foreground">
+                  Confirm Registered Mobile
+                </CardTitle>
+                <CardDescription className="text-xs max-w-sm mx-auto">
+                  Step 1 of 2: Confirm your phone number before dispatching the SMS verification code.
+                </CardDescription>
+              </CardHeader>
+
+              <CardContent className="space-y-4">
+                {/* Masked Hint Badge */}
+                <div className="bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 rounded-lg p-3 text-xs flex items-start gap-2.5">
+                  <Info className="h-4 w-4 text-[#095c7b] shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 block">
+                      Registered Number on File
+                    </span>
+                    <p className="text-slate-600 dark:text-slate-400 mt-0.5">
+                      Please enter your mobile number ending in <strong className="text-[#095c7b] dark:text-blue-400 font-mono text-sm">...{mfaLastDigits || '4567'}</strong> (or {mfaMaskedMobile || '•••• ••• •••'}).
+                    </p>
+                  </div>
+                </div>
+
+                <form onSubmit={handleConfirmMobileSubmit} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="confirm-mobile" className="text-xs font-semibold text-foreground block">
+                      Enter Full Mobile Number
+                    </Label>
+                    <Input
+                      id="confirm-mobile"
+                      type="tel"
+                      placeholder="e.g. 0412 345 678, +61 412 345 678, or 61412345678"
+                      autoFocus
+                      required
+                      value={mfaInputMobile}
+                      onChange={(e) => setMfaInputMobile(e.target.value)}
+                      className="h-11 font-mono text-sm bg-background"
+                      disabled={isConfirmingMobile}
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      You can enter your number starting with <strong>04</strong>, <strong>+61</strong>, or <strong>61</strong>.
+                    </p>
+                  </div>
+
+                  {isFranchiseeMfa && (
+                    <div className="flex items-center justify-between text-xs pt-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="p-0 h-auto text-muted-foreground hover:text-foreground flex items-center gap-1"
+                        onClick={() => setMfaStage('select_method')}
+                        disabled={isConfirmingMobile}
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" /> Choose different method
+                      </Button>
+                    </div>
+                  )}
+
+                  <Button 
+                    type="submit" 
+                    className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white h-10 font-semibold shadow-sm" 
+                    disabled={isConfirmingMobile || !mfaInputMobile.trim()}
+                  >
+                    {isConfirmingMobile ? (
+                      <>
+                        <Loader className="mr-2 h-4 w-4" /> Verifying Mobile...
+                      </>
+                    ) : (
+                      <>
+                        Verify Mobile & Send Code <ArrowRight className="ml-1.5 h-4 w-4" />
+                      </>
+                    )}
+                  </Button>
+                </form>
+              </CardContent>
+            </>
+          )}
+
+          {/* STAGE 1B: ENTER 6-DIGIT SMS CODE */}
+          {mfaStage === 'verify_sms' && (
+            <>
+              <CardHeader className="text-center pb-3">
+                <div className="mx-auto w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center mb-2">
+                  <Smartphone className="w-6 h-6 text-[#095c7b]" />
+                </div>
+                <CardTitle className="text-xl font-bold text-foreground">
+                  Step 2: Enter SMS Security Code
+                </CardTitle>
+                <CardDescription className="text-xs max-w-sm mx-auto">
+                  A 6-digit code was sent to <strong className="text-foreground">{mfaMaskedMobile || 'your mobile'}</strong>.
+                </CardDescription>
+              </CardHeader>
+
+              <CardContent className="space-y-4">
+                <form onSubmit={handleVerify2FASubmit} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="otp" className="text-center block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      6-Digit Security Code
+                    </Label>
+                    <Input
+                      id="otp"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={6}
+                      placeholder="000000"
+                      autoComplete="one-time-code"
+                      autoFocus
+                      value={mfaOtpCode}
+                      onChange={(e) => setMfaOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      className="text-center text-2xl font-mono tracking-widest h-12 text-primary font-bold bg-background"
+                      disabled={isVerifying2FA}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs px-1">
+                    {isFranchiseeMfa ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-auto p-0 text-muted-foreground hover:text-foreground flex items-center gap-1"
+                        onClick={() => setMfaStage('confirm_mobile')}
+                        disabled={isVerifying2FA}
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" /> Change Mobile
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-auto p-0 text-muted-foreground hover:text-foreground flex items-center gap-1"
+                        onClick={handleCancel2FA}
+                        disabled={isVerifying2FA}
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" /> Cancel
+                      </Button>
+                    )}
+
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      className="h-auto p-0 text-xs text-primary"
+                      onClick={handleResend2FA}
+                      disabled={resendCooldown > 0 || isResending2FA || isVerifying2FA}
+                    >
+                      {isResending2FA ? (
+                        <span className="flex items-center gap-1"><RefreshCw className="h-3 w-3 animate-spin" /> Sending...</span>
+                      ) : resendCooldown > 0 ? (
+                        `Resend in ${resendCooldown}s`
+                      ) : (
+                        "Resend SMS Code"
+                      )}
+                    </Button>
+                  </div>
+
+                  <Button 
+                    type="submit" 
+                    className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white h-10 font-semibold shadow-sm" 
+                    disabled={isVerifying2FA || mfaOtpCode.length !== 6}
+                  >
+                    {isVerifying2FA ? <Loader className="mr-2 h-4 w-4" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
+                    Verify & Continue
+                  </Button>
+                </form>
+              </CardContent>
+            </>
+          )}
+
+          {/* STAGE 2A: GOOGLE AUTHENTICATOR SETUP */}
+          {mfaStage === 'totp_setup' && (
+            <>
+              <CardHeader className="text-center pb-3">
+                <div className="mx-auto w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center mb-2">
+                  <KeyRound className="w-6 h-6 text-[#095c7b]" />
+                </div>
+                <CardTitle className="text-xl font-bold text-foreground">
+                  Set Up Google Authenticator
+                </CardTitle>
+                <CardDescription className="text-xs max-w-sm mx-auto">
+                  Scan the QR code below using Google Authenticator on your mobile device to complete setup.
+                </CardDescription>
+              </CardHeader>
+
+              <CardContent className="space-y-4">
                 {mfaQrDataUrl && (
-                  <div className="flex flex-col items-center justify-center p-4 bg-white rounded-xl border border-slate-200 shadow-inner w-fit mx-auto">
+                  <div className="flex flex-col items-center justify-center p-3 bg-white rounded-xl border border-slate-200 shadow-inner w-fit mx-auto">
                     <img 
                       src={mfaQrDataUrl} 
                       alt="TOTP QR Code" 
-                      className="w-48 h-48 rounded"
+                      className="w-44 h-44 rounded"
                     />
-                    <p className="text-[11px] text-slate-500 mt-2 font-medium">Scan with Google Authenticator</p>
+                    <p className="text-[11px] text-slate-500 mt-1 font-medium">Scan with Google Authenticator</p>
                   </div>
                 )}
 
                 {mfaSecret && (
-                  <div className="bg-muted/60 p-3 rounded-lg border border-border text-center space-y-1">
-                    <p className="text-[11px] text-muted-foreground uppercase tracking-wider font-semibold">
+                  <div className="bg-muted/60 p-2.5 rounded-lg border border-border text-center space-y-1">
+                    <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
                       Can't scan? Enter key manually:
                     </p>
                     <code className="text-xs font-mono font-bold text-primary tracking-widest select-all block bg-background py-1 px-2 rounded border border-border">
@@ -331,76 +743,146 @@ function SignInContent() {
                     </code>
                   </div>
                 )}
-              </div>
-            )}
 
-            <form onSubmit={handleVerify2FASubmit} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="otp" className="text-center block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  {mfaMethod === 'totp_setup_needed' 
-                    ? "Enter 6-Digit Code to Confirm Setup" 
-                    : "6-Digit Security Code"}
-                </Label>
-                <Input
-                  id="otp"
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  maxLength={6}
-                  placeholder="000000"
-                  autoComplete="one-time-code"
-                  autoFocus
-                  value={mfaOtpCode}
-                  onChange={(e) => setMfaOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  className="text-center text-2xl font-mono tracking-widest h-12 text-primary font-bold bg-background"
-                  disabled={isVerifying2FA}
-                />
-              </div>
+                <form onSubmit={handleVerify2FASubmit} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="totp-setup-code" className="text-center block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      Enter 6-Digit Code to Confirm Setup
+                    </Label>
+                    <Input
+                      id="totp-setup-code"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={6}
+                      placeholder="000000"
+                      autoComplete="one-time-code"
+                      autoFocus
+                      value={mfaOtpCode}
+                      onChange={(e) => setMfaOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      className="text-center text-2xl font-mono tracking-widest h-12 text-primary font-bold bg-background"
+                      disabled={isVerifying2FA}
+                    />
+                  </div>
 
-              <div className="flex items-center justify-between text-xs px-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-auto p-0 text-muted-foreground hover:text-foreground flex items-center gap-1"
-                  onClick={handleCancel2FA}
-                  disabled={isVerifying2FA}
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" /> Back to Sign In
-                </Button>
-
-                {mfaMethod === 'sms' && (
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    className="h-auto p-0 text-xs text-primary"
-                    onClick={handleResend2FA}
-                    disabled={resendCooldown > 0 || isResending2FA || isVerifying2FA}
-                  >
-                    {isResending2FA ? (
-                      <span className="flex items-center gap-1"><RefreshCw className="h-3 w-3 animate-spin" /> Sending...</span>
-                    ) : resendCooldown > 0 ? (
-                      `Resend in ${resendCooldown}s`
+                  <div className="flex items-center justify-between text-xs px-1">
+                    {isFranchiseeMfa ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-auto p-0 text-muted-foreground hover:text-foreground flex items-center gap-1"
+                        onClick={() => setMfaStage('select_method')}
+                        disabled={isVerifying2FA}
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" /> Choose different method
+                      </Button>
                     ) : (
-                      "Resend SMS Code"
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-auto p-0 text-muted-foreground hover:text-foreground flex items-center gap-1"
+                        onClick={handleCancel2FA}
+                        disabled={isVerifying2FA}
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" /> Cancel
+                      </Button>
                     )}
-                  </Button>
-                )}
-              </div>
+                  </div>
 
-              <Button 
-                type="submit" 
-                className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white h-10 font-semibold shadow-sm" 
-                disabled={isVerifying2FA || mfaOtpCode.length !== 6}
-              >
-                {isVerifying2FA ? <Loader className="mr-2 h-4 w-4" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
-                {mfaMethod === 'totp_setup_needed' ? 'Confirm & Sign In' : 'Verify & Continue'}
-              </Button>
-            </form>
-          </CardContent>
+                  <Button 
+                    type="submit" 
+                    className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white h-10 font-semibold shadow-sm" 
+                    disabled={isVerifying2FA || mfaOtpCode.length !== 6}
+                  >
+                    {isVerifying2FA ? <Loader className="mr-2 h-4 w-4" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
+                    Confirm Setup & Sign In
+                  </Button>
+                </form>
+              </CardContent>
+            </>
+          )}
+
+          {/* STAGE 2B: GOOGLE AUTHENTICATOR CODE ENTRY */}
+          {mfaStage === 'totp' && (
+            <>
+              <CardHeader className="text-center pb-3">
+                <div className="mx-auto w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center mb-2">
+                  <KeyRound className="w-6 h-6 text-[#095c7b]" />
+                </div>
+                <CardTitle className="text-xl font-bold text-foreground">
+                  Google Authenticator 2FA
+                </CardTitle>
+                <CardDescription className="text-xs max-w-sm mx-auto">
+                  Open Google Authenticator on your phone and enter the current 6-digit verification code.
+                </CardDescription>
+              </CardHeader>
+
+              <CardContent className="space-y-4">
+                <form onSubmit={handleVerify2FASubmit} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="totp-code" className="text-center block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      6-Digit Security Code
+                    </Label>
+                    <Input
+                      id="totp-code"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={6}
+                      placeholder="000000"
+                      autoComplete="one-time-code"
+                      autoFocus
+                      value={mfaOtpCode}
+                      onChange={(e) => setMfaOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      className="text-center text-2xl font-mono tracking-widest h-12 text-primary font-bold bg-background"
+                      disabled={isVerifying2FA}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs px-1">
+                    {isFranchiseeMfa ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-auto p-0 text-muted-foreground hover:text-foreground flex items-center gap-1"
+                        onClick={() => setMfaStage('select_method')}
+                        disabled={isVerifying2FA}
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" /> Choose different method
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-auto p-0 text-muted-foreground hover:text-foreground flex items-center gap-1"
+                        onClick={handleCancel2FA}
+                        disabled={isVerifying2FA}
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" /> Cancel
+                      </Button>
+                    )}
+                  </div>
+
+                  <Button 
+                    type="submit" 
+                    className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white h-10 font-semibold shadow-sm" 
+                    disabled={isVerifying2FA || mfaOtpCode.length !== 6}
+                  >
+                    {isVerifying2FA ? <Loader className="mr-2 h-4 w-4" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
+                    Verify & Continue
+                  </Button>
+                </form>
+              </CardContent>
+            </>
+          )}
+
         </Card>
       ) : (
+        /* STANDARD SIGN IN CARD */
         <Card className="w-full max-w-sm shadow-lg">
           <CardHeader className="flex flex-col items-center text-center">
               <div className="logo-text !text-[var(--ink)] !text-3xl mb-2">
@@ -416,7 +898,7 @@ function SignInContent() {
                   <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
                   <div>
                     <strong className="block font-semibold">Email Verified!</strong>
-                    Please enter your credentials to complete Two-Factor Authentication.
+                    Please enter your credentials to sign in.
                   </div>
                 </div>
               )}
@@ -461,7 +943,7 @@ function SignInContent() {
                           disabled={isSigningIn}
                       />
                   </div>
-                  <Button type="submit" className="w-full" disabled={isSigningIn}>
+                  <Button type="submit" className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white" disabled={isSigningIn}>
                    {isSigningIn && <Loader className="mr-2 h-4 w-4 animate-spin" />}
                    Sign In
                   </Button>
@@ -509,7 +991,7 @@ function SignInContent() {
                         Cancel
                     </Button>
                 </DialogClose>
-                <Button onClick={handlePasswordReset} disabled={isSendingReset}>
+                <Button onClick={handlePasswordReset} disabled={isSendingReset} className="bg-[#095c7b] hover:bg-[#07465e] text-white">
                     {isSendingReset ? <Loader/> : "Send Reset Link"}
                 </Button>
             </DialogFooter>

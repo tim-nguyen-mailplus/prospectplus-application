@@ -69,6 +69,7 @@ export async function PATCH(
       cancellationThemeId: cancellationThemeId || '',
       cancellationCategory: cancellationCategory || '',
       cancellationWhyId: cancellationWhyId || '',
+      cancellationRequested: false,
       serviceCancelledOnDate: cancelledOn,
       serviceCancelledBy: cancelledBy,
       updatedAt: FieldValue.serverTimestamp()
@@ -96,32 +97,86 @@ export async function PATCH(
       });
     }
 
-    // Record the cancellation in the 'cancellations' collection
+    // Sync any pending cs_requests documents for this lead
+    try {
+      const pendingCsRequests = await db.collection('cs_requests')
+        .where('leadId', '==', companyId)
+        .where('status', '==', 'Pending')
+        .get();
+
+      for (const docSnap of pendingCsRequests.docs) {
+        await docSnap.ref.update({
+          status: 'Cancelled',
+          trueServiceCancellationDate: cancellationDate,
+          cancellationTheme: cancellationTheme || '',
+          cancellationThemeId: cancellationThemeId || '',
+          cancellationWhy: cancellationCategory || '',
+          cancellationWhyId: cancellationWhyId || '',
+          cancellationReason: cancellationReason || 'Other',
+          cancellationReasonId: cancellationReasonId || '',
+          notes: notes || docSnap.data().notes || '',
+          processedBy: cancelledBy,
+          processedAt: new Date().toISOString(),
+          updatedAt: FieldValue.serverTimestamp()
+        });
+      }
+    } catch (csErr) {
+      console.warn('[Companies Lost Route] Error updating pending cs_requests:', csErr);
+    }
+
+    // Record or update the cancellation in the 'cancellations' collection
     const cancellationsRef = db.collection('cancellations');
-    await cancellationsRef.add({
-      leadId: companyId,
-      companyName,
-      contactName: currentData.contacts?.[0]?.name || '',
-      contactEmail: currentData.customerServiceEmail || '',
-      contactPhone: currentData.customerPhone || '',
-      requestedDate: new Date().toISOString(),
-      cancellationDate,
-      trueServiceCancellationDate: cancellationDate,
-      cancellationReason: cancellationReason || 'Other',
-      cancellationReasonId: cancellationReasonId || '',
-      cancellationTheme: cancellationTheme || '',
-      cancellationThemeId: cancellationThemeId || '',
-      cancellationWhyId: cancellationWhyId || '',
-      cancellationCategory: cancellationCategory || '',
-      status: 'Cancelled',
-      originalServices: currentData.services || [],
-      notes: notes || '',
-      serviceCancelledOnDate: cancelledOn,
-      serviceCancelledBy: cancelledBy,
-      processedBy: cancelledBy,
-      processedAt: new Date().toISOString(),
-      createdAt: FieldValue.serverTimestamp()
-    });
+    const existingCancellations = await cancellationsRef
+      .where('leadId', '==', companyId)
+      .where('status', '==', 'Pending')
+      .get();
+
+    if (!existingCancellations.empty) {
+      for (const cDoc of existingCancellations.docs) {
+        await cDoc.ref.update({
+          status: 'Cancelled',
+          cancellationDate,
+          trueServiceCancellationDate: cancellationDate,
+          cancellationReason: cancellationReason || 'Other',
+          cancellationReasonId: cancellationReasonId || '',
+          cancellationTheme: cancellationTheme || '',
+          cancellationThemeId: cancellationThemeId || '',
+          cancellationWhyId: cancellationWhyId || '',
+          cancellationCategory: cancellationCategory || '',
+          notes: notes || cDoc.data().notes || '',
+          serviceCancelledOnDate: cancelledOn,
+          serviceCancelledBy: cancelledBy,
+          processedBy: cancelledBy,
+          processedAt: new Date().toISOString(),
+          updatedAt: FieldValue.serverTimestamp()
+        });
+      }
+    } else {
+      await cancellationsRef.add({
+        leadId: companyId,
+        companyName,
+        contactName: currentData.contacts?.[0]?.name || '',
+        contactEmail: currentData.customerServiceEmail || '',
+        contactPhone: currentData.customerPhone || '',
+        requestedDate: new Date().toISOString(),
+        cancellationDate,
+        trueServiceCancellationDate: cancellationDate,
+        cancellationReason: cancellationReason || 'Other',
+        cancellationReasonId: cancellationReasonId || '',
+        cancellationTheme: cancellationTheme || '',
+        cancellationThemeId: cancellationThemeId || '',
+        cancellationWhyId: cancellationWhyId || '',
+        cancellationCategory: cancellationCategory || '',
+        status: 'Cancelled',
+        originalServices: currentData.services || [],
+        notes: notes || '',
+        serviceCancelledOnDate: cancelledOn,
+        serviceCancelledBy: cancelledBy,
+        processedBy: cancelledBy,
+        processedAt: new Date().toISOString(),
+        createdAt: FieldValue.serverTimestamp()
+      });
+    }
 
     // Send franchisee notification email
     try {

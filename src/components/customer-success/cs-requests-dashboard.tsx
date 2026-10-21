@@ -786,7 +786,7 @@ export default function CSRequestsDashboard() {
             serviceFrequencyChanged: changeAnalysis.freqChanged,
             serviceAdded: changeAnalysis.added,
             serviceDeleted: changeAnalysis.deleted,
-            notes: serviceChangeNotes ? `${selectedRequest.notes || ''}\n[Scheduled for ${targetEffectiveDate}]: ${serviceChangeNotes}` : selectedRequest.notes,
+            notes: serviceChangeNotes ? `${selectedRequest.notes || ''}\n[Scheduled for ${targetEffectiveDate}]: ${serviceChangeNotes}` : (selectedRequest.notes || ''),
             processedBy: userDisplayName,
             processedAt,
           });
@@ -852,7 +852,7 @@ export default function CSRequestsDashboard() {
             serviceFrequencyChanged: changeAnalysis.freqChanged,
             serviceAdded: changeAnalysis.added,
             serviceDeleted: changeAnalysis.deleted,
-            notes: serviceChangeNotes ? `${selectedRequest.notes || ''}\n[Resolution]: ${serviceChangeNotes}` : selectedRequest.notes,
+            notes: serviceChangeNotes ? `${selectedRequest.notes || ''}\n[Resolution]: ${serviceChangeNotes}` : (selectedRequest.notes || ''),
             processedBy: userDisplayName,
             processedAt,
           });
@@ -917,7 +917,7 @@ export default function CSRequestsDashboard() {
         // Dismiss / Cancel request
         await updateDoc(doc(firestore, 'cs_requests', selectedRequest.id), {
           status: 'Cancelled',
-          notes: serviceChangeNotes ? `${selectedRequest.notes || ''}\n[Dismissed]: ${serviceChangeNotes}` : selectedRequest.notes,
+          notes: serviceChangeNotes ? `${selectedRequest.notes || ''}\n[Dismissed]: ${serviceChangeNotes}` : (selectedRequest.notes || ''),
           processedBy: userDisplayName,
           processedAt,
         });

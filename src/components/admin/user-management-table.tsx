@@ -558,6 +558,16 @@ export function UserManagementTable() {
 
   const handleUpdateUser = async () => {
     if (!userToEdit || !newDefaultRole || newAssignedRoles.length === 0) return;
+
+    if (newTwoFactorOption === 'sms' && !newMobileNumber?.trim()) {
+      toast({
+        variant: "destructive",
+        title: "Mobile Number Required",
+        description: "Cannot enable SMS 2FA: Please enter a mobile number for this user before enabling SMS codes.",
+      });
+      return;
+    }
+
     setIsUpdating(true);
     try {
       const userCurrentlyHasAdmin = (userToEdit.assignedRoles || []).includes('admin') || userToEdit.defaultRole === 'admin' || userToEdit.role === 'admin';
@@ -2254,7 +2264,17 @@ export function UserManagementTable() {
 
                    <Select 
                      value={newTwoFactorOption} 
-                     onValueChange={(val: 'disabled' | 'sms' | 'totp') => setNewTwoFactorOption(val)}
+                     onValueChange={(val: 'disabled' | 'sms' | 'totp') => {
+                       if (val === 'sms' && !newMobileNumber?.trim()) {
+                         toast({
+                           variant: 'destructive',
+                           title: 'Mobile Number Required',
+                           description: 'A mobile number must be entered for this user before enabling SMS 2FA.',
+                         });
+                         return;
+                       }
+                       setNewTwoFactorOption(val);
+                     }}
                      disabled={!isSuperAdmin}
                    >
                      <SelectTrigger className="bg-background">
@@ -2262,7 +2282,9 @@ export function UserManagementTable() {
                      </SelectTrigger>
                      <SelectContent>
                        <SelectItem value="disabled">Disabled (No 2FA Required)</SelectItem>
-                       <SelectItem value="sms">SMS Verification (MailPlus SMS Gateway)</SelectItem>
+                       <SelectItem value="sms" disabled={!newMobileNumber?.trim()}>
+                         SMS Verification {!newMobileNumber?.trim() ? '(Requires Mobile Number)' : '(MailPlus SMS Gateway)'}
+                       </SelectItem>
                        <SelectItem value="totp">Google Authenticator (TOTP App Code)</SelectItem>
                      </SelectContent>
                    </Select>

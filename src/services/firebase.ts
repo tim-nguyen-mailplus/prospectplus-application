@@ -6,7 +6,7 @@
 import { app, firestore } from '@/lib/firebase';
 import { getAuth } from 'firebase/auth';
 import { getSydneyISOString } from '@/lib/utils';
-import type { Lead, LeadStatus, Address, TaggedAddress, Contact, Activity, EmailRecord, Note, Transcript, TranscriptAnalysis, UserProfile, Task, DiscoveryData, Appointment, AppointmentStatus, Review, ReviewCategory, Invoice, SavedRoute, StorableRoute, ServiceSelection, CheckinQuestion, VisitNote, Upsell, DailyDeployment, FieldSalesSchedule, MapLead, CompanyInsight } from '@/lib/types';
+import type { Lead, LeadStatus, Address, TaggedAddress, Contact, Activity, EmailRecord, Note, Transcript, TranscriptAnalysis, UserProfile, Task, DiscoveryData, Appointment, AppointmentStatus, Review, ReviewCategory, Invoice, SavedRoute, StorableRoute, ServiceSelection, CheckinQuestion, VisitNote, Upsell, DailyDeployment, FieldSalesSchedule, MapLead, CompanyInsight, LeadTerritoryAudit } from '@/lib/types';
 import { collection, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, query, where, limit, collectionGroup, orderBy, writeBatch, startAfter, documentId, Query, FieldPath, increment, deleteField, arrayUnion, arrayRemove, onSnapshot, serverTimestamp } from 'firebase/firestore';
 import { prospectWebsiteTool as aiProspectWebsiteTool } from '@/ai/flows/prospect-website-tool';
 import { sendNewLeadToNetSuite, sendLeadUpdateToNetSuite, sendCompanyCustomerUpdateToNetSuite } from './netsuite';
@@ -297,6 +297,8 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
           latitude: data.latitude,
           longitude: data.longitude,
           franchisee: data.franchisee,
+          franchisee_id: data.franchisee_id || data.franchiseeInternalId || data.franchiseeId,
+          potentialFranchisees: data.potentialFranchisees,
           websiteUrl: data.websiteUrl === 'null' ? undefined : data.websiteUrl,
           industryCategory: data.industryCategory,
           industrySubCategory: data.industrySubCategory,
@@ -366,6 +368,7 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
           cancellationReasonId: data.cancellationReasonId,
           cancellationdate: data.cancellationdate,
           netsuiteLeadStatus: data.netsuiteLeadStatus,
+          territoryAudit: data.territoryAudit,
           bucket: data.bucket || (data.fieldSales ? 'field_sales' : 'outbound'),
           inboundDetails: data.inboundDetails,
           attribution: data.attribution,
@@ -518,6 +521,8 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
           latitude: data.latitude,
           longitude: data.longitude,
           franchisee: data.franchisee,
+          franchisee_id: data.franchisee_id || data.franchiseeInternalId || data.franchiseeId,
+          potentialFranchisees: data.potentialFranchisees,
           websiteUrl: data.websiteUrl === 'null' ? undefined : data.websiteUrl,
           industryCategory: data.industryCategory,
           industrySubCategory: data.industrySubCategory,
@@ -582,6 +587,7 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
           cancellationReasonId: data.cancellationReasonId,
           cancellationdate: data.cancellationdate,
           netsuiteLeadStatus: data.netsuiteLeadStatus,
+          territoryAudit: data.territoryAudit,
           bucket: data.bucket || (data.fieldSales ? 'field_sales' : (data.accountManagerAssigned ? 'account_manager' : 'account_manager')),
           inboundDetails: data.inboundDetails,
           attribution: data.attribution,
@@ -733,6 +739,8 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
           latitude: data.latitude,
           longitude: data.longitude,
           franchisee: data.franchisee,
+          franchisee_id: data.franchisee_id || data.franchiseeInternalId || data.franchiseeId,
+          potentialFranchisees: data.potentialFranchisees,
           websiteUrl: data.websiteUrl === 'null' ? undefined : data.websiteUrl,
           industryCategory: data.industryCategory,
           industrySubCategory: data.industrySubCategory,
@@ -833,6 +841,7 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
           cancellationDate: data.cancellationDate || data.cancellationdate,
           serviceCancelledOnDate: data.serviceCancelledOnDate,
           serviceCancelledBy: data.serviceCancelledBy,
+          territoryAudit: data.territoryAudit,
         } as Lead;
       });
 
@@ -1011,6 +1020,7 @@ function subscribeLeadsFromFirebase(
           cancellationDate: data.cancellationDate || data.cancellationdate,
           serviceCancelledOnDate: data.serviceCancelledOnDate,
           serviceCancelledBy: data.serviceCancelledBy,
+          territoryAudit: data.territoryAudit,
         } as Lead;
       });
     callback(leads);
@@ -1114,6 +1124,7 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                     cancellationDate: data.cancellationDate || data.cancellationdate,
                     serviceCancelledOnDate: data.serviceCancelledOnDate,
                     serviceCancelledBy: data.serviceCancelledBy,
+                    territoryAudit: data.territoryAudit,
                 } as Lead;
             })
             .filter((company): company is Lead => company !== null);
@@ -1718,7 +1729,7 @@ async function updateLeadStatus(
     leadId: string, 
     status: LeadStatus, 
     reason?: string,
-    options?: { source?: string; isDataManagement?: boolean }
+    options?: { source?: string; isDataManagement?: boolean; author?: string }
 ): Promise<void> {
     try {
         const updates: any = { customerStatus: status, statusReason: reason || '' };
@@ -1862,6 +1873,7 @@ async function updateLeadStatus(
         await logActivity(leadId, { 
             type: 'Update', 
             notes: logNotes,
+            author: options?.author,
             ...(isDataMgmt ? { source: 'data_management', isDataManagement: true, isAutomated: true } : {})
         });
 
@@ -2945,6 +2957,108 @@ async function updateLeadCommReg(id: string, commRegId: string, dynamicScfUrl: s
         dynamicScfUrl, 
         updatedAt: new Date() 
     });
+}
+
+/**
+ * Saves territory analysis results for a single lead in the database.
+ */
+async function saveLeadTerritoryAudit(
+  leadId: string,
+  audit: Partial<LeadTerritoryAudit>,
+  author?: string
+): Promise<void> {
+  if (!leadId) return;
+  const colName = await getLeadOrCompanyCollection(leadId);
+  const leadRef = doc(firestore, colName, leadId);
+  const auditData: LeadTerritoryAudit = {
+    matchType: audit.matchType || 'missing_address',
+    distanceOutsideKm: Number(audit.distanceOutsideKm || 0),
+    distanceTier: audit.distanceTier || 'unknown',
+    matchedFranchisees: (audit.matchedFranchisees || []).map((f) => ({
+      id: String(f.id || ''),
+      internalId: String(f.internalId || ''),
+      name: String(f.name || ''),
+    })),
+    nearestFranchisee: audit.nearestFranchisee
+      ? {
+          id: String(audit.nearestFranchisee.id || ''),
+          internalId: String(audit.nearestFranchisee.internalId || ''),
+          name: String(audit.nearestFranchisee.name || ''),
+        }
+      : null,
+    nearestSuburb: audit.nearestSuburb
+      ? {
+          suburb: String(audit.nearestSuburb.suburb || ''),
+          postcode: String(audit.nearestSuburb.postcode || ''),
+          state: String(audit.nearestSuburb.state || ''),
+          ...(audit.nearestSuburb.lat !== undefined ? { lat: audit.nearestSuburb.lat } : {}),
+          ...(audit.nearestSuburb.lng !== undefined ? { lng: audit.nearestSuburb.lng } : {}),
+        }
+      : null,
+    ...(audit.coordinates ? { coordinates: audit.coordinates } : {}),
+    analyzedAt: audit.analyzedAt || new Date().toISOString(),
+    ...(author || audit.analyzedBy ? { analyzedBy: author || audit.analyzedBy } : {}),
+  };
+
+  await updateDoc(leadRef, {
+    territoryAudit: auditData,
+  });
+}
+
+/**
+ * Saves territory analysis results for multiple leads in chunks using batch writes.
+ */
+async function saveBulkLeadTerritoryAudits(
+  items: Array<{ leadId: string; audit: Partial<LeadTerritoryAudit> }>,
+  author?: string
+): Promise<void> {
+  if (!items || items.length === 0) return;
+  const CHUNK_SIZE = 400;
+  const now = new Date().toISOString();
+
+  for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+    const chunk = items.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(firestore);
+
+    for (const item of chunk) {
+      if (!item.leadId) continue;
+      const audit = item.audit;
+      const auditData: LeadTerritoryAudit = {
+        matchType: audit.matchType || 'missing_address',
+        distanceOutsideKm: Number(audit.distanceOutsideKm || 0),
+        distanceTier: audit.distanceTier || 'unknown',
+        matchedFranchisees: (audit.matchedFranchisees || []).map((f) => ({
+          id: String(f.id || ''),
+          internalId: String(f.internalId || ''),
+          name: String(f.name || ''),
+        })),
+        nearestFranchisee: audit.nearestFranchisee
+          ? {
+              id: String(audit.nearestFranchisee.id || ''),
+              internalId: String(audit.nearestFranchisee.internalId || ''),
+              name: String(audit.nearestFranchisee.name || ''),
+            }
+          : null,
+        nearestSuburb: audit.nearestSuburb
+          ? {
+              suburb: String(audit.nearestSuburb.suburb || ''),
+              postcode: String(audit.nearestSuburb.postcode || ''),
+              state: String(audit.nearestSuburb.state || ''),
+              ...(audit.nearestSuburb.lat !== undefined ? { lat: audit.nearestSuburb.lat } : {}),
+              ...(audit.nearestSuburb.lng !== undefined ? { lng: audit.nearestSuburb.lng } : {}),
+            }
+          : null,
+        ...(audit.coordinates ? { coordinates: audit.coordinates } : {}),
+        analyzedAt: audit.analyzedAt || now,
+        ...(author || audit.analyzedBy ? { analyzedBy: author || audit.analyzedBy } : {}),
+      };
+
+      const ref = doc(firestore, 'leads', item.leadId);
+      batch.update(ref, { territoryAudit: auditData });
+    }
+
+    await batch.commit();
+  }
 }
 
 async function updateUserRoute(uid: string, rid: string, data: any): Promise<void> {
@@ -4166,6 +4280,8 @@ export {
     updateContactInLead,
     deleteContactFromLead,
     updateLeadDetails,
+    saveLeadTerritoryAudit,
+    saveBulkLeadTerritoryAudits,
     logActivity,
     getLeadFromFirebase,
     addAdditionalAddress,

@@ -233,6 +233,7 @@ async function handleUpdateServices(
     monthlyValue: calculatedMrr,
     mrr: calculatedMrr,
     estimatedMrr: calculatedMrr,
+    serviceChangeRequested: false,
     updatedAt: FieldValue.serverTimestamp()
   });
 
@@ -246,6 +247,7 @@ async function handleUpdateServices(
         monthlyValue: calculatedMrr,
         mrr: calculatedMrr,
         estimatedMrr: calculatedMrr,
+        serviceChangeRequested: false,
         updatedAt: FieldValue.serverTimestamp()
       });
     }
@@ -259,9 +261,33 @@ async function handleUpdateServices(
         monthlyValue: calculatedMrr,
         mrr: calculatedMrr,
         estimatedMrr: calculatedMrr,
+        serviceChangeRequested: false,
         updatedAt: FieldValue.serverTimestamp()
       });
     }
+  }
+
+  // Auto-complete any pending change_of_service requests for this company
+  try {
+    const pendingCsRequests = await db.collection('cs_requests')
+      .where('leadId', '==', companyDocId)
+      .where('status', '==', 'Pending')
+      .where('requestType', '==', 'change_of_service')
+      .get();
+
+    for (const docSnap of pendingCsRequests.docs) {
+      await docSnap.ref.update({
+        status: 'Completed',
+        updatedServices: finalServices,
+        newMRR: calculatedMrr,
+        savedMRR: calculatedMrr,
+        processedBy: 'API Service Update',
+        processedAt: now,
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    }
+  } catch (csErr) {
+    console.warn('[Services Route] Error auto-completing cs_requests:', csErr);
   }
 
   // Log activity

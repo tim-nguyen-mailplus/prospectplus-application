@@ -16,6 +16,16 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import {
   Form,
   FormControl,
   FormField,
@@ -39,7 +49,7 @@ import { initiateServicesTrial, submitServiceQuote } from '@/services/netsuite-s
 import { initiateSignup } from '@/services/netsuite-signup-proxy';
 import { useAuth } from '@/hooks/use-auth';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
-import { CalendarIcon, UserPlus, Package, MousePointerClick, CheckCircle2, Circle, Layers, Truck, Building2, Building, Store, Network, Phone, Loader2, Sparkles, Search } from 'lucide-react';
+import { CalendarIcon, UserPlus, Package, MousePointerClick, CheckCircle2, Circle, Layers, Truck, Building2, Building, Store, Network, Phone, Loader2, Sparkles, Search, Briefcase } from 'lucide-react';
 import { getLeadInitialBucket } from '@/lib/lead-stage-analytics';
 import { Progress } from '@/components/ui/progress';
 import { isBankingServiceSelected, isH2hServiceSelected, getNearbyBanks, saveOrUpdateTaggedAddress, normalizeState, type BankLocationOption } from '@/lib/bank-utils';
@@ -124,10 +134,16 @@ export function ServiceSelectionDialog({
   isOpen,
   onOpenChange,
   lead,
-  mode,
+  mode: initialMode,
   onSuccess,
   scfId,
 }: ServiceSelectionDialogProps) {
+  const [mode, setMode] = useState(initialMode);
+
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode, isOpen]);
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittingStep, setSubmittingStep] = useState<string>('');
   const [submittingProgress, setSubmittingProgress] = useState<number>(0);
@@ -142,6 +158,26 @@ export function ServiceSelectionDialog({
       getScfRecords(lead.id).then(setLeadScfs).catch(console.error);
     }
   }, [lead?.id]);
+
+  const acceptedScf = useMemo(() => {
+    return (leadScfs || []).find((s: any) => 
+      s.status !== 'Cancelled' && (s.status === 'Accepted' || s.status === 'Signed' || s.status === 'Quote Accepted' || !!s.acceptedAt || !!s.signedAt)
+    );
+  }, [leadScfs]);
+
+  const hasAcceptedScf = Boolean(acceptedScf || (lead && isScfAcceptedForLead(lead)));
+
+  const [isRevisionConfirmed, setIsRevisionConfirmed] = useState(false);
+  const [isConfirmReviseQuoteOpen, setIsConfirmReviseQuoteOpen] = useState(false);
+  const [pendingValuesForConfirm, setPendingValuesForConfirm] = useState<FormValues | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setIsRevisionConfirmed(false);
+      setIsConfirmReviseQuoteOpen(false);
+      setPendingValuesForConfirm(null);
+    }
+  }, [isOpen]);
   
   const [selectionType, setSelectionType] = useState<'services' | 'products' | 'both' | null>(null);
 
@@ -333,7 +369,19 @@ export function ServiceSelectionDialog({
               createdAt: nowIso,
               updatedAt: nowIso
             };
-            const childScfId = await createScfRecord(childId, childScfPayload);
+            
+            // Deduplication: reuse active pending SCF for child if one already exists
+            const existingChildScfs = await getScfRecords(childId);
+            const activeChildScfs = (existingChildScfs || []).filter((s: any) => s.status !== 'Cancelled');
+            const pendingChildScf = activeChildScfs.find((s: any) => s.status === 'Pending');
+
+            let childScfId: string;
+            if (pendingChildScf) {
+              childScfId = pendingChildScf.id;
+              await updateScfRecord(childId, childScfId, childScfPayload);
+            } else {
+              childScfId = await createScfRecord(childId, childScfPayload);
+            }
             const childScfUrl = `${window.location.origin}/scf/${childScfId}`;
             await updateLeadCommReg(childId, childDoc.commRegId || '', childScfUrl).catch(() => {});
           }
@@ -1705,6 +1753,12 @@ export function ServiceSelectionDialog({
       return;
     }
 
+    if (mode === 'Quote' && hasAcceptedScf && !isRevisionConfirmed) {
+      setPendingValuesForConfirm(values);
+      setIsConfirmReviseQuoteOpen(true);
+      return;
+    }
+
     handleConfirm(values);
   };
 
@@ -2026,7 +2080,7 @@ export function ServiceSelectionDialog({
             setSubmittingStep('Generating service commencement contract & link...');
 
             const existingScfs = await getScfRecords(lead.id);
-            let scfId: string;
+            let activeOrNewScfId: string;
             
             const currentUserName = userProfile?.displayName || user?.displayName || '';
             const currentUserEmail = user?.email || userProfile?.email || '';
@@ -2053,23 +2107,44 @@ export function ServiceSelectionDialog({
             setPreparedServiceSelections(serviceSelections);
 
             const activeScfs = (existingScfs || []).filter((s: any) => s.status !== 'Cancelled');
+            activeScfs.sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
-            if (activeScfs.length > 0) {
-                activeScfs.sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-                const latestScf = activeScfs[0];
-                const isSignedOrAccepted = latestScf.status === 'Signed' || latestScf.status === 'Accepted' || latestScf.status === 'Quote Accepted' || !!latestScf.acceptedAt || !!latestScf.signedAt;
-                
-                if (isSignedOrAccepted) {
-                    scfId = await createScfRecord(lead.id, scfData);
-                } else {
-                    scfId = latestScf.id;
-                    await updateScfRecord(lead.id, scfId, scfData);
-                }
+            // 1. Explicit target SCF passed via prop (e.g. from Redo Quote button)
+            const targetPendingScf = scfId ? activeScfs.find((s: any) => s.id === scfId && s.status === 'Pending') : null;
+            
+            // 2. Find any active Pending SCF
+            const latestPendingScf = activeScfs.find((s: any) => s.status === 'Pending');
+
+            // 3. Find any Accepted/Signed SCF
+            const latestAcceptedScf = activeScfs.find((s: any) => 
+                s.status === 'Signed' || s.status === 'Accepted' || s.status === 'Quote Accepted' || !!s.acceptedAt || !!s.signedAt
+            );
+
+            if (targetPendingScf) {
+                activeOrNewScfId = targetPendingScf.id;
+                await updateScfRecord(lead.id, activeOrNewScfId, scfData);
+            } else if (latestPendingScf) {
+                // If a pending SCF already exists, reuse and update it to PREVENT duplicate pending SCFs
+                activeOrNewScfId = latestPendingScf.id;
+                await updateScfRecord(lead.id, activeOrNewScfId, scfData);
+            } else if (latestAcceptedScf) {
+                // An accepted agreement exists and user explicitly confirmed a revision
+                const revisionScfData = {
+                    ...scfData,
+                    isRevision: true,
+                    supersedesScfId: latestAcceptedScf.id
+                };
+                activeOrNewScfId = await createScfRecord(lead.id, revisionScfData);
+                await logActivity(lead.id, {
+                    type: 'Update',
+                    notes: `Created revised quote SCF (${activeOrNewScfId}) superseding previously accepted SCF (${latestAcceptedScf.id}).`,
+                    author: user?.displayName || currentUserName || 'System'
+                });
             } else {
-                scfId = await createScfRecord(lead.id, scfData);
+                activeOrNewScfId = await createScfRecord(lead.id, scfData);
             }
             
-            const scfUrl = `${window.location.origin}/scf/${scfId}`;
+            const scfUrl = `${window.location.origin}/scf/${activeOrNewScfId}`;
             await updateLeadCommReg(lead.id, lead.commRegId || '', scfUrl);
             
             try {
@@ -2099,6 +2174,7 @@ export function ServiceSelectionDialog({
 
                     const isResendingQuote = 
                       !!scfId ||
+                      !!latestPendingScf ||
                       ['Quote Sent', 'Quote Accepted', 'Signed', 'Customer', 'Won', 'Signed Customer'].includes(lead.status || '');
 
                     if (!isCompanyOrSignedCustomer && !isResendingQuote) {
@@ -2130,7 +2206,7 @@ export function ServiceSelectionDialog({
                       bcc: '',
                       subject: '',
                       html: '<p>Hi,</p><p><br></p>',
-                      scfId,
+                      scfId: activeOrNewScfId,
                       primaryColor: data.primaryColor || '#095C7B',
                       fontFamily: data.fontFamily || '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
                       logoUrl: data.logoUrl || '',
@@ -2953,6 +3029,30 @@ export function ServiceSelectionDialog({
                               className="bg-[#095c7b] hover:bg-[#064258] text-white shrink-0 w-full sm:w-auto"
                             >
                               <Upload className="h-3.5 w-3.5 mr-1.5" /> Upload Manual SCF
+                            </Button>
+                          </div>
+                        )}
+
+                        {mode === 'Quote' && hasAcceptedScf && (
+                          <div className="p-3.5 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-blue-900 dark:text-blue-200">
+                            <div className="flex items-center gap-2.5">
+                              <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+                              <div>
+                                <p className="font-semibold text-sm text-blue-950 dark:text-blue-100">
+                                  SCF Already Accepted {acceptedScf?.acceptedAt ? `(${format(new Date(acceptedScf.acceptedAt), 'dd MMM yyyy')})` : ''}
+                                </p>
+                                <p className="text-slate-600 dark:text-slate-300 text-xs">
+                                  This lead already has an accepted Service Commencement Form on file. If you are completing customer onboarding, switch to <strong>Signup</strong> to finalize services without creating a duplicate agreement.
+                                </p>
+                              </div>
+                            </div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => setMode('Signup')}
+                              className="bg-[#095c7b] hover:bg-[#064258] text-white shrink-0 w-full sm:w-auto font-medium"
+                            >
+                              <Briefcase className="h-3.5 w-3.5 mr-1.5" /> Switch to Signup
                             </Button>
                           </div>
                         )}
@@ -4146,6 +4246,64 @@ export function ServiceSelectionDialog({
               }}
             />
           )}
+
+          <AlertDialog open={isConfirmReviseQuoteOpen} onOpenChange={setIsConfirmReviseQuoteOpen}>
+            <AlertDialogContent className="w-[calc(100vw-32px)] sm:max-w-lg">
+              <AlertDialogHeader>
+                <div className="flex items-center gap-2.5 text-[#095c7b]">
+                  <div className="p-2 bg-amber-100 dark:bg-amber-950/50 rounded-full shrink-0">
+                    <AlertTriangle className="h-5 w-5 text-amber-600" />
+                  </div>
+                  <AlertDialogTitle className="text-lg">Existing Accepted Agreement Detected</AlertDialogTitle>
+                </div>
+                <AlertDialogDescription className="space-y-3 pt-2 text-sm text-slate-600 dark:text-slate-400">
+                  <p>
+                    <strong className="text-slate-900 dark:text-slate-100">{lead?.companyName || 'This lead'}</strong> already accepted an SCF{' '}
+                    {acceptedScf?.acceptedAt ? (
+                      <>on <strong>{format(new Date(acceptedScf.acceptedAt), 'PPp')}</strong></>
+                    ) : 'on file'}.
+                  </p>
+                  <p>
+                    Creating a new quote will generate a <strong>new Pending SCF</strong> and mark this proposal as a revision.
+                  </p>
+                  <div className="text-xs text-blue-900 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/50 p-3 rounded border border-blue-200 dark:border-blue-800">
+                    💡 If you are completing customer onboarding or sending next steps/welcome emails, please click <strong>Switch to Signup</strong> to finalize services without creating a duplicate agreement.
+                  </div>
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter className="flex flex-col sm:flex-row gap-2 pt-2 sm:justify-end">
+                <AlertDialogCancel onClick={() => { setIsConfirmReviseQuoteOpen(false); setPendingValuesForConfirm(null); }}>
+                  Cancel
+                </AlertDialogCancel>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setIsConfirmReviseQuoteOpen(false);
+                    setIsRevisionConfirmed(true);
+                    if (pendingValuesForConfirm) {
+                      handleConfirm(pendingValuesForConfirm);
+                    }
+                  }}
+                  className="w-full sm:w-auto border-amber-300 text-amber-800 hover:bg-amber-50"
+                >
+                  Issue Revised Quote
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setIsConfirmReviseQuoteOpen(false);
+                    setPendingValuesForConfirm(null);
+                    setMode('Signup');
+                  }}
+                  className="w-full sm:w-auto bg-[#095c7b] hover:bg-[#064258] text-white"
+                >
+                  <Briefcase className="mr-2 h-4 w-4" />
+                  Switch to Signup
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </DialogContent>
       )}
     </Dialog>

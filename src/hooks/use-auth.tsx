@@ -167,7 +167,8 @@ interface AuthContextType {
     updateUserProfile: (updates: Partial<UserProfile>) => Promise<void>;
     isSuperAdmin: boolean;
     is2FAVerified: boolean;
-    verify2FACode: (uid: string, code: string, secret?: string) => Promise<{ success: boolean }>;
+    verify2FACode: (uid: string, code: string, secret?: string, method?: 'sms' | 'totp') => Promise<{ success: boolean }>;
+    confirm2FAMobileAndSend: (uid: string, mobileNumber: string) => Promise<{ success: boolean; maskedMobile?: string; message?: string }>;
     resend2FACode: (uid: string) => Promise<{ success: boolean; maskedMobile?: string; method?: string; secret?: string; qrDataUrl?: string; message?: string }>;
 }
 
@@ -193,6 +194,7 @@ const AuthContext = createContext<AuthContextType>({
     isSuperAdmin: false,
     is2FAVerified: true,
     verify2FACode: async () => ({ success: false }),
+    confirm2FAMobileAndSend: async () => ({ success: false }),
     resend2FACode: async () => ({ success: false }),
 });
 
@@ -402,7 +404,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                         throw { code: 'auth/user-disabled-custom', message: 'Your account has been disabled. Please contact an administrator.' };
                     }
 
-                    if (profileData.requires2FA) {
+                    // Check 2FA requirement via server (checks franchisee2FAEnabled setting and user requires2FA)
+                    const sendRes = await fetch('/api/auth/2fa/send', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ uid: loggedInUser.uid, email: loggedInUser.email, action: 'check_status' }),
+                    });
+                    const sendData = await sendRes.json();
+
+                    if (sendData && sendData.requires2FA) {
                         const isSessionVerified = check2FAVerified(loggedInUser.uid);
                         const isRevoked = profileData.twoFactorVerifiedAt === null;
                         if (isRevoked) {
@@ -410,26 +420,17 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                         }
                         if (!isSessionVerified || isRevoked) {
                             setIs2FAVerified(false);
-                            // Trigger 2FA challenge / dispatch
-                            const sendRes = await fetch('/api/auth/2fa/send', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ uid: loggedInUser.uid, email: loggedInUser.email }),
-                            });
-                            const sendData = await sendRes.json();
-                            if (!sendData.success) {
-                                throw {
-                                    code: sendData.code || 'auth/2fa-send-failed',
-                                    message: sendData.message || 'Failed to dispatch verification code.',
-                                };
-                            }
                             return {
                                 requires2FA: true,
                                 uid: loggedInUser.uid,
-                                method: sendData.method || profileData.twoFactorMethod || 'sms',
+                                isFranchisee: Boolean(sendData.isFranchisee),
+                                hasMobile: Boolean(sendData.hasMobile),
+                                method: sendData.method || (sendData.isFranchisee ? undefined : (profileData.twoFactorMethod || 'totp')),
                                 maskedMobile: sendData.maskedMobile,
+                                lastDigits: sendData.lastDigits,
                                 secret: sendData.secret,
                                 qrDataUrl: sendData.qrDataUrl,
+                                totpConfirmed: Boolean(sendData.totpConfirmed),
                                 userCredential,
                             };
                         }
@@ -457,11 +458,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
     }, [auth]);
 
-    const verify2FACode = useCallback(async (uid: string, code: string, secret?: string) => {
+    const verify2FACode = useCallback(async (uid: string, code: string, secret?: string, method?: 'sms' | 'totp') => {
         const res = await fetch('/api/auth/2fa/verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uid, code, secret }),
+            body: JSON.stringify({ uid, code, secret, method }),
         });
         const data = await res.json();
         if (!data.success) {
@@ -484,6 +485,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
         return { success: true };
     }, [auth]);
+
+    const confirm2FAMobileAndSend = useCallback(async (uid: string, mobileNumber: string) => {
+        const res = await fetch('/api/auth/2fa/confirm-mobile-and-send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ uid, mobileNumber }),
+        });
+        const data = await res.json();
+        if (!data.success) {
+            throw new Error(data.message || 'Failed to verify mobile number.');
+        }
+        return data;
+    }, []);
 
     const resend2FACode = useCallback(async (uid: string) => {
         const res = await fetch('/api/auth/2fa/send', {
@@ -785,6 +799,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         isSuperAdmin: userProfile ? SUPER_ADMIN_UIDS.includes(userProfile.uid) : false,
         is2FAVerified,
         verify2FACode,
+        confirm2FAMobileAndSend,
         resend2FACode,
     };
 

@@ -4,8 +4,14 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { sendSms } from '@/services/sms-service';
 import { generateSecret, generateURI } from 'otplib';
 import QRCode from 'qrcode';
+import { 
+  extractLastDigits, 
+  maskMobileNumberWithLastDigits, 
+  formatAustralianMobileInternational 
+} from '@/lib/phone-utils';
 
 const db = getFirestore(adminApp);
+const SECURITY_SETTINGS_DOC = 'system_settings/security';
 
 export async function POST(request: Request) {
   try {
@@ -19,7 +25,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { uid, email } = body || {};
+    const { uid, email, method: requestedMethod, action } = body || {};
 
     if (!uid) {
       return NextResponse.json(
@@ -41,24 +47,79 @@ export async function POST(request: Request) {
 
     const userData = userDoc.data() || {};
 
-    // 2. Check if user requires 2FA
-    if (!userData.requires2FA) {
+    // 2. Identify if user is a Franchisee
+    const roleLower = (userData.role || userData.activeRole || userData.defaultRole || '').toString().toLowerCase().trim();
+    const assignedLower = Array.isArray(userData.assignedRoles)
+      ? userData.assignedRoles.map((r: any) => String(r).toLowerCase().trim())
+      : [];
+    const isFranchisee = roleLower === 'franchisee' || assignedLower.includes('franchisee');
+
+    // 3. Check system security settings for Franchisee 2FA toggle
+    let franchisee2FAEnabled = false;
+    try {
+      const secSnap = await db.doc(SECURITY_SETTINGS_DOC).get();
+      if (secSnap.exists) {
+        franchisee2FAEnabled = Boolean(secSnap.data()?.franchisee2FAEnabled);
+      }
+    } catch (secErr) {
+      console.warn('[2FA Send] Error checking security settings:', secErr);
+    }
+
+    // If user is a franchisee and the Admin 2FA switch is OFF, bypass 2FA
+    if (isFranchisee && !franchisee2FAEnabled) {
       return NextResponse.json({
         success: true,
         requires2FA: false,
-        message: '2FA is not required for this user.',
+        isFranchisee: true,
+        message: 'Franchisee 2FA is currently disabled by administrator.',
       });
     }
 
-    const method = userData.twoFactorMethod || 'sms';
+    // If user is not a franchisee and has not been individually flagged for 2FA, bypass 2FA
+    if (!isFranchisee && !userData.requires2FA) {
+      return NextResponse.json({
+        success: true,
+        requires2FA: false,
+        isFranchisee: false,
+        message: '2FA is not required for this user account.',
+      });
+    }
 
-    // 3. Handle TOTP (Google Authenticator)
-    if (method === 'totp') {
-      if (userData.totpConfirmed && userData.totpSecret) {
+    // User requires 2FA!
+    const mobileNumber = (userData.mobileNumber || userData.phoneNumber || '').toString().trim();
+    const lastDigits = extractLastDigits(mobileNumber, 4);
+    const maskedMobile = maskMobileNumberWithLastDigits(mobileNumber, 4);
+    const totpConfigured = Boolean(userData.totpConfirmed && userData.totpSecret);
+
+    // ONLY Franchisee users get to choose their 2FA method on login (and only if not already specified)
+    if (isFranchisee && (action === 'check_status' || action === 'init_challenge' || !requestedMethod)) {
+      return NextResponse.json({
+        success: true,
+        requires2FA: true,
+        isFranchisee: true,
+        hasMobile: Boolean(mobileNumber),
+        lastDigits,
+        maskedMobile,
+        totpConfirmed: totpConfigured,
+        preferredMethod: userData.twoFactorMethod || (mobileNumber ? 'sms' : 'totp'),
+        message: 'Franchisee 2FA method selection required.',
+      });
+    }
+
+    // For non-Franchisees (or Franchisee who has already selected their method):
+    // Non-franchisees NEVER select; they use their configured method strictly.
+    const effectiveMethod = isFranchisee
+      ? (requestedMethod || userData.twoFactorMethod || (mobileNumber ? 'sms' : 'totp'))
+      : (userData.twoFactorMethod || 'totp');
+
+    // 4. Handle TOTP (Google Authenticator)
+    if (effectiveMethod === 'totp') {
+      if (totpConfigured) {
         return NextResponse.json({
           success: true,
           requires2FA: true,
           method: 'totp',
+          isFranchisee,
           message: 'Please enter the 6-digit code from Google Authenticator.',
         });
       }
@@ -69,7 +130,7 @@ export async function POST(request: Request) {
       const otpAuthUrl = generateURI({ secret, label: userEmail, issuer: 'ProspectPlus' });
       const qrDataUrl = await QRCode.toDataURL(otpAuthUrl, { margin: 2, width: 240 });
 
-      // Save pending secret
+      // Save pending secret in challenge doc
       await db.collection('_two_factor_challenges').doc(uid).set(
         {
           uid,
@@ -83,26 +144,41 @@ export async function POST(request: Request) {
         success: true,
         requires2FA: true,
         method: 'totp_setup_needed',
+        isFranchisee,
         secret,
         qrDataUrl,
         message: 'Scan the QR code in Google Authenticator to complete setup.',
       });
     }
 
-    // 4. Handle SMS 2FA
-    const mobileNumber = (userData.mobileNumber || userData.phoneNumber || '').toString().trim();
+    // 5. Handle SMS 2FA
     if (!mobileNumber) {
       return NextResponse.json(
         {
           success: false,
           code: 'NO_MOBILE_NUMBER',
-          message: 'Two-factor authentication via SMS is required for your account, but no mobile number is registered. Please contact a Super Administrator.',
+          isFranchisee,
+          message: 'Two-factor authentication via SMS is required, but no mobile number is registered. Please contact an administrator.',
         },
         { status: 400 }
       );
     }
 
-    // Rate-limit check (prevent spamming SMS within 30 seconds)
+    // For franchisee users, we require Step 1A mobile confirmation before sending SMS
+    if (isFranchisee && action !== 'force_send') {
+      return NextResponse.json({
+        success: true,
+        requires2FA: true,
+        method: 'sms_confirm_needed',
+        isFranchisee: true,
+        lastDigits,
+        maskedMobile,
+        message: `Please confirm your mobile number ending in ...${lastDigits}`,
+      });
+    }
+
+    // Standard / direct send flow (for non-franchisee or after confirmation)
+    // Rate-limit check (30 seconds)
     const challengeRef = db.collection('_two_factor_challenges').doc(uid);
     const existingChallenge = await challengeRef.get();
     if (existingChallenge.exists) {
@@ -122,16 +198,19 @@ export async function POST(request: Request) {
 
     // Generate secure 6-digit OTP code
     const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = Date.now() + 5 * 60 * 1000; // 5 minutes validity
+    const expiresAt = Date.now() + 5 * 60 * 1000;
 
-    // Mask phone number for UI display
-    const cleanDigits = mobileNumber.replace(/\D/g, '');
-    const lastDigits = cleanDigits.slice(-3);
-    const maskedMobile = `•••• ••• ${lastDigits}`;
+    const formattedIntlPhone = formatAustralianMobileInternational(mobileNumber);
+    if (!formattedIntlPhone) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid Australian mobile number on file.' },
+        { status: 400 }
+      );
+    }
 
     // Send SMS via MailPlus SMS API
     const smsMessage = `Your ProspectPlus verification code is: ${otpCode}. Valid for 5 minutes. Do not share this code.`;
-    const smsResult = await sendSms(mobileNumber, smsMessage, 'admin');
+    const smsResult = await sendSms(formattedIntlPhone, smsMessage, 'admin');
 
     if (!smsResult.success) {
       console.error('[2FA Send SMS Error]:', smsResult.message);
@@ -160,6 +239,7 @@ export async function POST(request: Request) {
       requires2FA: true,
       method: 'sms',
       maskedMobile,
+      lastDigits,
       expiresAt,
       message: 'Verification code sent.',
     });

@@ -192,7 +192,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (path.startsWith('/sales-snapshot') || path.startsWith('/reports') || path.startsWith('/revenue-analysis') || path.startsWith('/appointment-reporting') || path.startsWith('/outbound-dialer-performance') || path.startsWith('/inbound-reporting') || path.startsWith('/multisite-reporting') || path.startsWith('/admin/lifecycle-dashboard') || path.startsWith('/admin/franchisee-invoicing') || path.startsWith('/account-manager/reports') || path.startsWith('/customer-success/reporting') || path.startsWith('/customer-success/cancellation-reporting') || path.startsWith('/field-activity-report') || path.startsWith('/admin/deployments')) {
       return 'analytics-reports';
     }
-    if (path.startsWith('/my-franchise')) {
+    if (path.startsWith('/my-franchise') || path.startsWith('/franchisee/update-details')) {
       return 'my-franchise-group';
     }
     if (path.startsWith('/admin/franchisees') || path.startsWith('/operations/franchise-prospects') || path.startsWith('/admin/partner-locations')) {
@@ -300,6 +300,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/franchisee-leads': { label: 'All Leads', category: 'Sales & CRM', icon: Briefcase, href: '/franchisee-leads' },
     '/franchisee-home': { label: 'Franchisee Home', category: 'My Franchise', icon: Home, href: '/franchisee-home' },
     '/my-franchise': { label: 'My Franchise Profile', category: 'My Franchise', icon: Store, href: '/my-franchise' },
+    '/franchisee/update-details': { label: 'Contact & 2FA Settings', category: 'My Franchise', icon: KeyRound, href: '/franchisee/update-details' },
     '/admin/marketing/import-leads': { label: 'Import Leads', category: 'Sales & CRM', icon: PlusCircle, href: '/admin/marketing/import-leads' },
     '/franchisee-lead-verification': { label: 'Franchisee Lead Review', category: 'Sales & CRM', icon: UserCheck, href: '/franchisee-lead-verification' },
     '/admin/in-review-leads': { label: 'In Review Leads', category: 'Sales & CRM', icon: ClipboardCheck, href: '/admin/in-review-leads' },
@@ -1175,6 +1176,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             <Link href="/my-franchise">
                               <Store className="text-[#eaf143]" />
                               <span className="font-bold">My Franchise Profile</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton asChild isActive={isActive("/franchisee/update-details")} tooltip="Contact & 2FA Settings" className="font-semibold text-white">
+                            <Link href="/franchisee/update-details">
+                              <KeyRound className="text-[#eaf143]" />
+                              <span className="font-bold">Contact & 2FA</span>
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -2552,6 +2561,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     <Link href="/my-franchise" className="flex items-center gap-2">
                       <Store className="h-4 w-4 text-[#095c7b]" />
                       <span>My Franchise & Territory</span>
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild className="cursor-pointer">
+                    <Link href="/franchisee/update-details" className="flex items-center gap-2">
+                      <KeyRound className="h-4 w-4 text-[#095c7b]" />
+                      <span>Contact & 2FA Settings</span>
                     </Link>
                   </DropdownMenuItem>
                 </>

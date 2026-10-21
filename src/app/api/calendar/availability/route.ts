@@ -104,7 +104,8 @@ export async function GET(req: NextRequest) {
         amEmail: amUser.email || '',
         amMobile: amUser.mobileNumber || amUser.phoneNumber || '',
         defaultMeetingType: amUser.defaultMeetingType || 'phone',
-        isGeneralBooking
+        isGeneralBooking,
+        timezone: 'Australia/Sydney'
       });
     }
 
@@ -331,7 +332,7 @@ export async function GET(req: NextRequest) {
         currentSlot = slotEnd;
       }
 
-      return NextResponse.json({ slots });
+      return NextResponse.json({ slots, timezone: 'Australia/Sydney' });
     }
 
     return NextResponse.json({ error: 'Invalid parameters' }, { status: 400 });

@@ -17,7 +17,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { uid, code, secret } = body || {};
+    const { uid, code, secret, method: reqMethod } = body || {};
 
     if (!uid || !code) {
       return NextResponse.json(
@@ -38,10 +38,12 @@ export async function POST(request: Request) {
     }
 
     const userData = userDoc.data() || {};
-    const method = userData.twoFactorMethod || 'sms';
+    
+    // Determine effective method: explicit request method takes precedence
+    const effectiveMethod = reqMethod || (secret ? 'totp' : userData.twoFactorMethod || 'sms');
 
     // 1. Verification for Google Authenticator (TOTP)
-    if (method === 'totp') {
+    if (effectiveMethod === 'totp') {
       const activeSecret = secret || userData.totpSecret;
 
       if (!activeSecret) {
@@ -73,6 +75,7 @@ export async function POST(request: Request) {
       // Valid TOTP!
       const updateData: Record<string, any> = {
         twoFactorVerifiedAt: new Date(),
+        twoFactorMethod: 'totp',
       };
       if (secret && (!userData.totpConfirmed || userData.totpSecret !== secret)) {
         updateData.totpSecret = secret;
@@ -81,7 +84,7 @@ export async function POST(request: Request) {
       await userRef.set(updateData, { merge: true });
 
       // Clean challenge if any
-      await db.collection('_two_factor_challenges').doc(uid).delete();
+      await db.collection('_two_factor_challenges').doc(uid).delete().catch(() => {});
 
       return NextResponse.json({
         success: true,
@@ -152,6 +155,7 @@ export async function POST(request: Request) {
     await userRef.set(
       {
         twoFactorVerifiedAt: new Date(),
+        twoFactorMethod: 'sms',
       },
       { merge: true }
     );

@@ -25,6 +25,7 @@ import { BulkBucketUpdater } from '@/components/admin/bulk-bucket-updater';
 import { BulkAccountManagerUpdater } from '@/components/admin/bulk-account-manager-updater';
 import { DialerAssignmentDateUpdater } from '@/components/admin/dialer-assignment-date-updater';
 import { DailyReportRecipients } from '@/components/admin/daily-report-recipients';
+import { MailPlusTerritoryAuditor } from '@/components/admin/mailplus-territory-auditor';
 
 interface CollapsibleCardProps {
   title: string;
@@ -114,6 +115,13 @@ export default function AdminDataPage() {
         description="Filter leads by source, bucket, status, assignees, and date entered to update their status individually or in bulk."
       >
         <LeadStatusUpdater />
+      </CollapsibleCard>
+
+      <CollapsibleCard
+        title="MailPlus Pty Ltd Leads & Territory Coverage Auditor"
+        description="Audit bulk leads linked to MailPlus Pty Ltd (corporate holding pen) to check if leads can be serviced by multiple franchisees, check newly resolved single matches ready for reassignment, or identify leads completely out of territory with exact distance in kilometers."
+      >
+        <MailPlusTerritoryAuditor />
       </CollapsibleCard>
 
       <CollapsibleCard

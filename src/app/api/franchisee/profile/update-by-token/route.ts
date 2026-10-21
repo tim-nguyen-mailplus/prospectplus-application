@@ -1,0 +1,178 @@
+import { NextResponse } from 'next/server';
+import { adminApp } from '@/lib/firebase-admin';
+import { getFirestore } from 'firebase-admin/firestore';
+import { verifyFranchiseeProfileToken } from '@/lib/franchisee-token';
+import { 
+  normalizeAustralianMobile, 
+  isValidAustralianMobile, 
+  formatAustralianMobileDisplay 
+} from '@/lib/phone-utils';
+
+const db = getFirestore(adminApp);
+
+export async function POST(request: Request) {
+  try {
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, message: 'Invalid JSON request payload.' },
+        { status: 400 }
+      );
+    }
+
+    const { token, mobileNumber, personalEmail, twoFactorMethod } = body || {};
+
+    if (!token) {
+      return NextResponse.json(
+        { success: false, message: 'Missing verification token.' },
+        { status: 400 }
+      );
+    }
+
+    const payload = verifyFranchiseeProfileToken(token);
+    if (!payload) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'TOKEN_EXPIRED_OR_INVALID',
+          message: 'This update link has expired or is invalid. Please request a new link.',
+        },
+        { status: 401 }
+      );
+    }
+
+    const { uid } = payload;
+    const userDocRef = db.collection('users').doc(uid);
+    const userDoc = await userDocRef.get();
+
+    if (!userDoc.exists) {
+      return NextResponse.json(
+        { success: false, message: 'Franchisee user profile not found.' },
+        { status: 404 }
+      );
+    }
+
+    const userData = userDoc.data() || {};
+
+    // 1. Validate & Normalize Mobile Number
+    const cleanMobileInput = (mobileNumber || '').toString().trim();
+    if (!cleanMobileInput) {
+      return NextResponse.json(
+        { success: false, message: 'A valid Australian mobile number is required.' },
+        { status: 400 }
+      );
+    }
+
+    if (!isValidAustralianMobile(cleanMobileInput)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Invalid Australian mobile number. Please enter a valid number starting with 04, +61, or 61 (e.g. 0412 345 678).',
+        },
+        { status: 400 }
+      );
+    }
+
+    const canonicalMobile = normalizeAustralianMobile(cleanMobileInput);
+
+    // 2. Validate Personal Email (if provided)
+    const cleanPersonalEmail = (personalEmail || '').toString().trim().toLowerCase();
+    if (cleanPersonalEmail) {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(cleanPersonalEmail)) {
+        return NextResponse.json(
+          { success: false, message: 'Please enter a valid personal email address.' },
+          { status: 400 }
+        );
+      }
+
+      if (cleanPersonalEmail.endsWith('@mailplus.com.au')) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Your personal email must be an external backup email (e.g. Gmail, Outlook), not your MailPlus work address.',
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    // 3. Update Firestore `users/{uid}`
+    const userUpdates: Record<string, any> = {
+      mobileNumber: canonicalMobile,
+      phoneNumber: canonicalMobile,
+      personalEmail: cleanPersonalEmail,
+      twoFactorMethod: twoFactorMethod === 'totp' ? 'totp' : 'sms',
+      requires2FA: true,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await userDocRef.set(userUpdates, { merge: true });
+
+    // 4. Synchronize with `franchisees/{franchiseeId}` if linked
+    const targetFranchiseeId =
+      userData.franchiseeId ||
+      userData.franchiseeInternalId ||
+      (userData.linkedFranchisees && userData.linkedFranchisees[0]?.franchiseeId) ||
+      payload.franchiseeId;
+
+    if (targetFranchiseeId) {
+      try {
+        const franRef = db.collection('franchisees').doc(String(targetFranchiseeId));
+        const franSnap = await franRef.get();
+
+        if (franSnap.exists) {
+          const franData = franSnap.data() || {};
+          const existingLinkedUsers: any[] = franData.linkedUsers || [];
+
+          // Update user item inside linkedUsers array
+          const updatedLinkedUsers = existingLinkedUsers.map((u: any) => {
+            if (u.userId === uid || u.email === userData.email) {
+              return {
+                ...u,
+                mobile: canonicalMobile,
+                personalEmail: cleanPersonalEmail,
+              };
+            }
+            return u;
+          });
+
+          const franUpdatePayload: Record<string, any> = {
+            linkedUsers: updatedLinkedUsers,
+            updatedAt: new Date().toISOString(),
+          };
+
+          // If this user is the primary owner / main contact, also sync top-level fields
+          if (
+            franData.currentOwnerUserId === uid ||
+            userData.franchiseeRole === 'owner' ||
+            franData.linkedUserEmail === userData.email
+          ) {
+            franUpdatePayload.mobile = canonicalMobile;
+            if (cleanPersonalEmail) {
+              franUpdatePayload.personalEmail = cleanPersonalEmail;
+            }
+          }
+
+          await franRef.update(franUpdatePayload);
+        }
+      } catch (syncErr) {
+        console.warn('[Profile Update] Warning syncing franchisee entity:', syncErr);
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: 'Your contact details and 2FA settings have been updated successfully.',
+      formattedMobile: formatAustralianMobileDisplay(canonicalMobile),
+    });
+  } catch (error: any) {
+    console.error('[Update By Token API Error]:', error);
+    return NextResponse.json(
+      { success: false, message: error.message || 'Internal server error.' },
+      { status: 500 }
+    );
+  }
+}

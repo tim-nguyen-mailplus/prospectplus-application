@@ -460,6 +460,54 @@ export interface Invoice {
     items?: InvoiceItem[];
 }
 
+export interface InvoiceTemplateLine {
+    id: string;
+    itemId: string;
+    itemName: string;
+    itemCode?: string;
+    displayName?: string;
+    itemType: 'service' | 'extra';
+    isFixedRate: boolean;
+    frequency: string;
+    qty: number;
+    rate: number;
+    amount: number;
+    itemDetails: string;
+    isAutoCalculated: boolean;
+}
+
+export interface CustomerInvoiceTemplate {
+    id: string; // Always 'default'
+    companyId: string;
+    customerId?: string;
+    companyName: string;
+    invoiceType?: string;
+    location?: string;
+    department?: string;
+    includeAdminFee: boolean;
+    adminFeeQty: number;
+    adminFeeRate: number;
+    lines: InvoiceTemplateLine[];
+    billingAddressOverride?: {
+        companyName?: string;
+        poBox?: string;
+        street1?: string;
+        street2?: string;
+        suburb?: string;
+        state?: string;
+        postcode?: string;
+        abn?: string;
+    };
+    createdAt: string;
+    updatedAt: string;
+    updatedBy?: {
+        uid?: string;
+        name?: string;
+        email?: string;
+        role?: string;
+    };
+}
+
 export interface ServiceSelection {
     id?: string;
     name: string;
@@ -678,8 +726,21 @@ export interface FieldSalesSchedule {
   notes?: string;
 }
 
+export interface LeadTerritoryAudit {
+  matchType: 'multiple_zees' | 'single_zee' | 'out_of_territory' | 'missing_address';
+  distanceOutsideKm: number;
+  distanceTier: 'inside' | 'near_border' | 'adjacent' | 'out_of_territory' | 'remote' | 'unknown';
+  matchedFranchisees: { id: string; internalId: string; name: string }[];
+  nearestFranchisee: { id: string; internalId: string; name: string } | null;
+  nearestSuburb: { suburb: string; postcode: string; state: string; lat?: number; lng?: number } | null;
+  coordinates?: { lat: number; lng: number };
+  analyzedAt: string;
+  analyzedBy?: string;
+}
+
 export interface Lead {
   id: string
+  territoryAudit?: LeadTerritoryAudit;
   customerEntityId?: string
   internalid?: string
   internalId?: string
@@ -771,6 +832,8 @@ export interface Lead {
   additionalBagRate?: number;
   servicesAndRates?: any;
   demoCompleted?: 'Yes';
+  hasInvoiceTemplate?: boolean;
+  invoiceTemplateUpdatedAt?: string;
   fieldSales?: boolean;
   serviceType?: string;
   selectedServiceOption?: string;

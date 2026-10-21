@@ -150,6 +150,16 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
       
       const effectiveRole = (isSuperAdminRequiringApproval && isGrantingAdmin) ? 'user' : values.role;
 
+      if (values.twoFactorOption === 'sms' && !values.mobileNumber?.trim()) {
+        toast({
+          variant: "destructive",
+          title: "Mobile Number Required",
+          description: "Cannot enable SMS 2FA: Please enter a mobile number for this user.",
+        });
+        setIsSubmitting(false);
+        return;
+      }
+
       let newUserId: string | undefined;
 
       // Handle Franchise Ownership Transfer flow if requested
@@ -581,7 +591,9 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                     </FormControl>
                     <SelectContent>
                       <SelectItem value="disabled">Disabled (No 2FA Required)</SelectItem>
-                      <SelectItem value="sms">SMS Verification (MailPlus SMS Gateway)</SelectItem>
+                      <SelectItem value="sms" disabled={!form.watch('mobileNumber')?.trim()}>
+                        SMS Verification {!form.watch('mobileNumber')?.trim() ? '(Requires Mobile Number)' : '(MailPlus SMS Gateway)'}
+                      </SelectItem>
                       <SelectItem value="totp">Google Authenticator (TOTP App Code)</SelectItem>
                     </SelectContent>
                   </Select>

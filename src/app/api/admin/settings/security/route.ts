@@ -1,0 +1,101 @@
+import { NextResponse } from 'next/server';
+import { adminApp } from '@/lib/firebase-admin';
+import { getFirestore } from 'firebase-admin/firestore';
+
+const db = getFirestore(adminApp);
+const SECURITY_SETTINGS_DOC = 'system_settings/security';
+
+export async function GET() {
+  try {
+    const docSnap = await db.doc(SECURITY_SETTINGS_DOC).get();
+    const data = docSnap.exists ? docSnap.data() || {} : {};
+
+    // Compute live stats for Franchisees
+    const usersSnap = await db.collection('users').get();
+    let totalFranchisees = 0;
+    let withMobile = 0;
+    let missingMobile = 0;
+
+    usersSnap.forEach((d) => {
+      const u = d.data() || {};
+      const roleStr = (u.role || u.activeRole || '').toString().toLowerCase();
+      const assigned = Array.isArray(u.assignedRoles)
+        ? u.assignedRoles.map((r: any) => String(r).toLowerCase())
+        : [];
+      const isFran = roleStr === 'franchisee' || assigned.includes('franchisee');
+
+      if (isFran && !u.disabled) {
+        totalFranchisees++;
+        const mob = (u.mobileNumber || u.phoneNumber || '').toString().trim();
+        if (mob) {
+          withMobile++;
+        } else {
+          missingMobile++;
+        }
+      }
+    });
+
+    return NextResponse.json({
+      success: true,
+      franchisee2FAEnabled: Boolean(data.franchisee2FAEnabled),
+      updatedAt: data.updatedAt || null,
+      updatedBy: data.updatedBy || null,
+      updatedByEmail: data.updatedByEmail || null,
+      stats: {
+        totalFranchisees,
+        withMobile,
+        missingMobile,
+      },
+    });
+  } catch (error: any) {
+    console.error('[Security Settings GET Error]:', error);
+    return NextResponse.json(
+      { success: false, message: error.message || 'Failed to fetch security settings' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, message: 'Invalid JSON payload' },
+        { status: 400 }
+      );
+    }
+
+    const { franchisee2FAEnabled, updatedBy, updatedByEmail } = body || {};
+
+    if (typeof franchisee2FAEnabled !== 'boolean') {
+      return NextResponse.json(
+        { success: false, message: 'franchisee2FAEnabled boolean parameter is required' },
+        { status: 400 }
+      );
+    }
+
+    const payload = {
+      franchisee2FAEnabled,
+      updatedAt: new Date().toISOString(),
+      updatedBy: updatedBy || 'Super Admin',
+      updatedByEmail: updatedByEmail || 'admin@mailplus.com.au',
+    };
+
+    await db.doc(SECURITY_SETTINGS_DOC).set(payload, { merge: true });
+
+    return NextResponse.json({
+      success: true,
+      message: `Franchisee 2FA requirement successfully ${franchisee2FAEnabled ? 'ACTIVATED' : 'DEACTIVATED'}.`,
+      settings: payload,
+    });
+  } catch (error: any) {
+    console.error('[Security Settings POST Error]:', error);
+    return NextResponse.json(
+      { success: false, message: error.message || 'Failed to update security settings' },
+      { status: 500 }
+    );
+  }
+}

@@ -24,7 +24,8 @@ import {
   Store,
   Hash,
   Copy,
-  Check
+  Check,
+  Bookmark
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -638,26 +639,34 @@ export function CustomerInvoicingClient() {
 
                         {/* Services Configured */}
                         <TableCell>
-                          {hasServices ? (
-                            <div className="flex flex-wrap gap-1 max-w-[260px]">
-                              {company.services!.slice(0, 2).map((srv: any, idx: number) => {
-                                const title = typeof srv === 'string' ? srv : (srv.name || srv.serviceName || 'Service');
-                                const rate = typeof srv === 'object' && srv.rate !== undefined ? `$${srv.rate}` : '';
-                                return (
-                                  <Badge key={idx} variant="secondary" className="text-[11px] bg-slate-100 text-slate-700 border-slate-200">
-                                    {title} {rate && <span className="text-slate-500 ml-1 font-mono">({rate})</span>}
+                          <div className="flex flex-col gap-1 items-start">
+                            {company.hasInvoiceTemplate && (
+                              <Badge className="text-[10px] bg-teal-50 text-teal-700 hover:bg-teal-100 border-teal-200 font-semibold px-1.5 py-0 h-4 gap-1 flex items-center mb-0.5">
+                                <Bookmark className="w-2.5 h-2.5 fill-teal-600/30 text-teal-700" />
+                                Template Saved
+                              </Badge>
+                            )}
+                            {hasServices ? (
+                              <div className="flex flex-wrap gap-1 max-w-[260px]">
+                                {company.services!.slice(0, 2).map((srv: any, idx: number) => {
+                                  const title = typeof srv === 'string' ? srv : (srv.name || srv.serviceName || 'Service');
+                                  const rate = typeof srv === 'object' && srv.rate !== undefined ? `$${srv.rate}` : '';
+                                  return (
+                                    <Badge key={idx} variant="secondary" className="text-[11px] bg-slate-100 text-slate-700 border-slate-200">
+                                      {title} {rate && <span className="text-slate-500 ml-1 font-mono">({rate})</span>}
+                                    </Badge>
+                                  );
+                                })}
+                                {company.services!.length > 2 && (
+                                  <Badge variant="outline" className="text-[10px] text-slate-500 border-slate-200">
+                                    +{company.services!.length - 2} more
                                   </Badge>
-                                );
-                              })}
-                              {company.services!.length > 2 && (
-                                <Badge variant="outline" className="text-[10px] text-slate-500 border-slate-200">
-                                  +{company.services!.length - 2} more
-                                </Badge>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-xs text-slate-400">Default Services</span>
-                          )}
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-slate-400">Default Services</span>
+                            )}
+                          </div>
                         </TableCell>
 
                         {/* Last Invoice */}
@@ -782,7 +791,15 @@ export function CustomerInvoicingClient() {
             getLastInvoicesForCompanies([createInvoiceCompany.id]).then(res => {
               setInvoicesMap(prev => ({ ...prev, ...res }));
             });
+            setCompanies(prev =>
+              prev.map(c => (c.id === createInvoiceCompany.id ? { ...c, hasInvoiceTemplate: true } : c))
+            );
             setCreateInvoiceCompany(null);
+          }}
+          onTemplateChanged={(hasTemplate) => {
+            setCompanies(prev =>
+              prev.map(c => (c.id === createInvoiceCompany.id ? { ...c, hasInvoiceTemplate: hasTemplate } : c))
+            );
           }}
         />
       )}

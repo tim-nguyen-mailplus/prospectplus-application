@@ -67,15 +67,32 @@ import {
   Copy,
   Camera,
   Download,
-  ExternalLink
+  ExternalLink,
+  Bookmark,
+  Save
 } from 'lucide-react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle
+} from '@/components/ui/alert-dialog';
 import html2canvas from 'html2canvas';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, query, where, limit, doc, updateDoc, getDoc } from 'firebase/firestore';
-import type { Lead, ServiceSelection, Franchisee } from '@/lib/types';
+import type { Lead, ServiceSelection, Franchisee, CustomerInvoiceTemplate } from '@/lib/types';
+import {
+  getCustomerInvoiceTemplate,
+  saveCustomerInvoiceTemplate,
+  deleteCustomerInvoiceTemplate
+} from '@/services/customer-invoice-template-service';
 import { getAllFranchisees } from '@/services/firebase';
 import { 
   calculateServiceWorkingDays, 
@@ -116,6 +133,7 @@ interface CreateInvoiceDialogProps {
   onOpenChange: (open: boolean) => void;
   company: Partial<Lead> & { id: string };
   onInvoiceCreated?: (invoiceId: string) => void;
+  onTemplateChanged?: (hasTemplate: boolean) => void;
 }
 
 /**
@@ -272,7 +290,8 @@ export function CreateInvoiceDialog({
   open,
   onOpenChange,
   company,
-  onInvoiceCreated
+  onInvoiceCreated,
+  onTemplateChanged
 }: CreateInvoiceDialogProps) {
   const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
@@ -328,6 +347,15 @@ export function CreateInvoiceDialog({
   const [includeAdminFee, setIncludeAdminFee] = useState<boolean>(true);
   const [adminFeeQty, setAdminFeeQty] = useState<number>(1);
   const [adminFeeRate, setAdminFeeRate] = useState<number>(9.00);
+
+  // Customer Invoice Template state
+  const [template, setTemplate] = useState<CustomerInvoiceTemplate | null>(null);
+  const [loadingTemplate, setLoadingTemplate] = useState<boolean>(false);
+  const [savingTemplate, setSavingTemplate] = useState<boolean>(false);
+  const [deletingTemplate, setDeletingTemplate] = useState<boolean>(false);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState<boolean>(false);
+  const [isTemplateApplied, setIsTemplateApplied] = useState<boolean>(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState<boolean>(false);
 
   // Submission state & error diagnostics
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -779,11 +807,186 @@ export function CreateInvoiceDialog({
     }
   }, []);
 
+  // Helper to build standard line items from company services or fallback rates
+  const buildDefaultCompanyLines = useCallback((sStart: string, sEnd: string): InvoiceLineDraft[] => {
+    const initialLines: InvoiceLineDraft[] = [];
+    const amRate = Number((company as any).ampoRate || company.ampoRate || 0);
+    const pmRate = Number((company as any).pmpoRate || company.pmpoRate || 0);
+    const addBagRate = Number((company as any).additionalBagRate || company.additionalBagRate || 0);
+
+    const existingServices = company.services || [];
+
+    if (existingServices.length > 0) {
+      existingServices.forEach((s: ServiceSelection, idx: number) => {
+        const cat = resolveServiceCatalogItem(s.name || (s as any).code || (s as any).service, catalogItems);
+        let freq = '';
+        if (Array.isArray(s.frequency) && s.frequency.length > 0) {
+          freq = s.frequency.join(',');
+        } else if (typeof s.frequency === 'string' && s.frequency.trim()) {
+          freq = s.frequency.trim();
+        }
+
+        const isExtra = cat?.itemType === 'extra';
+        const isFixed = cat?.isFixedRate ?? false;
+        const rate = isFixed ? (cat?.defaultRate || 0) : (s.rate != null && s.rate > 0 ? s.rate : (cat?.defaultRate || 10.00));
+
+        const calc = (!isExtra && freq) ? calculateServiceWorkingDays(sStart, sEnd, freq, customerState) : undefined;
+        const computedQty = isExtra ? 1 : (calc ? calc.billableDaysCount : 0);
+        const computedAmount = Number((computedQty * rate).toFixed(2));
+
+        const resolvedItemId = cat?.netsuiteItemId || cat?.itemId || (idx === 0 ? '501' : '502');
+        const resolvedItemName = cat?.netsuiteItemName || cat?.itemName || s.name || 'Service';
+        const resolvedCode = cat?.code || s.name || 'Service';
+
+        initialLines.push({
+          id: `line-${idx}-${Date.now()}`,
+          itemId: resolvedItemId,
+          itemName: resolvedItemName,
+          itemCode: resolvedCode,
+          displayName: resolvedItemName,
+          itemType: isExtra ? 'extra' : 'service',
+          isFixedRate: isFixed,
+          frequency: isExtra ? 'Adhoc' : freq,
+          qty: computedQty,
+          rate: rate,
+          amount: computedAmount,
+          itemDetails: '',
+          isAutoCalculated: !isExtra && Boolean(freq),
+          calcBreakdown: calc
+        });
+      });
+    } else {
+      if (amRate > 0) {
+        const cat = resolveServiceCatalogItem('AMPO', catalogItems);
+        initialLines.push({
+          id: `line-am-${Date.now()}`,
+          itemId: cat?.netsuiteItemId || '501',
+          itemName: cat?.netsuiteItemName || 'Pick up and Delivery from PO',
+          itemCode: 'AMPO',
+          displayName: cat?.netsuiteItemName || 'Pick up and Delivery from PO',
+          itemType: 'service',
+          isFixedRate: false,
+          frequency: '',
+          qty: 0,
+          rate: amRate,
+          amount: 0,
+          itemDetails: '',
+          isAutoCalculated: false
+        });
+      }
+      if (pmRate > 0) {
+        const cat = resolveServiceCatalogItem('PMPO', catalogItems);
+        initialLines.push({
+          id: `line-pm-${Date.now()}`,
+          itemId: cat?.netsuiteItemId || '502',
+          itemName: cat?.netsuiteItemName || 'Pick up and Lodge at PO',
+          itemCode: 'PMPO',
+          displayName: cat?.netsuiteItemName || 'Pick up and Lodge at PO',
+          itemType: 'service',
+          isFixedRate: false,
+          frequency: '',
+          qty: 0,
+          rate: pmRate,
+          amount: 0,
+          itemDetails: '',
+          isAutoCalculated: false
+        });
+      }
+      if (addBagRate > 0) {
+        const cat = resolveServiceCatalogItem('10910', catalogItems);
+        initialLines.push({
+          id: `line-bag-${Date.now()}`,
+          itemId: cat?.netsuiteItemId || '10910',
+          itemName: cat?.netsuiteItemName || 'Additional LPO Bag',
+          itemCode: '10910',
+          displayName: cat?.netsuiteItemName || 'Additional LPO Bag',
+          itemType: 'extra',
+          isFixedRate: true,
+          frequency: 'Adhoc',
+          qty: 1,
+          rate: 3.50,
+          amount: 3.50,
+          itemDetails: '',
+          isAutoCalculated: false
+        });
+      }
+    }
+
+    if (initialLines.length === 0) {
+      const cat = resolveServiceCatalogItem('AMPO', catalogItems);
+      initialLines.push({
+        id: `line-default-${Date.now()}`,
+        itemId: cat?.netsuiteItemId || '501',
+        itemName: cat?.netsuiteItemName || 'Pick up and Delivery from PO',
+        itemCode: 'AMPO',
+        displayName: cat?.netsuiteItemName || 'Pick up and Delivery from PO',
+        itemType: 'service',
+        isFixedRate: false,
+        frequency: '',
+        qty: 0,
+        rate: 12.50,
+        amount: 0,
+        itemDetails: '',
+        isAutoCalculated: false
+      });
+    }
+
+    return initialLines;
+  }, [company, catalogItems, customerState]);
+
+  // Helper to apply a loaded CustomerInvoiceTemplate
+  const applyTemplateToDialog = useCallback((tmpl: CustomerInvoiceTemplate, sStart: string, sEnd: string) => {
+    setTemplate(tmpl);
+    setIsTemplateApplied(true);
+    setHasUnsavedChanges(false);
+
+    if (tmpl.includeAdminFee !== undefined) setIncludeAdminFee(tmpl.includeAdminFee);
+    if (tmpl.adminFeeQty !== undefined) setAdminFeeQty(tmpl.adminFeeQty);
+    if (tmpl.adminFeeRate !== undefined) setAdminFeeRate(tmpl.adminFeeRate);
+    if (tmpl.invoiceType) setInvoiceType(tmpl.invoiceType);
+    if (tmpl.location) setLocation(tmpl.location);
+    if (tmpl.department) setDepartment(tmpl.department);
+
+    const mappedLines: InvoiceLineDraft[] = (tmpl.lines || []).map((l, idx) => {
+      let qty = l.qty || 0;
+      let amount = l.amount || 0;
+      let calc: ServiceFrequencyCalculation | undefined;
+
+      if (l.isAutoCalculated && l.frequency && l.itemType === 'service') {
+        calc = calculateServiceWorkingDays(sStart, sEnd, l.frequency, customerState);
+        qty = calc.billableDaysCount;
+        amount = Number((qty * (l.rate || 0)).toFixed(2));
+      }
+
+      return {
+        id: l.id || `line-tmpl-${idx}-${Date.now()}`,
+        itemId: String(l.itemId || '').trim(),
+        itemName: String(l.itemName || '').trim(),
+        itemCode: String(l.itemCode || '').trim(),
+        displayName: l.displayName || l.itemName || '',
+        itemType: l.itemType || 'service',
+        isFixedRate: Boolean(l.isFixedRate),
+        frequency: l.frequency || '',
+        qty,
+        rate: Number(l.rate || 0),
+        amount,
+        itemDetails: l.itemDetails || '',
+        isAutoCalculated: Boolean(l.isAutoCalculated),
+        calcBreakdown: calc
+      };
+    });
+
+    setLines(mappedLines);
+  }, [customerState]);
+
   // Initialize dialog values when opened and auto-resolve Franchisee
   useEffect(() => {
     if (!open) {
       setErrorMessage(null);
       setErrorDetails(null);
+      setTemplate(null);
+      setIsTemplateApplied(false);
+      setHasUnsavedChanges(false);
       return;
     }
 
@@ -882,9 +1085,7 @@ export function CreateInvoiceDialog({
     // 5. Set default dates (Last Month)
     setPresetDates('lastMonth');
 
-    // 6. Build initial line items from company services / rates
-    const initialLines: InvoiceLineDraft[] = [];
-
+    // 6. Check for saved customer invoice template, otherwise use company defaults
     const now = new Date();
     const prevMonthDate = subMonths(now, 1);
     const defaultStart = format(startOfMonth(prevMonthDate), 'dd/MM/yyyy');
@@ -892,132 +1093,32 @@ export function CreateInvoiceDialog({
     const sStart = startDateStr || defaultStart;
     const sEnd = endDateStr || defaultEnd;
 
-    const amRate = Number((company as any).ampoRate || company.ampoRate || 0);
-    const pmRate = Number((company as any).pmpoRate || company.pmpoRate || 0);
-    const addBagRate = Number((company as any).additionalBagRate || company.additionalBagRate || 0);
-
-    const existingServices = company.services || [];
-
-    if (existingServices.length > 0) {
-      existingServices.forEach((s: ServiceSelection, idx: number) => {
-        const cat = resolveServiceCatalogItem(s.name || (s as any).code || (s as any).service, catalogItems);
-        let freq = '';
-        if (Array.isArray(s.frequency) && s.frequency.length > 0) {
-          freq = s.frequency.join(',');
-        } else if (typeof s.frequency === 'string' && s.frequency.trim()) {
-          freq = s.frequency.trim();
+    setLoadingTemplate(true);
+    getCustomerInvoiceTemplate(company.id)
+      .then(tmpl => {
+        if (tmpl && Array.isArray(tmpl.lines) && tmpl.lines.length > 0) {
+          applyTemplateToDialog(tmpl, sStart, sEnd);
+        } else {
+          setTemplate(null);
+          setIsTemplateApplied(false);
+          setHasUnsavedChanges(false);
+          const defaultLines = buildDefaultCompanyLines(sStart, sEnd);
+          setLines(defaultLines);
         }
-
-        const isExtra = cat?.itemType === 'extra';
-        const isFixed = cat?.isFixedRate ?? false;
-        const rate = isFixed ? (cat?.defaultRate || 0) : (s.rate != null && s.rate > 0 ? s.rate : (cat?.defaultRate || 10.00));
-
-        const calc = (!isExtra && freq) ? calculateServiceWorkingDays(sStart, sEnd, freq, customerState) : undefined;
-        const computedQty = isExtra ? 1 : (calc ? calc.billableDaysCount : 0);
-        const computedAmount = Number((computedQty * rate).toFixed(2));
-
-        const resolvedItemId = cat?.netsuiteItemId || cat?.itemId || (idx === 0 ? '501' : '502');
-        const resolvedItemName = cat?.netsuiteItemName || cat?.itemName || s.name || 'Service';
-        const resolvedCode = cat?.code || s.name || 'Service';
-
-        initialLines.push({
-          id: `line-${idx}-${Date.now()}`,
-          itemId: resolvedItemId,
-          itemName: resolvedItemName,
-          itemCode: resolvedCode,
-          displayName: resolvedItemName,
-          itemType: isExtra ? 'extra' : 'service',
-          isFixedRate: isFixed,
-          frequency: isExtra ? 'Adhoc' : freq,
-          qty: computedQty,
-          rate: rate,
-          amount: computedAmount,
-          itemDetails: '',
-          isAutoCalculated: !isExtra && Boolean(freq),
-          calcBreakdown: calc
-        });
+      })
+      .catch(err => {
+        console.warn('[CreateInvoiceDialog] Failed to check customer template, using defaults:', err);
+        setTemplate(null);
+        setIsTemplateApplied(false);
+        setHasUnsavedChanges(false);
+        const defaultLines = buildDefaultCompanyLines(sStart, sEnd);
+        setLines(defaultLines);
+      })
+      .finally(() => {
+        setLoadingTemplate(false);
       });
-    } else {
-      // Fallback to explicit rate properties if no services array exists
-      if (amRate > 0) {
-        const cat = resolveServiceCatalogItem('AMPO', catalogItems);
-        initialLines.push({
-          id: `line-am-${Date.now()}`,
-          itemId: cat?.netsuiteItemId || '501',
-          itemName: cat?.netsuiteItemName || 'Pick up and Delivery from PO',
-          itemCode: 'AMPO',
-          displayName: cat?.netsuiteItemName || 'Pick up and Delivery from PO',
-          itemType: 'service',
-          isFixedRate: false,
-          frequency: '',
-          qty: 0,
-          rate: amRate,
-          amount: 0,
-          itemDetails: '',
-          isAutoCalculated: false
-        });
-      }
-      if (pmRate > 0) {
-        const cat = resolveServiceCatalogItem('PMPO', catalogItems);
-        initialLines.push({
-          id: `line-pm-${Date.now()}`,
-          itemId: cat?.netsuiteItemId || '502',
-          itemName: cat?.netsuiteItemName || 'Pick up and Lodge at PO',
-          itemCode: 'PMPO',
-          displayName: cat?.netsuiteItemName || 'Pick up and Lodge at PO',
-          itemType: 'service',
-          isFixedRate: false,
-          frequency: '',
-          qty: 0,
-          rate: pmRate,
-          amount: 0,
-          itemDetails: '',
-          isAutoCalculated: false
-        });
-      }
-      if (addBagRate > 0) {
-        const cat = resolveServiceCatalogItem('10910', catalogItems);
-        initialLines.push({
-          id: `line-bag-${Date.now()}`,
-          itemId: cat?.netsuiteItemId || '10910',
-          itemName: cat?.netsuiteItemName || 'Additional LPO Bag',
-          itemCode: '10910',
-          displayName: cat?.netsuiteItemName || 'Additional LPO Bag',
-          itemType: 'extra',
-          isFixedRate: true,
-          frequency: 'Adhoc',
-          qty: 1,
-          rate: 3.50, // Standard fixed predefined rate
-          amount: 3.50,
-          itemDetails: '',
-          isAutoCalculated: false
-        });
-      }
-    }
 
-    // If still no services found, provide a blank AMPO template row
-    if (initialLines.length === 0) {
-      const cat = resolveServiceCatalogItem('AMPO', catalogItems);
-      initialLines.push({
-        id: `line-default-${Date.now()}`,
-        itemId: cat?.netsuiteItemId || '501',
-        itemName: cat?.netsuiteItemName || 'Pick up and Delivery from PO',
-        itemCode: 'AMPO',
-        displayName: cat?.netsuiteItemName || 'Pick up and Delivery from PO',
-        itemType: 'service',
-        isFixedRate: false,
-        frequency: '',
-        qty: 0,
-        rate: 12.50,
-        amount: 0,
-        itemDetails: '',
-        isAutoCalculated: false
-      });
-    }
-
-    setLines(initialLines);
-
-  }, [open, company, userProfile, setPresetDates]);
+  }, [open, company, userProfile, setPresetDates, buildDefaultCompanyLines, applyTemplateToDialog]);
 
   // Recalculate quantities when dates or frequency changes for services
   useEffect(() => {
@@ -1106,10 +1207,12 @@ export function CreateInvoiceDialog({
 
     setActivePickerRowId(null);
     setPickerSearchQuery('');
+    setHasUnsavedChanges(true);
   };
 
   // Handler to update a line item field
   const updateLine = (id: string, field: keyof InvoiceLineDraft, value: any) => {
+    setHasUnsavedChanges(true);
     setLines(prev =>
       prev.map(item => {
         if (item.id !== id) return item;
@@ -1162,6 +1265,7 @@ export function CreateInvoiceDialog({
 
   // Add a Service line item
   const handleAddService = (serviceItem?: ServiceCatalogItem) => {
+    setHasUnsavedChanges(true);
     const selected = serviceItem || availableServices[0] || DEFAULT_SERVICES[0];
     const calc = calculateServiceWorkingDays(
       startDateStr,
@@ -1194,6 +1298,7 @@ export function CreateInvoiceDialog({
 
   // Add an Extra / Ancillary line item
   const handleAddExtra = (extraItem?: ServiceCatalogItem) => {
+    setHasUnsavedChanges(true);
     const selected = extraItem || availableExtras[0] || DEFAULT_EXTRAS[0];
     const isFixed = selected.isFixedRate ?? false;
     const finalItemId = selected.netsuiteItemId || selected.itemId;
@@ -1227,6 +1332,7 @@ export function CreateInvoiceDialog({
       });
       return;
     }
+    setHasUnsavedChanges(true);
     setLines(prev => prev.filter(l => l.id !== id));
   };
 
@@ -1243,6 +1349,137 @@ export function CreateInvoiceDialog({
   const invoiceGrandTotal = useMemo(() => {
     return Number((linesSubtotal + adminFeeTotal).toFixed(2));
   }, [linesSubtotal, adminFeeTotal]);
+
+  // Save / Update Customer Invoice Template
+  const handleSaveTemplate = async () => {
+    if (!company?.id) {
+      toast({
+        title: 'Cannot save template',
+        description: 'Missing customer/company ID.',
+        variant: 'destructive'
+      });
+      return;
+    }
+
+    if (lines.length === 0) {
+      toast({
+        title: 'Cannot save template',
+        description: 'Please add at least one line item.',
+        variant: 'destructive'
+      });
+      return;
+    }
+
+    setSavingTemplate(true);
+    try {
+      const templatePayload = {
+        companyId: company.id,
+        customerId: customerId || company.id,
+        companyName: company.companyName || 'Valued Customer',
+        invoiceType: invoiceType || 'Service',
+        location: location || '',
+        department: department || '',
+        includeAdminFee,
+        adminFeeQty,
+        adminFeeRate,
+        lines: lines.map(l => ({
+          id: l.id,
+          itemId: String(l.itemId || '').trim(),
+          itemName: String(l.itemName || '').trim(),
+          itemCode: String(l.itemCode || '').trim(),
+          displayName: l.displayName || l.itemName || '',
+          itemType: l.itemType,
+          isFixedRate: l.isFixedRate,
+          frequency: l.frequency || '',
+          qty: l.qty || 0,
+          rate: l.rate || 0,
+          amount: l.amount || 0,
+          itemDetails: l.itemDetails || '',
+          isAutoCalculated: l.isAutoCalculated
+        }))
+      };
+
+      const saved = await saveCustomerInvoiceTemplate(
+        company.id,
+        templatePayload,
+        {
+          uid: user?.uid,
+          name: userProfile?.displayName || userProfile?.name,
+          role: userProfile?.activeRole
+        }
+      );
+
+      setTemplate(saved);
+      setIsTemplateApplied(true);
+      setHasUnsavedChanges(false);
+      onTemplateChanged?.(true);
+
+      toast({
+        title: 'Invoice Template Saved',
+        description: `Template saved for ${company.companyName || 'this customer'}. It will automatically load on future invoices.`,
+        className: 'bg-teal-700 text-white font-medium'
+      });
+    } catch (err: any) {
+      console.error('[CreateInvoiceDialog] Failed to save template:', err);
+      toast({
+        title: 'Failed to Save Template',
+        description: err?.message || 'Could not save customer invoice template.',
+        variant: 'destructive'
+      });
+    } finally {
+      setSavingTemplate(false);
+    }
+  };
+
+  // Confirm delete of template
+  const handleConfirmDeleteTemplate = async () => {
+    if (!company?.id) return;
+
+    setDeletingTemplate(true);
+    try {
+      await deleteCustomerInvoiceTemplate(company.id);
+      setTemplate(null);
+      setIsTemplateApplied(false);
+      setHasUnsavedChanges(false);
+      setIsDeleteDialogOpen(false);
+      onTemplateChanged?.(false);
+
+      const defaultLines = buildDefaultCompanyLines(startDateStr, endDateStr);
+      setLines(defaultLines);
+      setIncludeAdminFee(true);
+      setAdminFeeQty(1);
+      setAdminFeeRate(9.00);
+
+      toast({
+        title: 'Invoice Template Deleted',
+        description: `The invoice template for ${company.companyName || 'this customer'} has been removed. Reverted to company defaults.`
+      });
+    } catch (err: any) {
+      console.error('[CreateInvoiceDialog] Failed to delete template:', err);
+      toast({
+        title: 'Failed to Delete Template',
+        description: err?.message || 'Could not delete invoice template.',
+        variant: 'destructive'
+      });
+    } finally {
+      setDeletingTemplate(false);
+    }
+  };
+
+  // Reset to company default services
+  const handleResetToDefaults = () => {
+    const defaultLines = buildDefaultCompanyLines(startDateStr, endDateStr);
+    setLines(defaultLines);
+    setIncludeAdminFee(true);
+    setAdminFeeQty(1);
+    setAdminFeeRate(9.00);
+    setIsTemplateApplied(false);
+    setHasUnsavedChanges(false);
+    toast({
+      title: 'Reset to Company Defaults',
+      description: 'Template discarded for this invoice. Default company services loaded.'
+    });
+  };
 
   // Submit invoice to NetSuite
   const handleSubmitInvoice = async () => {
@@ -1402,9 +1639,51 @@ export function CreateInvoiceDialog({
         });
       }
 
+      // Auto-save/update customer invoice template per confirmed specifications
+      try {
+        await saveCustomerInvoiceTemplate(
+          company.id,
+          {
+            companyId: company.id,
+            customerId: targetCustomerId || company.id,
+            companyName: company.companyName || 'Valued Customer',
+            invoiceType: invoiceType || 'Service',
+            location: location || '',
+            department: department || '',
+            includeAdminFee,
+            adminFeeQty,
+            adminFeeRate,
+            lines: lines.map(l => ({
+              id: l.id,
+              itemId: String(l.itemId || '').trim(),
+              itemName: String(l.itemName || '').trim(),
+              itemCode: String(l.itemCode || '').trim(),
+              displayName: l.displayName || l.itemName || '',
+              itemType: l.itemType,
+              isFixedRate: l.isFixedRate,
+              frequency: l.frequency || '',
+              qty: l.qty || 0,
+              rate: l.rate || 0,
+              amount: l.amount || 0,
+              itemDetails: l.itemDetails || '',
+              isAutoCalculated: l.isAutoCalculated
+            }))
+          },
+          {
+            uid: user?.uid,
+            name: userProfile?.displayName || userProfile?.name,
+            role: userProfile?.activeRole
+          }
+        );
+        console.log('✅ [CreateInvoice] Customer invoice template auto-saved successfully on submit.');
+        onTemplateChanged?.(true);
+      } catch (templateSaveErr) {
+        console.warn('⚠️ [CreateInvoice] Non-blocking: Failed to auto-save customer template on submit:', templateSaveErr);
+      }
+
       toast({
         title: 'Invoice Created Successfully',
-        description: `NetSuite Invoice #${data.invoiceId} generated and saved to company profile.`,
+        description: `NetSuite Invoice #${data.invoiceId} generated and customer template updated.`,
         className: 'bg-emerald-700 text-white font-medium'
       });
 
@@ -1937,7 +2216,13 @@ export function CreateInvoiceDialog({
                       <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-2 pointer-events-none" />
                     </div>
                   ) : (
-                    <Select value={invoiceType} onValueChange={setInvoiceType}>
+                    <Select
+                      value={invoiceType}
+                      onValueChange={(val) => {
+                        setInvoiceType(val);
+                        setHasUnsavedChanges(true);
+                      }}
+                    >
                       <SelectTrigger className="h-8 text-xs mt-1 bg-white border-slate-300 font-semibold">
                         <SelectValue placeholder="Select type" />
                       </SelectTrigger>
@@ -2372,8 +2657,116 @@ export function CreateInvoiceDialog({
                       ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
+
+                  {/* Save as Template Button (shown when no template is loaded or applied) */}
+                  {(!template || !isTemplateApplied) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleSaveTemplate}
+                      disabled={savingTemplate || lines.length === 0}
+                      className="h-7 text-xs gap-1.5 border-teal-300 hover:bg-teal-50 text-teal-800 font-semibold"
+                      title="Save current invoice lines and settings as customer template"
+                    >
+                      {savingTemplate ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Bookmark className="w-3.5 h-3.5 text-teal-600" />
+                      )}
+                      Save as Template
+                    </Button>
+                  )}
                 </div>
               </div>
+
+              {/* Active Template Banner */}
+              {loadingTemplate ? (
+                <div className="bg-slate-50 border-b border-slate-200 p-2.5 px-3.5 flex items-center gap-2 text-xs text-slate-500">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-600" />
+                  <span>Checking saved customer template...</span>
+                </div>
+              ) : template && isTemplateApplied ? (
+                <div className="bg-gradient-to-r from-teal-50 via-slate-50 to-blue-50 border-b border-teal-200/80 p-2.5 px-3.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div className="p-1.5 bg-teal-600/10 text-teal-700 rounded-md">
+                      <Bookmark className="w-4 h-4 text-teal-700" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-bold text-slate-800">
+                          Saved Customer Invoice Template Applied
+                        </span>
+                        {hasUnsavedChanges ? (
+                          <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-300 font-medium py-0 h-4">
+                            Unsaved Changes
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-300 font-medium py-0 h-4">
+                            Saved
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        Last updated {template.updatedAt ? format(new Date(template.updatedAt), 'dd MMM yyyy, h:mm a') : 'recently'}{template.updatedBy?.name ? ` by ${template.updatedBy.name}` : ''}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleSaveTemplate}
+                      disabled={savingTemplate || lines.length === 0}
+                      className="h-6 text-[11px] px-2 gap-1 border-teal-300 bg-white hover:bg-teal-50 text-teal-800 font-semibold"
+                      title="Update template with current line items and rates"
+                    >
+                      {savingTemplate ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3 text-teal-600" />}
+                      Update Template
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={handleResetToDefaults}
+                      className="h-6 text-[11px] px-2 text-slate-600 hover:text-slate-900 font-normal"
+                      title="Discard template for this invoice and restore company defaults"
+                    >
+                      <RotateCcw className="w-3 h-3 mr-1 opacity-70" />
+                      Reset to Defaults
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setIsDeleteDialogOpen(true)}
+                      className="h-6 text-[11px] px-2 text-red-600 hover:text-red-800 hover:bg-red-50 font-normal"
+                      title="Delete saved template for this customer"
+                    >
+                      <Trash2 className="w-3 h-3 mr-1 text-red-500" />
+                      Delete Template
+                    </Button>
+                  </div>
+                </div>
+              ) : template && !isTemplateApplied ? (
+                <div className="bg-slate-50 border-b border-slate-200 p-2 px-3.5 flex items-center justify-between text-xs">
+                  <span className="text-slate-600 text-[11px]">Company default services currently loaded.</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => applyTemplateToDialog(template, startDateStr, endDateStr)}
+                    className="h-6 text-[11px] px-2 text-[#095c7b] border-slate-300 hover:bg-white"
+                  >
+                    <Bookmark className="w-3 h-3 mr-1 text-[#095c7b]" />
+                    Re-apply Saved Template
+                  </Button>
+                </div>
+              ) : null}
 
               {/* Compact High-Density Table */}
               <div className="overflow-x-auto">
@@ -2683,7 +3076,10 @@ export function CreateInvoiceDialog({
                 <Checkbox
                   id="adminFeeCheck"
                   checked={includeAdminFee}
-                  onCheckedChange={checked => setIncludeAdminFee(Boolean(checked))}
+                  onCheckedChange={checked => {
+                    setIncludeAdminFee(Boolean(checked));
+                    setHasUnsavedChanges(true);
+                  }}
                 />
                 <label htmlFor="adminFeeCheck" className="text-xs font-semibold text-slate-800 cursor-pointer">
                   Include Account Administration Fee
@@ -2698,7 +3094,10 @@ export function CreateInvoiceDialog({
                       type="number"
                       min="1"
                       value={adminFeeQty}
-                      onChange={e => setAdminFeeQty(Number(e.target.value || 1))}
+                      onChange={e => {
+                        setAdminFeeQty(Number(e.target.value || 1));
+                        setHasUnsavedChanges(true);
+                      }}
                       className="h-7 w-12 text-xs text-center font-semibold bg-white border-slate-300"
                     />
                   </div>
@@ -2967,6 +3366,41 @@ export function CreateInvoiceDialog({
             </div>
           </div>
         </div>
+
+        {/* Delete Template Confirmation Dialog */}
+        <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+          <AlertDialogContent className="max-w-md">
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2 text-red-700">
+                <Trash2 className="w-5 h-5 text-red-600" />
+                Delete Customer Invoice Template?
+              </AlertDialogTitle>
+              <AlertDialogDescription className="text-xs text-slate-600 leading-relaxed">
+                Are you sure you want to permanently delete the saved invoice template for{' '}
+                <strong className="text-slate-900">{company.companyName || 'this customer'}</strong>?
+                <br /><br />
+                Future invoices will revert to the standard company services catalog. This action cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={deletingTemplate}>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={handleConfirmDeleteTemplate}
+                disabled={deletingTemplate}
+                className="bg-red-600 hover:bg-red-700 text-white font-semibold"
+              >
+                {deletingTemplate ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
+                    Deleting...
+                  </>
+                ) : (
+                  'Delete Template'
+                )}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </DialogContent>
     </Dialog>
   );
