@@ -558,7 +558,8 @@ export async function resendLocalMileEmail(payload: {
 			to: contactEmail,
 			subject: "You're in — activate your 5 free collections",
 			html,
-			customFrom: "localmile@mailplus.com.au"
+			customFrom: "localmile@mailplus.com.au",
+			leadId: payload.leadId,
 		});
 		if (payload.leadId) {
 			await logEmailServer(payload.leadId, {
@@ -569,6 +570,23 @@ export async function resendLocalMileEmail(payload: {
 				recipient: contactEmail,
 				status: 'delivered'
 			});
+			// Also log to companies collection if exists
+			try {
+				const { adminApp } = await import('@/lib/firebase-admin');
+				const { getFirestore } = await import('firebase-admin/firestore');
+				const db = getFirestore(adminApp);
+				const compSnap = await db.collection('companies').doc(payload.leadId).get();
+				if (compSnap.exists) {
+					await logEmailServer(payload.leadId, {
+						subject: "You're in — activate your 5 free collections",
+						bodyHtml: html,
+						sentAt: new Date().toISOString(),
+						sender: 'localmile@mailplus.com.au',
+						recipient: contactEmail,
+						status: 'delivered'
+					}, 'companies');
+				}
+			} catch (compLogErr) {}
 		}
 
 		if (contactPhone) {

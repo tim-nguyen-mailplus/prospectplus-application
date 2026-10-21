@@ -525,11 +525,13 @@ export async function reactivateLocalMileCompany(
 
         if (contactData?.securityCode && contactData?.localMilePlusAuthLink) {
           const resendRes = await resendLocalMileEmail({
+            leadId: String(companyId),
             contactEmail: target.email,
             contactFirstName: contactData.name || contactData.firstName || target.name || 'Valued Customer',
             securityCode: contactData.securityCode,
             localMilePlusAuthLink: contactData.localMilePlusAuthLink,
             userEmail: 'localmile@mailplus.com.au',
+            userName: reactivatedBy,
           });
           if (resendRes.success) {
             resentEmails.push(target.email);

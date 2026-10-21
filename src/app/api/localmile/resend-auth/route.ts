@@ -11,13 +11,14 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const { contactEmail, contactFirstName, securityCode, localMilePlusAuthLink, accountManagerName } = body;
+    const { contactEmail, contactFirstName, securityCode, localMilePlusAuthLink, accountManagerName, leadId, companyId } = body;
 
     if (!contactEmail || !securityCode || !localMilePlusAuthLink) {
         return NextResponse.json({ success: false, message: 'Missing required parameters' }, { status: 400 });
     }
 
     const result = await resendLocalMileEmail({
+        leadId: leadId || companyId,
         contactEmail,
         contactFirstName: contactFirstName || 'Valued Customer',
         securityCode,
