@@ -57,6 +57,7 @@ import { AskChatbot } from "@/components/ask/ask-chatbot"
 import { useDialingSession } from "@/hooks/use-dialing-session"
 import { usePerformance } from "@/hooks/use-performance"
 import { cn } from "@/lib/utils"
+import { canAccessCustomerInvoicing } from "@/lib/lead-permissions"
 
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
@@ -427,7 +428,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (pathname.startsWith('/lpo-leads') || pathname.startsWith('/lpo-opportunities')) {
         setExpandedStates(prev => ({ ...prev, 'lpo-plus': true }));
       }
-      if (pathname.startsWith('/signed-customers') || pathname.startsWith('/lost-customers')) {
+      if (pathname.startsWith('/signed-customers') || pathname.startsWith('/lost-customers') || pathname.startsWith('/admin/customer-invoicing')) {
         setExpandedStates(prev => ({ ...prev, 'customers': true }));
       }
       if (pathname.startsWith('/sales-snapshot') || pathname.startsWith('/reports') || pathname.startsWith('/outbound-dialer-performance') || pathname.startsWith('/inbound-reporting') || pathname.startsWith('/multisite-reporting') || pathname.startsWith('/admin/lifecycle-dashboard')) {
@@ -827,6 +828,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   );
 
   const canViewCustomers = canView('signedCustomers');
+  const canViewCustomerInvoicing = canAccessCustomerInvoicing(userProfile, isSuperAdmin) || canView('customerInvoicing');
   const canViewAnalyticsReportsGroup = canViewReporting || 
                                         isFranchiseeRole || 
                                         canViewAppointmentReporting ||
@@ -998,7 +1000,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               </SidebarMenuItem>
 
               {/* Group 3: SALES & CRM */}
-              {(canViewLeadManagementGroup || canViewAccountManagerPipeline || canViewCustomers) && (
+              {(canViewLeadManagementGroup || canViewAccountManagerPipeline || canViewCustomers || canViewCustomerInvoicing) && (
                 <SidebarMenuItem>
                   <SidebarMenuButton 
                     tooltip="Sales & CRM" 
@@ -1376,7 +1378,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               </SidebarGroup>
 
               {/* Group 3: SALES & CRM */}
-              {(canViewLeadManagementGroup || canViewAccountManagerPipeline || canViewCustomers) && (
+              {(canViewLeadManagementGroup || canViewAccountManagerPipeline || canViewCustomers || canViewCustomerInvoicing) && (
                 <SidebarGroup>
                   <SidebarGroupLabel 
                     onClick={() => toggleGroup('sales-crm')} 
@@ -1538,25 +1540,29 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuButton>
                           </SidebarMenuItem>
                         )}
-                        {canViewCustomers && (
+                        {(canViewCustomers || canViewCustomerInvoicing) && (
                           <>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/signed-customers")} tooltip="Signed Customers">
-                                <Link href="/signed-customers">
-                                  <Star />
-                                  <span>Signed Customers</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/lost-customers")} tooltip="Lost Customers">
-                                <Link href="/lost-customers">
-                                  <UserX />
-                                  <span>Lost Customers</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            {isAdmin && (
+                            {canViewCustomers && (
+                              <>
+                                <SidebarMenuItem>
+                                  <SidebarMenuButton asChild isActive={isActive("/signed-customers")} tooltip="Signed Customers">
+                                    <Link href="/signed-customers">
+                                      <Star />
+                                      <span>Signed Customers</span>
+                                    </Link>
+                                  </SidebarMenuButton>
+                                </SidebarMenuItem>
+                                <SidebarMenuItem>
+                                  <SidebarMenuButton asChild isActive={isActive("/lost-customers")} tooltip="Lost Customers">
+                                    <Link href="/lost-customers">
+                                      <UserX />
+                                      <span>Lost Customers</span>
+                                    </Link>
+                                  </SidebarMenuButton>
+                                </SidebarMenuItem>
+                              </>
+                            )}
+                            {canViewCustomerInvoicing && (
                               <SidebarMenuItem>
                                 <SidebarMenuButton asChild isActive={isActive("/admin/customer-invoicing")} tooltip="Customer Invoicing">
                                   <Link href="/admin/customer-invoicing">

@@ -4,6 +4,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { Loader } from '@/components/ui/loader';
 import { AccessDenied } from '@/components/access-denied';
 import { CustomerInvoicingClient } from '@/components/admin/customer-invoicing-client';
+import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
 
 export default function CustomerInvoicingPage() {
   const { userProfile, isSuperAdmin, loading } = useAuth();
@@ -16,13 +17,9 @@ export default function CustomerInvoicingPage() {
     );
   }
 
-  const role = (userProfile?.activeRole || userProfile?.role || '').toLowerCase();
-  const isAdminOrSuperAdmin = isSuperAdmin || 
-    role === 'admin' || 
-    role === 'superadmin' || 
-    role === 'super user';
+  const hasAccess = canAccessCustomerInvoicing(userProfile, isSuperAdmin);
 
-  if (!isAdminOrSuperAdmin) {
+  if (!hasAccess) {
     return <AccessDenied customPageName="Customer Invoicing" />;
   }
 

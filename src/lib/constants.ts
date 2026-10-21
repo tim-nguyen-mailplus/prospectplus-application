@@ -105,6 +105,11 @@ export function canAccessLoginActivity(uid?: string | null, isSuperAdmin: boolea
   return isSuperAdmin && !EXCLUDED_LOGIN_ACTIVITY_UIDS.includes(uid);
 }
 
+export const ALLOWED_CUSTOMER_INVOICING_EMAILS = [
+  'waterloo@mailplus.com.au',
+  'byronbay@mailplus.com.au',
+];
+
 export const ALLOWED_ASK_UIDS = [
   'ncyhwLtOG1W7TZ43PkYCcObeCAf2',
   'xmvOICErk9WvpS8Psc9Geys2QQ62',

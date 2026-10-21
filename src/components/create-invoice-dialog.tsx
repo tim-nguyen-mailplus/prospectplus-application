@@ -1560,7 +1560,8 @@ export function CreateInvoiceDialog({
           : [],
         requestorUid: user?.uid,
         requestorName: userProfile?.displayName || userProfile?.name || 'Administrator',
-        requestorRole: userProfile?.activeRole || 'Admin'
+        requestorRole: userProfile?.activeRole || 'Admin',
+        requestorEmail: user?.email || userProfile?.email || ''
       };
 
       console.log('🚀 [CreateInvoice] Submitting Invoice to NetSuite API:', {

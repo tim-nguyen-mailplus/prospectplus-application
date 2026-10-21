@@ -38,8 +38,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Skeleton } from '@/components/ui/skeleton';
 
-import { getCompaniesFromFirebase, getLastInvoicesForCompanies } from '@/services/firebase';
-import { isSignedOrWonCompany } from '@/lib/lead-permissions';
+import { getCompaniesFromFirebase, getLastInvoicesForCompanies, getAllFranchisees } from '@/services/firebase';
+import { isSignedOrWonCompany, isFranchiseeRole, canFranchiseeAccessLead } from '@/lib/lead-permissions';
+import { useAuth } from '@/hooks/use-auth';
 import type { Lead, Invoice } from '@/lib/types';
 import { safeFormatDate } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
@@ -55,6 +56,8 @@ interface FilterState {
 
 export function CustomerInvoicingClient() {
   const { toast } = useToast();
+  const { userProfile, isSuperAdmin } = useAuth();
+  const isFranchisee = isFranchiseeRole(userProfile) && !isSuperAdmin;
 
   const [companies, setCompanies] = useState<Lead[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -83,9 +86,30 @@ export function CustomerInvoicingClient() {
   const fetchCompanies = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await getCompaniesFromFirebase({ skipCoordinateCheck: true });
+      let franchiseeQuery = isFranchisee ? userProfile?.franchisee : undefined;
+
+      // If user is a franchisee but franchisee name isn't directly on userProfile, try finding it from franchisee docs
+      if (isFranchisee && !franchiseeQuery && userProfile?.email) {
+        const allFrs = await getAllFranchisees();
+        const matched = allFrs.find(f => f.email?.toLowerCase().trim() === userProfile.email?.toLowerCase().trim());
+        if (matched) {
+          franchiseeQuery = matched.name;
+        }
+      }
+
+      const data = await getCompaniesFromFirebase({ 
+        skipCoordinateCheck: true,
+        franchisee: franchiseeQuery || undefined,
+      });
+
       // List down companies with the status as signed/won only
-      const signedWonOnly = data.filter(c => isSignedOrWonCompany(c));
+      let signedWonOnly = data.filter(c => isSignedOrWonCompany(c));
+
+      // Extra safety check for franchisee role
+      if (isFranchisee) {
+        signedWonOnly = signedWonOnly.filter(c => canFranchiseeAccessLead(c, userProfile));
+      }
+
       setCompanies(signedWonOnly);
     } catch (error) {
       console.error('Error fetching companies for invoicing:', error);
@@ -97,7 +121,7 @@ export function CustomerInvoicingClient() {
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [isFranchisee, userProfile, toast]);
 
   useEffect(() => {
     fetchCompanies();
@@ -322,11 +346,15 @@ export function CustomerInvoicingClient() {
         <Card className="border-slate-200 shadow-sm hover:shadow transition-shadow">
           <CardContent className="p-5 flex items-center justify-between">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Franchise Territories</p>
-              <h3 className="text-2xl font-bold text-slate-800 mt-1">
-                {loading ? <Skeleton className="h-8 w-16" /> : uniqueFranchisees.length}
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                {isFranchisee ? 'Franchise Territory' : 'Franchise Territories'}
+              </p>
+              <h3 className="text-2xl font-bold text-slate-800 mt-1 truncate max-w-[200px]" title={isFranchisee ? (userProfile?.franchisee || uniqueFranchisees[0]?.name || 'Active') : String(uniqueFranchisees.length)}>
+                {loading ? <Skeleton className="h-8 w-16" /> : isFranchisee ? (userProfile?.franchisee || uniqueFranchisees[0]?.name || 'Active') : uniqueFranchisees.length}
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">Represented franchises</p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isFranchisee ? 'Assigned Territory' : 'Represented franchises'}
+              </p>
             </div>
             <div className="h-12 w-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
               <Store className="h-6 w-6" />
@@ -379,19 +407,20 @@ export function CustomerInvoicingClient() {
               </label>
               <Select
                 value={filters.franchisee}
+                disabled={isFranchisee}
                 onValueChange={(val) => {
                   setFilters(prev => ({ ...prev, franchisee: val }));
                   setCurrentPage(1);
                 }}
               >
                 <SelectTrigger className="w-full h-9 bg-white border-slate-200">
-                  <SelectValue placeholder="All Franchisees" />
+                  <SelectValue placeholder={isFranchisee ? (userProfile?.franchisee || 'My Franchise') : 'All Franchisees'} />
                 </SelectTrigger>
                 <SelectContent className="max-h-[300px]">
                   <SelectItem value="all" className="font-semibold text-slate-700">
-                    All Franchisees ({companies.length})
+                    {isFranchisee ? (userProfile?.franchisee ? `${userProfile.franchisee} (${companies.length})` : `My Customers (${companies.length})`) : `All Franchisees (${companies.length})`}
                   </SelectItem>
-                  {uniqueFranchisees.map(f => (
+                  {!isFranchisee && uniqueFranchisees.map(f => (
                     <SelectItem key={f.name} value={f.name}>
                       {f.name} ({f.count})
                     </SelectItem>

@@ -1,4 +1,5 @@
 import { Lead, UserProfile } from '@/lib/types';
+import { ALLOWED_CUSTOMER_INVOICING_EMAILS } from '@/lib/constants';
 
 export function isLeadActionableForUser(
   lead: Lead | null | undefined,
@@ -449,6 +450,38 @@ export function isOutboundLead(lead?: Partial<Lead> | null): boolean {
   if (!lead) return false;
   const bucket = (lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound')).toLowerCase().trim();
   return bucket === 'outbound';
+}
+
+export function canAccessCustomerInvoicing(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (!userProfile) return false;
+  if (isSuperAdmin) return true;
+
+  const roleLower = (userProfile.activeRole || userProfile.role || '').toLowerCase().trim();
+  const isAdminOrSuper = 
+    roleLower === 'admin' || 
+    roleLower === 'superadmin' || 
+    roleLower === 'super user' ||
+    roleLower === 'sales manager' ||
+    roleLower === 'marketing manager' ||
+    roleLower === 'outbound admin' ||
+    roleLower === 'lead gen admin';
+
+  if (isAdminOrSuper) return true;
+
+  const assignedRoles = (userProfile.assignedRoles || []).map(r => String(r).toLowerCase().trim());
+  if (assignedRoles.some(r => ['admin', 'superadmin', 'super user', 'sales manager', 'marketing manager', 'outbound admin', 'lead gen admin'].includes(r))) {
+    return true;
+  }
+
+  const emailLower = (userProfile.email || '').toLowerCase().trim();
+  if (ALLOWED_CUSTOMER_INVOICING_EMAILS.some(e => e.toLowerCase().trim() === emailLower)) {
+    return true;
+  }
+
+  return false;
 }
 
 

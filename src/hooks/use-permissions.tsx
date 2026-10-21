@@ -6,6 +6,7 @@ import { firestore } from '@/lib/firebase';
 import { useAuth } from '@/hooks/use-auth';
 import { UserRole } from '@/lib/types';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
 
 interface PermissionsContextType {
   roleAccessMatrix: Record<string, string[]>;
@@ -58,6 +59,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   cancellationReporting: ['admin', 'superadmin', 'Marketing Manager', 'marketing manager', 'Customer Success', 'customer success', 'customer_success', 'Customer Service', 'customer service'],
   posthogReporting: ['admin', 'superadmin', 'Marketing Manager', 'marketing manager'],
   revenueAnalysis: ['admin', 'superadmin', 'super user', 'Sales Manager', 'sales manager', 'sales_manager', 'Account Managers', 'Account Manager', 'account managers'],
+  customerInvoicing: ['admin', 'superadmin', 'super user', 'Sales Manager', 'Marketing Manager', 'Outbound Admin', 'Lead Gen Admin'],
 };
 
 export const PermissionsProvider = ({ children }: { children: React.ReactNode }) => {
@@ -163,6 +165,11 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
 
                 if (!currentFeatures.revenueAnalysis) {
                     currentFeatures.revenueAnalysis = DEFAULT_ROLE_ACCESS.revenueAnalysis;
+                    needsUpdate = true;
+                }
+
+                if (!currentFeatures.customerInvoicing) {
+                    currentFeatures.customerInvoicing = DEFAULT_ROLE_ACCESS.customerInvoicing;
                     needsUpdate = true;
                 }
 
@@ -285,6 +292,11 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
       if ((userProfile.assignedRoles || []).some((r: any) => ['admin', 'superadmin', 'super user', 'sales manager', 'account manager', 'account managers'].includes(String(r).toLowerCase().replace(/_/g, ' ').trim()))) {
         return true;
       }
+    }
+
+    // Explicit override for Customer Invoicing (Admins, Superadmins, or whitelisted franchisee emails)
+    if (feature === 'customerInvoicing') {
+      return canAccessCustomerInvoicing(userProfile, Boolean(userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)));
     }
 
     const firestoreRoles = roleAccessMatrix[feature] || [];

@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { createCustomerInvoiceInNetSuite, CreateCustomerInvoicePayload } from '@/services/netsuite-invoice-proxy';
 import { normalizeFrequencyDays } from '@/lib/australian-state-holidays';
+import { ALLOWED_CUSTOMER_INVOICING_EMAILS } from '@/lib/constants';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,32 +32,41 @@ export async function POST(req: NextRequest) {
       companyAbn,
       requestorUid,
       requestorRole,
-      requestorName
+      requestorName,
+      requestorEmail
     } = body || {};
 
     const resolvedPoNumber = (customerPo || poNumber || '').trim();
 
-    // 1. Role-based Security Validation (Franchisee Lockout)
+    // 1. Role-based Security Validation (Franchisee Lockout with whitelist exception)
     const normalizedRole = String(requestorRole || '').trim().toLowerCase();
-    if (normalizedRole === 'franchisee') {
+    const reqEmail = String(requestorEmail || '').trim().toLowerCase();
+    let isAllowedUser = ALLOWED_CUSTOMER_INVOICING_EMAILS.some(e => e.toLowerCase().trim() === reqEmail);
+
+    if (requestorUid && !isAllowedUser) {
+      const userDoc = await db.collection('users').doc(requestorUid).get();
+      if (userDoc.exists) {
+        const userData = userDoc.data();
+        const userEmail = String(userData?.email || '').trim().toLowerCase();
+        if (ALLOWED_CUSTOMER_INVOICING_EMAILS.some(e => e.toLowerCase().trim() === userEmail)) {
+          isAllowedUser = true;
+        } else {
+          const activeRole = String(userData?.activeRole || userData?.role || '').toLowerCase();
+          if (activeRole === 'franchisee') {
+            return NextResponse.json(
+              { success: false, error: 'Invoice creation is currently restricted to Administrators and Superadmins.' },
+              { status: 403 }
+            );
+          }
+        }
+      }
+    }
+
+    if (normalizedRole === 'franchisee' && !isAllowedUser) {
       return NextResponse.json(
         { success: false, error: 'Invoice creation is currently restricted to Administrators and Superadmins.' },
         { status: 403 }
       );
-    }
-
-    if (requestorUid) {
-      const userDoc = await db.collection('users').doc(requestorUid).get();
-      if (userDoc.exists) {
-        const userData = userDoc.data();
-        const activeRole = String(userData?.activeRole || userData?.role || '').toLowerCase();
-        if (activeRole === 'franchisee') {
-          return NextResponse.json(
-            { success: false, error: 'Invoice creation is currently restricted to Administrators and Superadmins.' },
-            { status: 403 }
-          );
-        }
-      }
     }
 
     // 2. Validate Required Fields
