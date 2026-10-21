@@ -1,6 +1,79 @@
 import { Firestore } from '@google-cloud/firestore';
+import * as admin from 'firebase-admin';
 
 let localMilePlusDbInstance: Firestore | null = null;
+let localMileAdminAppInstance: admin.app.App | null = null;
+
+/**
+ * Returns a Firebase Admin App instance targeting project 'localmile-plus'.
+ */
+export function getLocalMileAdminApp(): admin.app.App {
+  if (localMileAdminAppInstance) return localMileAdminAppInstance;
+
+  const existingApp = admin.apps.find((app) => app?.name === 'localmile-plus-admin');
+  if (existingApp) {
+    localMileAdminAppInstance = existingApp;
+    return localMileAdminAppInstance;
+  }
+
+  const serviceAccountJson =
+    process.env.LOCALMILE_SERVICE_ACCOUNT_KEY ||
+    process.env.LPO_CONNECT_SERVICE_ACCOUNT_KEY ||
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+  const clientEmail = process.env.LOCALMILE_CLIENT_EMAIL || process.env.LPO_CONNECT_CLIENT_EMAIL;
+  const privateKey = (process.env.LOCALMILE_PRIVATE_KEY || process.env.LPO_CONNECT_PRIVATE_KEY)?.replace(/\\n/g, '\n');
+
+  if (serviceAccountJson) {
+    try {
+      const parsed = JSON.parse(serviceAccountJson);
+      localMileAdminAppInstance = admin.initializeApp(
+        {
+          projectId: 'localmile-plus',
+          credential: admin.credential.cert({
+            projectId: 'localmile-plus',
+            clientEmail: parsed.client_email,
+            privateKey: parsed.private_key,
+          }),
+        },
+        'localmile-plus-admin'
+      );
+      return localMileAdminAppInstance;
+    } catch (e) {
+      console.warn('[LocalMile Admin App] Failed to parse serviceAccountJson:', e);
+    }
+  }
+
+  if (clientEmail && privateKey) {
+    localMileAdminAppInstance = admin.initializeApp(
+      {
+        projectId: 'localmile-plus',
+        credential: admin.credential.cert({
+          projectId: 'localmile-plus',
+          clientEmail,
+          privateKey,
+        }),
+      },
+      'localmile-plus-admin'
+    );
+    return localMileAdminAppInstance;
+  }
+
+  localMileAdminAppInstance = admin.initializeApp(
+    {
+      projectId: 'localmile-plus',
+      credential: admin.credential.applicationDefault(),
+    },
+    'localmile-plus-admin'
+  );
+  return localMileAdminAppInstance;
+}
+
+/**
+ * Returns the Firebase Admin Auth service for 'localmile-plus'.
+ */
+export function getLocalMileAdminAuth(): admin.auth.Auth {
+  return getLocalMileAdminApp().auth();
+}
 
 /**
  * Returns a Google Firestore instance targeting project 'localmile-plus' (default database).

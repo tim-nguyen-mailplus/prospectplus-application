@@ -1,4 +1,4 @@
-import { getLocalMilePlusDb } from '@/lib/localmile-db';
+import { getLocalMilePlusDb, getLocalMileAdminAuth } from '@/lib/localmile-db';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { syncPmpoToLocalMileServer } from '@/services/localmile-sync-server';
@@ -335,7 +335,7 @@ export async function reactivateLocalMileCompany(
 
     console.log(`[LocalMile Reactivation] Successfully set company ${companyId} status to 'active' in localmile-plus.`);
 
-    // 2. Re-enable existing users in localmile-plus
+    // 2. Re-enable existing users in localmile-plus (both Firestore and Firebase Auth)
     const [byCompanyId, byCustomerId] = await Promise.all([
       db.collection('users').where('companyId', '==', String(companyId)).get().catch(() => null),
       db.collection('users').where('customer_id', '==', String(companyId)).get().catch(() => null),
@@ -348,6 +348,13 @@ export async function reactivateLocalMileCompany(
 
     const updatedUserEmails: string[] = [];
     const seenUserIds = new Set<string>();
+
+    let localMileAuth: any = null;
+    try {
+      localMileAuth = getLocalMileAdminAuth();
+    } catch (authInitErr) {
+      console.warn('[LocalMile Reactivation] Could not initialize LocalMile Admin Auth:', authInitErr);
+    }
 
     for (const doc of userDocs) {
       if (!seenUserIds.has(doc.id)) {
@@ -365,6 +372,28 @@ export async function reactivateLocalMileCompany(
 
         await doc.ref.update(updates);
         if (u.email) updatedUserEmails.push(u.email);
+
+        // Also re-enable in Firebase Auth (localmile-plus)
+        if (localMileAuth) {
+          try {
+            await localMileAuth.updateUser(doc.id, { disabled: false });
+            console.log(`[LocalMile Reactivation] Successfully re-enabled Firebase Auth user ${doc.id} (${u.email || 'no email'})`);
+          } catch (authErr: any) {
+            if (u.email) {
+              try {
+                const userRecord = await localMileAuth.getUserByEmail(u.email);
+                if (userRecord?.uid) {
+                  await localMileAuth.updateUser(userRecord.uid, { disabled: false });
+                  console.log(`[LocalMile Reactivation] Successfully re-enabled Firebase Auth user ${userRecord.uid} by email (${u.email})`);
+                }
+              } catch (emailErr) {
+                console.warn(`[LocalMile Reactivation] Could not find Auth user by email ${u.email}:`, emailErr);
+              }
+            } else {
+              console.warn(`[LocalMile Reactivation] Could not re-enable Auth user ${doc.id}:`, authErr?.message || authErr);
+            }
+          }
+        }
       }
     }
 
@@ -478,6 +507,19 @@ export async function reactivateLocalMileCompany(
           } else {
             const leadContactSnap = await adminDb.collection('leads').doc(companyId).collection('contacts').doc(target.id).get();
             if (leadContactSnap.exists) contactData = leadContactSnap.data();
+          }
+        }
+
+        // Ensure contact's Firebase Auth user is enabled in localmile-plus if already existing
+        if (localMileAuth && target.email) {
+          try {
+            const authRecord = await localMileAuth.getUserByEmail(target.email);
+            if (authRecord && authRecord.disabled) {
+              await localMileAuth.updateUser(authRecord.uid, { disabled: false });
+              console.log(`[LocalMile Reactivation] Re-enabled disabled Auth account for contact ${target.email} (${authRecord.uid})`);
+            }
+          } catch (e) {
+            // User does not exist in Auth yet, which is expected
           }
         }
 
