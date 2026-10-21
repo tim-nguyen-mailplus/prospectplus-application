@@ -383,7 +383,7 @@ export function evaluateLeadTerritory(
  */
 export function exportTerritoryAuditToCSV(results: TerritoryAuditResult[]): string {
   const headers = [
-    'Lead ID',
+    'Prospect+ ID',
     'Company Name',
     'Street Address',
     'Suburb',

@@ -64,7 +64,15 @@ import {
   Ban,
   Layers,
   Sparkles,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  Copy,
 } from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+type SortField = 'id' | 'company' | 'address' | 'diagnostic' | 'distance' | 'nearestZee';
+type SortDirection = 'asc' | 'desc';
 
 const MAP_CONTAINER_STYLE = {
   width: '100%',
@@ -131,6 +139,7 @@ export function MailPlusTerritoryAuditor() {
   const [searchTerm, setSearchTerm] = useState('');
   const [scopeFilter, setScopeFilter] = useState<'mailplus_only' | 'all_oot' | 'all_crm'>('mailplus_only');
   const [categoryTab, setCategoryTab] = useState<'all' | 'analyzed' | 'not_analyzed' | 'multiple_zees' | 'single_zee' | 'near_border' | 'out_of_territory' | 'lost'>('all');
+  const [diagnosticFilter, setDiagnosticFilter] = useState<string[]>([]);
   const [stateFilter, setStateFilter] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [distanceFilter, setDistanceFilter] = useState<string[]>([]);
@@ -138,6 +147,10 @@ export function MailPlusTerritoryAuditor() {
   const [bucketFilter, setBucketFilter] = useState<string[]>([]);
   const [dialerFilter, setDialerFilter] = useState<string[]>([]);
   const [accountManagerFilter, setAccountManagerFilter] = useState<string[]>([]);
+
+  // Sorting State
+  const [sortField, setSortField] = useState<SortField | null>(null);
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -343,16 +356,26 @@ export function MailPlusTerritoryAuditor() {
     [scopedLeads, activeFranchisees, userProfile, toast]
   );
 
-  // 3. Leads Matching All Attribute Filters (Search, Distance, State, Status, Bucket, Source, Dialer, AM)
+  // 3. Leads Matching All Attribute Filters (Search, Distance, Diagnostic, State, Status, Bucket, Source, Dialer, AM)
   const attributeFilteredLeads = useMemo(() => {
     return scopedLeads.filter((lead) => {
       const audit = analyzedMap[lead.id];
 
-      // 1. Search term filter
+      // 1. Search term filter (searches Prospect+ ID, company, address, rep, source, bucket)
       if (debouncedSearchTerm) {
-        const query = debouncedSearchTerm.toLowerCase();
+        const query = debouncedSearchTerm.toLowerCase().trim();
+        const leadId = (lead.id || '').toLowerCase();
+        const pPlusId = String((lead as any).prospectPlusId || '').toLowerCase();
+        const internalId = String(lead.internalId || '').toLowerCase();
+        const altId = String((lead as any).leadId || '').toLowerCase();
+
+        const matchesId =
+          leadId.includes(query) ||
+          pPlusId.includes(query) ||
+          internalId.includes(query) ||
+          altId.includes(query);
+
         const matchesName = (lead.companyName || '').toLowerCase().includes(query);
-        const matchesId = lead.id.toLowerCase().includes(query);
         const matchesSuburb = (lead.address?.city || lead.city || '').toLowerCase().includes(query);
         const matchesPostcode = (lead.address?.zip || (lead.address as any)?.postcode || lead.zip || '').toLowerCase().includes(query);
         const matchesStreet = (lead.address?.street || lead.address?.address1 || lead.street || '').toLowerCase().includes(query);
@@ -363,8 +386,8 @@ export function MailPlusTerritoryAuditor() {
         const matchesBucket = (lead.bucket || '').toLowerCase().includes(query);
 
         if (
-          !matchesName &&
           !matchesId &&
+          !matchesName &&
           !matchesSuburb &&
           !matchesPostcode &&
           !matchesStreet &&
@@ -378,23 +401,22 @@ export function MailPlusTerritoryAuditor() {
         }
       }
 
-      // 2. State filter (Multi-Select)
-      if (stateFilter.length > 0) {
-        const st = (lead.address?.state || lead.state || '').trim().toUpperCase();
-        if (!stateFilter.includes(st)) return false;
+      // 2. Territory Diagnostic filter (Multi-Select)
+      if (diagnosticFilter.length > 0) {
+        const matchesDiag = diagnosticFilter.some((diag) => {
+          if (diag === 'not_analyzed') return !audit;
+          if (!audit) return false;
+          return audit.matchType === diag;
+        });
+        if (!matchesDiag) return false;
       }
 
-      // 3. Status filter (Multi-Select)
-      if (statusFilter.length > 0) {
-        const s = lead.status || '';
-        if (!statusFilter.includes(s)) return false;
-      }
-
-      // 4. Distance filter (Multi-Select)
+      // 3. Distance filter (Multi-Select)
       if (distanceFilter.length > 0) {
-        if (!audit) return false;
-        const d = audit.distanceOutsideKm;
         const matchesDist = distanceFilter.some((tier) => {
+          if (tier === 'not_analyzed') return !audit;
+          if (!audit) return false;
+          const d = audit.distanceOutsideKm;
           if (tier === 'inside') return d === 0;
           if (tier === 'le5') return d > 0 && d <= 5;
           if (tier === 'le15') return d > 0 && d <= 15;
@@ -405,7 +427,19 @@ export function MailPlusTerritoryAuditor() {
         if (!matchesDist) return false;
       }
 
-      // 5. Source filter (Multi-Select)
+      // 4. State filter (Multi-Select)
+      if (stateFilter.length > 0) {
+        const st = (lead.address?.state || lead.state || '').trim().toUpperCase();
+        if (!stateFilter.includes(st)) return false;
+      }
+
+      // 5. Status filter (Multi-Select)
+      if (statusFilter.length > 0) {
+        const s = lead.status || '';
+        if (!statusFilter.includes(s)) return false;
+      }
+
+      // 6. Source filter (Multi-Select)
       if (sourceFilter.length > 0) {
         const src = (lead.customerSource || lead.source || lead.leadSource || '').trim();
         const isUnassigned = !src;
@@ -416,7 +450,7 @@ export function MailPlusTerritoryAuditor() {
         if (!matchesSrc) return false;
       }
 
-      // 6. Bucket filter (Multi-Select)
+      // 7. Bucket filter (Multi-Select)
       if (bucketFilter.length > 0) {
         const b = (lead.bucket || '').trim();
         const isUnassigned = !b;
@@ -427,7 +461,7 @@ export function MailPlusTerritoryAuditor() {
         if (!matchesB) return false;
       }
 
-      // 7. Dialer filter (Multi-Select)
+      // 8. Dialer filter (Multi-Select)
       if (dialerFilter.length > 0) {
         const d = (lead.dialerAssigned || '').trim();
         const isUnassigned = !d || d.toLowerCase() === 'unassigned';
@@ -438,7 +472,7 @@ export function MailPlusTerritoryAuditor() {
         if (!matchesD) return false;
       }
 
-      // 8. Account Manager filter (Multi-Select)
+      // 9. Account Manager filter (Multi-Select)
       if (accountManagerFilter.length > 0) {
         const am = (lead.accountManagerAssigned || '').trim();
         const isUnassigned = !am || am.toLowerCase() === 'unassigned';
@@ -455,9 +489,10 @@ export function MailPlusTerritoryAuditor() {
     scopedLeads,
     analyzedMap,
     debouncedSearchTerm,
+    diagnosticFilter,
+    distanceFilter,
     stateFilter,
     statusFilter,
-    distanceFilter,
     sourceFilter,
     bucketFilter,
     dialerFilter,
@@ -509,13 +544,98 @@ export function MailPlusTerritoryAuditor() {
     });
   }, [attributeFilteredLeads, analyzedMap, categoryTab]);
 
-  // Reset pagination when filters change
+  // 6. Sorted Results for the Table (supports Distance Outside Territory, Diagnostic, ID, Company, Address, Zee)
+  const sortedLeads = useMemo(() => {
+    if (!sortField) return filteredLeads;
+
+    return [...filteredLeads].sort((a, b) => {
+      const auditA = analyzedMap[a.id];
+      const auditB = analyzedMap[b.id];
+
+      switch (sortField) {
+        case 'id': {
+          const idA = a.id || '';
+          const idB = b.id || '';
+          const comp = idA.localeCompare(idB, undefined, { numeric: true });
+          return sortDirection === 'asc' ? comp : -comp;
+        }
+        case 'company': {
+          const nameA = (a.companyName || '').toLowerCase();
+          const nameB = (b.companyName || '').toLowerCase();
+          const comp = nameA.localeCompare(nameB);
+          return sortDirection === 'asc' ? comp : -comp;
+        }
+        case 'address': {
+          const addrA = `${a.address?.city || a.city || ''} ${a.address?.state || a.state || ''} ${a.address?.zip || a.zip || ''}`.toLowerCase();
+          const addrB = `${b.address?.city || b.city || ''} ${b.address?.state || b.state || ''} ${b.address?.zip || b.zip || ''}`.toLowerCase();
+          const comp = addrA.localeCompare(addrB);
+          return sortDirection === 'asc' ? comp : -comp;
+        }
+        case 'diagnostic': {
+          const hasA = Boolean(auditA);
+          const hasB = Boolean(auditB);
+          if (!hasA && !hasB) return 0;
+          if (!hasA) return 1;
+          if (!hasB) return -1;
+          const rankMap: Record<string, number> = {
+            single_zee: 1,
+            multiple_zees: 2,
+            out_of_territory: 3,
+          };
+          const rankA = auditA ? rankMap[auditA.matchType] || 4 : 5;
+          const rankB = auditB ? rankMap[auditB.matchType] || 4 : 5;
+          if (rankA !== rankB) {
+            return sortDirection === 'asc' ? rankA - rankB : rankB - rankA;
+          }
+          return sortDirection === 'asc'
+            ? auditA.distanceOutsideKm - auditB.distanceOutsideKm
+            : auditB.distanceOutsideKm - auditA.distanceOutsideKm;
+        }
+        case 'distance': {
+          const hasA = auditA !== undefined;
+          const hasB = auditB !== undefined;
+          if (!hasA && !hasB) return 0;
+          if (!hasA) return 1;
+          if (!hasB) return -1;
+          const distA = auditA.distanceOutsideKm;
+          const distB = auditB.distanceOutsideKm;
+          return sortDirection === 'asc' ? distA - distB : distB - distA;
+        }
+        case 'nearestZee': {
+          const zeeA = (auditA?.nearestFranchisee?.name || auditA?.matchedFranchisees[0]?.name || '').toLowerCase();
+          const zeeB = (auditB?.nearestFranchisee?.name || auditB?.matchedFranchisees[0]?.name || '').toLowerCase();
+          const comp = zeeA.localeCompare(zeeB);
+          return sortDirection === 'asc' ? comp : -comp;
+        }
+        default:
+          return 0;
+      }
+    });
+  }, [filteredLeads, sortField, sortDirection, analyzedMap]);
+
+  // Handle column header click for sorting
+  const handleSort = (field: SortField) => {
+    if (sortField === field) {
+      if (sortDirection === 'asc') {
+        setSortDirection('desc');
+      } else {
+        setSortField(null);
+        setSortDirection('asc');
+      }
+    } else {
+      setSortField(field);
+      setSortDirection('asc');
+    }
+  };
+
+  // Reset pagination when filters or sort change
   useEffect(() => {
     setCurrentPage(1);
     setJumpPageInput('');
   }, [
     categoryTab,
     debouncedSearchTerm,
+    diagnosticFilter,
     stateFilter,
     statusFilter,
     distanceFilter,
@@ -523,44 +643,77 @@ export function MailPlusTerritoryAuditor() {
     bucketFilter,
     dialerFilter,
     accountManagerFilter,
+    sortField,
+    sortDirection,
     pageSize,
   ]);
 
   // Pagination logic
   const effectivePageSize = useMemo(() => {
-    if (pageSize === 'all') return Math.max(1, filteredLeads.length);
+    if (pageSize === 'all') return Math.max(1, sortedLeads.length);
     return typeof pageSize === 'number' ? pageSize : (parseInt(String(pageSize), 10) || 50);
-  }, [pageSize, filteredLeads.length]);
+  }, [pageSize, sortedLeads.length]);
 
-  const totalPages = Math.ceil(filteredLeads.length / effectivePageSize) || 1;
+  const totalPages = Math.ceil(sortedLeads.length / effectivePageSize) || 1;
 
   const paginatedLeads = useMemo(() => {
-    if (pageSize === 'all') return filteredLeads;
+    if (pageSize === 'all') return sortedLeads;
     const startIndex = (currentPage - 1) * effectivePageSize;
-    return filteredLeads.slice(startIndex, startIndex + effectivePageSize);
-  }, [filteredLeads, currentPage, effectivePageSize, pageSize]);
+    return sortedLeads.slice(startIndex, startIndex + effectivePageSize);
+  }, [sortedLeads, currentPage, effectivePageSize, pageSize]);
 
   // Lead IDs available for custom bulk selection control
-  const allAvailableIds = useMemo(() => filteredLeads.map((l) => l.id), [filteredLeads]);
+  const allAvailableIds = useMemo(() => sortedLeads.map((l) => l.id), [sortedLeads]);
 
   // Leads ready for 1-click single zee reassignment
   const singleMatchAudits = useMemo(() => {
-    return filteredLeads
+    return sortedLeads
       .map((l) => analyzedMap[l.id])
       .filter((a): a is TerritoryAuditResult => Boolean(a && a.matchType === 'single_zee' && a.matchedFranchisees.length === 1));
-  }, [filteredLeads, analyzedMap]);
+  }, [sortedLeads, analyzedMap]);
 
-  // Multi-Select Options with item counts
+  // Diagnostic Filter options with counts
+  const diagnosticOptions: MultiSelectOption[] = useMemo(() => {
+    let singleZeeCount = 0;
+    let multipleZeesCount = 0;
+    let outOfTerritoryCount = 0;
+    let notAnalyzedCount = 0;
+
+    for (const l of scopedLeads) {
+      const a = analyzedMap[l.id];
+      if (!a) {
+        notAnalyzedCount++;
+      } else if (a.matchType === 'single_zee') {
+        singleZeeCount++;
+      } else if (a.matchType === 'multiple_zees') {
+        multipleZeesCount++;
+      } else if (a.matchType === 'out_of_territory') {
+        outOfTerritoryCount++;
+      }
+    }
+
+    return [
+      { value: 'single_zee', label: 'Single Zee Match', count: singleZeeCount },
+      { value: 'multiple_zees', label: 'Multiple Zees (Overlapping)', count: multipleZeesCount },
+      { value: 'out_of_territory', label: 'Out of Territory', count: outOfTerritoryCount },
+      { value: 'not_analyzed', label: 'Not Analyzed / Pending', count: notAnalyzedCount },
+    ];
+  }, [scopedLeads, analyzedMap]);
+
+  // Distance Filter options with counts
   const distanceOptions: MultiSelectOption[] = useMemo(() => {
     let insideCount = 0;
     let le5Count = 0;
     let le15Count = 0;
     let midCount = 0;
     let gt50Count = 0;
+    let unanalyzedCount = 0;
 
     for (const l of scopedLeads) {
       const a = analyzedMap[l.id];
-      if (a) {
+      if (!a) {
+        unanalyzedCount++;
+      } else {
         const d = a.distanceOutsideKm;
         if (d === 0) insideCount++;
         else if (d <= 5) le5Count++;
@@ -576,6 +729,7 @@ export function MailPlusTerritoryAuditor() {
       { value: 'le15', label: '≤ 15 km from border', count: le15Count },
       { value: '15to50', label: '15 km – 50 km', count: midCount },
       { value: 'gt50', label: '> 50 km (Remote)', count: gt50Count },
+      { value: 'not_analyzed', label: 'Not Yet Analyzed', count: unanalyzedCount },
     ];
   }, [scopedLeads, analyzedMap]);
 
@@ -740,6 +894,7 @@ export function MailPlusTerritoryAuditor() {
 
   const hasAttributeFilters = Boolean(
     debouncedSearchTerm.trim() ||
+    diagnosticFilter.length > 0 ||
     stateFilter.length > 0 ||
     statusFilter.length > 0 ||
     distanceFilter.length > 0 ||
@@ -749,10 +904,11 @@ export function MailPlusTerritoryAuditor() {
     accountManagerFilter.length > 0
   );
 
-  const hasActiveFilters = hasAttributeFilters || categoryTab !== 'all';
+  const hasActiveFilters = hasAttributeFilters || categoryTab !== 'all' || sortField !== null;
 
   const handleClearFilters = () => {
     setSearchTerm('');
+    setDiagnosticFilter([]);
     setStateFilter([]);
     setStatusFilter([]);
     setDistanceFilter([]);
@@ -761,6 +917,8 @@ export function MailPlusTerritoryAuditor() {
     setBucketFilter([]);
     setDialerFilter([]);
     setAccountManagerFilter([]);
+    setSortField(null);
+    setSortDirection('asc');
   };
 
   // 5. Individual Reassignment Action
@@ -1090,8 +1248,8 @@ export function MailPlusTerritoryAuditor() {
   const handleExportCSV = () => {
     // Generate audit results for exported records if not already analyzed
     const leadsToExport = selectedLeadIds.length > 0
-      ? filteredLeads.filter((l) => selectedLeadIds.includes(l.id))
-      : filteredLeads;
+      ? sortedLeads.filter((l) => selectedLeadIds.includes(l.id))
+      : sortedLeads;
 
     if (leadsToExport.length === 0) {
       toast({
@@ -1324,7 +1482,7 @@ export function MailPlusTerritoryAuditor() {
           <div className="relative w-full md:w-80">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <Input
-              placeholder="Search company, suburb, postcode, rep, source..."
+              placeholder="Search Prospect+ ID, company, suburb, postcode, rep..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-9 h-9 text-xs"
@@ -1340,6 +1498,17 @@ export function MailPlusTerritoryAuditor() {
               selected={distanceFilter}
               onChange={setDistanceFilter}
               popoverWidth="w-56"
+              searchable={false}
+            />
+
+            {/* Territory Diagnostic Filter (Multi-Select) */}
+            <CompactMultiSelect
+              label="Diagnostic"
+              placeholder="All Diagnostics"
+              options={diagnosticOptions}
+              selected={diagnosticFilter}
+              onChange={setDiagnosticFilter}
+              popoverWidth="w-64"
               searchable={false}
             />
 
@@ -1429,7 +1598,7 @@ export function MailPlusTerritoryAuditor() {
 
           {hasActiveFilters && (
             <span className="text-[11px] text-slate-500 ml-auto hidden md:inline">
-              Showing {filteredLeads.length} of {scopedLeads.length} leads
+              Showing {sortedLeads.length} of {scopedLeads.length} leads
             </span>
           )}
         </div>
@@ -1608,18 +1777,151 @@ export function MailPlusTerritoryAuditor() {
                   aria-label="Select page"
                 />
               </TableHead>
-              <TableHead className="font-semibold text-slate-700">Company &amp; Lead</TableHead>
-              <TableHead className="font-semibold text-slate-700">Address</TableHead>
-              <TableHead className="font-semibold text-slate-700">Territory Diagnostic</TableHead>
-              <TableHead className="font-semibold text-slate-700">Distance Outside Territory</TableHead>
-              <TableHead className="font-semibold text-slate-700">Servicing / Nearest Zee</TableHead>
+              {/* 1st Column: Prospect+ ID */}
+              <TableHead
+                className={cn(
+                  'w-36 font-semibold text-slate-700 cursor-pointer select-none hover:text-[#095c7b] transition-colors py-3',
+                  sortField === 'id' && 'text-[#095c7b]'
+                )}
+                onClick={() => handleSort('id')}
+                title="Sort by Prospect+ ID"
+              >
+                <div className="flex items-center gap-1.5">
+                  <span>Prospect+ ID</span>
+                  {sortField === 'id' ? (
+                    sortDirection === 'asc' ? (
+                      <ArrowUp className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                    ) : (
+                      <ArrowDown className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                    )
+                  ) : (
+                    <ArrowUpDown className="h-3 w-3 text-slate-400 opacity-50 hover:opacity-100 shrink-0" />
+                  )}
+                </div>
+              </TableHead>
+
+              {/* Company & Lead */}
+              <TableHead
+                className={cn(
+                  'font-semibold text-slate-700 cursor-pointer select-none hover:text-[#095c7b] transition-colors py-3',
+                  sortField === 'company' && 'text-[#095c7b]'
+                )}
+                onClick={() => handleSort('company')}
+                title="Sort by Company Name"
+              >
+                <div className="flex items-center gap-1.5">
+                  <span>Company &amp; Lead</span>
+                  {sortField === 'company' ? (
+                    sortDirection === 'asc' ? (
+                      <ArrowUp className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                    ) : (
+                      <ArrowDown className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                    )
+                  ) : (
+                    <ArrowUpDown className="h-3 w-3 text-slate-400 opacity-50 hover:opacity-100 shrink-0" />
+                  )}
+                </div>
+              </TableHead>
+
+              {/* Address */}
+              <TableHead
+                className={cn(
+                  'font-semibold text-slate-700 cursor-pointer select-none hover:text-[#095c7b] transition-colors py-3',
+                  sortField === 'address' && 'text-[#095c7b]'
+                )}
+                onClick={() => handleSort('address')}
+                title="Sort by Address"
+              >
+                <div className="flex items-center gap-1.5">
+                  <span>Address</span>
+                  {sortField === 'address' ? (
+                    sortDirection === 'asc' ? (
+                      <ArrowUp className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                    ) : (
+                      <ArrowDown className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                    )
+                  ) : (
+                    <ArrowUpDown className="h-3 w-3 text-slate-400 opacity-50 hover:opacity-100 shrink-0" />
+                  )}
+                </div>
+              </TableHead>
+
+              {/* Territory Diagnostic */}
+              <TableHead
+                className={cn(
+                  'font-semibold text-slate-700 cursor-pointer select-none hover:text-[#095c7b] transition-colors py-3',
+                  sortField === 'diagnostic' && 'text-[#095c7b]'
+                )}
+                onClick={() => handleSort('diagnostic')}
+                title="Sort by Territory Diagnostic"
+              >
+                <div className="flex items-center gap-1.5">
+                  <span>Territory Diagnostic</span>
+                  {sortField === 'diagnostic' ? (
+                    sortDirection === 'asc' ? (
+                      <ArrowUp className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                    ) : (
+                      <ArrowDown className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                    )
+                  ) : (
+                    <ArrowUpDown className="h-3 w-3 text-slate-400 opacity-50 hover:opacity-100 shrink-0" />
+                  )}
+                </div>
+              </TableHead>
+
+              {/* Distance Outside Territory */}
+              <TableHead
+                className={cn(
+                  'font-semibold text-slate-700 cursor-pointer select-none hover:text-[#095c7b] transition-colors py-3',
+                  sortField === 'distance' && 'text-[#095c7b]'
+                )}
+                onClick={() => handleSort('distance')}
+                title="Sort by Distance Outside Territory"
+              >
+                <div className="flex items-center gap-1.5">
+                  <span>Distance Outside Territory</span>
+                  {sortField === 'distance' ? (
+                    sortDirection === 'asc' ? (
+                      <ArrowUp className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                    ) : (
+                      <ArrowDown className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                    )
+                  ) : (
+                    <ArrowUpDown className="h-3 w-3 text-slate-400 opacity-50 hover:opacity-100 shrink-0" />
+                  )}
+                </div>
+              </TableHead>
+
+              {/* Servicing / Nearest Zee */}
+              <TableHead
+                className={cn(
+                  'font-semibold text-slate-700 cursor-pointer select-none hover:text-[#095c7b] transition-colors py-3',
+                  sortField === 'nearestZee' && 'text-[#095c7b]'
+                )}
+                onClick={() => handleSort('nearestZee')}
+                title="Sort by Servicing / Nearest Franchisee"
+              >
+                <div className="flex items-center gap-1.5">
+                  <span>Servicing / Nearest Zee</span>
+                  {sortField === 'nearestZee' ? (
+                    sortDirection === 'asc' ? (
+                      <ArrowUp className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                    ) : (
+                      <ArrowDown className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                    )
+                  ) : (
+                    <ArrowUpDown className="h-3 w-3 text-slate-400 opacity-50 hover:opacity-100 shrink-0" />
+                  )}
+                </div>
+              </TableHead>
+
               <TableHead className="font-semibold text-slate-700 text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {paginatedLeads.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} className="h-40 text-center text-slate-500">
+                <TableCell colSpan={8} className="h-40 text-center text-slate-500">
                   <div className="flex flex-col items-center justify-center space-y-1">
                     <CheckCircle2 className="h-6 w-6 text-slate-300" />
                     <p className="font-medium text-slate-700">No leads match the specified criteria</p>
@@ -1654,6 +1956,35 @@ export function MailPlusTerritoryAuditor() {
                       />
                     </TableCell>
 
+                    {/* 1st Column: Prospect+ ID */}
+                    <TableCell className="font-mono text-xs">
+                      <div className="flex items-center gap-1.5">
+                        <Link
+                          href={`/leads/${lead.id}`}
+                          target="_blank"
+                          className="font-semibold text-[#095c7b] hover:text-[#074760] hover:underline transition-colors"
+                          title={`Open lead profile for ${lead.id}`}
+                        >
+                          {lead.id}
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigator.clipboard.writeText(lead.id);
+                            toast({
+                              title: 'ID Copied',
+                              description: `Copied Prospect+ ID ${lead.id} to clipboard.`,
+                            });
+                          }}
+                          className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                          title="Copy Prospect+ ID"
+                        >
+                          <Copy className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </TableCell>
+
                     {/* Company & Lead Info */}
                     <TableCell>
                       <div className="space-y-1">
@@ -1666,9 +1997,6 @@ export function MailPlusTerritoryAuditor() {
                           <ExternalLink className="h-3 w-3 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
                         </Link>
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[11px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-                            {lead.id.slice(0, 8)}...
-                          </span>
                           <Badge 
                             variant="outline" 
                             className={`text-[10px] py-0 px-1.5 h-4 ${
@@ -1681,7 +2009,7 @@ export function MailPlusTerritoryAuditor() {
                           </Badge>
                           {lead.bucket && (
                             <Badge 
-                              variant="outline"
+                              variant="outline" 
                               className="text-[10px] py-0 px-1.5 h-4 text-sky-700 bg-sky-50 border-sky-200"
                             >
                               {formatBucketDisplay(lead.bucket)}
