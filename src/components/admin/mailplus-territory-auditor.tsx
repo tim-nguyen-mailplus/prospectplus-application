@@ -36,6 +36,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { CustomBulkSelectControl } from '@/components/ui/custom-bulk-select-control';
 import { useDebounce } from '@/hooks/use-debounce';
 import { Textarea } from '@/components/ui/textarea';
+import { CompactMultiSelect, type MultiSelectOption } from '@/components/ui/compact-multi-select';
 
 // Icons
 import {
@@ -130,13 +131,13 @@ export function MailPlusTerritoryAuditor() {
   const [searchTerm, setSearchTerm] = useState('');
   const [scopeFilter, setScopeFilter] = useState<'mailplus_only' | 'all_oot' | 'all_crm'>('mailplus_only');
   const [categoryTab, setCategoryTab] = useState<'all' | 'analyzed' | 'not_analyzed' | 'multiple_zees' | 'single_zee' | 'near_border' | 'out_of_territory' | 'lost'>('all');
-  const [stateFilter, setStateFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [distanceFilter, setDistanceFilter] = useState<string>('all');
-  const [sourceFilter, setSourceFilter] = useState<string>('all');
-  const [bucketFilter, setBucketFilter] = useState<string>('all');
-  const [dialerFilter, setDialerFilter] = useState<string>('all');
-  const [accountManagerFilter, setAccountManagerFilter] = useState<string>('all');
+  const [stateFilter, setStateFilter] = useState<string[]>([]);
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [distanceFilter, setDistanceFilter] = useState<string[]>([]);
+  const [sourceFilter, setSourceFilter] = useState<string[]>([]);
+  const [bucketFilter, setBucketFilter] = useState<string[]>([]);
+  const [dialerFilter, setDialerFilter] = useState<string[]>([]);
+  const [accountManagerFilter, setAccountManagerFilter] = useState<string[]>([]);
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -342,55 +343,18 @@ export function MailPlusTerritoryAuditor() {
     [scopedLeads, activeFranchisees, userProfile, toast]
   );
 
-  // 3. Summary Statistics
-  const stats = useMemo(() => {
-    const total = scopedLeads.length;
-    let analyzedCount = 0;
-    let multipleZees = 0;
-    let singleZee = 0;
-    let outOfTerritory = 0;
-    let nearBorder = 0; // <= 15 km
-    let lostCount = 0;
-
-    for (const lead of scopedLeads) {
-      if (lead.status === 'Lost') lostCount++;
-
-      const audit = analyzedMap[lead.id];
-      if (audit) {
-        analyzedCount++;
-        if (audit.matchType === 'multiple_zees') multipleZees++;
-        else if (audit.matchType === 'single_zee') singleZee++;
-        else if (audit.matchType === 'out_of_territory') {
-          outOfTerritory++;
-          if (audit.distanceOutsideKm <= 15) nearBorder++;
-        }
-      }
-    }
-
-    return { total, analyzedCount, multipleZees, singleZee, outOfTerritory, nearBorder, lostCount };
-  }, [scopedLeads, analyzedMap]);
-
-  // 4. Filtered Results for the Table
-  const filteredLeads = useMemo(() => {
+  // 3. Leads Matching All Attribute Filters (Search, Distance, State, Status, Bucket, Source, Dialer, AM)
+  const attributeFilteredLeads = useMemo(() => {
     return scopedLeads.filter((lead) => {
       const audit = analyzedMap[lead.id];
 
-      // Category Tab filter
-      if (categoryTab === 'analyzed' && !audit) return false;
-      if (categoryTab === 'not_analyzed' && audit) return false;
-      if (categoryTab === 'multiple_zees' && (!audit || audit.matchType !== 'multiple_zees')) return false;
-      if (categoryTab === 'single_zee' && (!audit || audit.matchType !== 'single_zee')) return false;
-      if (categoryTab === 'near_border' && (!audit || audit.matchType !== 'out_of_territory' || audit.distanceOutsideKm > 15)) return false;
-      if (categoryTab === 'out_of_territory' && (!audit || audit.matchType !== 'out_of_territory')) return false;
-      if (categoryTab === 'lost' && lead.status !== 'Lost') return false;
-
-      // Search term filter
+      // 1. Search term filter
       if (debouncedSearchTerm) {
         const query = debouncedSearchTerm.toLowerCase();
         const matchesName = (lead.companyName || '').toLowerCase().includes(query);
         const matchesId = lead.id.toLowerCase().includes(query);
         const matchesSuburb = (lead.address?.city || lead.city || '').toLowerCase().includes(query);
-        const matchesPostcode = (lead.address?.zip || lead.zip || '').toLowerCase().includes(query);
+        const matchesPostcode = (lead.address?.zip || (lead.address as any)?.postcode || lead.zip || '').toLowerCase().includes(query);
         const matchesStreet = (lead.address?.street || lead.address?.address1 || lead.street || '').toLowerCase().includes(query);
         const matchesNearestZee = audit?.nearestFranchisee?.name.toLowerCase().includes(query) || false;
         const matchesDialer = (lead.dialerAssigned || '').toLowerCase().includes(query);
@@ -414,65 +378,75 @@ export function MailPlusTerritoryAuditor() {
         }
       }
 
-      // State filter
-      if (stateFilter !== 'all') {
+      // 2. State filter (Multi-Select)
+      if (stateFilter.length > 0) {
         const st = (lead.address?.state || lead.state || '').trim().toUpperCase();
-        if (st !== stateFilter) return false;
+        if (!stateFilter.includes(st)) return false;
       }
 
-      // Status filter
-      if (statusFilter !== 'all') {
-        if (lead.status !== statusFilter) return false;
+      // 3. Status filter (Multi-Select)
+      if (statusFilter.length > 0) {
+        const s = lead.status || '';
+        if (!statusFilter.includes(s)) return false;
       }
 
-      // Distance filter
-      if (distanceFilter !== 'all') {
+      // 4. Distance filter (Multi-Select)
+      if (distanceFilter.length > 0) {
         if (!audit) return false;
-        if (distanceFilter === 'inside' && audit.distanceOutsideKm !== 0) return false;
-        if (distanceFilter === 'le5' && (audit.distanceOutsideKm === 0 || audit.distanceOutsideKm > 5)) return false;
-        if (distanceFilter === 'le15' && (audit.distanceOutsideKm === 0 || audit.distanceOutsideKm > 15)) return false;
-        if (distanceFilter === '15to50' && (audit.distanceOutsideKm < 15 || audit.distanceOutsideKm > 50)) return false;
-        if (distanceFilter === 'gt50' && audit.distanceOutsideKm <= 50) return false;
+        const d = audit.distanceOutsideKm;
+        const matchesDist = distanceFilter.some((tier) => {
+          if (tier === 'inside') return d === 0;
+          if (tier === 'le5') return d > 0 && d <= 5;
+          if (tier === 'le15') return d > 0 && d <= 15;
+          if (tier === '15to50') return d > 15 && d <= 50;
+          if (tier === 'gt50') return d > 50;
+          return false;
+        });
+        if (!matchesDist) return false;
       }
 
-      // Source filter
-      if (sourceFilter !== 'all') {
+      // 5. Source filter (Multi-Select)
+      if (sourceFilter.length > 0) {
         const src = (lead.customerSource || lead.source || lead.leadSource || '').trim();
-        if (sourceFilter === 'unassigned') {
-          if (src !== '') return false;
-        } else if (src.toLowerCase() !== sourceFilter.toLowerCase()) {
-          return false;
-        }
+        const isUnassigned = !src;
+        const matchesSrc = sourceFilter.some((s) => {
+          if (s === '__unassigned__') return isUnassigned;
+          return src.toLowerCase() === s.toLowerCase();
+        });
+        if (!matchesSrc) return false;
       }
 
-      // Bucket filter
-      if (bucketFilter !== 'all') {
+      // 6. Bucket filter (Multi-Select)
+      if (bucketFilter.length > 0) {
         const b = (lead.bucket || '').trim();
-        if (bucketFilter === 'unassigned') {
-          if (b !== '') return false;
-        } else if (b.toLowerCase() !== bucketFilter.toLowerCase()) {
-          return false;
-        }
+        const isUnassigned = !b;
+        const matchesB = bucketFilter.some((item) => {
+          if (item === '__unassigned__') return isUnassigned;
+          return b.toLowerCase() === item.toLowerCase();
+        });
+        if (!matchesB) return false;
       }
 
-      // Dialer Assigned filter
-      if (dialerFilter !== 'all') {
+      // 7. Dialer filter (Multi-Select)
+      if (dialerFilter.length > 0) {
         const d = (lead.dialerAssigned || '').trim();
-        if (dialerFilter === 'unassigned') {
-          if (d !== '' && d.toLowerCase() !== 'unassigned') return false;
-        } else if (d.toLowerCase() !== dialerFilter.toLowerCase()) {
-          return false;
-        }
+        const isUnassigned = !d || d.toLowerCase() === 'unassigned';
+        const matchesD = dialerFilter.some((item) => {
+          if (item === '__unassigned__') return isUnassigned;
+          return d.toLowerCase() === item.toLowerCase();
+        });
+        if (!matchesD) return false;
       }
 
-      // Account Manager Assigned filter
-      if (accountManagerFilter !== 'all') {
+      // 8. Account Manager filter (Multi-Select)
+      if (accountManagerFilter.length > 0) {
         const am = (lead.accountManagerAssigned || '').trim();
-        if (accountManagerFilter === 'unassigned') {
-          if (am !== '' && am.toLowerCase() !== 'unassigned') return false;
-        } else if (am.toLowerCase() !== accountManagerFilter.toLowerCase()) {
-          return false;
-        }
+        const isUnassigned = !am || am.toLowerCase() === 'unassigned';
+        const matchesAm = accountManagerFilter.some((item) => {
+          if (item === '__unassigned__') return isUnassigned;
+          return am.toLowerCase() === item.toLowerCase();
+        });
+        if (!matchesAm) return false;
       }
 
       return true;
@@ -480,7 +454,6 @@ export function MailPlusTerritoryAuditor() {
   }, [
     scopedLeads,
     analyzedMap,
-    categoryTab,
     debouncedSearchTerm,
     stateFilter,
     statusFilter,
@@ -490,6 +463,51 @@ export function MailPlusTerritoryAuditor() {
     dialerFilter,
     accountManagerFilter,
   ]);
+
+  // 4. Summary Statistics (Derived from attributeFilteredLeads so all cards adapt dynamically to filters!)
+  const stats = useMemo(() => {
+    const total = attributeFilteredLeads.length;
+    let analyzedCount = 0;
+    let multipleZees = 0;
+    let singleZee = 0;
+    let outOfTerritory = 0;
+    let nearBorder = 0; // <= 15 km
+    let lostCount = 0;
+
+    for (const lead of attributeFilteredLeads) {
+      if (lead.status === 'Lost') lostCount++;
+
+      const audit = analyzedMap[lead.id];
+      if (audit) {
+        analyzedCount++;
+        if (audit.matchType === 'multiple_zees') multipleZees++;
+        else if (audit.matchType === 'single_zee') singleZee++;
+        else if (audit.matchType === 'out_of_territory') {
+          outOfTerritory++;
+          if (audit.distanceOutsideKm <= 15) nearBorder++;
+        }
+      }
+    }
+
+    return { total, analyzedCount, multipleZees, singleZee, outOfTerritory, nearBorder, lostCount };
+  }, [attributeFilteredLeads, analyzedMap]);
+
+  // 5. Filtered Results for the Table (applies active category tab to the attribute-filtered cohort)
+  const filteredLeads = useMemo(() => {
+    if (categoryTab === 'all') return attributeFilteredLeads;
+
+    return attributeFilteredLeads.filter((lead) => {
+      const audit = analyzedMap[lead.id];
+      if (categoryTab === 'analyzed') return Boolean(audit);
+      if (categoryTab === 'not_analyzed') return !audit;
+      if (categoryTab === 'multiple_zees') return Boolean(audit && audit.matchType === 'multiple_zees');
+      if (categoryTab === 'single_zee') return Boolean(audit && audit.matchType === 'single_zee');
+      if (categoryTab === 'near_border') return Boolean(audit && audit.matchType === 'out_of_territory' && audit.distanceOutsideKm <= 15);
+      if (categoryTab === 'out_of_territory') return Boolean(audit && audit.matchType === 'out_of_territory');
+      if (categoryTab === 'lost') return lead.status === 'Lost';
+      return true;
+    });
+  }, [attributeFilteredLeads, analyzedMap, categoryTab]);
 
   // Reset pagination when filters change
   useEffect(() => {
@@ -532,75 +550,217 @@ export function MailPlusTerritoryAuditor() {
       .filter((a): a is TerritoryAuditResult => Boolean(a && a.matchType === 'single_zee' && a.matchedFranchisees.length === 1));
   }, [filteredLeads, analyzedMap]);
 
-  // Available unique statuses & states for filters
-  const uniqueStates = useMemo(() => {
-    const states = new Set(scopedLeads.map((l) => (l.address?.state || l.state || '').trim().toUpperCase()).filter(Boolean));
-    return Array.from(states).sort();
+  // Multi-Select Options with item counts
+  const distanceOptions: MultiSelectOption[] = useMemo(() => {
+    let insideCount = 0;
+    let le5Count = 0;
+    let le15Count = 0;
+    let midCount = 0;
+    let gt50Count = 0;
+
+    for (const l of scopedLeads) {
+      const a = analyzedMap[l.id];
+      if (a) {
+        const d = a.distanceOutsideKm;
+        if (d === 0) insideCount++;
+        else if (d <= 5) le5Count++;
+        else if (d <= 15) le15Count++;
+        else if (d <= 50) midCount++;
+        else gt50Count++;
+      }
+    }
+
+    return [
+      { value: 'inside', label: 'Inside (0 km)', count: insideCount },
+      { value: 'le5', label: '≤ 5 km from border', count: le5Count },
+      { value: 'le15', label: '≤ 15 km from border', count: le15Count },
+      { value: '15to50', label: '15 km – 50 km', count: midCount },
+      { value: 'gt50', label: '> 50 km (Remote)', count: gt50Count },
+    ];
+  }, [scopedLeads, analyzedMap]);
+
+  const stateOptions: MultiSelectOption[] = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const l of scopedLeads) {
+      const st = (l.address?.state || l.state || '').trim().toUpperCase();
+      if (st) counts[st] = (counts[st] || 0) + 1;
+    }
+    return Object.keys(counts)
+      .sort()
+      .map((st) => ({
+        value: st,
+        label: st,
+        count: counts[st],
+      }));
   }, [scopedLeads]);
 
-  const uniqueStatuses = useMemo(() => {
-    const statuses = new Set(scopedLeads.map((l) => l.status).filter(Boolean));
-    return Array.from(statuses).sort();
+  const statusOptions: MultiSelectOption[] = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const l of scopedLeads) {
+      const s = l.status || 'Unknown';
+      counts[s] = (counts[s] || 0) + 1;
+    }
+    return Object.keys(counts)
+      .sort((a, b) => a.localeCompare(b))
+      .map((s) => ({
+        value: s,
+        label: s,
+        count: counts[s],
+      }));
   }, [scopedLeads]);
 
-  const uniqueSources = useMemo(() => {
-    const sources = new Set(
-      scopedLeads
-        .map((l) => (l.customerSource || l.source || l.leadSource || '').trim())
-        .filter(Boolean)
-    );
-    return Array.from(sources).sort((a, b) => a.localeCompare(b));
+  const bucketOptions: MultiSelectOption[] = useMemo(() => {
+    const counts: Record<string, number> = {};
+    let unassignedCount = 0;
+
+    for (const l of scopedLeads) {
+      const b = (l.bucket || '').trim();
+      if (!b) {
+        unassignedCount++;
+      } else {
+        const key = b.toLowerCase();
+        counts[key] = (counts[key] || 0) + 1;
+      }
+    }
+
+    const items: MultiSelectOption[] = Object.keys(counts)
+      .sort()
+      .map((b) => ({
+        value: b,
+        label: formatBucketDisplay(b),
+        count: counts[b],
+      }));
+
+    if (unassignedCount > 0) {
+      items.unshift({
+        value: '__unassigned__',
+        label: 'Unassigned Bucket',
+        count: unassignedCount,
+      });
+    }
+
+    return items;
   }, [scopedLeads]);
 
-  const uniqueBuckets = useMemo(() => {
-    const buckets = new Set(
-      scopedLeads
-        .map((l) => (l.bucket || '').trim())
-        .filter(Boolean)
-    );
-    return Array.from(buckets).sort((a, b) => a.localeCompare(b));
+  const sourceOptions: MultiSelectOption[] = useMemo(() => {
+    const counts: Record<string, number> = {};
+    let unassignedCount = 0;
+
+    for (const l of scopedLeads) {
+      const s = (l.customerSource || l.source || l.leadSource || '').trim();
+      if (!s) {
+        unassignedCount++;
+      } else {
+        counts[s] = (counts[s] || 0) + 1;
+      }
+    }
+
+    const items: MultiSelectOption[] = Object.keys(counts)
+      .sort((a, b) => a.localeCompare(b))
+      .map((s) => ({
+        value: s,
+        label: s,
+        count: counts[s],
+      }));
+
+    if (unassignedCount > 0) {
+      items.unshift({
+        value: '__unassigned__',
+        label: 'No Source / Blank',
+        count: unassignedCount,
+      });
+    }
+
+    return items;
   }, [scopedLeads]);
 
-  const uniqueDialers = useMemo(() => {
-    const dialers = new Set(
-      scopedLeads
-        .map((l) => (l.dialerAssigned || '').trim())
-        .filter((d) => Boolean(d) && d.toLowerCase() !== 'unassigned')
-    );
-    return Array.from(dialers).sort((a, b) => a.localeCompare(b));
+  const dialerOptions: MultiSelectOption[] = useMemo(() => {
+    const counts: Record<string, number> = {};
+    let unassignedCount = 0;
+
+    for (const l of scopedLeads) {
+      const d = (l.dialerAssigned || '').trim();
+      if (!d || d.toLowerCase() === 'unassigned') {
+        unassignedCount++;
+      } else {
+        counts[d] = (counts[d] || 0) + 1;
+      }
+    }
+
+    const items: MultiSelectOption[] = Object.keys(counts)
+      .sort((a, b) => a.localeCompare(b))
+      .map((d) => ({
+        value: d,
+        label: d,
+        count: counts[d],
+      }));
+
+    if (unassignedCount > 0) {
+      items.unshift({
+        value: '__unassigned__',
+        label: 'Unassigned Dialer',
+        count: unassignedCount,
+      });
+    }
+
+    return items;
   }, [scopedLeads]);
 
-  const uniqueAccountManagers = useMemo(() => {
-    const ams = new Set(
-      scopedLeads
-        .map((l) => (l.accountManagerAssigned || '').trim())
-        .filter((am) => Boolean(am) && am.toLowerCase() !== 'unassigned')
-    );
-    return Array.from(ams).sort((a, b) => a.localeCompare(b));
+  const accountManagerOptions: MultiSelectOption[] = useMemo(() => {
+    const counts: Record<string, number> = {};
+    let unassignedCount = 0;
+
+    for (const l of scopedLeads) {
+      const am = (l.accountManagerAssigned || '').trim();
+      if (!am || am.toLowerCase() === 'unassigned') {
+        unassignedCount++;
+      } else {
+        counts[am] = (counts[am] || 0) + 1;
+      }
+    }
+
+    const items: MultiSelectOption[] = Object.keys(counts)
+      .sort((a, b) => a.localeCompare(b))
+      .map((am) => ({
+        value: am,
+        label: am,
+        count: counts[am],
+      }));
+
+    if (unassignedCount > 0) {
+      items.unshift({
+        value: '__unassigned__',
+        label: 'Unassigned AM',
+        count: unassignedCount,
+      });
+    }
+
+    return items;
   }, [scopedLeads]);
 
-  const hasActiveFilters = Boolean(
-    searchTerm ||
-    stateFilter !== 'all' ||
-    statusFilter !== 'all' ||
-    distanceFilter !== 'all' ||
-    categoryTab !== 'all' ||
-    sourceFilter !== 'all' ||
-    bucketFilter !== 'all' ||
-    dialerFilter !== 'all' ||
-    accountManagerFilter !== 'all'
+  const hasAttributeFilters = Boolean(
+    debouncedSearchTerm.trim() ||
+    stateFilter.length > 0 ||
+    statusFilter.length > 0 ||
+    distanceFilter.length > 0 ||
+    sourceFilter.length > 0 ||
+    bucketFilter.length > 0 ||
+    dialerFilter.length > 0 ||
+    accountManagerFilter.length > 0
   );
+
+  const hasActiveFilters = hasAttributeFilters || categoryTab !== 'all';
 
   const handleClearFilters = () => {
     setSearchTerm('');
-    setStateFilter('all');
-    setStatusFilter('all');
-    setDistanceFilter('all');
+    setStateFilter([]);
+    setStatusFilter([]);
+    setDistanceFilter([]);
     setCategoryTab('all');
-    setSourceFilter('all');
-    setBucketFilter('all');
-    setDialerFilter('all');
-    setAccountManagerFilter('all');
+    setSourceFilter([]);
+    setBucketFilter([]);
+    setDialerFilter([]);
+    setAccountManagerFilter([]);
   };
 
   // 5. Individual Reassignment Action
@@ -1050,7 +1210,9 @@ export function MailPlusTerritoryAuditor() {
             <Building2 className="h-4 w-4 text-slate-400" />
           </div>
           <div className="text-2xl font-bold text-slate-900">{stats.total}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">In holding pen</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {hasAttributeFilters ? 'Filtered cohort' : 'In holding pen'}
+          </div>
         </div>
 
         {/* Analyzed Leads */}
@@ -1156,9 +1318,9 @@ export function MailPlusTerritoryAuditor() {
         </div>
       </div>
 
-      {/* 3. Filter Controls, Search & On-Demand Actions */}
+      {/* 3. Filter Controls, Search & Multi-Select Filters */}
       <div className="flex flex-col gap-3 p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col md:flex-row gap-3 items-center justify-between">
+        <div className="flex flex-col md:flex-row gap-2.5 items-center justify-between">
           <div className="relative w-full md:w-80">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <Input
@@ -1170,46 +1332,38 @@ export function MailPlusTerritoryAuditor() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-            {/* Distance Filter */}
-            <Select value={distanceFilter} onValueChange={setDistanceFilter}>
-              <SelectTrigger className="w-[150px] h-9 text-xs">
-                <SelectValue placeholder="Distance" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Any Distance</SelectItem>
-                <SelectItem value="inside">Inside (0 km)</SelectItem>
-                <SelectItem value="le5">&le; 5 km from border</SelectItem>
-                <SelectItem value="le15">&le; 15 km from border</SelectItem>
-                <SelectItem value="15to50">15 km &ndash; 50 km</SelectItem>
-                <SelectItem value="gt50">&gt; 50 km (Remote)</SelectItem>
-              </SelectContent>
-            </Select>
+            {/* Distance Filter (Multi-Select) */}
+            <CompactMultiSelect
+              label="Distance"
+              placeholder="Any Distance"
+              options={distanceOptions}
+              selected={distanceFilter}
+              onChange={setDistanceFilter}
+              popoverWidth="w-56"
+              searchable={false}
+            />
 
-            {/* State Filter */}
-            <Select value={stateFilter} onValueChange={setStateFilter}>
-              <SelectTrigger className="w-[115px] h-9 text-xs">
-                <SelectValue placeholder="State" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All States</SelectItem>
-                {uniqueStates.map((st) => (
-                  <SelectItem key={st} value={st}>{st}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {/* State Filter (Multi-Select) */}
+            <CompactMultiSelect
+              label="State"
+              placeholder="All States"
+              options={stateOptions}
+              selected={stateFilter}
+              onChange={setStateFilter}
+              popoverWidth="w-48"
+              searchable={true}
+            />
 
-            {/* Status Filter */}
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-[140px] h-9 text-xs">
-                <SelectValue placeholder="Lead Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Statuses</SelectItem>
-                {uniqueStatuses.map((st) => (
-                  <SelectItem key={st} value={st}>{st}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {/* Status Filter (Multi-Select) */}
+            <CompactMultiSelect
+              label="Status"
+              placeholder="All Statuses"
+              options={statusOptions}
+              selected={statusFilter}
+              onChange={setStatusFilter}
+              popoverWidth="w-56"
+              searchable={true}
+            />
           </div>
         </div>
 
@@ -1217,69 +1371,49 @@ export function MailPlusTerritoryAuditor() {
         <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100">
           <span className="text-xs font-medium text-slate-500 mr-1 hidden sm:inline">Filters:</span>
 
-          {/* Bucket Filter */}
-          <Select value={bucketFilter} onValueChange={setBucketFilter}>
-            <SelectTrigger className="w-[145px] h-8 text-xs bg-slate-50/70 border-slate-200">
-              <SelectValue placeholder="Bucket" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Buckets</SelectItem>
-              <SelectItem value="unassigned">Unassigned Bucket</SelectItem>
-              {uniqueBuckets.map((b) => (
-                <SelectItem key={b} value={b}>
-                  {formatBucketDisplay(b)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {/* Bucket Filter (Multi-Select) */}
+          <CompactMultiSelect
+            label="Bucket"
+            placeholder="All Buckets"
+            options={bucketOptions}
+            selected={bucketFilter}
+            onChange={setBucketFilter}
+            popoverWidth="w-60"
+            searchable={true}
+          />
 
-          {/* Source Filter */}
-          <Select value={sourceFilter} onValueChange={setSourceFilter}>
-            <SelectTrigger className="w-[145px] h-8 text-xs bg-slate-50/70 border-slate-200">
-              <SelectValue placeholder="Lead Source" />
-            </SelectTrigger>
-            <SelectContent className="max-h-60">
-              <SelectItem value="all">All Sources</SelectItem>
-              <SelectItem value="unassigned">No Source / Blank</SelectItem>
-              {uniqueSources.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {/* Source Filter (Multi-Select) */}
+          <CompactMultiSelect
+            label="Source"
+            placeholder="All Sources"
+            options={sourceOptions}
+            selected={sourceFilter}
+            onChange={setSourceFilter}
+            popoverWidth="w-64"
+            searchable={true}
+          />
 
-          {/* Dialer Assigned Filter */}
-          <Select value={dialerFilter} onValueChange={setDialerFilter}>
-            <SelectTrigger className="w-[155px] h-8 text-xs bg-slate-50/70 border-slate-200">
-              <SelectValue placeholder="Dialer Rep" />
-            </SelectTrigger>
-            <SelectContent className="max-h-60">
-              <SelectItem value="all">All Dialers</SelectItem>
-              <SelectItem value="unassigned">Unassigned Dialer</SelectItem>
-              {uniqueDialers.map((d) => (
-                <SelectItem key={d} value={d}>
-                  {d}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {/* Dialer Assigned Filter (Multi-Select) */}
+          <CompactMultiSelect
+            label="Dialer"
+            placeholder="All Dialers"
+            options={dialerOptions}
+            selected={dialerFilter}
+            onChange={setDialerFilter}
+            popoverWidth="w-64"
+            searchable={true}
+          />
 
-          {/* Account Manager Filter */}
-          <Select value={accountManagerFilter} onValueChange={setAccountManagerFilter}>
-            <SelectTrigger className="w-[165px] h-8 text-xs bg-slate-50/70 border-slate-200">
-              <SelectValue placeholder="Account Manager" />
-            </SelectTrigger>
-            <SelectContent className="max-h-60">
-              <SelectItem value="all">All Account Managers</SelectItem>
-              <SelectItem value="unassigned">Unassigned AM</SelectItem>
-              {uniqueAccountManagers.map((am) => (
-                <SelectItem key={am} value={am}>
-                  {am}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {/* Account Manager Filter (Multi-Select) */}
+          <CompactMultiSelect
+            label="Account Manager"
+            placeholder="All Account Managers"
+            options={accountManagerOptions}
+            selected={accountManagerFilter}
+            onChange={setAccountManagerFilter}
+            popoverWidth="w-64"
+            searchable={true}
+          />
 
           {/* Clear Filters Button */}
           {hasActiveFilters && (
@@ -1287,7 +1421,7 @@ export function MailPlusTerritoryAuditor() {
               variant="ghost"
               size="sm"
               onClick={handleClearFilters}
-              className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+              className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2"
             >
               Clear Filters
             </Button>

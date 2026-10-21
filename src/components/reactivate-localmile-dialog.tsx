@@ -178,9 +178,13 @@ export function ReactivateLocalMileDialog({
         contactMsg = ` Resent credentials to ${resendCount} contact(s).`;
       }
 
+      const restoredStatusMsg = data.data?.statusRestored && data.data?.restoredStatus
+        ? ` Status restored from Lost to ${data.data.restoredStatus}.`
+        : '';
+
       toast({
         title: 'Company Reactivated',
-        description: `Successfully restored ${lead.companyName || 'Company'} to active in LocalMile database.${contactMsg}`,
+        description: `Successfully restored ${lead.companyName || 'Company'} to active in LocalMile database.${contactMsg}${restoredStatusMsg}`,
       });
 
       onOpenChange(false);

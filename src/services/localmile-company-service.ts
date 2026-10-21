@@ -1,6 +1,6 @@
 import { getLocalMilePlusDb } from '@/lib/localmile-db';
 import { adminApp } from '@/lib/firebase-admin';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { syncPmpoToLocalMileServer } from '@/services/localmile-sync-server';
 import { resendLocalMileEmail, initiateLocalMileTrial } from '@/services/netsuite-localmile-proxy';
 
@@ -184,8 +184,116 @@ export interface ReactivateLocalMileCompanyOptions {
 }
 
 /**
+ * Helper to determine what the lead/company status was before it was changed to 'Lost'.
+ * Checks:
+ * 1. statusHistory array on the document for previous non-lost status
+ * 2. The document's 'status' field (if customerStatus was changed to Lost but status was preserved, e.g. 'Trialing LocalMile')
+ * 3. Recent activity notes before the 'Lost' event
+ * 4. LocalMile contextual fallback (e.g. 'Trialing LocalMile' if jobs exist, 'LocalMile Pending' if credentials exist)
+ */
+export function resolvePreLossStatus(docData: any, recentActivities?: any[]): string {
+  const isLost = (s?: string | null): boolean => {
+    if (!s || typeof s !== 'string') return false;
+    const lower = s.trim().toLowerCase();
+    return (
+      lower === 'lost' ||
+      lower === 'lost customer' ||
+      lower === 'customer lost' ||
+      lower === 'lor' ||
+      lower.includes('lost') ||
+      lower.includes('lor') ||
+      lower === 'unqualified' ||
+      lower === 'email brush off' ||
+      lower === 'out of territory' ||
+      lower.includes('cancelled') ||
+      lower.includes('cancellation')
+    );
+  };
+
+  // 1. Check statusHistory array on document if available
+  if (Array.isArray(docData?.statusHistory) && docData.statusHistory.length > 0) {
+    const sorted = [...docData.statusHistory].sort((a, b) => {
+      const bTime = new Date(b.date || 0).getTime();
+      const aTime = new Date(a.date || 0).getTime();
+      return bTime - aTime;
+    });
+
+    const lostIndex = sorted.findIndex((h) => isLost(h.newStatus));
+    if (lostIndex !== -1) {
+      if (sorted[lostIndex].oldStatus && !isLost(sorted[lostIndex].oldStatus)) {
+        return sorted[lostIndex].oldStatus.trim();
+      }
+      for (let i = lostIndex + 1; i < sorted.length; i++) {
+        if (sorted[i].newStatus && !isLost(sorted[i].newStatus)) {
+          return sorted[i].newStatus.trim();
+        }
+      }
+    }
+  }
+
+  // 2. Check docData.status (often docData.customerStatus was set to Lost, while docData.status preserved the pipeline state)
+  if (docData?.status && typeof docData.status === 'string' && !isLost(docData.status)) {
+    return docData.status.trim();
+  }
+
+  // 3. Inspect recent activity logs
+  if (Array.isArray(recentActivities) && recentActivities.length > 0) {
+    const sortedActs = [...recentActivities].sort((a, b) => {
+      const bTime = new Date(b.date || b.createdAt || 0).getTime();
+      const aTime = new Date(a.date || a.createdAt || 0).getTime();
+      return bTime - aTime;
+    });
+
+    let foundLostEvent = false;
+    for (const act of sortedActs) {
+      const note = String(act.notes || act.description || '');
+      if (!foundLostEvent) {
+        if (isLost(note) || /Status (?:changed|transitioned) to Lost/i.test(note)) {
+          foundLostEvent = true;
+          continue;
+        }
+      } else {
+        const match = note.match(/Status (?:changed|transitioned) to ([^.\n(]+)/i);
+        if (match && match[1]) {
+          const candidate = match[1].trim();
+          if (!isLost(candidate)) {
+            return candidate;
+          }
+        }
+      }
+    }
+
+    // Fallback search through all activities if foundLostEvent was not triggered
+    for (const act of sortedActs) {
+      const note = String(act.notes || act.description || '');
+      const match = note.match(/Status (?:changed|transitioned) to ([^.\n(]+)/i);
+      if (match && match[1]) {
+        const candidate = match[1].trim();
+        if (!isLost(candidate)) {
+          return candidate;
+        }
+      }
+    }
+  }
+
+  // 4. LocalMile contextual fallback
+  if (docData?.hasCreatedJob || (docData?.jobCount && docData.jobCount > 0)) {
+    return 'Trialing LocalMile';
+  }
+  if (docData?.localMileTermsAccepted || docData?.dateLocalmileAccepted) {
+    return 'LocalMile Pending';
+  }
+  if (docData?.localMileRegistrationLink || docData?.serviceType) {
+    return 'LocalMile Opportunity';
+  }
+
+  return 'In Progress';
+}
+
+/**
  * Reactivates a cancelled company in the LocalMile Plus database,
  * re-enables users, restores scheduled jobs (if selected),
+ * restores status from 'Lost' back to previous status if applicable,
  * and logs an activity record in ProspectPlus.
  */
 export async function reactivateLocalMileCompany(
@@ -413,9 +521,102 @@ export async function reactivateLocalMileCompany(
       }
     }
 
-    // 5. Log Activity in ProspectPlus Firestore
+    // 5. Restore Lead / Company status if current status is "Lost"
+    let statusRestored = false;
+    let restoredStatus: string | null = null;
+
+    const isLostStatus = (s?: string | null): boolean => {
+      if (!s || typeof s !== 'string') return false;
+      const lower = s.trim().toLowerCase();
+      return (
+        lower === 'lost' ||
+        lower === 'lost customer' ||
+        lower === 'customer lost' ||
+        lower === 'lor' ||
+        lower.includes('lost') ||
+        lower.includes('lor') ||
+        lower === 'unqualified' ||
+        lower === 'email brush off' ||
+        lower === 'out of territory' ||
+        lower.includes('cancelled') ||
+        lower.includes('cancellation')
+      );
+    };
+
+    const compDocRef = adminDb.collection('companies').doc(companyId);
+    const leadDocRef = adminDb.collection('leads').doc(companyId);
+
+    const [compSnap, leadSnap] = await Promise.all([compDocRef.get(), leadDocRef.get()]);
+
+    const activeSnaps = [
+      ...(leadSnap.exists ? [{ ref: leadDocRef, snap: leadSnap, isCompany: false }] : []),
+      ...(compSnap.exists ? [{ ref: compDocRef, snap: compSnap, isCompany: true }] : []),
+    ];
+
+    for (const item of activeSnaps) {
+      const d = item.snap.data() || {};
+      const currentCustStatus = d.customerStatus;
+      const currentRawStatus = d.status;
+      const isCurrentlyLost = isLostStatus(currentCustStatus) || isLostStatus(currentRawStatus);
+
+      if (isCurrentlyLost) {
+        let activities: any[] = [];
+        try {
+          const actSnap = await item.ref.collection('activity').limit(50).get();
+          activities = actSnap.docs.map(doc => doc.data());
+        } catch (e) {
+          console.warn(`[LocalMile Reactivation] Could not fetch activities:`, e);
+        }
+
+        const resolvedStatus = resolvePreLossStatus(d, activities);
+        restoredStatus = resolvedStatus;
+        statusRestored = true;
+
+        const statusUpdates: any = {
+          status: resolvedStatus,
+          customerStatus: resolvedStatus,
+          statusReason: '',
+          updatedAt: nowIso,
+        };
+
+        if (d.cancellationTheme || d.cancellationReason || d.cancellationdate) {
+          statusUpdates.cancellationTheme = null;
+          statusUpdates.cancellationThemeId = null;
+          statusUpdates.cancellationCategory = null;
+          statusUpdates.cancellationWhyId = null;
+          statusUpdates.cancellationReason = null;
+          statusUpdates.cancellationReasonId = null;
+          statusUpdates.cancellationdate = null;
+        }
+
+        const historyEntry = {
+          id: `sh-${Date.now()}`,
+          oldStatus: currentCustStatus || currentRawStatus || 'Lost',
+          newStatus: resolvedStatus,
+          date: nowIso,
+          author: reactivatedBy,
+          reason: 'LocalMile reactivation: Restored status from Lost to pre-loss status',
+        };
+        statusUpdates.statusHistory = FieldValue.arrayUnion(historyEntry);
+
+        await item.ref.update(statusUpdates);
+        console.log(`[LocalMile Reactivation] Restored ${item.isCompany ? 'company' : 'lead'} ${companyId} status from '${currentCustStatus || currentRawStatus}' to '${resolvedStatus}'.`);
+
+        await item.ref.collection('activity').add({
+          type: 'Update',
+          notes: `Status restored from ${currentCustStatus || currentRawStatus || 'Lost'} to ${resolvedStatus} upon LocalMile reactivation by ${reactivatedBy}.`,
+          author: reactivatedBy,
+          createdAt: nowIso,
+          date: nowIso,
+        }).catch(() => {});
+      }
+    }
+
+    // 6. Log Activity in ProspectPlus Firestore
     try {
       const activityNotes = `Company account was reactivated in LocalMile database by ${reactivatedBy}. ${
+        statusRestored ? `Status restored to ${restoredStatus}. ` : ''
+      }${
         scheduledJobsReactivatedCount > 0 ? `Restored ${scheduledJobsReactivatedCount} scheduled job(s). ` : ''
       }${updatedUserEmails.length > 0 ? `Re-enabled user(s): ${updatedUserEmails.join(', ')}. ` : ''}${
         provisionedEmails.length > 0
@@ -435,10 +636,6 @@ export async function reactivateLocalMileCompany(
         date: nowIso,
       };
 
-      const compDocRef = adminDb.collection('companies').doc(companyId);
-      const leadDocRef = adminDb.collection('leads').doc(companyId);
-
-      const [compSnap, leadSnap] = await Promise.all([compDocRef.get(), leadDocRef.get()]);
       if (compSnap.exists) {
         await compDocRef.collection('activity').add(activityPayload);
       }
@@ -451,13 +648,15 @@ export async function reactivateLocalMileCompany(
 
     return {
       success: true,
-      message: `Successfully reactivated company ${companyId} in LocalMile database.`,
+      message: `Successfully reactivated company ${companyId} in LocalMile database.${statusRestored ? ` Restored status to ${restoredStatus}.` : ''}`,
       data: {
         companyId,
         scheduledJobsReactivatedCount,
         reEnabledUsers: updatedUserEmails,
         provisionedEmails,
         resentEmails,
+        statusRestored,
+        restoredStatus,
       },
     };
   } catch (error: any) {
