@@ -480,8 +480,8 @@ export default function SalesSnapshotClient() {
             if (dateFilterType) queryParams.set('dateFilterType', dateFilterType);
             if (isFranchisee && userProfile?.franchisee) {
                 queryParams.set('franchisee', userProfile.franchisee);
-            } else if (appliedFilters.franchisee.length === 1) {
-                queryParams.set('franchisee', appliedFilters.franchisee[0]);
+            } else if (appliedFilters.franchisee && appliedFilters.franchisee.length > 0) {
+                queryParams.set('franchisee', appliedFilters.franchisee.join(','));
             }
             if (isRefreshing) {
                 queryParams.set('refresh', 'true');
@@ -491,7 +491,7 @@ export default function SalesSnapshotClient() {
             }
 
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 45000);
+            const timeoutId = setTimeout(() => controller.abort(), 90000);
             const apiRes = await fetch(`/api/reporting/sales-snapshot?${queryParams.toString()}`, {
                 signal: controller.signal
             });
@@ -520,45 +520,65 @@ export default function SalesSnapshotClient() {
         }
 
         // 2. Fallback: Optimized client queries with safe bounds and limits
-        if (isFranchisee && userProfile?.franchisee) {
-            setProgressMsg("Retrieving franchisee leads & activities...");
-            const activityQuery = query(
-                collectionGroup(firestore, 'activity'),
-                where('date', '>=', startISO),
-                where('date', '<=', endISO),
-                limit(1500)
-            );
-            const apptQuery = query(
-                collectionGroup(firestore, 'appointments'),
-                where('duedate', '>=', startISO),
-                where('duedate', '<=', endISO),
-                limit(1000)
-            );
+        const targetFranchisees = (isFranchisee && userProfile?.franchisee)
+            ? [userProfile.franchisee]
+            : (appliedFilters.franchisee && appliedFilters.franchisee.length > 0 ? appliedFilters.franchisee : []);
 
-            const [fLeadsSnap, fCompSnap, activitiesSnap, apptsSnap] = await Promise.all([
-                getDocs(query(collection(firestore, 'leads'), where('franchisee', '==', userProfile.franchisee))),
-                getDocs(query(collection(firestore, 'companies'), where('franchisee', '==', userProfile.franchisee))),
-                getDocs(activityQuery).catch(() => ({ docs: [] })),
-                getDocs(apptQuery).catch(() => ({ docs: [] }))
+        if (targetFranchisees.length > 0) {
+            setProgressMsg("Retrieving franchisee leads & activities...");
+            const leadQuery = targetFranchisees.length === 1
+                ? query(collection(firestore, 'leads'), where('franchisee', '==', targetFranchisees[0]))
+                : query(collection(firestore, 'leads'), where('franchisee', 'in', targetFranchisees.slice(0, 30)));
+
+            const compQuery = targetFranchisees.length === 1
+                ? query(collection(firestore, 'companies'), where('franchisee', '==', targetFranchisees[0]))
+                : query(collection(firestore, 'companies'), where('franchisee', 'in', targetFranchisees.slice(0, 30)));
+
+            const [fLeadsSnap, fCompSnap] = await Promise.all([
+                getDocs(leadQuery),
+                getDocs(compQuery)
             ]);
             const zeeLeads: Lead[] = [];
-            const zeeLeadIdSet = new Set<string>();
+            const zeeLeadItems: { id: string; coll: string }[] = [];
             fLeadsSnap.docs.forEach(doc => {
                 zeeLeads.push({ id: doc.id, isFromCompaniesCollection: false, ...doc.data() } as unknown as Lead);
-                zeeLeadIdSet.add(doc.id);
+                zeeLeadItems.push({ id: doc.id, coll: 'leads' });
             });
             fCompSnap.docs.forEach(doc => {
                 zeeLeads.push({ id: doc.id, isFromCompaniesCollection: true, ...doc.data() } as unknown as Lead);
-                zeeLeadIdSet.add(doc.id);
+                zeeLeadItems.push({ id: doc.id, coll: 'companies' });
             });
 
-            const actList = activitiesSnap.docs
-                .map(doc => ({ id: doc.id, leadId: doc.ref.parent?.parent?.id || '', ...doc.data() } as unknown as (Activity & { leadId: string })))
-                .filter(act => zeeLeadIdSet.has(act.leadId) && isManualActivity(act));
-
-            const apptList = apptsSnap.docs
-                .map(doc => ({ id: doc.id, leadId: doc.ref.parent?.parent?.id || '', ...doc.data() } as unknown as Appointment))
-                .filter(appt => zeeLeadIdSet.has(appt.leadId));
+            // Fetch subcollections in parallel chunks for franchisee leads
+            const actList: (Activity & { leadId: string })[] = [];
+            const apptList: Appointment[] = [];
+            const chunkSize = 25;
+            for (let i = 0; i < zeeLeadItems.length; i += chunkSize) {
+                const chunk = zeeLeadItems.slice(i, i + chunkSize);
+                const chunkRes = await Promise.all(chunk.map(async item => {
+                    const [actSnap, apptSnap] = await Promise.all([
+                        getDocs(collection(firestore, item.coll, item.id, 'activity')).catch(() => ({ docs: [] })),
+                        getDocs(collection(firestore, item.coll, item.id, 'appointments')).catch(() => ({ docs: [] })),
+                    ]);
+                    const acts = actSnap.docs
+                        .map(doc => ({ id: doc.id, leadId: item.id, ...doc.data() } as unknown as (Activity & { leadId: string })))
+                        .filter(act => {
+                            if (!act.date || act.date < startISO || act.date > endISO) return false;
+                            return isManualActivity(act);
+                        });
+                    const appts = apptSnap.docs
+                        .map(doc => ({ id: doc.id, leadId: item.id, ...doc.data() } as unknown as Appointment))
+                        .filter(appt => {
+                            const dStr = appt.duedate || (appt as any).starttime || (appt as any).date || '';
+                            return dStr && dStr >= startISO && dStr <= endISO;
+                        });
+                    return { acts, appts };
+                }));
+                chunkRes.forEach(r => {
+                    actList.push(...r.acts);
+                    apptList.push(...r.appts);
+                });
+            }
 
             cacheRef.current[cacheKey] = { leads: zeeLeads, activities: actList, appointments: apptList, invoices: [] };
             setAllLeads(zeeLeads);

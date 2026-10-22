@@ -191,75 +191,171 @@ export async function GET(req: NextRequest) {
 
     const db = getFirestore(adminApp);
 
-    // Fast-path: Franchisee Query
+    // Fast-path: Franchisee Query (single or multiple)
     if (franchiseeParam) {
-      const [leadsSnap, companiesSnap, actSnap, apptSnap] = await Promise.all([
-        db.collection('leads')
-          .where('franchisee', '==', franchiseeParam)
+      const franchisees = franchiseeParam.split(',').map(f => f.trim()).filter(Boolean);
+      
+      let leadsPromise;
+      let compPromise;
+      if (franchisees.length === 1) {
+        leadsPromise = db.collection('leads')
+          .where('franchisee', '==', franchisees[0])
           .select(...leadFields)
-          .get(),
-        db.collection('companies')
-          .where('franchisee', '==', franchiseeParam)
+          .get();
+        compPromise = db.collection('companies')
+          .where('franchisee', '==', franchisees[0])
           .select(...leadFields)
-          .get(),
-        db.collectionGroup('activity')
-          .where('date', '>=', startISO)
-          .where('date', '<=', endISO)
-          .get()
-          .catch(() => ({ docs: [] })),
-        db.collectionGroup('appointments')
-          .where('duedate', '>=', startISO)
-          .where('duedate', '<=', endISO)
-          .get()
-          .catch(() => ({ docs: [] })),
-      ]);
+          .get();
+      } else {
+        leadsPromise = db.collection('leads')
+          .where('franchisee', 'in', franchisees.slice(0, 30))
+          .select(...leadFields)
+          .get();
+        compPromise = db.collection('companies')
+          .where('franchisee', 'in', franchisees.slice(0, 30))
+          .select(...leadFields)
+          .get();
+      }
+
+      const [leadsSnap, companiesSnap] = await Promise.all([leadsPromise, compPromise]);
 
       const leadMap = new Map<string, any>();
+      const leadItems: { id: string; coll: string }[] = [];
+
       leadsSnap.docs.forEach(doc => {
         const p = processDoc(doc, false);
-        if (p) leadMap.set(doc.id, p);
+        if (p) {
+          leadMap.set(doc.id, p);
+          leadItems.push({ id: doc.id, coll: 'leads' });
+        }
       });
       companiesSnap.docs.forEach(doc => {
         const p = processDoc(doc, true);
-        if (p) leadMap.set(doc.id, p);
+        if (p) {
+          leadMap.set(doc.id, p);
+          leadItems.push({ id: doc.id, coll: 'companies' });
+        }
       });
 
-      const franchiseeLeadIds = new Set(leadMap.keys());
       const validActivities: any[] = [];
-      actSnap.docs.forEach(doc => {
-        const parentId = doc.ref.parent?.parent?.id;
-        if (!parentId || !franchiseeLeadIds.has(parentId)) return;
-        const d = doc.data();
-        if (!isManualActivity(d)) return;
-        validActivities.push({
-          id: doc.id,
-          leadId: parentId,
-          type: d.type || 'Note',
-          date: d.date || '',
-          author: sanitizeString(d.author, 100),
-          notes: sanitizeString(d.notes, 500),
+      const validAppointments: any[] = [];
+
+      // Fetch subcollections directly for franchisee leads (orders of magnitude faster than full-db collectionGroup scans)
+      const subcollBatchSize = 50;
+      for (let i = 0; i < leadItems.length; i += subcollBatchSize) {
+        const chunk = leadItems.slice(i, i + subcollBatchSize);
+        const chunkResults = await Promise.all(chunk.map(async item => {
+          const [actSnap, apptSnap] = await Promise.all([
+            db.collection(item.coll).doc(item.id).collection('activity').get().catch(() => ({ docs: [] })),
+            db.collection(item.coll).doc(item.id).collection('appointments').get().catch(() => ({ docs: [] })),
+          ]);
+
+          const acts = actSnap.docs
+            .map(doc => {
+              const d = doc.data() || {};
+              return { id: doc.id, leadId: item.id, ...d } as any;
+            })
+            .filter((a: any) => {
+              if (!a.date || a.date < startISO || a.date > endISO) return false;
+              if (!isManualActivity(a)) return false;
+              const author = (a.author || '').trim().toLowerCase();
+              if (!author || author === 'system' || author === 'api' || author === 'prospectplus' || author.includes('automated')) {
+                return false;
+              }
+              return true;
+            })
+            .map((a: any) => {
+              let cleanNotes = '';
+              if (a.notes) {
+                const match = a.notes.match(/Status changed to [^(]+/i);
+                if (match) {
+                  cleanNotes = match[0].trim();
+                } else {
+                  cleanNotes = sanitizeString(a.notes, 60);
+                }
+              }
+              return {
+                id: a.id,
+                leadId: a.leadId,
+                type: a.type || 'Note',
+                date: a.date || '',
+                author: sanitizeString(a.author, 60),
+                notes: cleanNotes,
+              };
+            });
+
+          const appts = apptSnap.docs
+            .map(doc => {
+              const d = doc.data() || {};
+              return { id: doc.id, leadId: item.id, ...d } as any;
+            })
+            .filter((a: any) => {
+              const dStr = a.duedate || a.starttime || a.date || '';
+              return dStr && dStr >= startISO && dStr <= endISO;
+            })
+            .map((a: any) => ({
+              id: a.id,
+              leadId: a.leadId,
+              duedate: a.duedate || a.starttime || a.date || '',
+              starttime: a.starttime || '',
+              notes: sanitizeString(a.notes || a.title, 60),
+            }));
+
+          return { acts, appts };
+        }));
+
+        chunkResults.forEach(r => {
+          validActivities.push(...r.acts);
+          validAppointments.push(...r.appts);
         });
+      }
+
+      // Check invoices for cohort realization for franchisee converted accounts
+      const cohortMonthsCount = parseInt(searchParams.get('cohortMonthsCount') || '1', 10) || 1;
+      const refDate = new Date(startISO);
+      const prevMonthStart = new Date(refDate.getFullYear(), refDate.getMonth() - cohortMonthsCount, 1);
+      const prevMonthEnd = new Date(refDate.getFullYear(), refDate.getMonth(), 0, 23, 59, 59, 999);
+
+      const cohortConvertedLeads = Array.from(leadMap.values()).filter(l => {
+        const status = l.customerStatus || l.status || '';
+        const isSigned = ['Won', 'Signed', 'Customer'].includes(status) || !!l.signedUpAt;
+        if (!isSigned) return false;
+        const signedDate = parseDateString(l.signedUpAt || l.dateLeadEntered);
+        return signedDate && signedDate >= prevMonthStart && signedDate <= prevMonthEnd;
       });
 
-      const validAppointments: any[] = [];
-      apptSnap.docs.forEach(doc => {
-        const parentId = doc.ref.parent?.parent?.id;
-        if (!parentId || !franchiseeLeadIds.has(parentId)) return;
-        const d = doc.data();
-        validAppointments.push({
-          id: doc.id,
-          leadId: parentId,
-          duedate: d.duedate || d.starttime || d.date || '',
-          starttime: d.starttime || '',
-          notes: sanitizeString(d.notes || d.title, 500),
+      const cohortInvoices: any[] = [];
+      if (cohortConvertedLeads.length > 0) {
+        const invoicePromises = cohortConvertedLeads.slice(0, 50).map(async (lead) => {
+          const collectionName = lead.isFromCompaniesCollection ? 'companies' : 'leads';
+          try {
+            const invSnap = await db
+              .collection(collectionName)
+              .doc(lead.id)
+              .collection('invoices')
+              .limit(20)
+              .get();
+            return invSnap.docs.map(doc => ({
+              id: doc.id,
+              parentId: lead.id,
+              invoiceDate: doc.data().invoiceDate || null,
+              amount: doc.data().amount || doc.data().total || 0,
+              status: doc.data().status || null,
+            }));
+          } catch {
+            return [];
+          }
         });
-      });
+
+        const invResults = await Promise.all(invoicePromises);
+        invResults.forEach(invArr => cohortInvoices.push(...invArr));
+      }
 
       const resultData = {
         leads: Array.from(leadMap.values()),
         activities: validActivities,
         appointments: validAppointments,
-        invoices: [],
+        invoices: cohortInvoices,
       };
 
       memoryCacheMap.set(cacheKey, { timestamp: now, data: resultData });
@@ -272,12 +368,14 @@ export async function GET(req: NextRequest) {
         .where('type', 'in', ['Call', 'Email', 'Note', 'Meeting', 'Task'])
         .where('date', '>=', startISO)
         .where('date', '<=', endISO)
+        .select('date', 'type', 'author', 'notes', 'isAutomated', 'automated', 'isSystem', 'channel', 'source')
         .get()
         .catch(async (err) => {
           console.warn('[Sales Snapshot API] type-filtered activity query warning, attempting date fallback:', err);
           return db.collectionGroup('activity')
             .where('date', '>=', startISO)
             .where('date', '<=', endISO)
+            .select('date', 'type', 'author', 'notes', 'isAutomated', 'automated', 'isSystem', 'channel', 'source')
             .limit(8000)
             .get()
             .catch(() => ({ docs: [] }));
@@ -285,6 +383,7 @@ export async function GET(req: NextRequest) {
       db.collectionGroup('appointments')
         .where('duedate', '>=', startISO)
         .where('duedate', '<=', endISO)
+        .select('date', 'duedate', 'starttime', 'author', 'createdBy', 'notes', 'title')
         .get()
         .catch(err => {
           console.warn('[Sales Snapshot API] appointments query error:', err);
