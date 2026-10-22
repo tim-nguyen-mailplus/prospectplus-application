@@ -500,7 +500,9 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     (company as any)?.source === 'LPO Lead Conversion' ||
     company?.leadSource === 'LPO Expressions of Interest' ||
     company?.lpoLeadId ||
-    (company as any)?.linkedLpoLeadId
+    (company as any)?.linkedLpoLeadId ||
+    (company as any)?.parent_lpo_id ||
+    company?.companyName?.includes(' - Parent')
   );
 
   useEffect(() => {

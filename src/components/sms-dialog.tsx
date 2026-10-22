@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -30,12 +30,18 @@ interface SmsDialogProps {
 export function SmsDialog({ isOpen, onClose, phoneNumber, recipientName, lead, leadId }: SmsDialogProps) {
   const [message, setMessage] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const isSubmittingRef = useRef(false);
   const { toast } = useToast();
   const { userProfile } = useAuth();
 
   const isUserRole = userProfile?.activeRole === 'user' || userProfile?.activeRole?.toLowerCase() === 'user' || userProfile?.role === 'user';
 
   const handleSend = async () => {
+    // Immediate synchronous check to prevent double-clicks / rapid fires
+    if (isSubmittingRef.current || isSending) {
+      return;
+    }
+
     if (isUserRole) {
       toast({ variant: 'destructive', title: 'Permission Denied', description: 'Users with the "user" role are not allowed to send SMS.' });
       return;
@@ -46,6 +52,7 @@ export function SmsDialog({ isOpen, onClose, phoneNumber, recipientName, lead, l
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsSending(true);
     try {
       const activeLead = lead || (leadId ? { id: leadId } : undefined);
@@ -61,7 +68,21 @@ export function SmsDialog({ isOpen, onClose, phoneNumber, recipientName, lead, l
           })
         : replaceTemplatePlaceholders(message, {});
 
+      console.log(`\n%c[SMS Dialog] Outgoing SMS Dispatch:`, 'color: #095c7b; font-weight: bold; font-size: 13px;');
+      console.log('Recipient Phone:', phoneNumber);
+      console.log('Message Text:', finalMessage);
+
       const result = await sendSms(phoneNumber, finalMessage, userProfile?.activeRole || userProfile?.role);
+
+      console.log(`\n%c[SMS Dialog] MailPlus API Response:`, result.success ? 'color: #16a34a; font-weight: bold; font-size: 13px;' : 'color: #dc2626; font-weight: bold; font-size: 13px;');
+      console.log('Result:', result);
+      if ((result as any).apiPayload) {
+        console.log('Request Payload sent to MailPlus API:', (result as any).apiPayload);
+      }
+      if ((result as any).apiResponse) {
+        console.log('Raw Response from MailPlus API:', (result as any).apiResponse);
+      }
+
       if (result.success) {
         toast({ title: 'SMS Sent', description: 'Your message has been dispatched successfully.' });
         setMessage('');
@@ -70,8 +91,10 @@ export function SmsDialog({ isOpen, onClose, phoneNumber, recipientName, lead, l
         toast({ variant: 'destructive', title: 'SMS Failed', description: result.message || 'Failed to send SMS.' });
       }
     } catch (error: any) {
+      console.error('[SMS Dialog] Unexpected error sending SMS:', error);
       toast({ variant: 'destructive', title: 'Error', description: 'An unexpected error occurred while sending SMS.' });
     } finally {
+      isSubmittingRef.current = false;
       setIsSending(false);
     }
   };
@@ -97,16 +120,21 @@ export function SmsDialog({ isOpen, onClose, phoneNumber, recipientName, lead, l
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             className="min-h-[100px] resize-none"
-            disabled={isUserRole}
+            disabled={isUserRole || isSending}
           />
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={isSending}>
+          <Button variant="outline" type="button" onClick={onClose} disabled={isSending}>
             Cancel
           </Button>
-          <Button onClick={handleSend} disabled={isSending || !message.trim() || isUserRole} className="gap-2">
+          <Button 
+            type="button"
+            onClick={handleSend} 
+            disabled={isSending || !message.trim() || isUserRole} 
+            className="gap-2"
+          >
             {isSending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            Send Message
+            {isSending ? 'Sending...' : 'Send Message'}
           </Button>
         </DialogFooter>
       </DialogContent>

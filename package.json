@@ -10,6 +10,7 @@
     "start": "node node_modules/.bin/next start",
     "lint": "node node_modules/.bin/next lint",
     "typecheck": "tsc --noEmit",
+    "test:sms": "npx tsx --env-file=.env.local scripts/test-sms.ts",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"
   },

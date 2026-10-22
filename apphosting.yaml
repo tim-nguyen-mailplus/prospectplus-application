@@ -41,6 +41,8 @@ env:
     secret: DIALPAD_API_KEY
   - variable: MAILPLUS_SMS_API_KEY
     secret: MAILPLUS_SMS_API_KEY
+  - variable: GENERAL_API_KEY
+    secret: GENERAL_API_KEY
   - variable: MICROSOFT_CLIENT_ID
     secret: MICROSOFT_CLIENT_ID
   - variable: MICROSOFT_CLIENT_SECRET

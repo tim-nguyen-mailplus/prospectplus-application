@@ -1924,7 +1924,14 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [ausPostLpoCompany, setAusPostLpoCompany] = useState<Lead | null>(null);
   const [lpoConnectActive, setLpoConnectActive] = useState<boolean>(false);
   const [isAusPostLoading, setIsAusPostLoading] = useState(false);
-  const [linkedLpoDoc, setLinkedLpoDoc] = useState<{ id: string; lpoName: string; status?: string } | null>(null);
+  const [linkedLpoDoc, setLinkedLpoDoc] = useState<{
+    id: string;
+    lpoName: string;
+    status?: string;
+    defaultPassword?: string;
+    email?: string;
+    lpoPlusStatus?: string;
+  } | null>(null);
   const [activeTab, setActiveTab] = useState('profile');
 
   // Tab scroll rail states & handlers
@@ -3068,16 +3075,21 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     if (!lead?.id) return;
     const fetchLinkedLpoLead = async () => {
       try {
+        const buildLpoData = (docId: string, d: any) => ({
+          id: docId,
+          lpoName: d.lpoName || d.companyName || 'LPO Lead',
+          status: d.status,
+          defaultPassword: d.defaultPassword,
+          email: d.email || d.lpoContactEmail,
+          lpoPlusStatus: d.lpoPlusStatus,
+        });
+
         // 1. Direct field check
-        const directId = lead.lpoLeadId || lead.linkedLpoLeadId;
+        const directId = lead.lpoLeadId || lead.linkedLpoLeadId || (lead as any).parent_lpo_id;
         if (directId) {
           const docSnap = await getDoc(doc(firestore, 'lpo_leads', directId));
           if (docSnap.exists()) {
-            setLinkedLpoDoc({
-              id: docSnap.id,
-              lpoName: docSnap.data().lpoName || docSnap.data().companyName || 'LPO Lead',
-              status: docSnap.data().status
-            });
+            setLinkedLpoDoc(buildLpoData(docSnap.id, docSnap.data()));
             return;
           }
         }
@@ -3087,11 +3099,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         const snap1 = await getDocs(q1);
         if (!snap1.empty) {
           const d = snap1.docs[0];
-          setLinkedLpoDoc({
-            id: d.id,
-            lpoName: d.data().lpoName || d.data().companyName || 'LPO Lead',
-            status: d.data().status
-          });
+          setLinkedLpoDoc(buildLpoData(d.id, d.data()));
           return;
         }
 
@@ -3100,11 +3108,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         const snap2 = await getDocs(q2);
         if (!snap2.empty) {
           const d = snap2.docs[0];
-          setLinkedLpoDoc({
-            id: d.id,
-            lpoName: d.data().lpoName || d.data().companyName || 'LPO Lead',
-            status: d.data().status
-          });
+          setLinkedLpoDoc(buildLpoData(d.id, d.data()));
           return;
         }
 
@@ -3113,11 +3117,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         const snap3 = await getDocs(q3);
         if (!snap3.empty) {
           const d = snap3.docs[0];
-          setLinkedLpoDoc({
-            id: d.id,
-            lpoName: d.data().lpoName || d.data().companyName || 'LPO Lead',
-            status: d.data().status
-          });
+          setLinkedLpoDoc(buildLpoData(d.id, d.data()));
           return;
         }
 
@@ -3127,11 +3127,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           const snap4 = await getDocs(q4);
           if (!snap4.empty) {
             const d = snap4.docs[0];
-            setLinkedLpoDoc({
-              id: d.id,
-              lpoName: d.data().lpoName || d.data().companyName || 'LPO Lead',
-              status: d.data().status
-            });
+            setLinkedLpoDoc(buildLpoData(d.id, d.data()));
             return;
           }
         }
@@ -3140,7 +3136,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       }
     };
     fetchLinkedLpoLead();
-  }, [lead?.id, lead?.lpoLeadId, lead?.linkedLpoLeadId, lead?.parentLeadId]);
+  }, [lead?.id, lead?.lpoLeadId, lead?.linkedLpoLeadId, (lead as any)?.parent_lpo_id, lead?.parentLeadId]);
 
   // LPO.Plus Provisioning state & Suburb Validation for Parent Leads
   const [isProvisioningLpoPlus, setIsProvisioningLpoPlus] = useState(false);
@@ -3154,7 +3150,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     lead?.source === 'LPO Lead Conversion' ||
     lead?.leadSource === 'LPO Expressions of Interest' ||
     lead?.lpoLeadId ||
-    lead?.linkedLpoLeadId
+    lead?.linkedLpoLeadId ||
+    (lead as any)?.parent_lpo_id ||
+    lead?.companyName?.includes(' - Parent') ||
+    linkedLpoDoc
   );
 
   useEffect(() => {
@@ -3459,11 +3458,32 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   };
 
   const renderLpoCredentialsCard = () => {
-    const isLeadSignedUp = (lead.status as string) === 'Signed' || (lead.customerStatus as string) === 'Signed' || lead.status === 'Won' || lead.customerStatus === 'Won' || lead.lpoPlusStatus === 'Provisioned' || Boolean(lead.defaultPassword);
+    const isLeadSignedUp = 
+      (lead.status as string) === 'Signed' || 
+      (lead.customerStatus as string) === 'Signed' || 
+      lead.status === 'Won' || 
+      lead.customerStatus === 'Won' || 
+      lead.lpoPlusStatus === 'Provisioned' || 
+      Boolean(lead.defaultPassword) ||
+      Boolean(linkedLpoDoc?.defaultPassword) ||
+      linkedLpoDoc?.status === 'LPO.Plus Logged In' ||
+      linkedLpoDoc?.status === 'LPO.Plus Access Sent' ||
+      linkedLpoDoc?.lpoPlusStatus === 'Provisioned';
 
     if (!isLpoParentLeadDoc || !isLeadSignedUp) return null;
 
-    const isAccountActive = lead.lpoPlusStatus === 'Provisioned' || Boolean(lead.defaultPassword) || (lead.status as string) === 'LPO.Plus Access Sent';
+    const isAccountActive = 
+      lead.lpoPlusStatus === 'Provisioned' || 
+      Boolean(lead.defaultPassword) || 
+      Boolean(linkedLpoDoc?.defaultPassword) ||
+      (lead.status as string) === 'LPO.Plus Access Sent' || 
+      (lead.status as string) === 'LPO.Plus Logged In' ||
+      linkedLpoDoc?.status === 'LPO.Plus Access Sent' ||
+      linkedLpoDoc?.status === 'LPO.Plus Logged In' ||
+      linkedLpoDoc?.lpoPlusStatus === 'Provisioned';
+
+    const displayEmail = lead.contacts?.[0]?.email || lead.customerServiceEmail || (lead as any).customerEmail || (lead as any).email || linkedLpoDoc?.email || 'N/A';
+    const displayPassword = lead.defaultPassword || linkedLpoDoc?.defaultPassword || 'MailPlus2026!';
 
     return (
       <Card className="border-[#095c7b]/30 bg-gradient-to-r from-slate-50 via-sky-50/20 to-white shadow-sm mb-4">
@@ -3511,7 +3531,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     Username (Email)
                   </span>
                   <span className="text-xs font-semibold text-foreground mt-0.5 block">
-                    {lead.contacts?.[0]?.email || lead.customerServiceEmail || 'N/A'}
+                    {displayEmail}
                   </span>
                 </div>
 
@@ -3520,7 +3540,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     Default Password
                   </span>
                   <span className="text-xs font-mono font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 inline-block mt-0.5">
-                    {lead.defaultPassword || 'MailPlus2026!'}
+                    {displayPassword}
                   </span>
                 </div>
               </div>
@@ -3553,7 +3573,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      setResetPasswordInput(lead.defaultPassword || 'MailPlus2026!');
+                      setResetPasswordInput(displayPassword);
                       setIsResetPasswordDialogOpen(true);
                     }}
                     className="border-amber-300 text-amber-800 hover:bg-amber-50 font-medium text-xs h-8"
@@ -3562,7 +3582,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     Reset Password
                   </Button>
                   <CopyButton
-                    textToCopy={`Portal: https://lpo.plus/signin\nUsername: ${lead.contacts?.[0]?.email || lead.customerServiceEmail || ''}\nPassword: ${lead.defaultPassword || 'MailPlus2026!'}`}
+                    textToCopy={`Portal: https://lpo.plus/signin\nUsername: ${displayEmail !== 'N/A' ? displayEmail : ''}\nPassword: ${displayPassword}`}
                     label="Copy Sign-in Details"
                     variant="outline"
                     size="sm"
@@ -3634,7 +3654,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     try {
       setIsResettingLpoPassword(true);
       const primaryContact = lead.contacts?.find((c: any) => c.isPrimary) || lead.contacts?.[0];
-      const email = primaryContact?.email || lead.customerServiceEmail || '';
+      const email = primaryContact?.email || lead.customerServiceEmail || (lead as any).customerEmail || (lead as any).email || linkedLpoDoc?.email || '';
 
       if (!email) {
         toast({
@@ -4912,7 +4932,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     lead.bucket === 'lpo_network' ||
     lead.source === 'LPO Lead Conversion' ||
     lead.leadSource === 'LPO Expressions of Interest' ||
-    lead.isLpoLead
+    lead.isLpoLead ||
+    (lead as any)?.parent_lpo_id ||
+    lead?.companyName?.includes(' - Parent') ||
+    linkedLpoDoc
   );
   const isLpoNetworkBucket = lead.bucket === 'lpo_network' || (lead.bucket as string)?.toLowerCase() === 'lpo_network' || lead.bucket === 'LPO Network' || isLpoLeadProcess;
 
