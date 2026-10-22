@@ -99,8 +99,9 @@ export async function deactivateLocalMileScheduledJobs(
   }
 
   // 2. Call external LocalMile Plus API endpoints to signal deactivation
-  const localMileApiKey = process.env.LOCALMILE_PLUS_API_KEY || process.env.PROSPECTPLUS_API_KEY || '454e75f843954875ccff72537d7702ba1ab6f65c';
-  const fallbackApiKey = 'f7d8c2e1b0a943ef8215d6c7b8a90123fe456789abcd0123456789abcdef0123';
+  const localMileApiKey = process.env.LOCALMILE_PLUS_API_KEY || process.env.EXTERNAL_API_KEY || process.env.PROSPECTPLUS_API_KEY || '';
+  const apiKeys = [localMileApiKey, process.env.EXTERNAL_API_KEY].filter(Boolean) as string[];
+  const uniqueApiKeys = Array.from(new Set(apiKeys));
 
   const candidateEndpoints = [
     { url: `https://us-central1-localmile-plus.cloudfunctions.net/api/api/v1/companies/${targetId}/scheduled-jobs/deactivate`, method: 'POST' },
@@ -108,7 +109,7 @@ export async function deactivateLocalMileScheduledJobs(
   ];
 
   for (const endpoint of candidateEndpoints) {
-    for (const key of [localMileApiKey, fallbackApiKey]) {
+    for (const key of (uniqueApiKeys.length > 0 ? uniqueApiKeys : [''])) {
       try {
         const res = await fetch(endpoint.url, {
           method: endpoint.method,

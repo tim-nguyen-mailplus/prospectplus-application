@@ -1022,88 +1022,116 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
                 </div>
 
                 {/* LPO.PLUS Account & Access Credentials */}
-                <div className="p-4 bg-teal-50/50 rounded-xl border border-teal-200/80 shadow-sm space-y-3">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div className="flex items-center gap-2">
-                      <div className="p-1.5 bg-[#095c7b] text-white rounded-md">
-                        <Key className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <h4 className="text-sm font-bold text-slate-800">LPO.PLUS Account & Access Credentials</h4>
-                        <p className="text-xs text-slate-500">Provisioned in mp-lpo-connect / lpoconnect database</p>
-                      </div>
-                    </div>
-                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-xs font-semibold">
-                      {status}
-                    </Badge>
-                  </div>
+                {(() => {
+                  const isNotUsing = status === 'Not Using LPO.Plus' || Boolean(lead.notUsingLpoPlus);
+                  const isLiveActive = status === 'LPO.Plus Logged In' || status === 'LPO.Plus Access Sent' || lead.lpoPlusStatus === 'Provisioned';
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
-                    <div className="p-2.5 bg-white rounded-lg border border-slate-200/80">
-                      <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Sign-In Portal</p>
-                      <a
-                        href="https://lpo.plus/signin"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-bold text-[#095c7b] hover:underline flex items-center gap-1 mt-0.5"
-                      >
-                        https://lpo.plus/signin
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </div>
-
-                    <div className="p-2.5 bg-white rounded-lg border border-slate-200/80">
-                      <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Username (Email)</p>
-                      <p className="text-xs font-mono font-bold text-slate-800 truncate mt-0.5">{lead.email}</p>
-                    </div>
-
-                    <div className="p-2.5 bg-white rounded-lg border border-slate-200/80 flex items-center justify-between">
-                      <div>
-                        <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Default Password</p>
-                        <p className="text-xs font-mono font-bold text-[#095c7b] mt-0.5">{lead.defaultPassword || 'MailPlus2026!'}</p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          size="sm"
+                  return (
+                    <div className={`p-4 rounded-xl border shadow-sm space-y-3 ${isNotUsing ? 'bg-slate-50 border-slate-200' : 'bg-teal-50/50 border-teal-200/80'}`}>
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <div className="flex items-center gap-2">
+                          <div className={`p-1.5 text-white rounded-md ${isNotUsing ? 'bg-slate-500' : 'bg-[#095c7b]'}`}>
+                            <Key className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <h4 className="text-sm font-bold text-slate-800">LPO.PLUS Account & Access Credentials</h4>
+                            <p className="text-xs text-slate-500">
+                              {isNotUsing
+                                ? 'Not Using LPO.Plus (Opted Out) — Account not provisioned in lpoconnect DB'
+                                : isLiveActive
+                                ? 'Provisioned in mp-lpo-connect / lpoconnect database'
+                                : 'Awaiting provisioning in lpoconnect database'}
+                            </p>
+                          </div>
+                        </div>
+                        <Badge
                           variant="outline"
-                          onClick={handleSyncLpoSuburbs}
-                          disabled={isSyncingLpoSuburbs || loadingLpoSuburbs}
-                          className="h-8 border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 font-medium text-xs px-2.5"
+                          className={
+                            isNotUsing
+                              ? 'bg-slate-100 text-slate-700 border-slate-300 text-xs font-semibold'
+                              : isLiveActive
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300 text-xs font-semibold'
+                              : 'bg-amber-100 text-amber-800 border-amber-300 text-xs font-semibold'
+                          }
                         >
-                          {isSyncingLpoSuburbs ? (
-                            <>
-                              <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
-                              Syncing...
-                            </>
-                          ) : (
-                            <>
-                              <RefreshCw className="w-3.5 h-3.5 mr-1 text-[#095c7b]" />
-                              Sync Suburbs ({lpoSuburbs.length})
-                            </>
-                          )}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            const credText = `LPO.PLUS Credentials:\nPortal: https://lpo.plus/signin\nUsername: ${lead.email}\nPassword: ${lead.defaultPassword || 'MailPlus2026!'}`;
-                            navigator.clipboard.writeText(credText);
-                            toast({
-                              title: 'Credentials Copied',
-                              description: 'LPO.PLUS sign-in details copied to clipboard.',
-                            });
-                          }}
-                          className="h-8 px-2 text-slate-600 hover:text-[#095c7b] hover:bg-slate-100"
-                          title="Copy Credentials"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                        </Button>
+                          {status || (isNotUsing ? 'Not Using LPO.Plus' : 'Not Created Yet')}
+                        </Badge>
                       </div>
+
+                      {isNotUsing ? (
+                        <div className="bg-white p-3 rounded-lg border border-slate-200 text-xs text-slate-600">
+                          This LPO is currently designated as <strong>Not Using LPO.Plus</strong>. No user or access credentials have been created in the <code>lpoconnect</code> database.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+                          <div className="p-2.5 bg-white rounded-lg border border-slate-200/80">
+                            <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Sign-In Portal</p>
+                            <a
+                              href="https://lpo.plus/signin"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs font-bold text-[#095c7b] hover:underline flex items-center gap-1 mt-0.5"
+                            >
+                              https://lpo.plus/signin
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
+
+                          <div className="p-2.5 bg-white rounded-lg border border-slate-200/80">
+                            <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Username (Email)</p>
+                            <p className="text-xs font-mono font-bold text-slate-800 truncate mt-0.5">{lead.email}</p>
+                          </div>
+
+                          <div className="p-2.5 bg-white rounded-lg border border-slate-200/80 flex items-center justify-between">
+                            <div>
+                              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Default Password</p>
+                              <p className="text-xs font-mono font-bold text-[#095c7b] mt-0.5">{lead.defaultPassword || 'MailPlus2026!'}</p>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={handleSyncLpoSuburbs}
+                                disabled={isSyncingLpoSuburbs || loadingLpoSuburbs}
+                                className="h-8 border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 font-medium text-xs px-2.5"
+                              >
+                                {isSyncingLpoSuburbs ? (
+                                  <>
+                                    <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
+                                    Syncing...
+                                  </>
+                                ) : (
+                                  <>
+                                    <RefreshCw className="w-3.5 h-3.5 mr-1 text-[#095c7b]" />
+                                    Sync Suburbs ({lpoSuburbs.length})
+                                  </>
+                                )}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => {
+                                  const credText = `LPO.PLUS Credentials:\nPortal: https://lpo.plus/signin\nUsername: ${lead.email}\nPassword: ${lead.defaultPassword || 'MailPlus2026!'}`;
+                                  navigator.clipboard.writeText(credText);
+                                  toast({
+                                    title: 'Credentials Copied',
+                                    description: 'LPO.PLUS sign-in details copied to clipboard.',
+                                  });
+                                }}
+                                className="h-8 px-2 text-slate-600 hover:text-[#095c7b] hover:bg-slate-100"
+                                title="Copy Credentials"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                </div>
+                  );
+                })()}
 
                 {/* Delete Created CRM Leads & Reset Conversion Button */}
                 {(lead.createdParentLeadId || lead.linkedLeadId) && (

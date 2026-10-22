@@ -3,11 +3,18 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { sendSms } from '@/services/sms-service';
 import { replaceTemplatePlaceholders } from '@/lib/template-replacer';
+import { requireUser } from '@/lib/api-auth';
 
 const db = getFirestore(adminApp);
 
 export async function POST(request: Request) {
   try {
+    const authResult = await requireUser(request, { actionKey: 'sms:custom' });
+    if (authResult.errorResponse) {
+      return authResult.errorResponse;
+    }
+    const authUser = authResult.user;
+
     const body = await request.json();
     const { to, message, leadId, author } = body;
 
@@ -83,7 +90,8 @@ export async function POST(request: Request) {
       finalMessage = replaceTemplatePlaceholders(message, {});
     }
 
-    const sendResult = await sendSms(to, finalMessage);
+    const sendResult = await sendSms(to, finalMessage, authUser.activeRole || authUser.role);
+    const resolvedAuthor = author || authUser.userProfile?.displayName || authUser.userProfile?.name || authUser.email || 'System';
 
     if (!sendResult.success) {
       // If a leadId is provided, optionally log the failure
@@ -95,7 +103,7 @@ export async function POST(request: Request) {
             type: 'SMS',
             date: nowStr,
             notes: `Custom SMS failed: '${message}'. Error: ${sendResult.message || 'Unknown error'}.`,
-            author: author || 'System'
+            author: resolvedAuthor
           });
         } catch (logErr) {
           console.error('Failed to log SMS failure to lead:', logErr);
@@ -117,7 +125,7 @@ export async function POST(request: Request) {
           type: 'SMS',
           date: nowStr,
           notes: `Custom SMS sent: '${message}'. Status: Delivered.`,
-          author: author || 'System'
+          author: resolvedAuthor
         });
       } catch (logErr) {
         console.error('Failed to log SMS success to lead:', logErr);

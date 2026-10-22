@@ -4,11 +4,33 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { sendSms } from '@/services/sms-service';
 import { replaceTemplatePlaceholders } from '@/lib/template-replacer';
 import { encryptLeadId } from '@/lib/localmile-security';
+import { requireUser } from '@/lib/api-auth';
 
 const db = getFirestore(adminApp);
 
 export async function POST(request: Request) {
   try {
+    const authResult = await requireUser(request, {
+      allowedRoles: [
+        'super user',
+        'admin',
+        'Outbound Admin',
+        'Data Admin',
+        'Marketing Manager',
+        'Sales Manager',
+        'Operations',
+        'Field Sales Admin',
+        'Lead Gen Admin'
+      ],
+      actionKey: 'sms:campaign',
+      campaignHourlyLimit: 120
+    });
+
+    if (authResult.errorResponse) {
+      return authResult.errorResponse;
+    }
+    const authUser = authResult.user;
+
     const body = await request.json();
     const { campaignId } = body;
 
@@ -282,7 +304,7 @@ export async function POST(request: Request) {
         });
 
         // Attempt SMS Dispatch
-        const sendResult = await sendSms(rec.phone, compiledBody);
+        const sendResult = await sendSms(rec.phone, compiledBody, authUser.activeRole || authUser.role);
         
         let status = 'delivered';
         let isRealBounced = false;

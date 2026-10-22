@@ -5,13 +5,13 @@ import { doc, getDoc, getDocs, collection, query, where, updateDoc, setDoc } fro
 import { firestore } from '@/lib/firebase';
 import { Franchisee, Operator } from '@/lib/types';
 import { parseAndEnrichLodgementPoints, LodgementPoint } from '@/lib/lodgement-helpers';
-import { getAllFranchisees, getOperatorsForFranchisee, getLpoParentsForFranchisee } from '@/services/firebase';
+import { getAllFranchisees, getOperatorsForFranchisee, getLpoParentsForFranchisee, getAllLpoParents } from '@/services/firebase';
 import { Autocomplete } from '@react-google-maps/api';
 import { useGoogleMapsScript } from '@/hooks/use-google-maps';
 import { Loader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -42,6 +42,7 @@ export default function SuburbMappingClient() {
   const [operators, setOperators] = useState<Operator[]>([]);
   const [depots, setDepots] = useState<any[]>([]);
   const [linkedLPOs, setLinkedLPOs] = useState<{ id: string; companyName: string }[]>([]);
+  const [allLPOs, setAllLPOs] = useState<{ id: string; companyName: string }[]>([]);
   const [loadingLPOs, setLoadingLPOs] = useState(false);
   
   const [loadingData, setLoadingData] = useState(true);
@@ -82,6 +83,11 @@ export default function SuburbMappingClient() {
         const depotsSnap = await getDocs(collection(firestore, 'partner_locations'));
         const depotsList = depotsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
         setDepots(depotsList);
+
+        // Fetch all LPO parents across system as catalog fallback
+        getAllLpoParents()
+          .then(list => setAllLPOs(list))
+          .catch(err => console.error('Failed to load all LPO parents:', err));
       } catch (err) {
         console.error('Failed to load initial data:', err);
         toast({ variant: 'destructive', title: 'Error', description: 'Failed to load initial configuration data' });
@@ -277,13 +283,28 @@ export default function SuburbMappingClient() {
       return;
     }
 
+    // Determine default parent LPO for AusPost suburbs:
+    // If there is only 1 linked LPO for this franchisee, pre-fill it!
+    // Or if one of the linked LPOs matches the suburb name, pre-fill it!
+    let defaultLpoParentId = '';
+    if (activeTab === 'aus_post') {
+      if (linkedLPOs.length === 1) {
+        defaultLpoParentId = linkedLPOs[0].id;
+      } else if (linkedLPOs.length > 1) {
+        const match = linkedLPOs.find(l => 
+          suburb && l.companyName.toLowerCase().includes(suburb.toLowerCase())
+        );
+        if (match) defaultLpoParentId = match.id;
+      }
+    }
+
     const newItem: SuburbItem = {
       suburbs: name,
       post_code: postcode || '',
       state: state || '',
       primary_op: [],
       next_day: false,
-      parent_lpo_id: '',
+      parent_lpo_id: defaultLpoParentId,
       lat,
       lng
     };
@@ -651,6 +672,8 @@ export default function SuburbMappingClient() {
 
   // Suburb mapping rendering helper
   function renderSuburbTable(list: SuburbItem[], type: string) {
+    const otherLPOs = allLPOs.filter(al => !linkedLPOs.some(ll => ll.id === al.id));
+
     return (
       <Card className="border border-slate-200 shadow-sm">
         <CardContent className="p-0">
@@ -689,8 +712,6 @@ export default function SuburbMappingClient() {
                             <Loader className="w-3.5 h-3.5 animate-spin" />
                             <span>Loading LPO parents...</span>
                           </div>
-                        ) : linkedLPOs.length === 0 ? (
-                          <span className="text-xs text-slate-400 italic">No linked LPO parents found</span>
                         ) : (
                           <Select
                             value={item.parent_lpo_id || 'none'}
@@ -699,13 +720,39 @@ export default function SuburbMappingClient() {
                             <SelectTrigger className="w-56 bg-white border border-slate-200 text-xs">
                               <SelectValue placeholder="Select Parent..." />
                             </SelectTrigger>
-                            <SelectContent>
+                            <SelectContent className="max-h-72">
                               <SelectItem value="none">None</SelectItem>
-                              {linkedLPOs.map(lpo => (
-                                <SelectItem key={lpo.id} value={lpo.id} className="text-xs">
-                                  {lpo.companyName}
+                              {linkedLPOs.length > 0 && (
+                                <SelectGroup>
+                                  <SelectLabel className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-1 uppercase tracking-wider">
+                                    Franchisee LPOs ({linkedLPOs.length})
+                                  </SelectLabel>
+                                  {linkedLPOs.map(lpo => (
+                                    <SelectItem key={`linked-${lpo.id}`} value={lpo.id} className="text-xs font-medium">
+                                      {lpo.companyName}
+                                    </SelectItem>
+                                  ))}
+                                </SelectGroup>
+                              )}
+                              {otherLPOs.length > 0 && (
+                                <SelectGroup>
+                                  <SelectLabel className="text-[10px] font-bold text-slate-500 bg-slate-50 px-2 py-1 uppercase tracking-wider">
+                                    {linkedLPOs.length > 0 ? 'Other Network LPOs' : 'Available LPO Parents'} ({otherLPOs.length})
+                                  </SelectLabel>
+                                  {otherLPOs.map(lpo => (
+                                    <SelectItem key={`all-${lpo.id}`} value={lpo.id} className="text-xs text-slate-600">
+                                      {lpo.companyName}
+                                    </SelectItem>
+                                  ))}
+                                </SelectGroup>
+                              )}
+                              {item.parent_lpo_id &&
+                               !linkedLPOs.some(l => l.id === item.parent_lpo_id) &&
+                               !otherLPOs.some(l => l.id === item.parent_lpo_id) && (
+                                <SelectItem value={item.parent_lpo_id} className="text-xs font-mono">
+                                  {item.parent_lpo_id}
                                 </SelectItem>
-                              ))}
+                              )}
                             </SelectContent>
                           </Select>
                         )}

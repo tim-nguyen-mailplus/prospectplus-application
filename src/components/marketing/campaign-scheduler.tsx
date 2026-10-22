@@ -64,7 +64,7 @@ interface Campaign {
 import { useAuth } from '@/hooks/use-auth';
 
 export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: () => void }) {
-  const { userProfile } = useAuth();
+  const { userProfile, user } = useAuth();
   const isFranchisee = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -317,9 +317,15 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
     setSendingTest(true);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (user) {
+        const idToken = await user.getIdToken();
+        headers['Authorization'] = `Bearer ${idToken}`;
+      }
+
       const res = await fetch('/api/campaigns/send-custom-sms', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           to: testSmsMobile,
           message: testSmsBody
@@ -767,9 +773,15 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       // If instant and not container, trigger backend send immediately
       if (campaignType !== 'container' && schedulingType === 'instant' && !editingCampaign) {
         const endpoint = campaignType === 'sms' ? '/api/campaigns/send-sms' : '/api/campaigns/send';
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (user) {
+          const idToken = await user.getIdToken();
+          headers['Authorization'] = `Bearer ${idToken}`;
+        }
+
         const response = await fetch(endpoint, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ campaignId: docId })
         });
         const result = await response.json();

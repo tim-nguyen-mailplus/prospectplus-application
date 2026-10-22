@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
-import { sendSms } from '@/services/sms-service';
+import { sendSms, sendBulkSms } from '@/services/sms-service';
 import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer';
+import { requireCronOrAdmin } from '@/lib/api-auth';
 
 const db = getFirestore(adminApp);
 
@@ -31,10 +32,12 @@ function isSendTimeReached(lastExecTimeStr: string, sendTimeConfig: string): boo
 
 export async function POST(request: Request) {
   try {
-    const authHeader = request.headers.get('Authorization');
-    // For local development or cron triggers
-    // In production, you'd verify a secret token or App Check token
-    console.log('[Nurture Process Engine] Triggered execution run.');
+    const cronAuth = await requireCronOrAdmin(request);
+    if (cronAuth.errorResponse) {
+      return cronAuth.errorResponse;
+    }
+
+    console.log('[Nurture Process Engine] Authorized execution run triggered.');
 
     const now = new Date();
     const nowStr = now.toISOString();
@@ -377,12 +380,23 @@ export async function POST(request: Request) {
             let contactFirstName = rootContactName ? rootContactName.trim().split(' ')[0] : 'Valued Customer';
             let localMilePlusAuthLink = '';
             let localMileSecurityCode = leadData.securityCode || leadData.localMileSecurityCode || '';
-            let contactPhone = leadData.customerPhone || leadData.mobile || '';
+            let contactPhone = leadData.customerPhone || leadData.mobile || leadData.phone || '';
             let recipientEmail = leadData.customerEmail || leadData.customerServiceEmail || leadData.email || '';
+            const allContactPhones: string[] = [];
+            if (leadData.mobile) allContactPhones.push(leadData.mobile);
+            if (leadData.customerPhone) allContactPhones.push(leadData.customerPhone);
+            if (leadData.phone) allContactPhones.push(leadData.phone);
             
             try {
               const contactsSnap = await leadDoc.ref.collection('contacts').get();
               if (!contactsSnap.empty) {
+                // Collect phone numbers from all contacts in subcollection
+                contactsSnap.docs.forEach((cDoc: any) => {
+                  const cData = cDoc.data() || {};
+                  const cPhone = cData.mobile || cData.phone;
+                  if (cPhone) allContactPhones.push(cPhone);
+                });
+
                 // Prioritize primary contact with an email, or first contact with an email, or first contact doc
                 const primaryContactDoc = contactsSnap.docs.find((doc: any) => doc.data()?.isPrimary && doc.data()?.email?.trim());
                 const contactWithEmailDoc = contactsSnap.docs.find((doc: any) => doc.data()?.email?.trim());
@@ -695,7 +709,15 @@ export async function POST(request: Request) {
               
               smsMessage = replaceTemplatePlaceholders(smsMessage, placeholderCtx);
 
-              if (!contactPhone) {
+              // Determine target phones for SMS
+              // If multiple numbers exist across lead / contacts, dispatch to all distinct valid numbers
+              const targetPhones = Array.from(new Set(
+                [contactPhone, ...allContactPhones]
+                  .map(p => (p || '').trim())
+                  .filter(Boolean)
+              ));
+
+              if (targetPhones.length === 0) {
                 console.warn(`[Nurture] Lead ${leadId} has no phone number. Skipping SMS step.`);
                 state.executionHistory.push({
                   nodeId: currentNode.id,
@@ -707,29 +729,34 @@ export async function POST(request: Request) {
                 break;
               }
 
-              const sendResult = await sendSms(contactPhone, smsMessage);
+              // Dispatch via sendBulkSms if multiple phones, or sendSms if single
+              const sendResult = targetPhones.length > 1
+                ? await sendBulkSms(targetPhones, smsMessage)
+                : await sendSms(targetPhones[0], smsMessage);
 
-              // Log delivery record in campaign_deliveries
-              try {
-                const deliveryRef = db.collection('campaign_deliveries').doc();
-                await deliveryRef.set({
-                  id: deliveryRef.id,
-                  campaignId: journeyId,
-                  campaignName: journey.name || 'Nurture Campaign',
-                  leadId,
-                  leadPhone: contactPhone,
-                  companyName: leadData.companyName || leadData.company_name || 'Unknown',
-                  leadName: contactName || null,
-                  sentAt: nowStr,
-                  status: sendResult.success ? 'delivered' : 'failed',
-                  errorMessage: sendResult.success ? null : (sendResult.message || 'SMS send failed'),
-                  type: 'sms',
-                  trackingCategory: 'nurture',
-                  isNurture: true,
-                  message: smsMessage
-                });
-              } catch (delErr) {
-                console.error('[Nurture] Error recording SMS delivery record:', delErr);
+              // Log delivery record in campaign_deliveries for each recipient phone
+              for (const phoneItem of targetPhones) {
+                try {
+                  const deliveryRef = db.collection('campaign_deliveries').doc();
+                  await deliveryRef.set({
+                    id: deliveryRef.id,
+                    campaignId: journeyId,
+                    campaignName: journey.name || 'Nurture Campaign',
+                    leadId,
+                    leadPhone: phoneItem,
+                    companyName: leadData.companyName || leadData.company_name || 'Unknown',
+                    leadName: contactName || null,
+                    sentAt: nowStr,
+                    status: sendResult.success ? 'delivered' : 'failed',
+                    errorMessage: sendResult.success ? null : (sendResult.message || 'SMS send failed'),
+                    type: 'sms',
+                    trackingCategory: 'nurture',
+                    isNurture: true,
+                    message: smsMessage
+                  });
+                } catch (delErr) {
+                  console.error('[Nurture] Error recording SMS delivery record:', delErr);
+                }
               }
 
               if (!sendResult.success) {
@@ -737,7 +764,7 @@ export async function POST(request: Request) {
                 await leadDoc.ref.collection('activity').add({
                   type: 'SMS',
                   date: nowStr,
-                  notes: `Nurture SMS failed to send: '${smsMessage.substring(0, 50)}...'. Error: ${sendResult.message}`,
+                  notes: `Nurture SMS failed to send to ${targetPhones.join(', ')}: '${smsMessage.substring(0, 50)}...'. Error: ${sendResult.message}`,
                   author: 'Nurture Campaign Engine'
                 });
                 state.executionHistory.push({
@@ -754,9 +781,10 @@ export async function POST(request: Request) {
               await leadDoc.ref.collection('activity').add({
                 type: 'SMS',
                 date: nowStr,
-                notes: `Nurture SMS dispatched: '${smsMessage.substring(0, 50)}...'. Status: Delivered.`,
+                notes: `Nurture SMS dispatched to ${targetPhones.join(', ')}: '${smsMessage.substring(0, 80)}...'. Status: Delivered.`,
                 author: 'Nurture Campaign Engine'
               });
+
               actionsExecuted++;
             }
 
@@ -829,7 +857,7 @@ export async function POST(request: Request) {
                       method: "POST",
                       headers: {
                         "Content-Type": "application/json",
-                        "x-api-key": "f7d8c2e1b0a943ef8215d6c7b8a90123fe456789abcd0123456789abcdef0123"
+                        "x-api-key": process.env.LOCALMILE_PLUS_API_KEY || process.env.EXTERNAL_API_KEY || ""
                       },
                       body: JSON.stringify({
                         email: localMileContact.email,

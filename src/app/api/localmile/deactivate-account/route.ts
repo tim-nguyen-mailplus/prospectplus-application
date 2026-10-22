@@ -13,8 +13,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const localMileApiKey = process.env.LOCALMILE_PLUS_API_KEY || process.env.PROSPECTPLUS_API_KEY || process.env.EXTERNAL_API_KEY || "454e75f843954875ccff72537d7702ba1ab6f65c";
-    const fallbackApiKey = "f7d8c2e1b0a943ef8215d6c7b8a90123fe456789abcd0123456789abcdef0123";
+    const localMileApiKey = process.env.LOCALMILE_PLUS_API_KEY || process.env.EXTERNAL_API_KEY || process.env.PROSPECTPLUS_API_KEY || "";
+    const apiKeys = [localMileApiKey, process.env.EXTERNAL_API_KEY].filter(Boolean) as string[];
+    const uniqueApiKeys = Array.from(new Set(apiKeys));
 
     console.log(`[API /localmile/deactivate-account] Deactivating LocalMile account for ${email} (customer_id: ${targetLeadId})...`);
 
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
     let lastResponseText = '';
 
     for (const targetUrl of candidateUrls) {
-      for (const apiKeyToTry of [localMileApiKey, fallbackApiKey]) {
+      for (const apiKeyToTry of (uniqueApiKeys.length > 0 ? uniqueApiKeys : [''])) {
         try {
           console.log(`[API /localmile/deactivate-account] Trying endpoint: ${targetUrl} (key: ${apiKeyToTry.substring(0, 6)}...)`);
           const response = await fetch(targetUrl, {

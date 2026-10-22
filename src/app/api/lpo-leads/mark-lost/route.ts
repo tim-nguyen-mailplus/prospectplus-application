@@ -203,7 +203,7 @@ export async function POST(request: NextRequest) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-api-key": "f7d8c2e1b0a943ef8215d6c7b8a90123fe456789abcd0123456789abcdef0123"
+          "x-api-key": process.env.LOCALMILE_PLUS_API_KEY || process.env.EXTERNAL_API_KEY || ""
         },
         body: JSON.stringify({
           to: "fiona.harrison@mailplus.com.au",

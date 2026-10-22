@@ -4746,8 +4746,72 @@ export async function syncLpoHierarchyWithNetSuite(parentLeadId: string): Promis
 
 /**
  * Fetches all LPO Parent leads linked to a given franchisee.
- * Finds leads in the 'lpo_network' bucket where the linked franchisee matches the selected franchisee,
- * and extracts the Parent LPO Lead from those child LPO leads (or direct parent LPO leads).
+/**
+ * Helper to match an LPO document to a franchisee across various linking formats:
+ * - array of linkedFranchisees (objects { franchiseeId, name } or string IDs/names)
+ * - linkedFranchiseeIds or linkedLPOFranchisees array
+ * - string fields (companyNameFranchise, linkedFranchiseeName, franchisee, franchiseeName) which may be single or comma-separated
+ * - direct ID fields (franchiseeInternalId, franchisee_id, franchiseeId)
+ */
+function isFranchiseeLinkedToLpo(
+  data: any,
+  fId: string,
+  fName: string,
+  fCode?: string
+): boolean {
+  if (!data) return false;
+  const fIdTrim = (fId || '').trim();
+  const fNameLower = (fName || '').trim().toLowerCase();
+  const fCodeLower = (fCode || '').trim().toLowerCase();
+
+  // 1. Array of linkedFranchisees (objects or strings)
+  if (Array.isArray(data.linkedFranchisees)) {
+    for (const lf of data.linkedFranchisees) {
+      if (typeof lf === 'object' && lf !== null) {
+        const lfId = String(lf.franchiseeId || lf.internalId || lf.id || '').trim();
+        const lfName = String(lf.name || lf.franchiseeName || '').trim().toLowerCase();
+        if (fIdTrim && lfId === fIdTrim) return true;
+        if (fNameLower && lfName === fNameLower) return true;
+      } else if (typeof lf === 'string') {
+        const lfStr = lf.trim();
+        if (fIdTrim && lfStr === fIdTrim) return true;
+        if (fNameLower && lfStr.toLowerCase() === fNameLower) return true;
+      }
+    }
+  }
+
+  // 2. linkedFranchiseeIds or linkedLPOFranchisees array
+  for (const arrField of ['linkedFranchiseeIds', 'linkedLPOFranchisees']) {
+    if (Array.isArray(data[arrField])) {
+      if (fIdTrim && data[arrField].some((id: any) => String(id).trim() === fIdTrim)) return true;
+    }
+  }
+
+  // 3. String fields that could be single or comma-separated
+  for (const strField of ['companyNameFranchise', 'linkedFranchiseeName', 'franchisee', 'franchiseeName']) {
+    const val = data[strField];
+    if (typeof val === 'string' && val.trim()) {
+      const parts = val.split(',').map((p: string) => p.trim().toLowerCase());
+      if (fNameLower && parts.includes(fNameLower)) return true;
+      if (fIdTrim && parts.includes(fIdTrim.toLowerCase())) return true;
+      if (fCodeLower && parts.includes(fCodeLower)) return true;
+    }
+  }
+
+  // 4. Direct ID fields
+  for (const idField of ['franchiseeInternalId', 'franchisee_id', 'franchiseeId']) {
+    const val = String(data[idField] || '').trim();
+    if (fIdTrim && val === fIdTrim) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Fetches all LPO Parent leads linked to a given franchisee.
+ * Finds leads in 'lpo_leads', 'companies' (lpo_network/isLpoLead), and 'leads' (lpo_network)
+ * where the linked franchisee matches the selected franchisee,
+ * and extracts the Parent LPO Lead ID and company name.
  */
 export async function getLpoParentsForFranchisee(
   franchisee: { internalId: string; name?: string; code?: string }
@@ -4759,6 +4823,7 @@ export async function getLpoParentsForFranchisee(
   const fCode = franchisee.code ? franchisee.code.trim() : '';
 
   const parentMap = new Map<string, string>(); // Map<parentLpoId, companyName>
+  const missingParentIds = new Set<string>();
 
   const addParent = (id: string, name?: string) => {
     if (!id) return;
@@ -4771,106 +4836,71 @@ export async function getLpoParentsForFranchisee(
   };
 
   try {
-    // 1. Query 'leads' collection for bucket == 'lpo_network' or 'LPO Network'
-    const qLpoNet1 = query(collection(firestore, 'leads'), where('bucket', '==', 'lpo_network'));
-    const qLpoNet2 = query(collection(firestore, 'leads'), where('bucket', '==', 'LPO Network'));
-
-    const [snap1, snap2] = await Promise.all([
-      getDocs(qLpoNet1).catch(() => ({ docs: [] })),
-      getDocs(qLpoNet2).catch(() => ({ docs: [] }))
-    ]);
-
-    const uniqueLeadDocsMap = new Map<string, any>();
-    [...snap1.docs, ...snap2.docs].forEach(d => uniqueLeadDocsMap.set(d.id, d.data()));
-
-    // Also check leads with franchiseeInternalId matching fId directly
-    const qFranLeads = query(collection(firestore, 'leads'), where('franchiseeInternalId', '==', fId));
-    const snapFran = await getDocs(qFranLeads).catch(() => ({ docs: [] }));
-    snapFran.docs.forEach(d => {
-      const data = d.data();
-      const b = String(data.bucket || '').toLowerCase();
-      if (b === 'lpo_network' || data.isLpoLead || data.lpoLeadId || data.parentLpoId || data.parentLeadId) {
-        uniqueLeadDocsMap.set(d.id, data);
-      }
-    });
-
-    const missingParentIds = new Set<string>();
-
-    // Process all matching LPO leads
-    for (const [leadId, data] of Array.from(uniqueLeadDocsMap.entries())) {
-      // Check if this lead is linked to the selected franchisee
-      const isLinkedToFranchisee =
-        String(data.franchiseeInternalId || '').trim() === fId ||
-        String(data.franchisee_id || '').trim() === fId ||
-        (fName && String(data.franchisee || '').trim().toLowerCase() === fName.toLowerCase()) ||
-        (fCode && String(data.franchisee || '').trim().toLowerCase() === fCode.toLowerCase()) ||
-        (Array.isArray(data.linkedFranchiseeIds) && data.linkedFranchiseeIds.some((id: any) => String(id).trim() === fId)) ||
-        (Array.isArray(data.linkedFranchisees) && data.linkedFranchisees.some((lf: any) => String(lf.franchiseeId || lf.id || '').trim() === fId || (fName && String(lf.name || '').trim().toLowerCase() === fName.toLowerCase()))) ||
-        (Array.isArray(data.linkedLPOFranchisees) && data.linkedLPOFranchisees.some((id: any) => String(id).trim() === fId));
-
-      if (!isLinkedToFranchisee) continue;
-
-      // Extract Parent LPO Lead ID
-      const parentLeadId = data.parentLeadId || data.ausPostParentLpoId || data.linkedLpoLeadId || data.lpoLeadId || (data.isParentLead ? leadId : null);
-
-      if (parentLeadId) {
-        const pIdStr = String(parentLeadId).trim();
-        if (uniqueLeadDocsMap.has(pIdStr)) {
-          const parentData = uniqueLeadDocsMap.get(pIdStr);
-          const pName = parentData.companyName || parentData.lpoName || parentData.name || pIdStr;
-          addParent(pIdStr, pName);
-        } else {
-          const fallbackName = data.lpoLeadName || data.lpoName || (data.companyName ? data.companyName.replace(/\s*-\s*.*$/, '') : null);
-          addParent(pIdStr, fallbackName || pIdStr);
-          missingParentIds.add(pIdStr);
-        }
-      } else if (data.isParentLead || !data.isChildLead) {
-        const pName = data.companyName || data.lpoName || data.name || leadId;
-        addParent(leadId, pName);
-      }
-    }
-
-    // 2. Also check 'lpo_leads' collection
+    // 1. Check 'lpo_leads' collection (Primary source for LPOs)
     const snapLpoLeads = await getDocs(collection(firestore, 'lpo_leads')).catch(() => ({ docs: [] }));
     snapLpoLeads.docs.forEach(d => {
       const data = d.data();
-      const lpoFranList = data.linkedFranchisees || [];
-      const matchesFran = lpoFranList.some((lf: any) => String(lf.franchiseeId || '').trim() === fId || (fName && String(lf.name || '').trim().toLowerCase() === fName.toLowerCase()));
-      if (matchesFran) {
+      if (isFranchiseeLinkedToLpo(data, fId, fName, fCode)) {
         const parentId = data.createdParentLeadId || data.linkedLeadId || d.id;
-        const pName = data.lpoName || data.companyName || d.id;
+        const pName = data.linkedLeadCompanyName || data.lpoName || data.companyName || d.id;
         addParent(parentId, pName);
-        if (data.createdParentLeadId && !uniqueLeadDocsMap.has(data.createdParentLeadId)) {
-          missingParentIds.add(data.createdParentLeadId);
+        if (data.createdParentLeadId || data.linkedLeadId) {
+          missingParentIds.add(String(data.createdParentLeadId || data.linkedLeadId).trim());
         }
       }
     });
 
-    // 3. Also check 'companies' collection for linkedLPOFranchisees
-    const qComp = query(collection(firestore, 'companies'), where('linkedLPOFranchisees', 'array-contains', fId));
-    const snapComp = await getDocs(qComp).catch(() => ({ docs: [] }));
-    snapComp.docs.forEach(d => {
-      const data = d.data();
-      const pName = data.companyName || data.name || d.id;
-      addParent(d.id, pName);
+    // 2. Check 'companies' collection where isLpoLead is true or bucket is lpo_network
+    const [snapCompLpo, snapCompFran] = await Promise.all([
+      getDocs(query(collection(firestore, 'companies'), where('bucket', '==', 'lpo_network'))).catch(() => ({ docs: [] })),
+      getDocs(query(collection(firestore, 'companies'), where('linkedLPOFranchisees', 'array-contains', fId))).catch(() => ({ docs: [] }))
+    ]);
+    const uniqueCompDocs = new Map<string, any>();
+    [...snapCompLpo.docs, ...snapCompFran.docs].forEach(d => uniqueCompDocs.set(d.id, d.data()));
+
+    uniqueCompDocs.forEach((data, compId) => {
+      if (data.isLpoLead || data.bucket === 'lpo_network' || String(data.customerSource || '').toLowerCase().includes('lpo') || String(data.source || '').toLowerCase().includes('lpo')) {
+        if (isFranchiseeLinkedToLpo(data, fId, fName, fCode)) {
+          const parentId = data.parentLeadId || data.parent_lpo_id || compId;
+          const pName = data.companyName || data.name || compId;
+          addParent(parentId, pName);
+        }
+      }
     });
 
-    // Fetch missing parent lead details in parallel
+    // 3. Check 'leads' collection with bucket == 'lpo_network'
+    const qLpoNet = query(collection(firestore, 'leads'), where('bucket', '==', 'lpo_network'));
+    const snapLeads = await getDocs(qLpoNet).catch(() => ({ docs: [] }));
+    snapLeads.docs.forEach(d => {
+      const data = d.data();
+      if (isFranchiseeLinkedToLpo(data, fId, fName, fCode)) {
+        const parentLeadId = data.parentLeadId || data.ausPostParentLpoId || data.linkedLpoLeadId || data.lpoLeadId || (data.isParentLead ? d.id : null);
+        if (parentLeadId) {
+          const pName = data.companyName || data.lpoName || data.name || parentLeadId;
+          addParent(parentLeadId, pName);
+          missingParentIds.add(String(parentLeadId).trim());
+        } else if (data.isParentLead || !data.isChildLead) {
+          addParent(d.id, data.companyName || data.lpoName || data.name || d.id);
+        }
+      }
+    });
+
+    // Fetch official company/lead details for missing parent IDs in parallel
     if (missingParentIds.size > 0) {
       await Promise.all(
         Array.from(missingParentIds).map(async (pId) => {
           try {
-            const pDoc = await getDoc(doc(firestore, 'leads', pId));
-            if (pDoc.exists()) {
-              const pData = pDoc.data();
-              const pName = pData?.companyName || pData?.lpoName || pData?.name;
-              if (pName) addParent(pId, pName);
+            const cDoc = await getDoc(doc(firestore, 'companies', pId));
+            if (cDoc.exists()) {
+              const cData = cDoc.data();
+              const cName = cData?.companyName || cData?.name;
+              if (cName) addParent(pId, cName);
             } else {
-              const cDoc = await getDoc(doc(firestore, 'companies', pId));
-              if (cDoc.exists()) {
-                const cData = cDoc.data();
-                const cName = cData?.companyName || cData?.name;
-                if (cName) addParent(pId, cName);
+              const pDoc = await getDoc(doc(firestore, 'leads', pId));
+              if (pDoc.exists()) {
+                const pData = pDoc.data();
+                const pName = pData?.companyName || pData?.lpoName || pData?.name;
+                if (pName) addParent(pId, pName);
               }
             }
           } catch (err) {
@@ -4891,4 +4921,64 @@ export async function getLpoParentsForFranchisee(
   result.sort((a, b) => a.companyName.localeCompare(b.companyName));
   return result;
 }
+
+/**
+ * Fetches all available LPO Parents across the entire network (from lpo_leads and LPO companies).
+ * Useful as a catalog fallback when a franchisee does not yet have specifically tagged LPOs.
+ */
+export async function getAllLpoParents(): Promise<{ id: string; companyName: string }[]> {
+  const parentMap = new Map<string, string>(); // Map<id, companyName>
+
+  const addParent = (id: string, name?: string) => {
+    if (!id) return;
+    const cleanId = String(id).trim();
+    if (!cleanId) return;
+    const cleanName = (name && name.trim()) ? name.trim() : cleanId;
+    const existingName = parentMap.get(cleanId);
+    if (!existingName || existingName === cleanId) {
+      parentMap.set(cleanId, cleanName);
+    }
+  };
+
+  try {
+    const snapLpoLeads = await getDocs(collection(firestore, 'lpo_leads')).catch(() => ({ docs: [] }));
+    snapLpoLeads.docs.forEach(d => {
+      const data = d.data();
+      const parentId = data.createdParentLeadId || data.linkedLeadId || d.id;
+      const pName = data.linkedLeadCompanyName || data.lpoName || data.companyName || d.id;
+      addParent(parentId, pName);
+    });
+
+    const snapLpoCompanies = await getDocs(query(collection(firestore, 'companies'), where('bucket', '==', 'lpo_network'))).catch(() => ({ docs: [] }));
+    snapLpoCompanies.docs.forEach(d => {
+      const data = d.data();
+      const parentId = data.parentLeadId || data.parent_lpo_id || d.id;
+      const pName = data.companyName || data.name || d.id;
+      addParent(parentId, pName);
+    });
+  } catch (err) {
+    console.error('Error fetching all LPO parents:', err);
+  }
+
+  // Deduplicate by companyName: if multiple IDs point to same name, prefer numeric NetSuite/Lead ID
+  const byNameMap = new Map<string, { id: string; companyName: string }>();
+  parentMap.forEach((companyName, id) => {
+    const key = companyName.toLowerCase().trim();
+    const existing = byNameMap.get(key);
+    if (!existing) {
+      byNameMap.set(key, { id, companyName });
+    } else {
+      const isCurrentNumeric = /^\d+$/.test(id);
+      const isExistingNumeric = /^\d+$/.test(existing.id);
+      if (isCurrentNumeric && !isExistingNumeric) {
+        byNameMap.set(key, { id, companyName });
+      }
+    }
+  });
+
+  const result = Array.from(byNameMap.values());
+  result.sort((a, b) => a.companyName.localeCompare(b.companyName));
+  return result;
+}
+
 

@@ -42,7 +42,6 @@ import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales
 import { initiateLocalMileTrial } from '@/services/netsuite-localmile-proxy'
 import { collection, query, where, getDocs, doc, updateDoc, getDoc } from 'firebase/firestore'
 import { firestore as db } from '@/lib/firebase'
-import { sendSms } from '@/services/sms-service'
 import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivation'
 import { Checkbox } from '@/components/ui/checkbox'
 import { VisualIframeEditor } from '@/components/ui/visual-iframe-editor'
@@ -1535,14 +1534,28 @@ export function PostCallOutcomeDialog({ lead, lpoConnectActive = true, callActiv
             const targetPhone = values.targetPhone || uniquePhones[0]?.phone;
             if (targetPhone) {
                 try {
-                    const smsResult = await sendSms(targetPhone, getSmsPreview(), userProfile?.activeRole || userProfile?.role);
-                    if (smsResult.success) {
+                    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+                    if (user) {
+                        const idToken = await user.getIdToken();
+                        headers['Authorization'] = `Bearer ${idToken}`;
+                    }
+
+                    const res = await fetch('/api/campaigns/send-custom-sms', {
+                        method: 'POST',
+                        headers,
+                        body: JSON.stringify({
+                            to: targetPhone,
+                            message: getSmsPreview(),
+                            leadId: lead.id,
+                            author: user.displayName || userProfile?.name || 'System'
+                        })
+                    });
+
+                    const smsResult = await res.json();
+                    if (res.ok && smsResult.success) {
                         toast({ title: 'SMS Sent', description: "Automatic 'Missed Call' SMS sent successfully." });
-                        logActivity(lead.id, {
-                            type: 'Update',
-                            notes: `Sent automatic 'Missed Call' SMS to ${targetPhone}: "${getSmsPreview()}"`,
-                            author: user.displayName || 'System'
-                        });
+                    } else if (res.status === 429) {
+                        toast({ variant: 'destructive', title: 'Rate Limit Reached', description: smsResult.message || 'SMS rate limit exceeded. Please wait.' });
                     } else {
                         toast({ variant: 'destructive', title: 'SMS Failed', description: smsResult.message || 'Failed to send No Answer SMS.' });
                     }

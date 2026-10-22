@@ -13,7 +13,6 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
-import { sendSms } from '@/services/sms-service';
 import { Loader2, Send, AlertTriangle } from 'lucide-react';
 
 import { replaceTemplatePlaceholders } from '@/lib/template-replacer';
@@ -32,7 +31,7 @@ export function SmsDialog({ isOpen, onClose, phoneNumber, recipientName, lead, l
   const [isSending, setIsSending] = useState(false);
   const isSubmittingRef = useRef(false);
   const { toast } = useToast();
-  const { userProfile } = useAuth();
+  const { userProfile, user } = useAuth();
 
   const isUserRole = userProfile?.activeRole === 'user' || userProfile?.activeRole?.toLowerCase() === 'user' || userProfile?.role === 'user';
 
@@ -72,18 +71,35 @@ export function SmsDialog({ isOpen, onClose, phoneNumber, recipientName, lead, l
       console.log('Recipient Phone:', phoneNumber);
       console.log('Message Text:', finalMessage);
 
-      const result = await sendSms(phoneNumber, finalMessage, userProfile?.activeRole || userProfile?.role);
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (user) {
+        const idToken = await user.getIdToken();
+        headers['Authorization'] = `Bearer ${idToken}`;
+      }
+
+      const res = await fetch('/api/campaigns/send-custom-sms', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          to: phoneNumber,
+          message: finalMessage,
+          leadId: activeLead?.id,
+          author: userProfile?.displayName || userProfile?.name || user?.email || 'System'
+        })
+      });
+
+      const result = await res.json();
 
       console.log(`\n%c[SMS Dialog] MailPlus API Response:`, result.success ? 'color: #16a34a; font-weight: bold; font-size: 13px;' : 'color: #dc2626; font-weight: bold; font-size: 13px;');
-      console.log('Result:', result);
-      if ((result as any).apiPayload) {
-        console.log('Request Payload sent to MailPlus API:', (result as any).apiPayload);
-      }
-      if ((result as any).apiResponse) {
-        console.log('Raw Response from MailPlus API:', (result as any).apiResponse);
-      }
+      console.log('Status:', res.status, result);
 
-      if (result.success) {
+      if (res.status === 429) {
+        toast({ variant: 'destructive', title: 'Rate Limit Exceeded', description: result.message || 'Dispatch quota exceeded. Please wait before retrying.' });
+      } else if (res.status === 403) {
+        toast({ variant: 'destructive', title: 'Permission Denied', description: result.message || 'Your user role is not authorized to send SMS.' });
+      } else if (res.status === 401) {
+        toast({ variant: 'destructive', title: 'Authentication Expired', description: 'Your session has expired. Please refresh the page.' });
+      } else if (result.success) {
         toast({ title: 'SMS Sent', description: 'Your message has been dispatched successfully.' });
         setMessage('');
         onClose();

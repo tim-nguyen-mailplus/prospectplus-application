@@ -95,7 +95,7 @@ export async function deactivateLocalMileAccessForLead(
       try {
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (!isClient) {
-          headers["x-api-key"] = "f7d8c2e1b0a943ef8215d6c7b8a90123fe456789abcd0123456789abcdef0123";
+          headers["x-api-key"] = process.env.LOCALMILE_PLUS_API_KEY || process.env.EXTERNAL_API_KEY || "";
         }
 
         const response = await fetch(targetUrl, {

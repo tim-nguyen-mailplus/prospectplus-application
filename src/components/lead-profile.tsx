@@ -1931,6 +1931,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     defaultPassword?: string;
     email?: string;
     lpoPlusStatus?: string;
+    notUsingLpoPlus?: boolean;
   } | null>(null);
   const [activeTab, setActiveTab] = useState('profile');
 
@@ -3082,6 +3083,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           defaultPassword: d.defaultPassword,
           email: d.email || d.lpoContactEmail,
           lpoPlusStatus: d.lpoPlusStatus,
+          notUsingLpoPlus: Boolean(d.notUsingLpoPlus || d.status === 'Not Using LPO.Plus'),
         });
 
         // 1. Direct field check
@@ -3458,29 +3460,37 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   };
 
   const renderLpoCredentialsCard = () => {
+    const leadStatus = String(lead.status || '');
+    const isNotUsingLpoPlus = 
+      leadStatus === 'Not Using LPO.Plus' || 
+      Boolean((lead as any).notUsingLpoPlus) || 
+      Boolean((lead as any).not_using_lpo_plus) ||
+      linkedLpoDoc?.status === 'Not Using LPO.Plus' ||
+      Boolean(linkedLpoDoc?.notUsingLpoPlus);
+
     const isLeadSignedUp = 
       (lead.status as string) === 'Signed' || 
       (lead.customerStatus as string) === 'Signed' || 
       lead.status === 'Won' || 
       lead.customerStatus === 'Won' || 
       lead.lpoPlusStatus === 'Provisioned' || 
-      Boolean(lead.defaultPassword) ||
-      Boolean(linkedLpoDoc?.defaultPassword) ||
       linkedLpoDoc?.status === 'LPO.Plus Logged In' ||
       linkedLpoDoc?.status === 'LPO.Plus Access Sent' ||
-      linkedLpoDoc?.lpoPlusStatus === 'Provisioned';
+      linkedLpoDoc?.lpoPlusStatus === 'Provisioned' ||
+      isNotUsingLpoPlus ||
+      isLpoParentLeadDoc;
 
     if (!isLpoParentLeadDoc || !isLeadSignedUp) return null;
 
     const isAccountActive = 
-      lead.lpoPlusStatus === 'Provisioned' || 
-      Boolean(lead.defaultPassword) || 
-      Boolean(linkedLpoDoc?.defaultPassword) ||
-      (lead.status as string) === 'LPO.Plus Access Sent' || 
-      (lead.status as string) === 'LPO.Plus Logged In' ||
-      linkedLpoDoc?.status === 'LPO.Plus Access Sent' ||
-      linkedLpoDoc?.status === 'LPO.Plus Logged In' ||
-      linkedLpoDoc?.lpoPlusStatus === 'Provisioned';
+      !isNotUsingLpoPlus && (
+        leadStatus === 'LPO.Plus Access Sent' || 
+        leadStatus === 'LPO.Plus Logged In' ||
+        linkedLpoDoc?.status === 'LPO.Plus Access Sent' ||
+        linkedLpoDoc?.status === 'LPO.Plus Logged In' ||
+        (lead.lpoPlusStatus === 'Provisioned' && !['Operations Setup', 'SCF Sent', 'Quote Accepted', 'Lost', 'Lost Customer', 'Not Using LPO.Plus'].includes(leadStatus)) ||
+        (linkedLpoDoc?.lpoPlusStatus === 'Provisioned' && !['Operations Setup', 'SCF Sent', 'Not Using LPO.Plus'].includes(linkedLpoDoc?.status || ''))
+      );
 
     const displayEmail = lead.contacts?.[0]?.email || lead.customerServiceEmail || (lead as any).customerEmail || (lead as any).email || linkedLpoDoc?.email || 'N/A';
     const displayPassword = lead.defaultPassword || linkedLpoDoc?.defaultPassword || 'MailPlus2026!';
@@ -3497,9 +3507,13 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               LPO.PLUS Portal access and sign-in details for this participating LPO contact.
             </p>
           </div>
-          {isAccountActive ? (
+          {isNotUsingLpoPlus ? (
+            <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 font-semibold px-2.5 py-1">
+              Not Using LPO.Plus
+            </Badge>
+          ) : isAccountActive ? (
             <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 font-semibold px-2.5 py-1">
-              <Check className="w-3.5 h-3.5 mr-1 text-emerald-600" /> LPO.Plus Access Active
+              <Check className="w-3.5 h-3.5 mr-1 text-emerald-600" /> {leadStatus === 'LPO.Plus Logged In' || linkedLpoDoc?.status === 'LPO.Plus Logged In' ? 'LPO.Plus Logged In' : 'LPO.Plus Access Active'}
             </Badge>
           ) : (
             <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-300 font-semibold px-2.5 py-1">
@@ -3592,7 +3606,20 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               </div>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-4">
+              {isNotUsingLpoPlus && (
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 flex items-start gap-2.5">
+                  <Info className="w-4 h-4 text-slate-500 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="text-xs font-semibold text-slate-800">
+                      This LPO is designated as <span className="font-bold text-slate-900">Not Using LPO.Plus</span> (Opted Out)
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      No account or user has been created in the LPO.Plus (<code>lpoconnect</code>) database for <strong>{displayEmail !== 'N/A' ? displayEmail : 'this contact'}</strong>. If this LPO changes their mind, you can create their LPO.Plus account below.
+                    </p>
+                  </div>
+                </div>
+              )}
               {loadingLpoSuburbs ? (
                 <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
                   <Loader2 className="w-4 h-4 animate-spin text-[#095c7b]" />

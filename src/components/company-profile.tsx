@@ -492,6 +492,15 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const [isProvisioningLpoPlus, setIsProvisioningLpoPlus] = useState(false);
   const [lpoSuburbs, setLpoSuburbs] = useState<any[]>([]);
   const [loadingLpoSuburbs, setLoadingLpoSuburbs] = useState(false);
+  const [linkedLpoDoc, setLinkedLpoDoc] = useState<{
+    id: string;
+    lpoName?: string;
+    status?: string;
+    defaultPassword?: string;
+    email?: string;
+    lpoPlusStatus?: string;
+    notUsingLpoPlus?: boolean;
+  } | null>(null);
 
   const isLpoParentAccount = Boolean(
     company?.isParentLead ||
@@ -504,6 +513,51 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     (company as any)?.parent_lpo_id ||
     company?.companyName?.includes(' - Parent')
   );
+
+  useEffect(() => {
+    if (!company?.id) return;
+    const fetchLinkedLpoLead = async () => {
+      try {
+        const buildLpoData = (docId: string, d: any) => ({
+          id: docId,
+          lpoName: d.lpoName || d.companyName || 'LPO Lead',
+          status: d.status,
+          defaultPassword: d.defaultPassword,
+          email: d.email || d.lpoContactEmail,
+          lpoPlusStatus: d.lpoPlusStatus,
+          notUsingLpoPlus: Boolean(d.notUsingLpoPlus || d.status === 'Not Using LPO.Plus'),
+        });
+
+        const directId = company.lpoLeadId || (company as any).linkedLpoLeadId || (company as any).parent_lpo_id;
+        if (directId) {
+          const docSnap = await getDoc(doc(firestore, 'lpo_leads', directId));
+          if (docSnap.exists()) {
+            setLinkedLpoDoc(buildLpoData(docSnap.id, docSnap.data()));
+            return;
+          }
+        }
+
+        const q1 = query(collection(firestore, 'lpo_leads'), where('createdParentLeadId', '==', company.id));
+        const snap1 = await getDocs(q1);
+        if (!snap1.empty) {
+          const d = snap1.docs[0];
+          setLinkedLpoDoc(buildLpoData(d.id, d.data()));
+          return;
+        }
+
+        const q2 = query(collection(firestore, 'lpo_leads'), where('linkedLeadId', '==', company.id));
+        const snap2 = await getDocs(q2);
+        if (!snap2.empty) {
+          const d = snap2.docs[0];
+          setLinkedLpoDoc(buildLpoData(d.id, d.data()));
+          return;
+        }
+      } catch (err) {
+        console.warn('Error fetching linked LPO lead document for company:', err);
+      }
+    };
+    fetchLinkedLpoLead();
+  }, [company?.id, company?.lpoLeadId, (company as any)?.linkedLpoLeadId, (company as any)?.parent_lpo_id]);
 
   useEffect(() => {
     if (!company?.id || !isLpoParentAccount) return;
@@ -1792,8 +1846,39 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
             </Card>
           )}
           {(() => {
-            const isSignedUp = (company.status as string) === 'Signed' || (company.customerStatus as string) === 'Signed' || company.status === 'Won' || company.customerStatus === 'Won' || (company.status as string) === 'Active' || (company.customerStatus as string) === 'Active' || company.lpoPlusStatus === 'Provisioned' || Boolean(company.defaultPassword);
+            const companyStatus = String(company.status || '');
+            const isNotUsingLpoPlus = 
+              companyStatus === 'Not Using LPO.Plus' || 
+              Boolean((company as any).notUsingLpoPlus) || 
+              Boolean((company as any).not_using_lpo_plus) ||
+              linkedLpoDoc?.status === 'Not Using LPO.Plus' ||
+              Boolean(linkedLpoDoc?.notUsingLpoPlus);
+
+            const isSignedUp = 
+              (company.status as string) === 'Signed' || 
+              (company.customerStatus as string) === 'Signed' || 
+              company.status === 'Won' || 
+              company.customerStatus === 'Won' || 
+              (company.status as string) === 'Active' || 
+              (company.customerStatus as string) === 'Active' || 
+              company.lpoPlusStatus === 'Provisioned' ||
+              isNotUsingLpoPlus ||
+              isLpoParentAccount;
+
             if (!isLpoParentAccount || !isSignedUp) return null;
+
+            const isAccountActive = 
+              !isNotUsingLpoPlus && (
+                companyStatus === 'LPO.Plus Logged In' ||
+                companyStatus === 'LPO.Plus Access Sent' ||
+                linkedLpoDoc?.status === 'LPO.Plus Logged In' ||
+                linkedLpoDoc?.status === 'LPO.Plus Access Sent' ||
+                (company.lpoPlusStatus === 'Provisioned' && !['Operations Setup', 'SCF Sent', 'Quote Accepted', 'Lost', 'Lost Customer', 'Not Using LPO.Plus'].includes(companyStatus)) ||
+                (linkedLpoDoc?.lpoPlusStatus === 'Provisioned' && !['Operations Setup', 'SCF Sent', 'Not Using LPO.Plus'].includes(linkedLpoDoc?.status || ''))
+              );
+
+            const displayEmail = company.contacts?.[0]?.email || company.customerServiceEmail || (company as any).customerEmail || (company as any).email || linkedLpoDoc?.email || 'N/A';
+            const displayPassword = company.defaultPassword || linkedLpoDoc?.defaultPassword || 'MailPlus2026!';
 
             return (
               <Card className="border-[#095c7b]/30 bg-gradient-to-r from-slate-50 via-sky-50/20 to-white shadow-sm">
@@ -1807,9 +1892,13 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     LPO.PLUS Portal access and sign-in details for this participating LPO contact.
                   </p>
                 </div>
-                {company.lpoPlusStatus === 'Provisioned' || company.defaultPassword ? (
+                {isNotUsingLpoPlus ? (
+                  <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 font-semibold px-2.5 py-1">
+                    Not Using LPO.Plus
+                  </Badge>
+                ) : isAccountActive ? (
                   <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 font-semibold px-2.5 py-1">
-                    <Check className="w-3.5 h-3.5 mr-1 text-emerald-600" /> LPO.Plus Access Active
+                    <Check className="w-3.5 h-3.5 mr-1 text-emerald-600" /> {companyStatus === 'LPO.Plus Logged In' || linkedLpoDoc?.status === 'LPO.Plus Logged In' ? 'LPO.Plus Logged In' : 'LPO.Plus Access Active'}
                   </Badge>
                 ) : (
                   <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-300 font-semibold px-2.5 py-1">
@@ -1819,7 +1908,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
               </CardHeader>
 
               <CardContent className="pt-4">
-                {company.lpoPlusStatus === 'Provisioned' || company.defaultPassword ? (
+                {isAccountActive ? (
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-white p-3.5 rounded-lg border border-slate-200">
                       <div>
@@ -1841,7 +1930,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                           Username (Email)
                         </span>
                         <span className="text-xs font-semibold text-foreground mt-0.5 block">
-                          {company.contacts?.[0]?.email || company.customerServiceEmail || 'N/A'}
+                          {displayEmail}
                         </span>
                       </div>
 
@@ -1850,7 +1939,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                           Default Password
                         </span>
                         <span className="text-xs font-mono font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 inline-block mt-0.5">
-                          {company.defaultPassword || 'MailPlus2026!'}
+                          {displayPassword}
                         </span>
                       </div>
                     </div>
@@ -1883,7 +1972,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                           variant="outline"
                           size="sm"
                           onClick={() => {
-                            setResetPasswordInput(company.defaultPassword || 'MailPlus2026!');
+                            setResetPasswordInput(displayPassword);
                             setIsResetPasswordDialogOpen(true);
                           }}
                           className="border-amber-300 text-amber-800 hover:bg-amber-50 font-medium text-xs h-8"
@@ -1892,7 +1981,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                           Reset Password
                         </Button>
                         <CopyButton
-                          textToCopy={`Portal: https://lpo.plus/signin\nUsername: ${company.contacts?.[0]?.email || company.customerServiceEmail || ''}\nPassword: ${company.defaultPassword || 'MailPlus2026!'}`}
+                          textToCopy={`Portal: https://lpo.plus/signin\nUsername: ${displayEmail !== 'N/A' ? displayEmail : ''}\nPassword: ${displayPassword}`}
                           label="Copy Sign-in Details"
                           variant="outline"
                           size="sm"
@@ -1902,7 +1991,20 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-3">
+                  <div className="space-y-4">
+                    {isNotUsingLpoPlus && (
+                      <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 flex items-start gap-2.5">
+                        <Info className="w-4 h-4 text-slate-500 mt-0.5 shrink-0" />
+                        <div>
+                          <p className="text-xs font-semibold text-slate-800">
+                            This LPO is designated as <span className="font-bold text-slate-900">Not Using LPO.Plus</span> (Opted Out)
+                          </p>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            No account or user has been created in the LPO.Plus (<code>lpoconnect</code>) database for <strong>{displayEmail !== 'N/A' ? displayEmail : 'this contact'}</strong>. If this LPO changes their mind, you can create their LPO.Plus account below.
+                          </p>
+                        </div>
+                      </div>
+                    )}
                     {loadingLpoSuburbs ? (
                       <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
                         <Loader2 className="w-4 h-4 animate-spin text-[#095c7b]" />

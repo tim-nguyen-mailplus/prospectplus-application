@@ -822,7 +822,7 @@ export async function deactivateLocalMileCompany(
     // 4. Call external cloud functions / APIs for user revocation
     const revokedEmails: string[] = [];
     const targetUrl = "https://us-central1-localmile-plus.cloudfunctions.net/deactivateExternalUserAccount";
-    const apiKey = process.env.LOCALMILE_PLUS_API_KEY || "f7d8c2e1b0a943ef8215d6c7b8a90123fe456789abcd0123456789abcdef0123";
+    const apiKey = process.env.LOCALMILE_PLUS_API_KEY || process.env.EXTERNAL_API_KEY || "";
 
     for (const email of Array.from(candidateEmails)) {
       try {

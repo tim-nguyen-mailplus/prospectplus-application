@@ -49,5 +49,9 @@ env:
     secret: MICROSOFT_CLIENT_SECRET
   - variable: EXA_API_KEY
     secret: EXA_API_KEY
+  - variable: LOCALMILE_PLUS_API_KEY
+    secret: LOCALMILE_PLUS_API_KEY
+  - variable: CRON_SECRET
+    secret: CRON_SECRET
 
 # Re-trigger rollout: 2026-10-21T12:42:00+11:00

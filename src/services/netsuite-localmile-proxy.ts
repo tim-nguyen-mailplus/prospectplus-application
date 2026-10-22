@@ -614,7 +614,7 @@ export async function recreateLocalMileCode(payload: { email: string }): Promise
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json',
-				'X-API-KEY': 'f7d8c2e1b0a943ef8215d6c7b8a90123fe456789abcd0123456789abcdef0123'
+				'X-API-KEY': process.env.LOCALMILE_PLUS_API_KEY || process.env.EXTERNAL_API_KEY || ''
 			},
 			body: JSON.stringify({ email })
 		});
