@@ -1,9 +1,15 @@
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
+import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const authResult = await requireAdminOrSuperAdmin(request);
+    if (authResult.errorResponse) {
+      return authResult.errorResponse;
+    }
+
     const auth = adminApp.auth();
     const listUsersResult = await auth.listUsers(1000);
 
@@ -33,6 +39,10 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const authResult = await requireAdminOrSuperAdmin(request);
+    if (authResult.errorResponse) {
+      return authResult.errorResponse;
+    }
     const body = await request.json();
     const { action, uid, email, uids, emails } = body;
 

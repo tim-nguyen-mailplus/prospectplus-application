@@ -568,7 +568,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     const sendPasswordReset = useCallback(async (email: string) => {
         try {
-            const res = await fetch('/api/admin/users/send-password-reset', {
+            const res = await fetch('/api/auth/forgot-password', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ email }),
@@ -576,8 +576,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             if (res.ok) {
                 const data = await res.json();
                 if (data.success) return;
+            } else if (res.status === 429) {
+                const data = await res.json();
+                throw new Error(data.message || 'Too many reset attempts. Please wait a few minutes.');
             }
-        } catch (apiErr) {
+        } catch (apiErr: any) {
+            if (apiErr.message?.includes('Too many reset')) {
+                throw apiErr;
+            }
             console.warn('[useAuth] Backend password reset dispatch failed, falling back to Firebase Auth client:', apiErr);
         }
 

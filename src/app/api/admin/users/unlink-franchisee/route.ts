@@ -1,14 +1,30 @@
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import * as admin from 'firebase-admin';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { uid, franchiseeId, requestorUid } = body;
+    // 1. Authenticate caller and enforce Admin/Super Admin authorization via Bearer ID token
+    const authResult = await requireAdminOrSuperAdmin(request);
+    if (authResult.errorResponse) {
+      return authResult.errorResponse;
+    }
+    const { user: caller } = authResult;
 
-    if (!uid) {
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, message: 'Invalid JSON payload.' },
+        { status: 400 }
+      );
+    }
+
+    const { uid, franchiseeId } = body || {};
+
+    if (!uid || typeof uid !== 'string') {
       return NextResponse.json(
         { success: false, message: 'Target user ID (uid) is required.' },
         { status: 400 }
@@ -100,6 +116,21 @@ export async function POST(request: Request) {
     }
 
     await userRef.update(userUpdate);
+
+    // 3. Write audit log
+    try {
+      await db.collection('audit_logs').add({
+        action: 'USER_UNLINKED_FRANCHISEE',
+        targetUid: uid,
+        unlinkedFranchiseeIds: targetFranchiseeIds,
+        performedByUid: caller.uid,
+        performedByEmail: caller.email || null,
+        timestamp: nowStr,
+        success: true,
+      });
+    } catch (auditErr) {
+      console.warn('[Unlink Franchisee API] Failed to write audit log:', auditErr);
+    }
 
     return NextResponse.json({
       success: true,

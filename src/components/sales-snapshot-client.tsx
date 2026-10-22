@@ -360,7 +360,7 @@ export default function SalesSnapshotClient() {
   const [franchiseeLeadSearch, setFranchiseeLeadSearch] = useState('');
   const [pipelineValueGroupBy, setPipelineValueGroupBy] = useState<'leadType' | 'bucket'>('bucket');
   
-  const cacheRef = useRef<{ [key: string]: { leads: Lead[], activities: (Activity & { leadId: string })[], appointments: Appointment[] } }>({});
+  const cacheRef = useRef<{ [key: string]: { leads: Lead[], activities: (Activity & { leadId: string })[], appointments: Appointment[], invoices?: ExtendedInvoice[] } }>({});
   const { userProfile } = useAuth();
   const { toast } = useToast();
 
@@ -453,9 +453,12 @@ export default function SalesSnapshotClient() {
             // Optimized default rolling window: Default fallback to past 30 days for maximum speed
             startISO = subDays(new Date(), 30).toISOString();
         }
+        const endISO = appliedFilters.dateRange?.to 
+            ? endOfDay(appliedFilters.dateRange.to).toISOString() 
+            : endOfDay(new Date()).toISOString();
 
         const dateFilterType = appliedFilters.dateFilterType;
-        const cacheKey = `${dateFilterType}_${startISO || 'all_time'}`;
+        const cacheKey = `${dateFilterType}_${startISO}_${endISO}_${appliedFilters.franchisee.join(',')}_${userProfile?.franchisee || ''}`;
 
         if (cacheRef.current[cacheKey]) {
             setProgressMsg("Loading from local cache...");
@@ -463,23 +466,73 @@ export default function SalesSnapshotClient() {
             setAllLeads(cached.leads);
             setActivities(cached.activities);
             setAppointments(cached.appointments);
+            setInvoices(cached.invoices || []);
             setLoading(false);
             return;
         }
 
-        // Ultra-Fast Franchisee Query: Retrieve franchisee leads & date-filtered activities in parallel
+        // 1. Primary Strategy: Server-side reporting API (direct gRPC, lean projection, server memory cached)
+        try {
+            setProgressMsg("Fetching snapshot metrics from server...");
+            const queryParams = new URLSearchParams();
+            if (startISO) queryParams.set('startDate', startISO);
+            if (endISO) queryParams.set('endDate', endISO);
+            if (dateFilterType) queryParams.set('dateFilterType', dateFilterType);
+            if (isFranchisee && userProfile?.franchisee) {
+                queryParams.set('franchisee', userProfile.franchisee);
+            } else if (appliedFilters.franchisee.length === 1) {
+                queryParams.set('franchisee', appliedFilters.franchisee[0]);
+            }
+            if (isRefreshing) {
+                queryParams.set('refresh', 'true');
+            }
+            if (appliedFilters.cohortMonthsCount) {
+                queryParams.set('cohortMonthsCount', String(appliedFilters.cohortMonthsCount));
+            }
+
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 45000);
+            const apiRes = await fetch(`/api/reporting/sales-snapshot?${queryParams.toString()}`, {
+                signal: controller.signal
+            });
+            clearTimeout(timeoutId);
+
+            if (apiRes.ok) {
+                const json = await apiRes.json();
+                if (json && json.success && json.data) {
+                    const { leads = [], activities = [], appointments = [], invoices = [] } = json.data;
+                    cacheRef.current[cacheKey] = { leads, activities, appointments, invoices };
+                    setAllLeads(leads);
+                    setActivities(activities);
+                    setAppointments(appointments);
+                    setInvoices(invoices);
+                    setLoading(false);
+                    setIsRefreshing(false);
+                    console.timeEnd("Sales Snapshot - Load Time");
+                    setLoadTime(Math.round(performance.now() - startTimePerf));
+                    return;
+                }
+            } else {
+                console.warn(`Sales Snapshot API returned status ${apiRes.status}, falling back to client queries`);
+            }
+        } catch (apiErr: any) {
+            console.warn("Sales Snapshot API fetch failed or timed out, executing optimized client fallback:", apiErr);
+        }
+
+        // 2. Fallback: Optimized client queries with safe bounds and limits
         if (isFranchisee && userProfile?.franchisee) {
             setProgressMsg("Retrieving franchisee leads & activities...");
-            const endISO = appliedFilters.dateRange?.to ? endOfDay(appliedFilters.dateRange.to).toISOString() : endOfDay(new Date()).toISOString();
             const activityQuery = query(
                 collectionGroup(firestore, 'activity'),
                 where('date', '>=', startISO),
-                where('date', '<=', endISO)
+                where('date', '<=', endISO),
+                limit(1500)
             );
             const apptQuery = query(
                 collectionGroup(firestore, 'appointments'),
                 where('duedate', '>=', startISO),
-                where('duedate', '<=', endISO)
+                where('duedate', '<=', endISO),
+                limit(1000)
             );
 
             const [fLeadsSnap, fCompSnap, activitiesSnap, apptsSnap] = await Promise.all([
@@ -507,7 +560,7 @@ export default function SalesSnapshotClient() {
                 .map(doc => ({ id: doc.id, leadId: doc.ref.parent?.parent?.id || '', ...doc.data() } as unknown as Appointment))
                 .filter(appt => zeeLeadIdSet.has(appt.leadId));
 
-            cacheRef.current[cacheKey] = { leads: zeeLeads, activities: actList, appointments: apptList };
+            cacheRef.current[cacheKey] = { leads: zeeLeads, activities: actList, appointments: apptList, invoices: [] };
             setAllLeads(zeeLeads);
             setActivities(actList);
             setAppointments(apptList);
@@ -520,29 +573,27 @@ export default function SalesSnapshotClient() {
         }
 
         setProgressMsg("Retrieving activities...");
-        const endISO = appliedFilters.dateRange?.to ? endOfDay(appliedFilters.dateRange.to).toISOString() : endOfDay(new Date()).toISOString();
         
         // Retrieve activities and appointments matching window
         const activityQuery = query(
             collectionGroup(firestore, 'activity'),
             where('date', '>=', startISO),
-            where('date', '<=', endISO)
+            where('date', '<=', endISO),
+            limit(2500)
         );
         const apptQuery = query(
             collectionGroup(firestore, 'appointments'),
             where('duedate', '>=', startISO),
-            where('duedate', '<=', endISO)
+            where('duedate', '<=', endISO),
+            limit(1500)
         );
 
-        // Date-bounded subcollection queries for invoices and scfs with fallback
+        // Safe bounded query for invoices with safe limits and NO unbounded fallback
         const invoiceDateMin = startISO.slice(0, 10);
         const boundedInvoiceQuery = query(
             collectionGroup(firestore, 'invoices'),
-            where('invoiceDate', '>=', invoiceDateMin)
-        );
-        const boundedScfQuery = query(
-            collectionGroup(firestore, 'scfs'),
-            where('createdAt', '>=', startISO)
+            where('invoiceDate', '>=', invoiceDateMin),
+            limit(300)
         );
 
         // Retrieve users with module-level caching (15 min TTL)
@@ -569,24 +620,11 @@ export default function SalesSnapshotClient() {
             return set;
         })();
 
-        const [activitiesSnap, apptsSnap, amUserIdentifiers, invoicesSnap, scfsSnap] = await Promise.all([
-            getDocs(activityQuery),
-            getDocs(apptQuery),
+        const [activitiesSnap, apptsSnap, amUserIdentifiers, invoicesSnap] = await Promise.all([
+            getDocs(activityQuery).catch(() => ({ docs: [] })),
+            getDocs(apptQuery).catch(() => ({ docs: [] })),
             fetchAMUsersPromise,
-            getDocs(boundedInvoiceQuery).catch(err => {
-                console.warn("Date-bounded invoices fetch warning, executing fallback:", err);
-                return getDocs(collectionGroup(firestore, 'invoices')).catch(fallbackErr => {
-                    console.warn("Failed to fetch invoices for cohort realization:", fallbackErr);
-                    return { docs: [] };
-                });
-            }),
-            getDocs(boundedScfQuery).catch(err => {
-                console.warn("Date-bounded scfs fetch warning, executing fallback:", err);
-                return getDocs(collectionGroup(firestore, 'scfs')).catch(fallbackErr => {
-                    console.warn("Failed to fetch scfs for cohort realization:", fallbackErr);
-                    return { docs: [] };
-                });
-            })
+            getDocs(boundedInvoiceQuery).catch(() => ({ docs: [] }))
         ]);
 
         const actList = activitiesSnap.docs.map(doc => {
@@ -629,32 +667,47 @@ export default function SalesSnapshotClient() {
                     chunks.push(leadIdArray.slice(i, i + 30));
                 }
 
-                const leadQueries = chunks.map(chunk => 
-                    getDocs(query(collection(firestore, 'leads'), where(documentId(), 'in', chunk)))
-                );
-                const companyQueries = chunks.map(chunk => 
-                    getDocs(query(collection(firestore, 'companies'), where(documentId(), 'in', chunk)))
-                );
+                // Throttle chunk queries in batches of 6 to avoid WebChannel socket saturation
+                const concurrencyLimit = 6;
+                for (let i = 0; i < chunks.length; i += concurrencyLimit) {
+                    const chunkBatch = chunks.slice(i, i + concurrencyLimit);
+                    const leadQueries = chunkBatch.map(chunk => 
+                        getDocs(query(collection(firestore, 'leads'), where(documentId(), 'in', chunk)))
+                    );
+                    const companyQueries = chunkBatch.map(chunk => 
+                        getDocs(query(collection(firestore, 'companies'), where(documentId(), 'in', chunk)))
+                    );
 
-                const querySnaps = await Promise.all([...leadQueries, ...companyQueries]);
+                    const querySnaps = await Promise.all([...leadQueries, ...companyQueries]);
 
-                querySnaps.forEach((snap, idx) => {
-                    const isCompany = idx >= chunks.length;
-                    snap.docs.forEach(doc => {
-                        leadMap.set(doc.id, {
-                            id: doc.id,
-                            isFromCompaniesCollection: isCompany,
-                            ...doc.data()
-                        } as unknown as Lead);
+                    querySnaps.forEach((snap, idx) => {
+                        const isCompany = idx >= chunkBatch.length;
+                        snap.docs.forEach(doc => {
+                            leadMap.set(doc.id, {
+                                id: doc.id,
+                                isFromCompaniesCollection: isCompany,
+                                ...doc.data()
+                            } as unknown as Lead);
+                        });
                     });
-                });
+                }
             }
 
             // Also fetch leads created/entered within the selected date range
             setProgressMsg("Retrieving newly entered leads...");
             const [leadsCreatedSnap, companiesCreatedSnap] = await Promise.all([
-                getDocs(query(collection(firestore, 'leads'), where('dateLeadEntered', '>=', startISO))),
-                getDocs(query(collection(firestore, 'companies'), where('dateLeadEntered', '>=', startISO)))
+                getDocs(query(
+                    collection(firestore, 'leads'), 
+                    where('dateLeadEntered', '>=', startISO),
+                    where('dateLeadEntered', '<=', endISO),
+                    limit(1500)
+                )).catch(() => ({ docs: [] })),
+                getDocs(query(
+                    collection(firestore, 'companies'), 
+                    where('dateLeadEntered', '>=', startISO),
+                    where('dateLeadEntered', '<=', endISO),
+                    limit(1500)
+                )).catch(() => ({ docs: [] }))
             ]);
             leadsCreatedSnap.docs.forEach(doc => {
                 if (!leadMap.has(doc.id)) {
@@ -690,16 +743,20 @@ export default function SalesSnapshotClient() {
             setProgressMsg("Retrieving leads by status date...");
             const leadsQuery = query(
                 collection(firestore, 'leads'),
-                where(dateFilterType, '>=', startISO)
+                where(dateFilterType, '>=', startISO),
+                where(dateFilterType, '<=', endISO),
+                limit(2000)
             );
             const companiesQuery = query(
                 collection(firestore, 'companies'),
-                where(dateFilterType, '>=', startISO)
+                where(dateFilterType, '>=', startISO),
+                where(dateFilterType, '<=', endISO),
+                limit(2000)
             );
 
             const [leadsSnap, companiesSnap] = await Promise.all([
-                getDocs(leadsQuery),
-                getDocs(companiesQuery)
+                getDocs(leadsQuery).catch(() => ({ docs: [] })),
+                getDocs(companiesQuery).catch(() => ({ docs: [] }))
             ]);
 
             const mapDocs = (snap: any, isCompany: boolean) => {
@@ -718,33 +775,14 @@ export default function SalesSnapshotClient() {
             }
         }
 
-        // Attach scfs subcollection documents to lead objects
-        if (scfsSnap && scfsSnap.docs && scfsSnap.docs.length > 0) {
-            const scfsByParentMap = new Map<string, any[]>();
-            scfsSnap.docs.forEach(doc => {
-                const parentId = doc.ref.parent?.parent?.id;
-                if (parentId) {
-                    const existing = scfsByParentMap.get(parentId) || [];
-                    existing.push({ id: doc.id, ...doc.data() });
-                    scfsByParentMap.set(parentId, existing);
-                }
-            });
-
-            leadMap.forEach((lead, id) => {
-                const parentScfs = scfsByParentMap.get(id);
-                if (parentScfs && parentScfs.length > 0) {
-                    (lead as any).scfs = parentScfs;
-                }
-            });
-        }
-
         leadsList = Array.from(leadMap.values());
 
         // Cache the result
-        cacheRef.current[cacheKey] = { leads: leadsList, activities: actList, appointments: apptList };
+        cacheRef.current[cacheKey] = { leads: leadsList, activities: actList, appointments: apptList, invoices: invoiceList };
         setAllLeads(leadsList);
         setActivities(actList);
         setAppointments(apptList);
+        setInvoices(invoiceList);
     } catch (e: any) {
         console.error("Sales snapshot load error:", e);
         setError(e.message || "Failed to retrieve reporting data.");

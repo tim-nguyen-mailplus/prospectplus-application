@@ -1,26 +1,46 @@
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { requireSuperAdmin } from '@/lib/api-auth';
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { uid, requestorUid } = body;
+    // 1. Authenticate caller and enforce Super Admin authorization via cryptographically verified Bearer ID token
+    const authResult = await requireSuperAdmin(request);
+    if (authResult.errorResponse) {
+      return authResult.errorResponse;
+    }
+    const { user: caller } = authResult;
 
-    if (!uid) {
+    // 2. Parse request payload
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, message: 'Invalid JSON body.' },
+        { status: 400 }
+      );
+    }
+
+    const { uid } = body || {};
+
+    if (!uid || typeof uid !== 'string') {
       return NextResponse.json(
         { success: false, message: 'Target user ID (uid) is required.' },
         { status: 400 }
       );
     }
 
-    if (!requestorUid || !SUPER_ADMIN_UIDS.includes(requestorUid)) {
+    // 3. Prevent self-deletion
+    if (uid === caller.uid) {
       return NextResponse.json(
-        { success: false, message: 'Unauthorized: Only Super Admins can delete users.' },
-        { status: 403 }
+        { success: false, message: 'Forbidden: You cannot delete your own account.' },
+        { status: 400 }
       );
     }
 
+    // 4. Prevent deleting another Super Admin account
     if (SUPER_ADMIN_UIDS.includes(uid)) {
       return NextResponse.json(
         { success: false, message: 'Forbidden: Super Admin accounts cannot be deleted.' },
@@ -31,14 +51,14 @@ export async function POST(request: Request) {
     const auth = adminApp.auth();
     const db = adminApp.firestore();
 
-    // 1. Delete user from Firebase Authentication
+    // 5. Delete user from Firebase Authentication
     try {
       await auth.deleteUser(uid);
     } catch (authError: any) {
       console.warn(`[Delete User API] Auth deletion warning for ${uid}:`, authError.message);
     }
 
-    // 2. Delete subcollections under users/{uid}
+    // 6. Delete subcollections under users/{uid}
     const userRef = db.collection('users').doc(uid);
     const subcollections = await userRef.listCollections();
     for (const subcol of subcollections) {
@@ -50,10 +70,10 @@ export async function POST(request: Request) {
       }
     }
 
-    // 3. Delete user document from Firestore 'users' collection
+    // 7. Delete user document from Firestore 'users' collection
     await userRef.delete();
 
-    // 4. Cleanup pending admin approval requests associated with target user
+    // 8. Cleanup pending admin approval requests associated with target user
     const pendingReqsSnap = await db
       .collection('adminApprovalRequests')
       .where('userId', '==', uid)
@@ -72,6 +92,20 @@ export async function POST(request: Request) {
       const batch = db.batch();
       targetReqsSnap.docs.forEach((doc) => batch.delete(doc.ref));
       await batch.commit();
+    }
+
+    // 9. Write audit log
+    try {
+      await db.collection('audit_logs').add({
+        action: 'USER_DELETED',
+        targetUid: uid,
+        performedByUid: caller.uid,
+        performedByEmail: caller.email || null,
+        timestamp: new Date().toISOString(),
+        success: true,
+      });
+    } catch (auditErr) {
+      console.warn('[Delete User API] Failed to write audit log:', auditErr);
     }
 
     return NextResponse.json({

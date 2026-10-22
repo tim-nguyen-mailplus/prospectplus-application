@@ -2575,11 +2575,16 @@ async function updateUser(uid: string, data: Partial<UserProfile>): Promise<void
     await updateDoc(doc(firestore, 'users', uid), prepareForFirestore(data));
 }
 
-async function deleteUserCompletely(uid: string, requestorUid: string): Promise<void> {
+async function deleteUserCompletely(uid: string, requestorUid?: string): Promise<void> {
+    const auth = getAuth(app);
+    const currentUser = auth.currentUser;
+    const token = currentUser ? await currentUser.getIdToken() : null;
+
     const response = await fetch('/api/admin/users/delete', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
+            ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({ uid, requestorUid }),
     });
@@ -2591,10 +2596,15 @@ async function deleteUserCompletely(uid: string, requestorUid: string): Promise<
 }
 
 async function unlinkUserFromFranchiseeCompletely(uid: string, franchiseeId?: string, requestorUid?: string): Promise<void> {
+    const auth = getAuth(app);
+    const currentUser = auth.currentUser;
+    const token = currentUser ? await currentUser.getIdToken() : null;
+
     const response = await fetch('/api/admin/users/unlink-franchisee', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
+            ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({ uid, franchiseeId, requestorUid }),
     });

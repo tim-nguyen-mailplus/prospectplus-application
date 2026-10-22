@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getAuth, DecodedIdToken } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { UserRole } from '@/lib/types';
+import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 
 const db = getFirestore(adminApp);
 
@@ -379,9 +380,11 @@ export async function requireUser(
     decodedToken
   };
 
-  // Block base 'user' role by default
+  const isSuperAdmin = SUPER_ADMIN_UIDS.includes(decodedToken.uid);
+
+  // Block base 'user' role by default (Super Admins are exempt)
   const normalizedEffectiveRole = activeRole.toLowerCase();
-  if (normalizedEffectiveRole === 'user' && !options?.allowedRoles?.includes('user')) {
+  if (!isSuperAdmin && normalizedEffectiveRole === 'user' && !options?.allowedRoles?.includes('user')) {
     return {
       errorResponse: NextResponse.json(
         {
@@ -394,8 +397,8 @@ export async function requireUser(
     };
   }
 
-  // Validate allowedRoles whitelist if provided
-  if (options?.allowedRoles && options.allowedRoles.length > 0) {
+  // Validate allowedRoles whitelist if provided (Super Admins bypass role whitelist)
+  if (!isSuperAdmin && options?.allowedRoles && options.allowedRoles.length > 0) {
     const allowedLower = options.allowedRoles.map((r) => r.toLowerCase());
     const hasAllowedRole =
       allowedLower.includes(activeRole.toLowerCase()) ||
@@ -446,6 +449,106 @@ export async function requireUser(
   }
 
   return { user: authUser };
+}
+
+/**
+ * Enforces that the request is made by an authenticated Super Administrator.
+ * Cryptographically verifies the Firebase Bearer token and checks against SUPER_ADMIN_UIDS.
+ */
+export async function requireSuperAdmin(
+  request: Request
+): Promise<{ user: AuthUser; errorResponse?: undefined } | { user?: undefined; errorResponse: NextResponse }> {
+  const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return {
+      errorResponse: NextResponse.json(
+        {
+          success: false,
+          error: 'Unauthorized',
+          message: 'Missing or malformed Authorization header. Bearer ID token required.'
+        },
+        { status: 401 }
+      )
+    };
+  }
+
+  const idToken = authHeader.substring(7).trim();
+  let decodedToken: DecodedIdToken;
+
+  try {
+    decodedToken = await getAuth(adminApp).verifyIdToken(idToken);
+  } catch (authErr: any) {
+    console.error('[API Auth] Firebase verifyIdToken failed in requireSuperAdmin:', authErr.message || authErr);
+    return {
+      errorResponse: NextResponse.json(
+        {
+          success: false,
+          error: 'Unauthorized',
+          message: 'Invalid or expired Firebase authentication token.'
+        },
+        { status: 401 }
+      )
+    };
+  }
+
+  if (!SUPER_ADMIN_UIDS.includes(decodedToken.uid)) {
+    return {
+      errorResponse: NextResponse.json(
+        {
+          success: false,
+          error: 'Forbidden',
+          message: 'Forbidden: Only Super Administrators can perform this action.'
+        },
+        { status: 403 }
+      )
+    };
+  }
+
+  // Fetch user profile from Firestore
+  let userProfile: Record<string, any> = {};
+  try {
+    const userDoc = await db.collection('users').doc(decodedToken.uid).get();
+    if (userDoc.exists) {
+      userProfile = userDoc.data() || {};
+    }
+  } catch (dbErr) {
+    console.warn(`[API Auth] Could not fetch Firestore profile for Super Admin ${decodedToken.uid}:`, dbErr);
+  }
+
+  const role = (userProfile.role || userProfile.activeRole || 'super user').trim();
+  const activeRole = (userProfile.activeRole || userProfile.role || 'super user').trim();
+  const assignedRoles: string[] = Array.isArray(userProfile.assignedRoles)
+    ? userProfile.assignedRoles
+    : [role];
+
+  const authUser: AuthUser = {
+    uid: decodedToken.uid,
+    email: decodedToken.email || userProfile.email,
+    role,
+    activeRole,
+    assignedRoles,
+    userProfile,
+    decodedToken
+  };
+
+  return { user: authUser };
+}
+
+/**
+ * Enforces that the request is made by an authenticated Admin or Super Administrator.
+ */
+export async function requireAdminOrSuperAdmin(
+  request: Request
+): Promise<{ user: AuthUser; errorResponse?: undefined } | { user?: undefined; errorResponse: NextResponse }> {
+  return requireUser(request, {
+    allowedRoles: [
+      'super user',
+      'admin',
+      'outbound admin',
+      'data admin',
+      'operations'
+    ]
+  });
 }
 
 /**
