@@ -1811,9 +1811,7 @@ async function updateLeadStatus(
                     const childSnap = await getDocs(qChild);
                     for (const childDoc of childSnap.docs) {
                         const cData = childDoc.data();
-                        const cName = (cData?.companyName || cData?.businessName || cData?.company || '').trim().toLowerCase();
-                        const isParentSuffixed = cName.endsWith('- parent') || cName.endsWith(' - parent') || cName.endsWith('-parent');
-                        if (childDoc.id !== leadId && !isParentSuffixed) {
+                        if (childDoc.id !== leadId && childDoc.id !== parentIdToSync && !cData?.isParentLead) {
                             await updateDoc(doc(firestore, 'leads', childDoc.id), syncPayload).catch(err => console.warn('Child lead status sync warning:', err));
                         }
                     }
@@ -4112,12 +4110,25 @@ async function setupMultiFranchiseeArchitecture(leadId: string, selectedFranchis
 }
 
 async function getSiblingLeads(parentLeadId: string): Promise<Lead[]> {
+    if (!parentLeadId) return [];
     const qLeads = query(collection(firestore, 'leads'), where('parentLeadId', '==', parentLeadId));
-    const qCompanies = query(collection(firestore, 'companies'), where('parentLeadId', '==', parentLeadId));
-    const [snapLeads, snapCompanies] = await Promise.all([getDocs(qLeads), getDocs(qCompanies)]);
+    const qCompanies1 = query(collection(firestore, 'companies'), where('parentLeadId', '==', parentLeadId));
+    const qCompanies2 = query(collection(firestore, 'companies'), where('parentCompanyId', '==', parentLeadId));
+    const [snapLeads, snapCompanies1, snapCompanies2] = await Promise.all([
+        getDocs(qLeads),
+        getDocs(qCompanies1),
+        getDocs(qCompanies2)
+    ]);
     
-    const leads = snapLeads.docs.map(doc => ({ id: doc.id, ...sanitizeData(doc.data()) } as any as Lead));
-    const companies = snapCompanies.docs.map(doc => {
+    const leads = snapLeads.docs.map(doc => ({ id: doc.id, isFromCompaniesCollection: false, ...sanitizeData(doc.data()) } as any as Lead));
+    const seenCompanyIds = new Set<string>();
+    const allCompanyDocs = [...snapCompanies1.docs, ...snapCompanies2.docs].filter(d => {
+        if (seenCompanyIds.has(d.id)) return false;
+        seenCompanyIds.add(d.id);
+        return true;
+    });
+
+    const companies = allCompanyDocs.map(doc => {
         const data = sanitizeData(doc.data() || {});
         let address = data.address;
         if (!address && (data.street || data.city || data.state || data.zip || data.country)) {
@@ -4132,6 +4143,9 @@ async function getSiblingLeads(parentLeadId: string): Promise<Lead[]> {
         }
         return {
             id: doc.id,
+            isFromCompaniesCollection: true,
+            isParentLead: data.isParentLead,
+            isChildLead: data.isChildLead,
             entityId: data['customerEntityId'] || data['entityId'] || '',
             companyName: data.companyName || 'Unknown Company',
             status: safeGetStatus(data.customerStatus),
@@ -4141,7 +4155,8 @@ async function getSiblingLeads(parentLeadId: string): Promise<Lead[]> {
             longitude: data.longitude,
             franchisee: data.franchisee,
             abn: data.abn,
-            parentLeadId: data.parentLeadId,
+            parentLeadId: data.parentLeadId || data.parentCompanyId,
+            parentCompanyId: data.parentCompanyId || data.parentLeadId,
             multiSiteLocations: data.multiSiteLocations
         } as Lead;
     });

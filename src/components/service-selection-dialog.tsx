@@ -288,20 +288,17 @@ export function ServiceSelectionDialog({
         return;
       }
       try {
-        const isParentSuffixed = (obj: any) => {
-          const n = (obj?.companyName || obj?.businessName || obj?.company || '').trim().toLowerCase();
-          return n.endsWith('- parent') || n.endsWith(' - parent') || n.endsWith('-parent');
-        };
-
         const parentId = lead.isParentLead ? lead.id : (lead.parentLeadId || lead.id);
         const childMap = new Map<string, Lead>();
 
         if (parentId) {
-          const qChild = query(collection(firestore, 'leads'), where('parentLeadId', '==', parentId));
-          const snap = await getDocs(qChild);
-          snap.docs.forEach(d => {
+          const qChildLeads = query(collection(firestore, 'leads'), where('parentLeadId', '==', parentId));
+          const qChildComps = query(collection(firestore, 'companies'), where('parentLeadId', '==', parentId));
+          const [snapLeads, snapComps] = await Promise.all([getDocs(qChildLeads), getDocs(qChildComps)]);
+          
+          [...snapLeads.docs, ...snapComps.docs].forEach(d => {
             const data = d.data();
-            if (d.id !== lead.id && !isParentSuffixed(data)) {
+            if (d.id !== lead.id && d.id !== parentId && !data.isParentLead) {
               childMap.set(d.id, { id: d.id, ...data } as Lead);
             }
           });
@@ -309,12 +306,13 @@ export function ServiceSelectionDialog({
 
         if (lead.createdChildLeadIds && Array.isArray(lead.createdChildLeadIds)) {
           for (const cId of lead.createdChildLeadIds) {
-            if (cId !== lead.id && !childMap.has(cId)) {
+            if (cId !== lead.id && cId !== parentId && !childMap.has(cId)) {
               try {
-                const cSnap = await getDoc(doc(firestore, 'leads', cId));
+                let cSnap = await getDoc(doc(firestore, 'leads', cId));
+                if (!cSnap.exists()) cSnap = await getDoc(doc(firestore, 'companies', cId));
                 if (cSnap.exists()) {
                   const cData = cSnap.data();
-                  if (!isParentSuffixed(cData)) {
+                  if (!cData?.isParentLead) {
                     childMap.set(cSnap.id, { id: cSnap.id, ...cData } as Lead);
                   }
                 }
@@ -323,7 +321,7 @@ export function ServiceSelectionDialog({
           }
         }
 
-        const childArray = Array.from(childMap.values()).filter(c => !isParentSuffixed(c));
+        const childArray = Array.from(childMap.values());
         setAvailableChildLeads(childArray);
         setSelectedChildLeadIds(new Set());
       } catch (err) {

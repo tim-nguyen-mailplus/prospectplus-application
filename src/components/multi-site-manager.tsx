@@ -174,22 +174,14 @@ export function MultiSiteManager({ lead, contacts, onLocationsUpdated }: MultiSi
                     setParentLead(resolvedParent);
 
                     // Fetch sibling leads (other children of the parent)
-                    const isParentSuffixed = (l: any) => {
-                        const n = (l?.companyName || l?.businessName || l?.company || '').trim().toLowerCase();
-                        return n.endsWith('- parent') || n.endsWith(' - parent') || n.endsWith('-parent');
-                    };
                     const siblings = await getSiblingLeads(lead.parentLeadId);
-                    resolvedChildren = siblings.filter(s => s.id !== lead.id && !isParentSuffixed(s));
+                    resolvedChildren = siblings.filter(s => s.id !== lead.id && s.id !== lead.parentLeadId && !s.isParentLead);
                     setChildLeads(resolvedChildren);
                 } else {
                     // This is a parent lead. Fetch child leads.
-                    const isParentSuffixed = (l: any) => {
-                        const n = (l?.companyName || l?.businessName || l?.company || '').trim().toLowerCase();
-                        return n.endsWith('- parent') || n.endsWith(' - parent') || n.endsWith('-parent');
-                    };
                     setParentLead(null);
                     const allChildren = await getSiblingLeads(lead.id);
-                    resolvedChildren = allChildren.filter(s => s.id !== lead.id && !isParentSuffixed(s));
+                    resolvedChildren = allChildren.filter(s => s.id !== lead.id && !(s.isParentLead && s.id === lead.id));
                     setChildLeads(resolvedChildren);
                 }
 
@@ -999,7 +991,7 @@ export function MultiSiteManager({ lead, contacts, onLocationsUpdated }: MultiSi
                                         </Button>
                                     )}
                                     <Button variant="outline" size="sm" className="h-8 text-xs bg-white" asChild>
-                                        <a href={`/leads/${parentLead.id}`}>
+                                        <a href={parentLead.customerStatus || (parentLead as any).isFromCompaniesCollection ? `/companies/${parentLead.id}` : `/leads/${parentLead.id}`}>
                                             View Parent
                                             <ArrowRight className="ml-1 h-3.5 w-3.5" />
                                         </a>
@@ -1185,7 +1177,7 @@ export function MultiSiteManager({ lead, contacts, onLocationsUpdated }: MultiSi
                                                              </Button>
                                                          )}
                                                          <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-muted" asChild>
-                                                             <a href={`/leads/${child.id}`}>
+                                                             <a href={child.customerStatus || (child as any).isFromCompaniesCollection ? `/companies/${child.id}` : `/leads/${child.id}`}>
                                                                  <ArrowRight className="h-4 w-4" />
                                                              </a>
                                                          </Button>
