@@ -154,6 +154,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const [uniqueFranchisees, setUniqueFranchisees] = useState<string[]>([]);
   const [uniqueMarketingLists, setUniqueMarketingLists] = useState<string[]>([]);
   const [uniqueLeadStatuses, setUniqueLeadStatuses] = useState<string[]>([]);
+  const [franchiseeIdToName, setFranchiseeIdToName] = useState<Record<string, string>>({});
+  const [franchiseeNameToIds, setFranchiseeNameToIds] = useState<Record<string, string[]>>({});
 
   // Calculation metrics
   const [scannedRecipients, setScannedRecipients] = useState(0);
@@ -175,7 +177,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setRecipientsList([]);
     setScannedRecipients(0);
     setScannedSuppressed(0);
-  }, [filterCampaign, filterSalesRep, filterDialer, filterFranchisee, filterMarketingList, targetAudience, filterLeadStatus]);
+  }, [filterCampaign, filterSalesRep, filterDialer, filterFranchisee, filterSelectedFranchisees, filterFranchiseeState, filterMarketingList, targetAudience, filterLeadStatus]);
 
   const fetchCampaignsAndTemplates = async () => {
     setLoading(true);
@@ -263,13 +265,18 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
     setSendingTest(true);
     try {
+      let htmlToSend = testEmailBody;
+      const previewLink = `${typeof window !== 'undefined' ? window.location.origin : 'https://prospectplus.com.au'}/franchisee/update-details`;
+      htmlToSend = htmlToSend
+        .replace(/\{\{\s*(?:franchisee_contact_update_link|Franchisee\.ContactUpdateLink|contact_update_link|contact_update_url|update_link)\s*\}\}/gi, previewLink);
+
       const res = await fetch('/api/campaigns/send-custom-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           to: testEmailTo,
           subject: testEmailSubject,
-          html: testEmailBody,
+          html: htmlToSend,
           isTemplate: true
         })
       });
@@ -357,10 +364,44 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
   const scanUniqueLeadFields = async () => {
     try {
+      // 1. First scan franchisees collection to build ID <-> Name lookup maps
+      const idToNameMap: Record<string, string> = {};
+      const nameToIdsMap: Record<string, string[]> = {};
+      const franNames = new Set<string>();
+
+      try {
+        const franSnap = await getDocs(collection(firestore, 'franchisees'));
+        franSnap.docs.forEach(fDoc => {
+          const fData = fDoc.data();
+          const name = (fData?.name || '').trim();
+          if (name && !/^\d+$/.test(name)) {
+            franNames.add(name);
+            const docId = fDoc.id;
+            const internalId = fData?.internalId ? String(fData.internalId).trim() : '';
+            const franchiseeId = fData?.franchiseeId ? String(fData.franchiseeId).trim() : '';
+
+            if (docId) idToNameMap[docId] = name;
+            if (internalId) idToNameMap[internalId] = name;
+            if (franchiseeId) idToNameMap[franchiseeId] = name;
+
+            const existingIds = nameToIdsMap[name] || [];
+            if (docId && !existingIds.includes(docId)) existingIds.push(docId);
+            if (internalId && !existingIds.includes(internalId)) existingIds.push(internalId);
+            if (franchiseeId && !existingIds.includes(franchiseeId)) existingIds.push(franchiseeId);
+            nameToIdsMap[name] = existingIds;
+          }
+        });
+      } catch (fErr) {
+        console.warn('Franchisee list scan warning:', fErr);
+      }
+
+      setFranchiseeIdToName(idToNameMap);
+      setFranchiseeNameToIds(nameToIdsMap);
+
+      // 2. Scan leads collection
       const snap = await getDocs(collection(firestore, 'leads'));
       const camps = new Set<string>();
       const dialers = new Set<string>();
-      const frans = new Set<string>();
       const mLists = new Set<string>();
       const statuses = new Set<string>();
 
@@ -368,17 +409,29 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
         const d = doc.data();
         if (d.campaign || d.customerCampaign) camps.add(d.campaign || d.customerCampaign);
         if (d.dialerAssigned) dialers.add(d.dialerAssigned);
-        if (d.franchisee) frans.add(d.franchisee);
+        if (d.franchisee) {
+          const rawFran = String(d.franchisee).trim();
+          if (idToNameMap[rawFran]) {
+            franNames.add(idToNameMap[rawFran]);
+          } else if (!/^\d+$/.test(rawFran)) {
+            franNames.add(rawFran);
+          }
+        }
         if (d.status) statuses.add(d.status);
         if (d.customerStatus) statuses.add(d.customerStatus);
         if (d.marketingLists && Array.isArray(d.marketingLists)) {
-            d.marketingLists.forEach((l: string) => mLists.add(l));
+          d.marketingLists.forEach((l: string) => mLists.add(l));
         }
       });
 
+      // Filter out any pure numeric strings and empty strings, sort alphabetically
+      const cleanFranchisees = Array.from(franNames)
+        .filter(name => Boolean(name && !/^\d+$/.test(name.trim())))
+        .sort((a, b) => a.localeCompare(b));
+
       setUniqueCampaigns(Array.from(camps).sort());
       setUniqueDialers(Array.from(dialers).sort());
-      setUniqueFranchisees(Array.from(frans).sort());
+      setUniqueFranchisees(cleanFranchisees);
       setUniqueMarketingLists(Array.from(mLists).sort());
       setUniqueLeadStatuses(Array.from(statuses).sort());
     } catch (error) {
@@ -402,7 +455,14 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
         const matchedFranchisees = franchiseesSnap.docs.filter(doc => {
           const f = doc.data();
           if (filterSalesRep !== 'all' && f.salesRepAssigned !== filterSalesRep) return false;
-          if (filterSelectedFranchisees.length > 0 && !filterSelectedFranchisees.includes(f.name)) return false;
+          if (filterSelectedFranchisees.length > 0) {
+            const matchesSelected = filterSelectedFranchisees.some(sel =>
+              sel.toLowerCase().trim() === (f.name || '').toLowerCase().trim() ||
+              sel === doc.id ||
+              (f.internalId && sel === String(f.internalId))
+            );
+            if (!matchesSelected) return false;
+          }
           if (filterFranchiseeState !== 'all') {
             const territories = f.territoryJson || [];
             const hasState = territories.some((t: any) => t.state?.toUpperCase() === filterFranchiseeState.toUpperCase());
@@ -439,7 +499,16 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           if (filterCampaign !== 'all' && (lead.campaign || lead.customerCampaign) !== filterCampaign) return false;
           if (filterSalesRep !== 'all' && lead.salesRepAssigned !== filterSalesRep) return false;
           if (filterDialer !== 'all' && lead.dialerAssigned !== filterDialer) return false;
-          if (filterFranchisee !== 'all' && lead.franchisee !== filterFranchisee) return false;
+          if (filterFranchisee !== 'all') {
+            const leadFran = String(lead.franchisee || '').trim();
+            const leadFranName = franchiseeIdToName[leadFran] || leadFran;
+            const filterFranIds = franchiseeNameToIds[filterFranchisee] || [];
+            const matches = 
+              leadFran.toLowerCase() === filterFranchisee.toLowerCase() || 
+              leadFranName.toLowerCase() === filterFranchisee.toLowerCase() ||
+              filterFranIds.includes(leadFran);
+            if (!matches) return false;
+          }
           if (filterMarketingList !== 'all' && (!lead.marketingLists || !lead.marketingLists.includes(filterMarketingList))) return false;
           if (filterLeadStatus !== 'all') {
             const currentStatus = lead.status || lead.customerStatus;
@@ -564,6 +633,61 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     }
   };
 
+  const [dispatchingId, setDispatchingId] = useState<string | null>(null);
+
+  const handleDispatchCampaign = async (c: Campaign, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!c.id) return;
+    const confirmMsg = c.status === 'sent'
+      ? `This campaign was already sent previously. Do you want to re-dispatch "${c.name}" now?`
+      : `Are you sure you want to dispatch "${c.name}" now?`;
+    if (!confirm(confirmMsg)) return;
+
+    setDispatchingId(c.id);
+    toast({
+      title: 'Dispatch Initiated',
+      description: `Sending "${c.name}"...`
+    });
+
+    try {
+      const endpoint = c.campaignType === 'sms' ? '/api/campaigns/send-sms' : '/api/campaigns/send';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (user) {
+        const idToken = await user.getIdToken();
+        headers['Authorization'] = `Bearer ${idToken}`;
+      }
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ campaignId: c.id })
+      });
+      const result = await res.json();
+
+      if (result.success) {
+        toast({
+          title: 'Dispatched Successfully',
+          description: `Dispatched to ${result.metrics?.sent ?? 0} recipient(s).`
+        });
+        fetchCampaignsAndTemplates();
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Dispatch Failed',
+          description: result.message || 'System was unable to complete dispatch.'
+        });
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Dispatch Error',
+        description: err.message || 'Unexpected error dispatching campaign.'
+      });
+    } finally {
+      setDispatchingId(null);
+    }
+  };
+
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!confirm('Are you sure you want to delete this campaign?')) return;
@@ -610,8 +734,9 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setFilterCampaign(filters.customerCampaign || 'all');
     setFilterSalesRep(filters.salesRepAssigned || 'all');
     setFilterDialer(filters.dialerAssigned || 'all');
-    setFilterFranchisee(filters.franchisee || 'all');
-    setFilterSelectedFranchisees(filters.selectedFranchisees || []);
+    setFilterFranchisee((filters.franchisee ? franchiseeIdToName[filters.franchisee] : undefined) || filters.franchisee || 'all');
+    const rawSelectedFrans: string[] = filters.selectedFranchisees || [];
+    setFilterSelectedFranchisees(rawSelectedFrans.map(item => franchiseeIdToName[item] || item));
     setFilterFranchiseeState(filters.state || 'all');
     setFilterMarketingList(filters.marketingList || 'all');
     setFilterLeadStatus(filters.leadStatus || 'all');
@@ -974,6 +1099,39 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                           </SelectContent>
                         </Select>
                       </div>
+
+                      {selectedTemplateId && (() => {
+                        const tmpl = templates.find(t => t.id === selectedTemplateId);
+                        const body = tmpl?.body || '';
+                        const hasContactUpdateLink =
+                          body.includes('franchisee_contact_update_link') ||
+                          body.includes('Franchisee.ContactUpdateLink') ||
+                          body.includes('contact_update_url') ||
+                          body.includes('contact_update_link') ||
+                          body.includes('update_link');
+                        if (targetAudience === 'franchisees') {
+                          if (hasContactUpdateLink) {
+                            return (
+                              <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-md text-[11px] flex items-start gap-2">
+                                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                                <div>
+                                  <strong>Franchisee Update Link Detected:</strong> When sent, each franchisee receives an individualized, encrypted 14-day token. Clicking the button opens their Contact &amp; 2FA Update Page.
+                                </div>
+                              </div>
+                            );
+                          } else {
+                            return (
+                              <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-md text-[11px] flex items-start gap-2">
+                                <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                                <div>
+                                  <strong>Notice:</strong> This template does not currently contain the Franchisee Contact Update button (<code>{'{{franchisee_contact_update_link}}'}</code>). Edit the template in Email Templates to insert the Contact Update button if you want franchisees to update their details.
+                                </div>
+                              </div>
+                            );
+                          }
+                        }
+                        return null;
+                      })()}
 
                       <div className="space-y-1">
                         <label className="text-xs font-medium text-slate-600">Subject Line</label>
@@ -1553,23 +1711,41 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                           </span>
                         </td>
                         <td className="p-4 text-right">
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="h-8 w-8 text-slate-500 hover:text-primary hover:bg-slate-100 mr-1"
-                            onClick={(e) => { e.stopPropagation(); handleEditCampaign(c); }}
-                            title="Edit Campaign"
-                          >
-                            <Edit3 className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                            onClick={(e) => handleDelete(c.id!, e)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          <div className="flex items-center justify-end gap-1">
+                            {c.campaignType !== 'container' && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                disabled={dispatchingId === c.id || c.status === 'sending'}
+                                className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                onClick={(e) => handleDispatchCampaign(c, e)}
+                                title={c.status === 'sent' ? 'Re-dispatch Campaign' : 'Dispatch Campaign Now'}
+                              >
+                                {dispatchingId === c.id || c.status === 'sending' ? (
+                                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                                ) : (
+                                  <Send className="h-4 w-4" />
+                                )}
+                              </Button>
+                            )}
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8 text-slate-500 hover:text-primary hover:bg-slate-100"
+                              onClick={(e) => { e.stopPropagation(); handleEditCampaign(c); }}
+                              title="Edit Campaign"
+                            >
+                              <Edit3 className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              onClick={(e) => handleDelete(c.id!, e)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     );

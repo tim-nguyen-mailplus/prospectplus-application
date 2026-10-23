@@ -10,6 +10,7 @@ export interface FranchiseeInfo {
   mainContact?: string;
   email?: string;
   mobile?: string;
+  contactUpdateLink?: string;
 }
 
 export interface TemplateReplacementContext {
@@ -37,6 +38,8 @@ export interface TemplateReplacementContext {
     receiverName?: string;
     receiverCompanyName?: string;
     receiverAddress?: string;
+    franchiseeContactUpdateLink?: string;
+    contactUpdateLink?: string;
   };
 }
 
@@ -255,6 +258,20 @@ export function replaceTemplatePlaceholders(
     /\{\{\s*acceptUrl\s*\}\}/gi,
   ], acceptUrl);
 
+  const franchiseeContactUpdateLink =
+    links.franchiseeContactUpdateLink ||
+    links.contactUpdateLink ||
+    franchisee.contactUpdateLink ||
+    '';
+
+  content = replaceUrlPlaceholder(content, [
+    /\{\{\s*franchisee_contact_update_link\s*\}\}/gi,
+    /\{\{\s*Franchisee\.ContactUpdateLink\s*\}\}/gi,
+    /\{\{\s*contact_update_link\s*\}\}/gi,
+    /\{\{\s*contact_update_url\s*\}\}/gi,
+    /\{\{\s*update_link\s*\}\}/gi,
+  ], franchiseeContactUpdateLink);
+
   content = replaceUrlPlaceholder(content, [
     /\{\{\s*unsubscribe_link\s*\}\}/gi,
     /\{\{\s*unsubscribe_url\s*\}\}/gi,
@@ -333,6 +350,11 @@ export function replaceTemplatePlaceholders(
     .replace(/\{\{\s*franchisee_email\s*\}\}/gi, franEmail)
     .replace(/\{\{\s*Franchisee\.Mobile\s*\}\}/gi, franMobile)
     .replace(/\{\{\s*franchisee_mobile\s*\}\}/gi, franMobile)
+    .replace(/\{\{\s*franchisee_contact_update_link\s*\}\}/gi, franchiseeContactUpdateLink)
+    .replace(/\{\{\s*Franchisee\.ContactUpdateLink\s*\}\}/gi, franchiseeContactUpdateLink)
+    .replace(/\{\{\s*contact_update_link\s*\}\}/gi, franchiseeContactUpdateLink)
+    .replace(/\{\{\s*contact_update_url\s*\}\}/gi, franchiseeContactUpdateLink)
+    .replace(/\{\{\s*update_link\s*\}\}/gi, franchiseeContactUpdateLink)
 
     // Schedule & ID
     .replace(/\{\{\s*Schedule\.ServiceDate\s*\}\}/gi, scheduledServiceDate)

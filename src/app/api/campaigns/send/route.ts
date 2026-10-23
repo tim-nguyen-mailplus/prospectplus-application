@@ -6,8 +6,59 @@ import { logEmailServer } from '@/services/firebase-server';
 
 import { encryptLeadId } from '@/lib/localmile-security';
 import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer';
+import { generateFranchiseeProfileToken } from '@/lib/franchisee-token';
 
 const db = getFirestore(adminApp);
+
+function wrapFranchiseeEmailBody(innerContent: string): string {
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MailPlus Notification</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f4f7f8; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f4f7f8; padding: 20px 0;">
+    <tr>
+      <td align="center">
+        <table class="container" align="center" width="600" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
+          <!-- Brand Banner -->
+          <tr>
+            <td align="center" style="background-color: #095c7b; padding: 25px 20px; text-align: center;">
+              <img src="https://lh3.googleusercontent.com/d/1hhLMkl8NmyhkhDT9jDg9AYIhbIRsjQQD" alt="MailPlus Logo" width="135" style="display: inline-block; vertical-align: middle; border: 0; outline: none; text-decoration: none; max-height: 42px; width: auto;" />
+            </td>
+          </tr>
+
+          <!-- Main Content -->
+          <tr>
+            <td style="padding: 36px 32px; color: #2d3748; line-height: 1.6; font-size: 14px;">
+              ${innerContent}
+            </td>
+          </tr>
+
+          <!-- Standard Brand Footer -->
+          <tr>
+            <td align="center" style="background-color: #f8fafb; padding: 30px 20px; text-align: center; border-top: 1px solid #edf2f7; font-size: 12px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+              <p style="margin: 0 0 6px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                <strong style="font-weight: 700; color: #4a5568;">MailPlus</strong> | Business logistics, made simple.
+              </p>
+              <p style="margin: 0 0 15px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                Powered by MailPlus Australia
+              </p>
+              <p style="margin: 0; font-size: 11px; color: #a0aec0; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                &copy; 2026 MailPlus. All rights reserved. <br />
+                If you have questions regarding this notice, please contact your State Franchise Manager or MailPlus IT.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
 
 export async function POST(request: Request) {
   try {
@@ -82,7 +133,23 @@ export async function POST(request: Request) {
         targetQuery = targetQuery.where('dialerAssigned', '==', filters.dialerAssigned);
       }
       if (filters.franchisee) {
-        targetQuery = targetQuery.where('franchisee', '==', filters.franchisee);
+        const matchingIds: string[] = [filters.franchisee];
+        try {
+          const franDocs = await db.collection('franchisees').where('name', '==', filters.franchisee).get();
+          franDocs.forEach(d => {
+            matchingIds.push(d.id);
+            const internalId = d.data().internalId;
+            if (internalId) matchingIds.push(String(internalId));
+          });
+        } catch (fErr) {
+          console.warn('Franchisee lookup error in campaign send:', fErr);
+        }
+        const uniqueIds = Array.from(new Set(matchingIds));
+        if (uniqueIds.length === 1) {
+          targetQuery = targetQuery.where('franchisee', '==', uniqueIds[0]);
+        } else {
+          targetQuery = targetQuery.where('franchisee', 'in', uniqueIds.slice(0, 10));
+        }
       }
       if (filters.salesRepAssigned) {
         targetQuery = targetQuery.where('salesRepAssigned', '==', filters.salesRepAssigned);
@@ -100,7 +167,16 @@ export async function POST(request: Request) {
       const docData = docSnap.data();
       if (targetAudience === 'franchisees') {
         if (filters.selectedFranchisees && filters.selectedFranchisees.length > 0) {
-          if (!filters.selectedFranchisees.includes(docData.name)) return false;
+          const selNames = filters.selectedFranchisees.map((s: string) => s.toLowerCase().trim());
+          const docName = (docData.name || '').toLowerCase().trim();
+          const docId = String(docSnap.id || '').trim();
+          const internalId = docData.internalId ? String(docData.internalId).trim() : '';
+
+          const isMatched = selNames.includes(docName) || 
+            filters.selectedFranchisees.includes(docId) || 
+            (internalId && filters.selectedFranchisees.includes(internalId));
+
+          if (!isMatched) return false;
         }
         if (filters.state) {
           const territories = docData.territoryJson || [];
@@ -123,21 +199,39 @@ export async function POST(request: Request) {
     const suppressionSnap = await db.collection('marketing_suppression_list').get();
     const suppressedEmails = new Set(suppressionSnap.docs.map(doc => doc.id.toLowerCase().trim()));
 
-    // Cache for Account Manager phones
+    // Cache for Account Manager phones & Users
     const amPhoneCache = new Map<string, string>();
     const usersSnap = await db.collection('users').get();
     const userMap = new Map<string, any>();
+    const userByEmail = new Map<string, any>();
+    const userByFranName = new Map<string, any>();
+    const userByFranId = new Map<string, any>();
+
     usersSnap.forEach(doc => {
       const data = doc.data() || {};
+      const userObj = { ...data, uid: doc.id };
       const fullName = `${data.firstName || ''} ${data.lastName || ''}`.trim().toLowerCase();
       const displayName = (data.displayName || '').trim().toLowerCase();
       const name = (data.name || '').trim().toLowerCase();
       const email = (data.email || '').trim().toLowerCase();
-      if (fullName) userMap.set(fullName, data);
-      if (displayName) userMap.set(displayName, data);
-      if (name) userMap.set(name, data);
-      if (email) userMap.set(email, data);
-      userMap.set(doc.id.toLowerCase(), data);
+      if (fullName) userMap.set(fullName, userObj);
+      if (displayName) userMap.set(displayName, userObj);
+      if (name) userMap.set(name, userObj);
+      if (email) {
+        userMap.set(email, userObj);
+        userByEmail.set(email, userObj);
+      }
+      userMap.set(doc.id.toLowerCase(), userObj);
+
+      if (data.franchisee) {
+        userByFranName.set(String(data.franchisee).trim().toLowerCase(), userObj);
+      }
+      if (data.franchiseeId) {
+        userByFranId.set(String(data.franchiseeId).trim(), userObj);
+      }
+      if (data.franchiseeInternalId) {
+        userByFranId.set(String(data.franchiseeInternalId).trim(), userObj);
+      }
     });
 
     let totalSent = 0;
@@ -170,12 +264,68 @@ export async function POST(request: Request) {
       }
 
       // Fetch contacts
-      const recipients: { email: string; name: string; contactId?: string; localMilePlusAuthLink?: string; securityCode?: string }[] = [];
+      const recipients: { 
+        email: string; 
+        name: string; 
+        contactId?: string; 
+        localMilePlusAuthLink?: string; 
+        securityCode?: string;
+        franchiseeUid?: string;
+        franchiseeId?: string;
+        franchiseeName?: string;
+        franchiseeMobile?: string;
+        contactUpdateLink?: string;
+      }[] = [];
 
       if (targetAudience === 'franchisees') {
-        const email = docData.email;
-        if (email) {
-          recipients.push({ email, name: docData.mainContact || docData.name || 'Franchisee' });
+        const fEmail = (docData.email || '').trim().toLowerCase();
+        const fName = (docData.name || '').trim();
+        const fInternalId = docData.internalId || docSnap.id;
+
+        // Resolve matching franchisee user in users collection
+        let matchedUser = null;
+        if (docData.currentOwnerUserId) {
+          matchedUser = userMap.get(docData.currentOwnerUserId.toLowerCase());
+        }
+        if (!matchedUser && fEmail) {
+          matchedUser = userByEmail.get(fEmail);
+        }
+        if (!matchedUser && fName) {
+          matchedUser = userByFranName.get(fName.toLowerCase());
+        }
+        if (!matchedUser && fInternalId) {
+          matchedUser = userByFranId.get(String(fInternalId));
+        }
+
+        const recipientEmail = (matchedUser?.email || docData.email || '').trim();
+        if (recipientEmail) {
+          const recipientUid = matchedUser?.uid || docData.currentOwnerUserId || docSnap.id;
+          const recipientName =
+            matchedUser?.displayName ||
+            `${matchedUser?.firstName || ''} ${matchedUser?.lastName || ''}`.trim() ||
+            docData.mainContact ||
+            docData.name ||
+            'Franchisee';
+          const recipientMobile = matchedUser?.mobileNumber || matchedUser?.phoneNumber || docData.mobile || '';
+
+          // Generate secure contact update token for this specific franchisee user
+          const token = generateFranchiseeProfileToken({
+            uid: recipientUid,
+            email: recipientEmail,
+            franchiseeId: fInternalId ? String(fInternalId) : undefined,
+          });
+
+          const updateLink = `${baseUrl}/franchisee/update-details?token=${encodeURIComponent(token)}`;
+
+          recipients.push({ 
+            email: recipientEmail, 
+            name: recipientName,
+            franchiseeUid: recipientUid,
+            franchiseeId: String(fInternalId),
+            franchiseeName: fName || 'MailPlus Franchise',
+            franchiseeMobile: recipientMobile,
+            contactUpdateLink: updateLink
+          });
         }
       } else {
         const contactsSnap = await docSnap.ref.collection('contacts').get();
@@ -295,10 +445,11 @@ export async function POST(request: Request) {
           },
           salesRep: salesRepAssigned,
           franchisee: {
-            name: franchiseeName,
-            mainContact: franchiseeMainContact,
-            email: franchiseeEmail,
-            mobile: franchiseeMobile
+            name: rec.franchiseeName || franchiseeName,
+            mainContact: rec.name || franchiseeMainContact,
+            email: rec.email || franchiseeEmail,
+            mobile: rec.franchiseeMobile || franchiseeMobile,
+            contactUpdateLink: rec.contactUpdateLink || ''
           },
           senderEmail: leadSenderEmail,
           scheduledServiceDate,
@@ -306,12 +457,39 @@ export async function POST(request: Request) {
             localMileLink,
             localMileActivationLink,
             localMileSecurityCode,
-            sofLink: sofPublicLink
+            sofLink: sofPublicLink,
+            franchiseeContactUpdateLink: rec.contactUpdateLink || '',
+            contactUpdateLink: rec.contactUpdateLink || ''
           }
         };
 
         compiledBody = replaceTemplatePlaceholders(compiledBody, placeholderCtx);
-        const compiledSubject = replaceTemplatePlaceholders(campaignData.subjectLine || '', placeholderCtx);
+        let compiledSubject = replaceTemplatePlaceholders(campaignData.subjectLine || '', placeholderCtx);
+
+        // Ensure all franchisee placeholders are replaced directly as well
+        if (targetAudience === 'franchisees' && rec.contactUpdateLink) {
+          compiledBody = compiledBody
+            .replace(/\{\{\s*(?:franchisee_contact_update_link|Franchisee\.ContactUpdateLink|contact_update_link|contact_update_url|update_link)\s*\}\}/gi, rec.contactUpdateLink)
+            .replace(/\{\{\s*(?:Franchisee\.Name|franchisee_name|franchise_name)\s*\}\}/gi, rec.franchiseeName || 'MailPlus Franchise')
+            .replace(/\{\{\s*(?:Franchisee\.MainContact|Contact\.Name|first_name|name)\s*\}\}/gi, rec.name)
+            .replace(/\{\{\s*(?:Franchisee\.Email|email)\s*\}\}/gi, rec.email)
+            .replace(/\{\{\s*Franchisee\.Mobile\s*\}\}/gi, rec.franchiseeMobile || '');
+
+          compiledSubject = compiledSubject
+            .replace(/\{\{\s*(?:Franchisee\.Name|franchisee_name|franchise_name)\s*\}\}/gi, rec.franchiseeName || 'MailPlus Franchise')
+            .replace(/\{\{\s*(?:Franchisee\.MainContact|Contact\.Name|first_name|name)\s*\}\}/gi, rec.name)
+            .replace(/\{\{\s*(?:Franchisee\.Email|email)\s*\}\}/gi, rec.email);
+        }
+
+        // If target audience is franchisees, wrap with standard brand layout if not already wrapped
+        if (targetAudience === 'franchisees') {
+          const isAlreadyWrapped =
+            compiledBody.trim().toLowerCase().startsWith('<!doctype') ||
+            compiledBody.trim().toLowerCase().startsWith('<html');
+          if (!isAlreadyWrapped) {
+            compiledBody = wrapFranchiseeEmailBody(compiledBody);
+          }
+        }
 
         // Inject link tracking redirector (wrap general anchor tags)
         const wrappedBody = wrapLinks(compiledBody, deliveryId, baseUrl);
@@ -323,7 +501,7 @@ export async function POST(request: Request) {
         if (finalHtml.includes('{{unsubscribe_link}}') || finalHtml.includes('{{unsubscribe_url}}')) {
           finalHtml = finalHtml.replace(/\{\{unsubscribe_link\}\}/gi, unsubscribeUrl);
           finalHtml = finalHtml.replace(/\{\{unsubscribe_url\}\}/gi, unsubscribeUrl);
-        } else {
+        } else if (targetAudience !== 'franchisees') {
           const footerUnsubscribe = `
             <br><br>
             <div style="font-size:12px;color:#777;border-top:1px solid #eee;padding-top:12px;font-family:sans-serif;margin-top:24px;text-align:left;">

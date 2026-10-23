@@ -121,13 +121,7 @@ export function TemplateBuilder() {
   const [testRecipientEmail, setTestRecipientEmail] = useState('');
   const [sendingTest, setSendingTest] = useState(false);
 
-  // Franchisee Broadcast states
-  const [isFranchiseeBroadcastModalOpen, setIsFranchiseeBroadcastModalOpen] = useState(false);
-  const [sendingFranchiseeBroadcast, setSendingFranchiseeBroadcast] = useState(false);
-  const [loadingFranchiseeStats, setLoadingFranchiseeStats] = useState(false);
-  const [franchiseeStats, setFranchiseeStats] = useState<{ totalFranchisees: number; withMobile: number; missingMobile: number } | null>(null);
-  const [broadcastSubject, setBroadcastSubject] = useState('');
-  const [confirmFranchiseeBroadcast, setConfirmFranchiseeBroadcast] = useState(false);
+
 
   const handleSendTestEmail = async () => {
     if (!testRecipientEmail || !testRecipientEmail.includes('@')) {
@@ -468,74 +462,6 @@ export function TemplateBuilder() {
     });
   };
 
-  const handleOpenFranchiseeBroadcastModal = async () => {
-    if (!subject || !body) {
-      toast({
-        variant: 'destructive',
-        title: 'Validation Error',
-        description: 'Template subject and body content are required before broadcasting.'
-      });
-      return;
-    }
-    setBroadcastSubject(subject);
-    setConfirmFranchiseeBroadcast(false);
-    setIsFranchiseeBroadcastModalOpen(true);
-    setLoadingFranchiseeStats(true);
-    try {
-      const res = await fetch('/api/admin/franchisees/send-contact-update-links');
-      const data = await res.json();
-      if (data.success && data.stats) {
-        setFranchiseeStats(data.stats);
-      }
-    } catch (e) {
-      console.error('Failed to fetch franchisee stats:', e);
-    } finally {
-      setLoadingFranchiseeStats(false);
-    }
-  };
-
-  const handleSendFranchiseeBroadcast = async () => {
-    if (!confirmFranchiseeBroadcast) {
-      toast({
-        variant: 'destructive',
-        title: 'Confirmation Required',
-        description: 'Please check the confirmation box to proceed.'
-      });
-      return;
-    }
-
-    setSendingFranchiseeBroadcast(true);
-    try {
-      const res = await fetch('/api/admin/franchisees/send-contact-update-links', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          all: true,
-          subject: broadcastSubject || subject,
-          html: body,
-          templateName: name || 'Franchisee Broadcast'
-        })
-      });
-      const data = await res.json();
-      if (data.success) {
-        toast({
-          title: 'Broadcast Dispatched',
-          description: data.message || 'Dispatched emails to all active franchisees.',
-        });
-        setIsFranchiseeBroadcastModalOpen(false);
-      } else {
-        throw new Error(data.message || 'Failed to dispatch broadcast emails.');
-      }
-    } catch (err: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Broadcast Failed',
-        description: err.message || 'Could not send broadcast emails to franchisees.',
-      });
-    } finally {
-      setSendingFranchiseeBroadcast(false);
-    }
-  };
 
   const handleSave = async () => {
     if (!name || !subject || !body) {
@@ -1013,14 +939,7 @@ export function TemplateBuilder() {
                 Mobile
               </Button>
             </div>
-              <Button
-                type="button"
-                onClick={handleOpenFranchiseeBroadcastModal}
-                className="h-9 bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 shadow-sm font-semibold"
-              >
-                <Users className="h-4 w-4" />
-                Send to All Franchisees
-              </Button>
+
               <Button
                 type="button"
                 variant="outline"
@@ -1389,136 +1308,7 @@ export function TemplateBuilder() {
         </DialogContent>
       </Dialog>
 
-      {/* Broadcast to All Franchisees Modal */}
-      <Dialog open={isFranchiseeBroadcastModalOpen} onOpenChange={setIsFranchiseeBroadcastModalOpen}>
-        <DialogContent className="sm:max-w-[550px]">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-[#095c7b]">
-              <Users className="h-5 w-5" /> Send Template to All Franchisees
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Broadcast this email template to all active franchisee users across Australia.
-            </DialogDescription>
-          </DialogHeader>
 
-          <div className="space-y-4 py-2 text-xs">
-            {/* Recipient KPI Summary */}
-            <div className="p-3.5 bg-slate-50 dark:bg-slate-900 border rounded-lg space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">Target Audience</span>
-                {loadingFranchiseeStats ? (
-                  <span className="text-[11px] text-muted-foreground flex items-center gap-1">
-                    <Loader2 className="h-3 w-3 animate-spin" /> Counting recipients...
-                  </span>
-                ) : (
-                  <span className="font-bold text-[#095c7b]">
-                    {franchiseeStats?.totalFranchisees ?? 0} Active Franchisees
-                  </span>
-                )}
-              </div>
-              {franchiseeStats && (
-                <div className="grid grid-cols-2 gap-2 pt-1 border-t text-[11px] text-muted-foreground">
-                  <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
-                    <Smartphone className="h-3.5 w-3.5" />
-                    <span>{franchiseeStats.withMobile} have mobile registered</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                    <span>{franchiseeStats.missingMobile} missing mobile number</span>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Template Information */}
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Template Name</label>
-                <div className="font-medium text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-950 p-2 rounded border">
-                  {name || 'Untitled Template'}
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Email Subject</label>
-                <Input
-                  value={broadcastSubject}
-                  onChange={(e) => setBroadcastSubject(e.target.value)}
-                  placeholder="Subject line for email..."
-                  className="bg-white text-xs"
-                />
-              </div>
-            </div>
-
-            {/* Dynamic Link Verification Alert */}
-            {(() => {
-              const hasUpdateLink =
-                body.includes('franchisee_contact_update_link') ||
-                body.includes('Franchisee.ContactUpdateLink') ||
-                body.includes('contact_update_url') ||
-                body.includes('contact_update_link') ||
-                body.includes('update_link');
-
-              if (hasUpdateLink) {
-                return (
-                  <div className="p-3 bg-emerald-50/80 border border-emerald-200 text-emerald-900 rounded-lg flex items-start gap-2.5">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                    <div className="leading-relaxed">
-                      <strong>Dynamic Magic Link Detected:</strong> Each franchisee will receive an individually encrypted 14-day token. Clicking the button in their email will direct them to the Franchisee Contact Update Page with their registered mobile and email prefilled.
-                    </div>
-                  </div>
-                );
-              }
-
-              return (
-                <div className="p-3 bg-amber-50/80 border border-amber-200 text-amber-900 rounded-lg flex items-start gap-2.5">
-                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                  <div className="leading-relaxed">
-                    <strong>Notice:</strong> This template does not currently contain the <code>{'{{franchisee_contact_update_link}}'}</code> placeholder. Franchisees will receive this email without an automated link to update their 2FA and mobile details. (Use the <strong>+ Contact Update Button</strong> in the editor if you wish to include it).
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Confirmation Checkbox */}
-            <div className="flex items-start gap-2.5 p-3 rounded-lg border bg-slate-50/60 dark:bg-slate-900/60">
-              <Checkbox
-                id="confirm-franchisee-broadcast"
-                checked={confirmFranchiseeBroadcast}
-                onCheckedChange={(checked) => setConfirmFranchiseeBroadcast(Boolean(checked))}
-                className="mt-0.5"
-              />
-              <label htmlFor="confirm-franchisee-broadcast" className="text-xs text-slate-700 dark:text-slate-300 leading-snug cursor-pointer select-none">
-                I confirm this template should be dispatched to all <strong>{franchiseeStats?.totalFranchisees ?? 'active'}</strong> franchisee accounts.
-              </label>
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button variant="outline" size="sm" onClick={() => setIsFranchiseeBroadcastModalOpen(false)} disabled={sendingFranchiseeBroadcast}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              disabled={sendingFranchiseeBroadcast || !confirmFranchiseeBroadcast || !broadcastSubject || (franchiseeStats?.totalFranchisees ?? 0) === 0}
-              onClick={handleSendFranchiseeBroadcast}
-              className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-2 font-semibold shadow-sm"
-            >
-              {sendingFranchiseeBroadcast ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Dispatching Emails...
-                </>
-              ) : (
-                <>
-                  <Send className="h-4 w-4" />
-                  Dispatch to All Franchisees
-                </>
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
