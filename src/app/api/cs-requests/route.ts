@@ -190,6 +190,7 @@ export async function POST(request: Request) {
       source: 'public_portal',
       requestType: validated.requestType,
       leadId,
+      franchisee: (existingLead as any)?.franchisee || (existingLead as any)?.franchiseeName || 'Unassigned',
       prospectPlusId,
       netsuiteId: validated.netsuiteId || (existingLead as any)?.netsuiteId || '',
       companyName,
@@ -229,6 +230,7 @@ export async function POST(request: Request) {
       const cancelDoc = await cancelRef.add({
         source: 'public_portal',
         leadId,
+        franchisee: (existingLead as any)?.franchisee || (existingLead as any)?.franchiseeName || 'Unassigned',
         prospectPlusId,
         netsuiteId: validated.netsuiteId || (existingLead as any)?.netsuiteId || '',
         companyName,

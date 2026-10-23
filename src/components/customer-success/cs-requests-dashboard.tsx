@@ -319,15 +319,37 @@ export default function CSRequestsDashboard() {
     try {
       const userDisplayName = userProfile?.displayName || userProfile?.email || 'Customer Success Rep';
       const processedAt = new Date().toISOString();
+      const targetLeadId = String(selectedRequest.leadId || '');
+      const targetNsId = String(selectedRequest.netsuiteId || '');
 
-      await updateDoc(doc(firestore, 'cs_requests', selectedRequest.id), {
-        status: 'Saved',
-        saveStrategy: cancelSaveStrategy,
-        notes: cancelNotes ? `Resell / Quote issued. Strategy: ${cancelSaveStrategy}. Notes: ${cancelNotes}` : 'Resell / Quote issued to customer',
-        attachments: proofAttachments,
-        processedBy: userDisplayName,
-        processedAt
-      });
+      // Update selected and any duplicate matching cs_requests documents
+      try {
+        const allCsSnap = await getDocs(collection(firestore, 'cs_requests'));
+        const matchingCs = allCsSnap.docs.filter(d => {
+          if (d.id === selectedRequest.id) return true;
+          const dData = d.data();
+          if (dData.status !== 'Pending') return false;
+          const dLeadId = String(dData.leadId || '');
+          const dNsId = String(dData.netsuiteId || '');
+          const dPpId = String(dData.prospectPlusId || '');
+          return (targetLeadId && (dLeadId === targetLeadId || dNsId === targetLeadId || dPpId === targetLeadId)) ||
+                 (targetNsId && (dLeadId === targetNsId || dNsId === targetNsId || dPpId === targetNsId));
+        });
+
+        for (const csDoc of matchingCs) {
+          await updateDoc(csDoc.ref, {
+            status: 'Saved',
+            saveStrategy: cancelSaveStrategy,
+            notes: cancelNotes ? `Resell / Quote issued. Strategy: ${cancelSaveStrategy}. Notes: ${cancelNotes}` : 'Resell / Quote issued to customer',
+            attachments: proofAttachments,
+            processedBy: userDisplayName,
+            processedAt,
+            updatedAt: processedAt
+          }).catch(() => {});
+        }
+      } catch (e) {
+        console.warn('Error updating cs_requests docs in handleResellSuccess:', e);
+      }
 
       await syncMirroredCancellation(selectedRequest, {
         status: 'Saved',

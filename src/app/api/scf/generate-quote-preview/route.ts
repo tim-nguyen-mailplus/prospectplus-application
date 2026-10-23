@@ -10,8 +10,8 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { leadId, contactId, scfUrl, startDate, services, products } = body;
 
-    if (!leadId || !contactId || !scfUrl) {
-      return NextResponse.json({ success: false, message: 'Missing required fields' }, { status: 400 });
+    if (!leadId || !scfUrl) {
+      return NextResponse.json({ success: false, message: 'Missing required fields (leadId, scfUrl)' }, { status: 400 });
     }
 
     // 1. Fetch Lead or Company details
@@ -27,18 +27,20 @@ export async function POST(request: Request) {
     }
 
     // 1b. Fetch Contact to get name and email (supports comma-separated contactId)
-    const contactIds = contactId.includes(',') ? contactId.split(',') : [contactId];
     const contactsData = [];
-    for (const cId of contactIds) {
-      const trimmedId = cId.trim();
-      if (!trimmedId) continue;
-      let contactSnap = await db.collection(colName).doc(leadId).collection('contacts').doc(trimmedId).get();
-      if (!contactSnap.exists) {
-        const altCol = colName === 'companies' ? 'leads' : 'companies';
-        contactSnap = await db.collection(altCol).doc(leadId).collection('contacts').doc(trimmedId).get();
-      }
-      if (contactSnap.exists) {
-        contactsData.push(contactSnap.data());
+    if (contactId && typeof contactId === 'string' && contactId.trim()) {
+      const contactIds = contactId.includes(',') ? contactId.split(',') : [contactId];
+      for (const cId of contactIds) {
+        const trimmedId = cId.trim();
+        if (!trimmedId) continue;
+        let contactSnap = await db.collection(colName).doc(leadId).collection('contacts').doc(trimmedId).get();
+        if (!contactSnap.exists) {
+          const altCol = colName === 'companies' ? 'leads' : 'companies';
+          contactSnap = await db.collection(altCol).doc(leadId).collection('contacts').doc(trimmedId).get();
+        }
+        if (contactSnap.exists) {
+          contactsData.push(contactSnap.data());
+        }
       }
     }
 

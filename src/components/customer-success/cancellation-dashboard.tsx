@@ -152,6 +152,35 @@ export default function CancellationDashboard() {
         }, 'leads');
       }
 
+      // Also resolve any matching Pending requests in 'cs_requests' for this lead
+      try {
+        const csSnap = await getDocs(collection(firestore, 'cs_requests'));
+        const targetLeadId = String(selectedRequest.leadId || '');
+        const targetNsId = String(selectedRequest.netsuiteId || '');
+        const matchingCs = csSnap.docs.filter(d => {
+          const dData = d.data();
+          if (dData.status !== 'Pending') return false;
+          const dLeadId = String(dData.leadId || '');
+          const dNsId = String(dData.netsuiteId || '');
+          const dPpId = String(dData.prospectPlusId || '');
+          return (targetLeadId && (dLeadId === targetLeadId || dNsId === targetLeadId || dPpId === targetLeadId)) ||
+                 (targetNsId && (dLeadId === targetNsId || dNsId === targetNsId || dPpId === targetNsId));
+        });
+
+        for (const csDoc of matchingCs) {
+          await updateDoc(csDoc.ref, {
+            status: 'Saved',
+            saveStrategy: saveStrategy || 'Change Frequency & Update Price',
+            notes: saveNotes ? `Resell / Quote issued. Notes: ${saveNotes}` : 'Resell / Quote issued to customer',
+            processedBy: userDisplayName,
+            processedAt,
+            updatedAt: processedAt
+          }).catch(() => {});
+        }
+      } catch (csErr) {
+        console.warn('[CancellationDashboard] Error resolving mirrored cs_requests:', csErr);
+      }
+
       setIsResellDialogOpen(false);
       setProcessModalOpen(false);
       fetchRequests();

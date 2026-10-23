@@ -398,6 +398,84 @@ export function ServiceSelectionDialog({
     }
   };
 
+  const autoResolvePendingCsAndCancellationRequests = async (
+    targetLead: Lead,
+    serviceSelectionsToSummarize?: any[]
+  ) => {
+    try {
+      const userDisplayName = userProfile?.displayName || userProfile?.email || user?.displayName || user?.email || 'System';
+      const processedAt = new Date().toISOString();
+      const serviceSummary = serviceSelectionsToSummarize && serviceSelectionsToSummarize.length > 0
+        ? serviceSelectionsToSummarize.map(s => `${s.name} (${Array.isArray(s.frequency) ? s.frequency.join(',') : s.frequency})`).join(', ')
+        : 'Updated Services';
+
+      const leadIds = new Set<string>([
+        targetLead.id,
+        (targetLead as any).internalid,
+        (targetLead as any).internalId,
+        (targetLead as any).netsuiteId,
+        targetLead.prospectPlusId,
+      ].filter(Boolean).map(String));
+
+      // 1. Resolve matching Pending requests in 'cs_requests'
+      const csSnap = await getDocs(collection(firestore, 'cs_requests'));
+      const matchingCsDocs = csSnap.docs.filter(d => {
+        const data = d.data();
+        if (data.status !== 'Pending') return false;
+        const dLeadId = String(data.leadId || '');
+        const dNsId = String(data.netsuiteId || '');
+        const dPpId = String(data.prospectPlusId || '');
+        return leadIds.has(dLeadId) || leadIds.has(dNsId) || leadIds.has(dPpId);
+      });
+
+      for (const docSnap of matchingCsDocs) {
+        await updateDoc(docSnap.ref, {
+          status: 'Saved',
+          saveStrategy: 'Change Frequency & Update Price',
+          notes: (docSnap.data().notes ? `${docSnap.data().notes}\n` : '') + `[Retention Processed]: Customer retained via Resell workflow (${serviceSummary}).`,
+          processedBy: userDisplayName,
+          processedAt,
+          updatedAt: processedAt
+        }).catch(err => console.warn('[ServiceSelectionDialog] Error updating cs_requests doc:', err));
+      }
+
+      // 2. Resolve matching Pending requests in 'cancellations'
+      const cancelSnap = await getDocs(collection(firestore, 'cancellations'));
+      const matchingCancelDocs = cancelSnap.docs.filter(d => {
+        const data = d.data();
+        if (data.status !== 'Pending') return false;
+        const dLeadId = String(data.leadId || '');
+        const dNsId = String(data.netsuiteId || '');
+        return leadIds.has(dLeadId) || leadIds.has(dNsId);
+      });
+
+      for (const docSnap of matchingCancelDocs) {
+        await updateDoc(docSnap.ref, {
+          status: 'Saved',
+          saveStrategy: 'Change Frequency & Update Price',
+          notes: (docSnap.data().notes ? `${docSnap.data().notes}\n` : '') + `[Retention Processed]: Customer retained via Resell workflow (${serviceSummary}).`,
+          processedBy: userDisplayName,
+          processedAt,
+          updatedAt: processedAt
+        }).catch(err => console.warn('[ServiceSelectionDialog] Error updating cancellations doc:', err));
+      }
+
+      // 3. Clear cancellation & service change flags on lead / company
+      const compRef = doc(firestore, 'companies', targetLead.id);
+      const leadRef = doc(firestore, 'leads', targetLead.id);
+      const [compSnap, lSnap] = await Promise.all([getDoc(compRef), getDoc(leadRef)]);
+      const resetFlags = {
+        cancellationRequested: false,
+        serviceChangeRequested: false,
+        customerStatus: 'Won'
+      };
+      if (compSnap.exists()) await updateDoc(compRef, resetFlags).catch(() => {});
+      if (lSnap.exists()) await updateDoc(leadRef, resetFlags).catch(() => {});
+    } catch (err) {
+      console.warn('[ServiceSelectionDialog] Error auto-resolving CS/Cancellation requests:', err);
+    }
+  };
+
   const isLpoNetworkBucket = lead?.bucket === 'lpo_network' || (lead?.bucket as string)?.toLowerCase() === 'lpo_network' || lead?.bucket === 'LPO Network';
 
   const resolveLpoCcEmails = async (baseCc: string) => {
@@ -1354,12 +1432,16 @@ export function ServiceSelectionDialog({
         if (selectedChildLeadIds.size > 0) {
           await processMultiSiteChildLeads('Quote Sent', preparedChildScfPayload, preparedServiceSelections);
         }
+        if (mode === 'Resell') {
+          await autoResolvePendingCsAndCancellationRequests(lead, preparedServiceSelections || []);
+        }
+        const actionLabel = mode === 'Resell' ? 'Resell' : 'Quote';
         await logActivity(lead.id, {
             type: 'Update',
-            notes: `Processed sales option: Quote for services and sent email.`,
+            notes: `Processed sales option: ${actionLabel} for services and sent email.`,
             author: user?.displayName || 'Unknown'
         });
-        toast({ title: 'Success!', description: selectedChildLeadIds.size > 0 ? `Quote sent for active lead and ${selectedChildLeadIds.size} child account(s).` : 'The quote email has been sent.' });
+        toast({ title: 'Success!', description: selectedChildLeadIds.size > 0 ? `${actionLabel} sent for active lead and ${selectedChildLeadIds.size} child account(s).` : `The ${actionLabel.toLowerCase()} email has been sent.` });
       } else if (mode === 'Signup' || mode === 'Resend SCF' || mode === 'Confirm Signup') {
         const response = await fetch('/api/campaigns/send-custom-email', {
           method: 'POST',
@@ -1435,12 +1517,16 @@ export function ServiceSelectionDialog({
         if (selectedChildLeadIds.size > 0) {
           await processMultiSiteChildLeads('Quote Sent', preparedChildScfPayload, preparedServiceSelections);
         }
+        if (mode === 'Resell') {
+          await autoResolvePendingCsAndCancellationRequests(lead, preparedServiceSelections || []);
+        }
+        const actionLabel = mode === 'Resell' ? 'Resell' : 'Quote';
         await logActivity(lead.id, {
             type: 'Update',
-            notes: `Processed sales option: Quote for services (no email sent).`,
+            notes: `Processed sales option: ${actionLabel} for services (no email sent).`,
             author: user?.displayName || 'Unknown'
         });
-        toast({ title: 'Success!', description: selectedChildLeadIds.size > 0 ? `Quote saved for active lead and ${selectedChildLeadIds.size} child account(s).` : 'The quote process has been completed without sending an email.' });
+        toast({ title: 'Success!', description: selectedChildLeadIds.size > 0 ? `${actionLabel} saved for active lead and ${selectedChildLeadIds.size} child account(s).` : `The ${actionLabel.toLowerCase()} process has been completed without sending an email.` });
       } else if (mode === 'Signup' || mode === 'Resend SCF' || mode === 'Confirm Signup') {
         if (mode === 'Signup' || mode === 'Confirm Signup') {
           await updateLeadStatus(lead.id, 'Won');
@@ -2145,6 +2231,45 @@ export function ServiceSelectionDialog({
             const scfUrl = `${window.location.origin}/scf/${activeOrNewScfId}`;
             await updateLeadCommReg(lead.id, lead.commRegId || '', scfUrl);
             
+            if (skipEmail) {
+              const isCompanyOrSignedCustomer = 
+                mode === 'Resell' ||
+                (lead as any).leadType === 'Company' ||
+                ['Signed', 'Customer', 'Won', 'Signed Customer'].includes(lead.status || '') ||
+                (typeof window !== 'undefined' && window.location.pathname.startsWith('/companies/'));
+
+              const isResendingQuote = 
+                !!scfId ||
+                !!latestPendingScf ||
+                ['Quote Sent', 'Quote Accepted', 'Signed', 'Customer', 'Won', 'Signed Customer'].includes(lead.status || '');
+
+              if (!isCompanyOrSignedCustomer && !isResendingQuote) {
+                await updateLeadStatus(lead.id, 'Quote Sent');
+              }
+              if (selectedChildLeadIds.size > 0) {
+                await processMultiSiteChildLeads('Quote Sent', scfData, serviceSelections);
+              }
+              if (mode === 'Resell') {
+                await autoResolvePendingCsAndCancellationRequests(lead, serviceSelections);
+              }
+              const actionLabel = mode === 'Resell' ? 'Resell' : 'Quote';
+              await logActivity(lead.id, {
+                  type: 'Update',
+                  notes: `Processed sales option: ${actionLabel} for services (no email sent).`,
+                  author: user?.displayName || 'Unknown'
+              });
+              toast({ 
+                title: 'Success!', 
+                description: selectedChildLeadIds.size > 0 
+                  ? `${actionLabel} saved for active lead and ${selectedChildLeadIds.size} child account(s).` 
+                  : `The ${actionLabel.toLowerCase()} process has been completed without sending an email.` 
+              });
+              setIsSubmitting(false);
+              onOpenChange(false);
+              onSuccess?.();
+              return;
+            }
+
             try {
               setSubmittingProgress(85);
               setSubmittingStep('Compiling quote & resell email preview template...');
@@ -2163,35 +2288,6 @@ export function ServiceSelectionDialog({
               });
               const data = await res.json();
               if (data.success) {
-                  if (skipEmail) {
-                    const isCompanyOrSignedCustomer = 
-                      mode === 'Resell' ||
-                      (lead as any).leadType === 'Company' ||
-                      ['Signed', 'Customer', 'Won', 'Signed Customer'].includes(lead.status || '') ||
-                      (typeof window !== 'undefined' && window.location.pathname.startsWith('/companies/'));
-
-                    const isResendingQuote = 
-                      !!scfId ||
-                      !!latestPendingScf ||
-                      ['Quote Sent', 'Quote Accepted', 'Signed', 'Customer', 'Won', 'Signed Customer'].includes(lead.status || '');
-
-                    if (!isCompanyOrSignedCustomer && !isResendingQuote) {
-                      await updateLeadStatus(lead.id, 'Quote Sent');
-                    }
-                    if (selectedChildLeadIds.size > 0) {
-                      await processMultiSiteChildLeads('Quote Sent', scfData, serviceSelections);
-                    }
-                    await logActivity(lead.id, {
-                        type: 'Update',
-                        notes: `Processed sales option: Quote for services (no email sent).`,
-                        author: user?.displayName || 'Unknown'
-                    });
-                    toast({ title: 'Success!', description: selectedChildLeadIds.size > 0 ? `Quote saved for active lead and ${selectedChildLeadIds.size} child account(s).` : 'The quote process has been completed without sending an email.' });
-                    setIsSubmitting(false);
-                    onOpenChange(false);
-                    onSuccess?.();
-                    return;
-                  }
 
                   const amUser = allUsers.find(u => u.displayName?.toLowerCase().trim() === lead.accountManagerAssigned?.toLowerCase().trim());
                   const defaultSenderEmail = amUser?.email || user?.email || '';

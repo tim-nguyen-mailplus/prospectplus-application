@@ -1935,7 +1935,11 @@ export interface CancellationRequest {
   cancellationTheme?: string;
   cancellationThemeId?: string;
   cancellationWhyId?: string;
+  cancellationWhy?: string;
+  cancellationCategory?: string;
   cancellationReasonId?: string;
+  effectiveDate?: string;
+  serviceCancelledOnDate?: string;
   status: 'Pending' | 'Saved' | 'Cancelled';
   saveStrategy?: RetentionStrategy | string;
   originalServices: ServiceSelection[];

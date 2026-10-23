@@ -124,29 +124,62 @@ export async function POST(request: Request) {
       leadId = newLeadDoc.id;
     }
 
-    // Record the cancellation ticket inside the cancellations collection
+    // Record the cancellation ticket inside the cancellations collection (avoiding duplicates if a pending one already exists)
     const cancellationsRef = db.collection('cancellations');
-    const cancelDoc = await cancellationsRef.add({
-      leadId,
-      netsuiteId: validated.netsuiteId || (existingLead as any)?.netsuiteId || '',
-      companyName,
-      contactName: validated.contactName || '',
-      requestedBy: validated.requestedBy || validated.contactName || '',
-      capturedBy: validated.capturedBy || validated.processedBy || 'NetSuite Integration',
-      contactEmail: validated.contactEmail || '',
-      contactPhone: validated.contactPhone || '',
-      requestedDate,
-      cancellationDate,
-      trueServiceCancellationDate,
-      cancellationTheme: validated.cancellationTheme || 'NetSuite Request',
-      cancellationWhy: validated.cancellationWhy || '',
-      cancellationReason: validated.cancellationReason,
-      cancellationNotes: validated.cancellationNotes || '',
-      processedBy: validated.processedBy || validated.capturedBy || 'NetSuite Integration',
-      status: 'Pending',
-      originalServices,
-      createdAt: FieldValue.serverTimestamp(),
-    });
+    const existingCancellations = await cancellationsRef
+      .where('leadId', '==', leadId)
+      .where('status', '==', 'Pending')
+      .get();
+
+    let cancelDocId = '';
+    if (!existingCancellations.empty) {
+      const existingDoc = existingCancellations.docs[0];
+      cancelDocId = existingDoc.id;
+      await existingDoc.ref.update({
+        franchisee: (existingLead as any)?.franchisee || (existingLead as any)?.franchiseeName || existingDoc.data().franchisee || 'Unassigned',
+        netsuiteId: validated.netsuiteId || (existingLead as any)?.netsuiteId || '',
+        companyName,
+        contactName: validated.contactName || existingDoc.data().contactName || '',
+        requestedBy: validated.requestedBy || validated.contactName || '',
+        capturedBy: validated.capturedBy || validated.processedBy || 'NetSuite Integration',
+        contactEmail: validated.contactEmail || existingDoc.data().contactEmail || '',
+        contactPhone: validated.contactPhone || existingDoc.data().contactPhone || '',
+        requestedDate,
+        cancellationDate,
+        trueServiceCancellationDate,
+        cancellationTheme: validated.cancellationTheme || existingDoc.data().cancellationTheme || 'NetSuite Request',
+        cancellationWhy: validated.cancellationWhy || existingDoc.data().cancellationWhy || '',
+        cancellationReason: validated.cancellationReason || existingDoc.data().cancellationReason,
+        cancellationNotes: validated.cancellationNotes || existingDoc.data().cancellationNotes || '',
+        processedBy: validated.processedBy || validated.capturedBy || 'NetSuite Integration',
+        originalServices,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    } else {
+      const cancelDoc = await cancellationsRef.add({
+        leadId,
+        franchisee: (existingLead as any)?.franchisee || (existingLead as any)?.franchiseeName || 'Unassigned',
+        netsuiteId: validated.netsuiteId || (existingLead as any)?.netsuiteId || '',
+        companyName,
+        contactName: validated.contactName || '',
+        requestedBy: validated.requestedBy || validated.contactName || '',
+        capturedBy: validated.capturedBy || validated.processedBy || 'NetSuite Integration',
+        contactEmail: validated.contactEmail || '',
+        contactPhone: validated.contactPhone || '',
+        requestedDate,
+        cancellationDate,
+        trueServiceCancellationDate,
+        cancellationTheme: validated.cancellationTheme || 'NetSuite Request',
+        cancellationWhy: validated.cancellationWhy || '',
+        cancellationReason: validated.cancellationReason,
+        cancellationNotes: validated.cancellationNotes || '',
+        processedBy: validated.processedBy || validated.capturedBy || 'NetSuite Integration',
+        status: 'Pending',
+        originalServices,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      cancelDocId = cancelDoc.id;
+    }
 
     // Log activity in the lead profile activity subcollection
     const activityRef = db.collection('leads').doc(leadId).collection('activity');
@@ -183,7 +216,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
-      cancellationId: cancelDoc.id,
+      cancellationId: cancelDocId,
       leadId,
       message: 'Cancellation request processed successfully'
     }, { status: 201 });

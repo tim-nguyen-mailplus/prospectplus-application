@@ -10,7 +10,10 @@ import { CancellationRequest, ServiceSelection, normalizeRetentionStrategy, RETE
 import { 
   getCancellationTypeInfo, 
   CANCELLATION_TYPE_CONFIG, 
-  CancellationType 
+  CancellationType,
+  getDualCancellationType,
+  DualCancellationTypeInfo,
+  CancellationDualType
 } from '@/lib/cancellation-reasons-mapper';
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -46,14 +49,31 @@ import {
   Building,
   Sparkles,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   RotateCcw,
   Tag,
   Award,
   CalendarDays,
-  Bot
+  Bot,
+  ExternalLink,
+  Info,
+  Check
 } from 'lucide-react';
-import { PieChart, Pie, Cell, Tooltip, Legend, BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer } from 'recharts';
-import { format, subDays, startOfMonth, endOfMonth, isWithinInterval, parseISO, startOfWeek, endOfWeek, getWeek } from 'date-fns';
+import { 
+  PieChart, 
+  Pie, 
+  Cell, 
+  Tooltip as RechartsTooltip, 
+  Legend, 
+  BarChart, 
+  Bar, 
+  XAxis, 
+  YAxis, 
+  CartesianGrid, 
+  ResponsiveContainer 
+} from 'recharts';
+import { format, subDays, startOfMonth, endOfMonth, startOfDay, endOfDay, isWithinInterval, parseISO, startOfWeek, endOfWeek, isValid } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
 import { fetch3MonthAvgInvoiceMRR } from '@/lib/cancellation-invoice-helper';
 import { useToast } from '@/hooks/use-toast';
@@ -62,10 +82,10 @@ export const safeFormatDate = (dateStr?: string | null, formatPattern: string = 
   if (!dateStr || typeof dateStr !== 'string') return fallback;
   try {
     let dt = parseISO(dateStr);
-    if (isNaN(dt.getTime())) {
+    if (!isValid(dt)) {
       dt = new Date(dateStr);
     }
-    if (isNaN(dt.getTime())) {
+    if (!isValid(dt)) {
       return fallback;
     }
     return format(dt, formatPattern);
@@ -74,7 +94,7 @@ export const safeFormatDate = (dateStr?: string | null, formatPattern: string = 
   }
 };
 
-export const calculateMRR = (services: ServiceSelection[]) => {
+export const calculateMRR = (services?: ServiceSelection[]): number => {
   if (!services || !Array.isArray(services) || services.length === 0) return 0;
   let mrr = 0;
   for (const service of services) {
@@ -92,6 +112,35 @@ export const calculateMRR = (services: ServiceSelection[]) => {
     }
   }
   return mrr;
+};
+
+export const formatServiceRates = (services?: ServiceSelection[]): string => {
+  if (!services || !Array.isArray(services) || services.length === 0) return 'No rate data';
+  return services
+    .map(s => {
+      const rate = Number(s.rate) || 0;
+      return services.length > 1 ? `${s.name}: $${rate.toFixed(2)}` : `$${rate.toFixed(2)}`;
+    })
+    .join(', ');
+};
+
+export const formatServiceFrequencies = (services?: ServiceSelection[]): string => {
+  if (!services || !Array.isArray(services) || services.length === 0) return 'N/A';
+  return services
+    .map(s => {
+      let freqStr = 'N/A';
+      if (s.frequency === 'Adhoc') {
+        freqStr = 'Adhoc';
+      } else if (Array.isArray(s.frequency)) {
+        freqStr = `${s.frequency.length} days (${s.frequency.join(', ')})`;
+      } else if (typeof s.frequency === 'number') {
+        freqStr = `${s.frequency} days/wk`;
+      } else if (typeof s.frequency === 'string') {
+        freqStr = s.frequency;
+      }
+      return services.length > 1 ? `${s.name}: ${freqStr}` : freqStr;
+    })
+    .join(', ');
 };
 
 export const getLostMRR = (r: CancellationRequest): number => {
@@ -125,6 +174,7 @@ export default function CancellationReportingClient() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [requests, setRequests] = useState<CancellationRequest[]>([]);
+  const [showCharts, setShowCharts] = useState(true);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -196,6 +246,7 @@ export default function CancellationReportingClient() {
             cancellationReason: data.cancellationReason || 'Other',
             cancellationTheme: data.cancellationTheme || '',
             cancellationCategory: data.cancellationCategory || data.cancellationWhy || '',
+            cancellationWhy: data.cancellationWhy || '',
             status: data.status || 'Pending',
             saveStrategy: data.saveStrategy,
             originalServices: data.originalServices || [],
@@ -203,6 +254,8 @@ export default function CancellationReportingClient() {
             notes: data.notes || data.cancellationNotes || '',
             processedBy: data.processedBy || '',
             processedAt: data.processedAt || '',
+            savedDate: data.savedDate || '',
+            effectiveDate: data.effectiveDate || '',
             originalMRR: data.originalMRR,
             savedMRR: data.savedMRR,
             isSignedCustomer: data.isSignedCustomer,
@@ -220,93 +273,126 @@ export default function CancellationReportingClient() {
         })
         .filter(Boolean) as CancellationRequest[];
 
-      // Combine & Deduplicate
-      const combinedMap = new Map<string, CancellationRequest>();
-      [...cancelList, ...csList].forEach(item => {
-        const key = item.id || `${item.leadId}_${item.requestedDate?.substring(0, 10)}`;
-        if (!combinedMap.has(key)) {
-          combinedMap.set(key, item);
-        } else {
-          const existing = combinedMap.get(key)!;
-          combinedMap.set(key, { ...existing, ...item });
-        }
+      // Combine & Deduplicate intelligently
+      // Priority scoring: Keep the most complete, authoritative record
+      // (CS requests with user notes, human-processed records over automated 'API' syncs)
+      const allItems = [...csList, ...cancelList];
+      allItems.sort((a, b) => {
+        const aQuality =
+          (a.notes && a.notes.length > 5 ? 10 : 0) +
+          (a.processedBy && a.processedBy !== 'API' ? 6 : 0) +
+          ((a as any).attachments && (a as any).attachments.length > 0 ? 5 : 0) +
+          ((a as any)._sourceCollection === 'cs_requests' ? 4 : 0) +
+          (a.status === 'Cancelled' || a.status === 'Saved' ? 2 : 0);
+        const bQuality =
+          (b.notes && b.notes.length > 5 ? 10 : 0) +
+          (b.processedBy && b.processedBy !== 'API' ? 6 : 0) +
+          ((b as any).attachments && (b as any).attachments.length > 0 ? 5 : 0) +
+          ((b as any)._sourceCollection === 'cs_requests' ? 4 : 0) +
+          (b.status === 'Cancelled' || b.status === 'Saved' ? 2 : 0);
+        return bQuality - aQuality;
       });
 
-      const mergedList = Array.from(combinedMap.values()).sort((a, b) => {
-        const dateA = new Date(a.processedAt || a.requestedDate || 0).getTime();
-        const dateB = new Date(b.processedAt || b.requestedDate || 0).getTime();
+      const normalizeStr = (s?: string) => s ? s.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+      const retainedByLead = new Map<string, (CancellationRequest & { mirroredIds?: string[] })[]>();
+      const dedupedList: (CancellationRequest & { mirroredIds?: string[] })[] = [];
+
+      for (const item of allItems) {
+        const leadKey = item.leadId ? `lead_${item.leadId}` : `comp_${normalizeStr(item.companyName)}`;
+        const rawDate = item.requestedDate || item.processedAt || item.cancellationDate || (item as any).createdAt || 0;
+        const itemTime = new Date(rawDate).getTime();
+
+        const existingEvents = retainedByLead.get(leadKey) || [];
+        // Check if there is an existing event for this same customer within 45 days
+        const duplicateOf = existingEvents.find(existing => {
+          const exRawDate = existing.requestedDate || existing.processedAt || existing.cancellationDate || (existing as any).createdAt || 0;
+          const exTime = new Date(exRawDate).getTime();
+          const diffDays = Math.abs(itemTime - exTime) / (1000 * 60 * 60 * 24);
+          return diffDays <= 45;
+        });
+
+        if (!duplicateOf) {
+          const newEntry: CancellationRequest & { mirroredIds?: string[] } = {
+            ...item,
+            mirroredIds: [item.id]
+          };
+          existingEvents.push(newEntry);
+          retainedByLead.set(leadKey, existingEvents);
+          dedupedList.push(newEntry);
+        } else {
+          // Merge missing complementary fields into the chosen primary record
+          if (!duplicateOf.mirroredIds) duplicateOf.mirroredIds = [duplicateOf.id];
+          if (!duplicateOf.mirroredIds.includes(item.id)) {
+            duplicateOf.mirroredIds.push(item.id);
+          }
+          if (!duplicateOf.notes && item.notes) duplicateOf.notes = item.notes;
+          if ((!duplicateOf.franchisee || duplicateOf.franchisee === 'Unassigned') && item.franchisee && item.franchisee !== 'Unassigned') {
+            duplicateOf.franchisee = item.franchisee;
+          }
+          if (!duplicateOf.cancellationCategory && (item.cancellationCategory || item.cancellationWhy)) {
+            duplicateOf.cancellationCategory = item.cancellationCategory || item.cancellationWhy;
+          }
+          if (!duplicateOf.cancellationWhy && item.cancellationWhy) {
+            duplicateOf.cancellationWhy = item.cancellationWhy;
+          }
+          if (!duplicateOf.effectiveDate && item.effectiveDate) duplicateOf.effectiveDate = item.effectiveDate;
+          if (!duplicateOf.savedDate && item.savedDate) duplicateOf.savedDate = item.savedDate;
+          if (!duplicateOf.savedMRR && item.savedMRR) duplicateOf.savedMRR = item.savedMRR;
+          if (!duplicateOf.originalMRR && item.originalMRR) duplicateOf.originalMRR = item.originalMRR;
+          if (!duplicateOf.avg3MonthInvoiceMRR && item.avg3MonthInvoiceMRR) duplicateOf.avg3MonthInvoiceMRR = item.avg3MonthInvoiceMRR;
+          if (!duplicateOf.newInvoiceMRR && item.newInvoiceMRR) duplicateOf.newInvoiceMRR = item.newInvoiceMRR;
+          if (!duplicateOf.saveStrategy && item.saveStrategy) duplicateOf.saveStrategy = item.saveStrategy;
+        }
+      }
+
+      dedupedList.sort((a, b) => {
+        const dateA = new Date(a.processedAt || a.requestedDate || (a as any).createdAt || 0).getTime();
+        const dateB = new Date(b.processedAt || b.requestedDate || (b as any).createdAt || 0).getTime();
         return dateB - dateA;
       });
 
-      setRequests(mergedList);
-      enrichRequestsWithInvoicesAndFranchisee(mergedList);
+      setRequests(dedupedList);
+      enrichMissingFranchisees(dedupedList);
     } catch (e) {
       console.error("Error fetching cancellation requests for reporting:", e);
+      toast({
+        title: "Error Loading Records",
+        description: "Failed to load cancellation records.",
+        variant: "destructive"
+      });
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   };
 
-  const enrichRequestsWithInvoicesAndFranchisee = async (list: CancellationRequest[]) => {
-    const uncalculated = list.filter(r => 
-      r.avg3MonthInvoiceMRR === undefined || 
-      (r.status === 'Cancelled' && (!r.originalMRR || r.originalMRR === 0)) ||
-      !r.franchisee || r.franchisee === 'Unassigned'
-    );
+  // Quick fallback check for any remaining 'Unassigned' franchisees
+  const enrichMissingFranchisees = async (list: CancellationRequest[]) => {
+    const unassignedItems = list.filter(r => !r.franchisee || r.franchisee === 'Unassigned');
+    if (unassignedItems.length === 0) return;
 
-    if (uncalculated.length === 0) return;
-
-    const BATCH_SIZE = 8;
-    const enrichedMap = new Map<string, Partial<CancellationRequest>>();
-
-    for (let i = 0; i < uncalculated.length; i += BATCH_SIZE) {
-      const batch = uncalculated.slice(i, i + BATCH_SIZE);
-      await Promise.all(
-        batch.map(async req => {
-          try {
-            const updates: Partial<CancellationRequest> = {};
-            const res = await fetch3MonthAvgInvoiceMRR(
-              req.leadId,
-              req.leadId,
-              req.netsuiteId,
-              req.prospectPlusId
-            );
-
-            if (res.isSignedCustomer || res.invoicesCount > 0) {
-              updates.isSignedCustomer = true;
-              updates.avg3MonthInvoiceMRR = res.avgMonthlyInvoice;
-              if (req.status === 'Cancelled' && (!req.originalMRR || req.originalMRR === 0)) {
-                updates.originalMRR = res.avgMonthlyInvoice;
-              }
-            }
-
-            // Fetch lead/company for franchisee if missing
-            if (!req.franchisee || req.franchisee === 'Unassigned') {
-              const compSnap = await getDoc(doc(firestore, 'companies', req.leadId));
-              const leadSnap = compSnap.exists() ? compSnap : await getDoc(doc(firestore, 'leads', req.leadId));
-              if (leadSnap.exists()) {
-                const leadData = leadSnap.data();
-                if (leadData?.franchisee) {
-                  updates.franchisee = leadData.franchisee;
-                }
-              }
-            }
-
-            if (Object.keys(updates).length > 0) {
-              enrichedMap.set(req.id, updates);
-            }
-          } catch (e) {
-            console.error("Error enriching request:", req.id, e);
+    const updatesMap = new Map<string, string>();
+    for (const req of unassignedItems) {
+      try {
+        if (!req.leadId) continue;
+        const compSnap = await getDoc(doc(firestore, 'companies', req.leadId));
+        if (compSnap.exists() && compSnap.data()?.franchisee) {
+          updatesMap.set(req.id, compSnap.data()?.franchisee);
+        } else {
+          const leadSnap = await getDoc(doc(firestore, 'leads', req.leadId));
+          if (leadSnap.exists() && leadSnap.data()?.franchisee) {
+            updatesMap.set(req.id, leadSnap.data()?.franchisee);
           }
-        })
-      );
+        }
+      } catch (err) {
+        console.error('Error fetching fallback franchisee for:', req.id, err);
+      }
     }
 
-    if (enrichedMap.size > 0) {
+    if (updatesMap.size > 0) {
       setRequests(prev => prev.map(r => {
-        const updates = enrichedMap.get(r.id);
-        return updates ? { ...r, ...updates } : r;
+        const fran = updatesMap.get(r.id);
+        return fran ? { ...r, franchisee: fran } : r;
       }));
     }
   };
@@ -330,6 +416,9 @@ export default function CancellationReportingClient() {
   // Toggle Cancelled by Franchisee (EOM Yellow Tag) inline
   const handleToggleFranchiseeCancelled = async (reqId: string, currentVal: boolean) => {
     const newVal = !currentVal;
+    const req = requests.find(r => r.id === reqId);
+    const targetIds = (req as any)?.mirroredIds?.length ? (req as any).mirroredIds : [reqId];
+
     // Optimistic update
     setRequests(prev => prev.map(r => r.id === reqId ? {
       ...r,
@@ -339,23 +428,32 @@ export default function CancellationReportingClient() {
     } : r));
 
     try {
-      await updateDoc(doc(firestore, 'cancellations', reqId), {
-        cancelledByFranchisee: newVal,
-        isFranchiseeCancelled: newVal
-      });
+      for (const id of targetIds) {
+        await updateDoc(doc(firestore, 'cancellations', id), {
+          cancelledByFranchisee: newVal,
+          isFranchiseeCancelled: newVal
+        }).catch(() => {});
+        await updateDoc(doc(firestore, 'cs_requests', id), {
+          cancelledByFranchisee: newVal,
+          isFranchiseeCancelled: newVal
+        }).catch(() => {});
+      }
       toast({
         title: newVal ? "Tagged as Franchisee EOM" : "Removed Franchisee EOM Tag",
         description: `Cancellation request updated successfully.`
       });
     } catch (e) {
       console.error("Failed to update Franchisee Cancelled tag:", e);
-      fetchRequests(); // rollback
+      fetchRequests();
     }
   };
 
   // Toggle Reduction Turned Cancellation (Commission Save Tag) inline
   const handleToggleReductionSave = async (reqId: string, currentVal: boolean) => {
     const newVal = !currentVal;
+    const req = requests.find(r => r.id === reqId);
+    const targetIds = (req as any)?.mirroredIds?.length ? (req as any).mirroredIds : [reqId];
+
     // Optimistic update
     setRequests(prev => prev.map(r => r.id === reqId ? {
       ...r,
@@ -363,16 +461,21 @@ export default function CancellationReportingClient() {
     } : r));
 
     try {
-      await updateDoc(doc(firestore, 'cancellations', reqId), {
-        isReductionTurnedCancellation: newVal
-      });
+      for (const id of targetIds) {
+        await updateDoc(doc(firestore, 'cancellations', id), {
+          isReductionTurnedCancellation: newVal
+        }).catch(() => {});
+        await updateDoc(doc(firestore, 'cs_requests', id), {
+          isReductionTurnedCancellation: newVal
+        }).catch(() => {});
+      }
       toast({
         title: newVal ? "Tagged for Commission Save" : "Removed Commission Save Tag",
         description: `Reduction-turned-cancellation save tag updated.`
       });
     } catch (e) {
       console.error("Failed to update Commission Save tag:", e);
-      fetchRequests(); // rollback
+      fetchRequests();
     }
   };
 
@@ -386,13 +489,12 @@ export default function CancellationReportingClient() {
 
     requests.forEach(r => {
       if (r.cancellationTheme) themes.add(r.cancellationTheme.trim());
-      // @ts-ignore
       const why = r.cancellationCategory || r.cancellationWhy;
       if (why && typeof why === 'string') whys.add(why.trim());
       if (r.cancellationReason && typeof r.cancellationReason === 'string') reasons.add(r.cancellationReason.trim());
       const strat = normalizeRetentionStrategy(r.saveStrategy);
       if (strat && strat !== 'Unspecified') strategies.add(strat);
-      if (r.franchisee) franchisees.add(r.franchisee.trim());
+      if (r.franchisee && r.franchisee !== 'Unassigned') franchisees.add(r.franchisee.trim());
     });
 
     RETENTION_STRATEGIES.forEach(s => strategies.add(s));
@@ -416,8 +518,11 @@ export default function CancellationReportingClient() {
     setStrategyFilter('all');
     setFranchiseeFilter('all');
     setCommissionOnlyFilter(false);
-    setQuickDateRange('allTime');
-    setDateRange(undefined);
+    setQuickDateRange('thisMonth');
+    setDateRange({
+      from: startOfMonth(new Date()),
+      to: endOfMonth(new Date())
+    });
   };
 
   // Filtered requests
@@ -430,7 +535,6 @@ export default function CancellationReportingClient() {
         const matchContact = req.contactName?.toLowerCase().includes(q);
         const matchReason = req.cancellationReason?.toLowerCase().includes(q);
         const matchTheme = req.cancellationTheme?.toLowerCase().includes(q);
-        // @ts-ignore
         const matchWhy = (req.cancellationCategory || req.cancellationWhy)?.toLowerCase().includes(q);
         const matchNotes = req.notes?.toLowerCase().includes(q);
         const matchBy = req.processedBy?.toLowerCase().includes(q);
@@ -445,10 +549,10 @@ export default function CancellationReportingClient() {
         return false;
       }
 
-      // Cancellation Type Classification Filter (RED, YELLOW, GREEN, GREY)
+      // 2 Cancellation Types Filter (True Cancellation vs Change of Entity / Relocation / Datawash)
       if (cancellationTypeFilter !== 'all') {
-        const typeInfo = getCancellationTypeInfo(req);
-        if (typeInfo.type !== cancellationTypeFilter) {
+        const dual = getDualCancellationType(req);
+        if (dual.type !== cancellationTypeFilter) {
           return false;
         }
       }
@@ -460,7 +564,6 @@ export default function CancellationReportingClient() {
 
       // Category / Why
       if (whyFilter !== 'all') {
-        // @ts-ignore
         const reqWhy = req.cancellationCategory || req.cancellationWhy;
         if (reqWhy !== whyFilter) return false;
       }
@@ -487,7 +590,9 @@ export default function CancellationReportingClient() {
 
       // Date range filter
       if (dateRange?.from) {
-        const targetDateStr = (req.status === 'Saved' ? (req.savedDate || req.processedAt) : (req.processedAt || req.requestedDate || req.cancellationDate));
+        const targetDateStr = (req.status === 'Saved' 
+          ? (req.savedDate || req.processedAt || req.effectiveDate || req.requestedDate) 
+          : (req.processedAt || req.requestedDate || req.cancellationDate || req.trueServiceCancellationDate || req.createdAt));
         if (!targetDateStr) return false;
         try {
           let targetDate = parseISO(targetDateStr);
@@ -495,8 +600,8 @@ export default function CancellationReportingClient() {
             targetDate = new Date(targetDateStr);
           }
           if (isNaN(targetDate.getTime())) return false;
-          const from = dateRange.from;
-          const to = dateRange.to || dateRange.from;
+          const from = startOfDay(dateRange.from);
+          const to = endOfDay(dateRange.to || dateRange.from);
           if (!isWithinInterval(targetDate, { start: from, end: to })) {
             return false;
           }
@@ -509,39 +614,52 @@ export default function CancellationReportingClient() {
     });
   }, [requests, searchQuery, statusFilter, cancellationTypeFilter, themeFilter, whyFilter, reasonFilter, strategyFilter, franchiseeFilter, commissionOnlyFilter, dateRange]);
 
-  // Comprehensive Metrics & Tallies
+  // Comprehensive Metrics, Charts, & Tallies
   const metrics = useMemo(() => {
     const totalRequests = filteredRequests.length;
     const pendingRequests = filteredRequests.filter(r => r.status === 'Pending');
     const savedRequests = filteredRequests.filter(r => r.status === 'Saved');
     const cancelledRequests = filteredRequests.filter(r => r.status === 'Cancelled');
 
-    // Classification Type Tallies
-    let redTrueCount = 0;
-    let yellowEomCount = 0;
-    let greyDataWashCount = 0;
-    let greenStillCustomerCount = 0;
-
-    let redTrueMRRLost = 0;
-    let yellowEomMRRLost = 0;
-    let greyDataWashMRR = 0;
+    // 1. Dual Classification Tallies (2 Types as defined by user)
+    // True Cancellation are cancellations which are NOT Change of Entity, Relocation or Datawash.
+    let dualTrueCount = 0;
+    let dualTrueMRRLost = 0;
+    let dualNonTrueCount = 0;
+    let dualNonTrueMRRLost = 0;
+    let subEntityCount = 0;
+    let subRelocationCount = 0;
+    let subDatawashCount = 0;
 
     filteredRequests.forEach(r => {
-      const typeInfo = getCancellationTypeInfo(r);
+      const dual = getDualCancellationType(r);
       const mrr = getLostMRR(r);
-      if (typeInfo.type === 'RED') {
-        redTrueCount++;
-        if (r.status === 'Cancelled') redTrueMRRLost += mrr;
-      } else if (typeInfo.type === 'YELLOW') {
-        yellowEomCount++;
-        if (r.status === 'Cancelled') yellowEomMRRLost += mrr;
-      } else if (typeInfo.type === 'GREY') {
-        greyDataWashCount++;
-        if (r.status === 'Cancelled') greyDataWashMRR += mrr;
-      } else if (typeInfo.type === 'GREEN') {
-        greenStillCustomerCount++;
+      if (dual.type === 'TRUE_CANCELLATION') {
+        dualTrueCount++;
+        if (r.status === 'Cancelled') dualTrueMRRLost += mrr;
+      } else {
+        dualNonTrueCount++;
+        if (r.status === 'Cancelled') dualNonTrueMRRLost += mrr;
+        if (dual.subCategory === 'Change of Entity') subEntityCount++;
+        else if (dual.subCategory === 'Relocation') subRelocationCount++;
+        else subDatawashCount++;
       }
     });
+
+    const dualTypePieData = [
+      { 
+        name: 'True Cancellation', 
+        value: dualTrueCount, 
+        mrr: Math.round(dualTrueMRRLost), 
+        color: '#ef4444' 
+      },
+      { 
+        name: 'Change of Entity / Relocation / Datawash', 
+        value: dualNonTrueCount, 
+        mrr: Math.round(dualNonTrueMRRLost), 
+        color: '#64748b' 
+      }
+    ].filter(d => d.value > 0);
 
     const totalProcessed = savedRequests.length + cancelledRequests.length;
     const saveRate = totalProcessed > 0 ? Math.round((savedRequests.length / totalProcessed) * 100) : 0;
@@ -565,15 +683,77 @@ export default function CancellationReportingClient() {
       totalMRRLost += getLostMRR(r);
     });
 
+    // 2. Cancellation Theme Graphical Data
+    const themeMap: Record<string, { count: number; lostMRR: number }> = {};
+    filteredRequests.forEach(r => {
+      if (r.status === 'Cancelled' || r.status === 'Pending') {
+        const t = r.cancellationTheme?.trim() || 'Unspecified';
+        if (!themeMap[t]) themeMap[t] = { count: 0, lostMRR: 0 };
+        themeMap[t].count += 1;
+        themeMap[t].lostMRR += getLostMRR(r);
+      }
+    });
+
+    const themeColors = ['#095c7b', '#0284c7', '#6366f1', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981', '#64748b', '#059669', '#d97706'];
+    const themeChartData = Object.entries(themeMap)
+      .map(([theme, data], idx) => ({
+        theme: theme.length > 25 ? `${theme.substring(0, 22)}...` : theme,
+        fullTheme: theme,
+        count: data.count,
+        lostMRR: Math.round(data.lostMRR),
+        color: themeColors[idx % themeColors.length]
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    // 3. Cancellation Category / Why Graphical Data
+    const categoryMap: Record<string, { count: number; lostMRR: number }> = {};
+    filteredRequests.forEach(r => {
+      if (r.status === 'Cancelled' || r.status === 'Pending') {
+        const c = (r.cancellationCategory || r.cancellationWhy)?.trim() || 'Unspecified';
+        if (!categoryMap[c]) categoryMap[c] = { count: 0, lostMRR: 0 };
+        categoryMap[c].count += 1;
+        categoryMap[c].lostMRR += getLostMRR(r);
+      }
+    });
+
+    const categoryChartData = Object.entries(categoryMap)
+      .map(([category, data], idx) => ({
+        category: category.length > 26 ? `${category.substring(0, 23)}...` : category,
+        fullCategory: category,
+        count: data.count,
+        lostMRR: Math.round(data.lostMRR),
+        color: themeColors[idx % themeColors.length]
+      }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10);
+
+    // 4. Saves & Retention Kinds Graphical Data
+    const saveStrategyMap: Record<string, { count: number; savedMRR: number }> = {};
+    savedRequests.forEach(r => {
+      const strat = normalizeRetentionStrategy(r.saveStrategy) || 'Keep Existing Services & Pricing';
+      if (!saveStrategyMap[strat]) saveStrategyMap[strat] = { count: 0, savedMRR: 0 };
+      saveStrategyMap[strat].count += 1;
+      saveStrategyMap[strat].savedMRR += getSavedMRR(r);
+    });
+
+    const saveColors = ['#10b981', '#06b6d4', '#3b82f6', '#8b5cf6', '#f59e0b', '#ec4899', '#14b8a6'];
+    const saveStrategyChartData = Object.entries(saveStrategyMap)
+      .map(([strategy, data], idx) => ({
+        strategy: strategy.length > 28 ? `${strategy.substring(0, 25)}...` : strategy,
+        fullStrategy: strategy,
+        count: data.count,
+        savedMRR: Math.round(data.savedMRR),
+        color: saveColors[idx % saveColors.length]
+      }))
+      .sort((a, b) => b.count - a.count);
+
     // Franchisee Tally Aggregation
     const franchiseeMap: Record<string, {
       total: number;
       savedCount: number;
       cancelledCount: number;
-      redCount: number;
-      yellowCount: number;
-      greyCount: number;
-      greenCount: number;
+      trueCount: number;
+      nonTrueCount: number;
       mrrSaved: number;
       mrrLost: number;
     }> = {};
@@ -585,21 +765,17 @@ export default function CancellationReportingClient() {
           total: 0,
           savedCount: 0,
           cancelledCount: 0,
-          redCount: 0,
-          yellowCount: 0,
-          greyCount: 0,
-          greenCount: 0,
+          trueCount: 0,
+          nonTrueCount: 0,
           mrrSaved: 0,
           mrrLost: 0
         };
       }
 
       franchiseeMap[fran].total += 1;
-      const typeInfo = getCancellationTypeInfo(r);
-      if (typeInfo.type === 'RED') franchiseeMap[fran].redCount += 1;
-      else if (typeInfo.type === 'YELLOW') franchiseeMap[fran].yellowCount += 1;
-      else if (typeInfo.type === 'GREY') franchiseeMap[fran].greyCount += 1;
-      else if (typeInfo.type === 'GREEN') franchiseeMap[fran].greenCount += 1;
+      const dual = getDualCancellationType(r);
+      if (dual.type === 'TRUE_CANCELLATION') franchiseeMap[fran].trueCount += 1;
+      else franchiseeMap[fran].nonTrueCount += 1;
 
       if (r.status === 'Saved') {
         franchiseeMap[fran].savedCount += 1;
@@ -625,10 +801,8 @@ export default function CancellationReportingClient() {
       total: number;
       savedCount: number;
       cancelledCount: number;
-      redCount: number;
-      yellowCount: number;
-      greyCount: number;
-      greenCount: number;
+      trueCount: number;
+      nonTrueCount: number;
       mrrSaved: number;
       mrrLost: number;
     }> = {};
@@ -649,9 +823,7 @@ export default function CancellationReportingClient() {
             weekKey = format(wStart, 'yyyy-MM-dd');
             weekLabel = `${format(wStart, 'MMM dd')} - ${format(wEnd, 'MMM dd, yyyy')}`;
           }
-        } catch {
-          // fallback
-        }
+        } catch {}
       }
 
       if (!weekMap[weekKey]) {
@@ -660,21 +832,17 @@ export default function CancellationReportingClient() {
           total: 0,
           savedCount: 0,
           cancelledCount: 0,
-          redCount: 0,
-          yellowCount: 0,
-          greyCount: 0,
-          greenCount: 0,
+          trueCount: 0,
+          nonTrueCount: 0,
           mrrSaved: 0,
           mrrLost: 0
         };
       }
 
       weekMap[weekKey].total += 1;
-      const typeInfo = getCancellationTypeInfo(r);
-      if (typeInfo.type === 'RED') weekMap[weekKey].redCount += 1;
-      else if (typeInfo.type === 'YELLOW') weekMap[weekKey].yellowCount += 1;
-      else if (typeInfo.type === 'GREY') weekMap[weekKey].greyCount += 1;
-      else if (typeInfo.type === 'GREEN') weekMap[weekKey].greenCount += 1;
+      const dual = getDualCancellationType(r);
+      if (dual.type === 'TRUE_CANCELLATION') weekMap[weekKey].trueCount += 1;
+      else weekMap[weekKey].nonTrueCount += 1;
 
       if (r.status === 'Saved') {
         weekMap[weekKey].savedCount += 1;
@@ -697,34 +865,29 @@ export default function CancellationReportingClient() {
       }))
       .sort((a, b) => a.weekKey.localeCompare(b.weekKey));
 
-    // Classification Type Pie Data
-    const classificationPieData = [
-      { name: 'Red - True Cancellation', value: redTrueCount, color: '#ef4444' },
-      { name: 'Yellow - End of Month (Franchisee)', value: yellowEomCount, color: '#eab308' },
-      { name: 'Grey - Data Wash', value: greyDataWashCount, color: '#64748b' },
-      { name: 'Green - Still a Customer', value: greenStillCustomerCount, color: '#10b981' }
-    ].filter(d => d.value > 0);
-
     return {
       totalRequests,
       pendingCount: pendingRequests.length,
       savedCount: savedRequests.length,
       cancelledCount: cancelledRequests.length,
-      redTrueCount,
-      yellowEomCount,
-      greyDataWashCount,
-      greenStillCustomerCount,
-      redTrueMRRLost: Math.round(redTrueMRRLost),
-      yellowEomMRRLost: Math.round(yellowEomMRRLost),
-      greyDataWashMRR: Math.round(greyDataWashMRR),
+      dualTrueCount,
+      dualNonTrueCount,
+      subEntityCount,
+      subRelocationCount,
+      subDatawashCount,
+      dualTrueMRRLost: Math.round(dualTrueMRRLost),
+      dualNonTrueMRRLost: Math.round(dualNonTrueMRRLost),
       saveRate,
       totalMRRSaved: Math.round(totalMRRSaved),
       totalMRRLost: Math.round(totalMRRLost),
       reductionSavesCount,
       reductionMRRSaved: Math.round(reductionMRRSaved),
+      dualTypePieData,
+      themeChartData,
+      categoryChartData,
+      saveStrategyChartData,
       franchiseeData,
       weeklySplitData,
-      classificationPieData,
       savedRequests,
       cancelledRequests
     };
@@ -765,7 +928,7 @@ export default function CancellationReportingClient() {
     }
   };
 
-  // CSV Export
+  // CSV Export with complete requested fields
   const exportToCSV = () => {
     if (filteredRequests.length === 0) return;
 
@@ -774,51 +937,61 @@ export default function CancellationReportingClient() {
       'Company Name',
       'Contact Name',
       'Contact Email',
+      'Contact Phone',
       'Status',
-      'Cancellation Type Classification',
-      'Cancelled by Franchisee (EOM)',
-      'Reduction Saved (Commission Tracked)',
-      'Save Strategy',
+      'Cancellation Type (2 Types)',
+      'Sub-Classification',
+      'Date Request Created',
+      'Date Processed',
+      'Effective Date',
       'Cancellation Theme',
       'Cancellation Category / Why',
       'Cancellation Reason',
-      'Requested Date',
-      'True Cancellation Date',
-      'Original MRR ($)',
-      'Saved MRR ($)',
+      'Retention Strategy / Save Kind',
+      'New Service Rate',
+      'New Frequency',
+      'Old MRR ($)',
+      'New / Retained MRR ($)',
       'MRR Lost ($)',
+      'Franchisee EOM?',
+      'Commission Save?',
       'Processed By',
       'Processed At',
       'Notes'
     ];
 
     const rows = filteredRequests.map(r => {
-      const typeInfo = getCancellationTypeInfo(r);
+      const dual = getDualCancellationType(r);
       const isSigned = Boolean(r.isSignedCustomer);
       const avg3Month = r.avg3MonthInvoiceMRR ?? (isSigned ? (r.originalMRR ?? 0) : 0);
       const origMRR = r.originalMRR ?? (isSigned ? avg3Month : calculateMRR(r.originalServices));
-      const savedMRR = r.status === 'Saved' ? (r.savedMRR ?? calculateMRR(r.updatedServices || r.originalServices)) : 0;
+      const savedMRR = r.status === 'Saved' ? (r.savedMRR ?? calculateMRR(r.updatedServices?.length ? r.updatedServices : r.originalServices)) : 0;
       const mrrLost = r.status === 'Cancelled' ? origMRR : 0;
+      const services = r.updatedServices?.length ? r.updatedServices : r.originalServices;
 
       return [
         `"${(r.franchisee || 'Unassigned').replace(/"/g, '""')}"`,
         `"${(r.companyName || '').replace(/"/g, '""')}"`,
         `"${(r.contactName || '').replace(/"/g, '""')}"`,
         `"${(r.contactEmail || '').replace(/"/g, '""')}"`,
+        `"${(r.contactPhone || '').replace(/"/g, '""')}"`,
         `"${r.status}"`,
-        `"${typeInfo.label} (${typeInfo.type})"`,
-        `"${r.cancelledByFranchisee || r.isFranchiseeCancelled ? 'Yes' : 'No'}"`,
-        `"${r.isReductionTurnedCancellation ? 'Yes' : 'No'}"`,
-        `"${normalizeRetentionStrategy(r.saveStrategy) || ''}"`,
+        `"${dual.label}"`,
+        `"${dual.subCategory || 'True Cancellation'}"`,
+        `"${safeFormatDate(r.requestedDate || r.createdAt, 'dd MMM yyyy')}"`,
+        `"${safeFormatDate(r.processedAt || r.serviceCancelledOnDate || r.savedDate, 'dd MMM yyyy', 'Pending')}"`,
+        `"${safeFormatDate(r.effectiveDate || r.trueServiceCancellationDate || r.cancellationDate || r.savedDate, 'dd MMM yyyy')}"`,
         `"${(r.cancellationTheme || '').replace(/"/g, '""')}"`,
-        // @ts-ignore
         `"${(r.cancellationCategory || r.cancellationWhy || '').replace(/"/g, '""')}"`,
         `"${(r.cancellationReason || '').replace(/"/g, '""')}"`,
-        `"${r.requestedDate || ''}"`,
-        `"${r.trueServiceCancellationDate || r.cancellationDate || ''}"`,
+        `"${(normalizeRetentionStrategy(r.saveStrategy) || '').replace(/"/g, '""')}"`,
+        `"${formatServiceRates(services).replace(/"/g, '""')}"`,
+        `"${formatServiceFrequencies(services).replace(/"/g, '""')}"`,
         origMRR.toFixed(2),
         savedMRR.toFixed(2),
         mrrLost.toFixed(2),
+        `"${r.cancelledByFranchisee || r.isFranchiseeCancelled ? 'Yes' : 'No'}"`,
+        `"${r.isReductionTurnedCancellation ? 'Yes' : 'No'}"`,
         `"${(r.processedBy || '').replace(/"/g, '""')}"`,
         `"${r.processedAt || ''}"`,
         `"${(r.notes || '').replace(/"/g, '""')}"`
@@ -862,7 +1035,7 @@ export default function CancellationReportingClient() {
                 Cancellation & Retention Reporting
               </h1>
               <p className="text-slate-600 text-xs lg:text-sm mt-0.5">
-                Classification breakdown (Red True, Yellow EOM, Grey Data Wash, Green Still Customer), Franchisee tallies, weekly splits, and commission saves tracking.
+                Graphical analytics for Cancellation Themes, Categories, Types (True vs Entity/Relocation/Datawash), Saves distribution, and customer tables.
               </p>
             </div>
           </div>
@@ -916,6 +1089,15 @@ export default function CancellationReportingClient() {
 
           <Button 
             variant="outline" 
+            onClick={() => setShowCharts(!showCharts)}
+            className="bg-white border-slate-300 hover:bg-slate-50 gap-1.5 text-xs font-semibold text-[#095c7b]"
+          >
+            <BarChart2 className="h-3.5 w-3.5" />
+            {showCharts ? 'Hide Visual Charts' : 'Show Visual Charts'}
+          </Button>
+
+          <Button 
+            variant="outline" 
             onClick={fetchRequests} 
             disabled={refreshing}
             className="bg-white border-slate-300 hover:bg-slate-50 gap-1.5 text-xs"
@@ -933,148 +1115,459 @@ export default function CancellationReportingClient() {
         </div>
       </div>
 
-      {/* 4 Classification Color Badge KPI Banner */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* RED - TRUE CANCELLATION */}
-        <Card className="bg-white border-rose-300 border-l-8 border-l-rose-600 shadow-xs hover:shadow-md transition-shadow">
-          <CardContent className="p-4 flex items-center justify-between">
+      {/* KPI Banner Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+        {/* TRUE CANCELLATION */}
+        <Card className="bg-white border-rose-300 border-l-6 border-l-rose-600 shadow-xs hover:shadow-md transition-shadow">
+          <CardContent className="p-3.5 flex items-center justify-between">
             <div>
-              <div className="flex items-center gap-1.5 mb-1">
-                <Badge className="bg-rose-100 text-rose-800 border-rose-300 font-bold text-[10px]">
-                  🔴 RED - True Cancellation
-                </Badge>
-              </div>
-              <h3 className="text-2xl font-extrabold text-rose-700">{metrics.redTrueCount}</h3>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                Lost MRR: <span className="font-bold text-rose-600">${metrics.redTrueMRRLost.toLocaleString()}</span>
+              <Badge className="bg-rose-100 text-rose-800 border-rose-300 font-bold text-[10px] mb-1">
+                🔴 True Cancellation
+              </Badge>
+              <h3 className="text-2xl font-extrabold text-rose-700">{metrics.dualTrueCount}</h3>
+              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                Lost MRR: <span className="font-bold text-rose-600">${metrics.dualTrueMRRLost.toLocaleString()}</span>
               </p>
             </div>
-            <div className="p-3 bg-rose-50 text-rose-600 rounded-2xl">
-              <ShieldAlert className="h-6 w-6" />
+            <div className="p-2.5 bg-rose-50 text-rose-600 rounded-xl">
+              <ShieldAlert className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        {/* YELLOW - END OF MONTH */}
-        <Card className="bg-white border-amber-300 border-l-8 border-l-amber-500 shadow-xs hover:shadow-md transition-shadow">
-          <CardContent className="p-4 flex items-center justify-between">
+        {/* NON-TRUE CANCELLATION (ENTITY / RELOCATION / DATAWASH) */}
+        <Card className="bg-white border-slate-300 border-l-6 border-l-slate-600 shadow-xs hover:shadow-md transition-shadow">
+          <CardContent className="p-3.5 flex items-center justify-between">
             <div>
-              <div className="flex items-center gap-1.5 mb-1">
-                <Badge className="bg-amber-100 text-amber-900 border-amber-300 font-bold text-[10px]">
-                  🟡 YELLOW - End of Month (EOM)
-                </Badge>
-              </div>
-              <h3 className="text-2xl font-extrabold text-amber-800">{metrics.yellowEomCount}</h3>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                Franchisee Cancelled: <span className="font-bold text-amber-800">${metrics.yellowEomMRRLost.toLocaleString()}</span>
+              <Badge className="bg-slate-100 text-slate-800 border-slate-300 font-bold text-[10px] mb-1">
+                ⚪ Entity / Relocation / Wash
+              </Badge>
+              <h3 className="text-2xl font-extrabold text-slate-800">{metrics.dualNonTrueCount}</h3>
+              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                E: {metrics.subEntityCount} | R: {metrics.subRelocationCount} | W: {metrics.subDatawashCount}
               </p>
             </div>
-            <div className="p-3 bg-amber-50 text-amber-600 rounded-2xl">
-              <Tag className="h-6 w-6" />
+            <div className="p-2.5 bg-slate-100 text-slate-700 rounded-xl">
+              <Layers className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        {/* GREY - DATA WASH */}
-        <Card className="bg-white border-slate-300 border-l-8 border-l-slate-500 shadow-xs hover:shadow-md transition-shadow">
-          <CardContent className="p-4 flex items-center justify-between">
+        {/* TOTAL SAVED REVENUE */}
+        <Card className="bg-white border-emerald-300 border-l-6 border-l-emerald-600 shadow-xs hover:shadow-md transition-shadow">
+          <CardContent className="p-3.5 flex items-center justify-between">
             <div>
-              <div className="flex items-center gap-1.5 mb-1">
-                <Badge className="bg-slate-200 text-slate-800 border-slate-300 font-bold text-[10px]">
-                  ⚪ GREY - Data Wash
-                </Badge>
-              </div>
-              <h3 className="text-2xl font-extrabold text-slate-700">{metrics.greyDataWashCount}</h3>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                Data Cleanup / Non-Starts
+              <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 font-bold text-[10px] mb-1">
+                🟢 Saved Revenue
+              </Badge>
+              <h3 className="text-2xl font-extrabold text-emerald-700">${metrics.totalMRRSaved.toLocaleString()}/mo</h3>
+              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                {metrics.savedCount} Accounts Retained
               </p>
             </div>
-            <div className="p-3 bg-slate-100 text-slate-600 rounded-2xl">
-              <Layers className="h-6 w-6" />
+            <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl">
+              <Smile className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        {/* GREEN - STILL A CUSTOMER */}
-        <Card className="bg-white border-emerald-300 border-l-8 border-l-emerald-500 shadow-xs hover:shadow-md transition-shadow">
-          <CardContent className="p-4 flex items-center justify-between">
+        {/* COMMISSION SAVED REDUCTIONS */}
+        <Card className="bg-white border-amber-300 border-l-6 border-l-amber-500 shadow-xs hover:shadow-md transition-shadow">
+          <CardContent className="p-3.5 flex items-center justify-between">
             <div>
-              <div className="flex items-center gap-1.5 mb-1">
-                <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 font-bold text-[10px]">
-                  🟢 GREEN - Still a Customer
-                </Badge>
-              </div>
-              <h3 className="text-2xl font-extrabold text-emerald-700">{metrics.greenStillCustomerCount}</h3>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                New SCF / Location Move
+              <Badge className="bg-amber-100 text-amber-900 border-amber-300 font-bold text-[10px] mb-1">
+                🏆 Commission Saves
+              </Badge>
+              <h3 className="text-2xl font-extrabold text-amber-800">{metrics.reductionSavesCount}</h3>
+              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                Saved: <span className="font-bold text-amber-800">${metrics.reductionMRRSaved.toLocaleString()}/mo</span>
               </p>
             </div>
-            <div className="p-3 bg-emerald-50 text-emerald-600 rounded-2xl">
-              <CheckCircle2 className="h-6 w-6" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Additional Key Performance Indicators Banner */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="bg-white/90 border-slate-200 shadow-xs">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Saved Revenue</p>
-              <h3 className="text-2xl font-extrabold text-emerald-600">${metrics.totalMRRSaved.toLocaleString()}/mo</h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Annualized: <span className="font-bold text-emerald-700">${(metrics.totalMRRSaved * 12).toLocaleString()}/yr</span>
-              </p>
-            </div>
-            <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
-              <Smile className="h-6 w-6" />
+            <div className="p-2.5 bg-amber-50 text-amber-600 rounded-xl">
+              <Award className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        <Card className="bg-white/90 border-slate-200 shadow-xs">
-          <CardContent className="p-4 flex items-center justify-between">
+        {/* SAVE RATE */}
+        <Card className="bg-white border-sky-300 border-l-6 border-l-[#095c7b] shadow-xs hover:shadow-md transition-shadow">
+          <CardContent className="p-3.5 flex items-center justify-between">
             <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Commission Saved Reductions</p>
-              <h3 className="text-2xl font-extrabold text-[#095c7b]">{metrics.reductionSavesCount} Customers</h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Saved Revenue: <span className="font-bold text-[#095c7b]">${metrics.reductionMRRSaved.toLocaleString()}/mo</span>
-              </p>
-            </div>
-            <div className="p-3 bg-sky-50 text-[#095c7b] rounded-xl">
-              <Award className="h-6 w-6" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-white/90 border-slate-200 shadow-xs">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Overall Save Rate</p>
+              <Badge className="bg-sky-100 text-[#095c7b] border-sky-300 font-bold text-[10px] mb-1">
+                📈 Retention Rate
+              </Badge>
               <h3 className="text-2xl font-extrabold text-[#095c7b]">{metrics.saveRate}%</h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                {metrics.savedCount} Saved out of {metrics.savedCount + metrics.cancelledCount} Processed
+              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                {metrics.savedCount} Saved / {metrics.savedCount + metrics.cancelledCount} Closed
               </p>
             </div>
-            <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
-              <TrendingUp className="h-6 w-6" />
+            <div className="p-2.5 bg-sky-50 text-[#095c7b] rounded-xl">
+              <TrendingUp className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
       </div>
 
-      {/* Main Tabs Container */}
-      <Tabs defaultValue="overview" className="flex-1 flex flex-col space-y-4">
+      {/* GRAPHICAL REPRESENTATIONS (4 CORE CHARTS) */}
+      {showCharts && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          
+          {/* CHART 1: CANCELLATION TYPES (2 TYPES: TRUE VS NON-TRUE) */}
+          <Card className="bg-white border-slate-200 shadow-sm overflow-hidden">
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-sm font-bold text-[#095c7b] flex items-center gap-2">
+                    <PieChartIcon className="h-4 w-4 text-[#095c7b]" />
+                    Cancellation Types (2 Classifications)
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500 mt-0.5">
+                    True Cancellation vs Change of Entity, Relocation or Datawash
+                  </CardDescription>
+                </div>
+                <Badge variant="outline" className="text-[11px] bg-slate-50 font-semibold">
+                  {metrics.dualTrueCount + metrics.dualNonTrueCount} Total
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="p-4 pt-0">
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={metrics.dualTypePieData}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={55}
+                      outerRadius={85}
+                      paddingAngle={4}
+                      dataKey="value"
+                      label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(0)}%`}
+                      labelLine={false}
+                    >
+                      {metrics.dualTypePieData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <RechartsTooltip 
+                      formatter={(val: any, name: any, item: any) => [
+                        `${val} requests ($${(item?.payload?.mrr || 0).toLocaleString()} Lost MRR)`,
+                        name
+                      ]}
+                    />
+                    <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ fontSize: '11px' }} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+
+              {/* Sub-breakdown Stats */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-slate-100 text-xs">
+                <div className="bg-rose-50 p-2 rounded-lg border border-rose-100 text-center">
+                  <div className="text-[10px] text-rose-700 font-semibold">🔴 True Churn</div>
+                  <div className="font-extrabold text-rose-800 text-sm">{metrics.dualTrueCount}</div>
+                  <div className="text-[10px] text-slate-500">${metrics.dualTrueMRRLost.toLocaleString()}</div>
+                </div>
+                <div className="bg-slate-50 p-2 rounded-lg border border-slate-200 text-center">
+                  <div className="text-[10px] text-slate-600 font-semibold">Entity Change</div>
+                  <div className="font-extrabold text-slate-800 text-sm">{metrics.subEntityCount}</div>
+                  <div className="text-[10px] text-slate-500">Non-True</div>
+                </div>
+                <div className="bg-slate-50 p-2 rounded-lg border border-slate-200 text-center">
+                  <div className="text-[10px] text-slate-600 font-semibold">Relocation</div>
+                  <div className="font-extrabold text-slate-800 text-sm">{metrics.subRelocationCount}</div>
+                  <div className="text-[10px] text-slate-500">Non-True</div>
+                </div>
+                <div className="bg-slate-50 p-2 rounded-lg border border-slate-200 text-center">
+                  <div className="text-[10px] text-slate-600 font-semibold">Data Wash</div>
+                  <div className="font-extrabold text-slate-800 text-sm">{metrics.subDatawashCount}</div>
+                  <div className="text-[10px] text-slate-500">Non-True</div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* CHART 2: SAVES & RETENTION BREAKDOWN (WHAT KIND OF SAVE/RETENTION) */}
+          <Card className="bg-white border-slate-200 shadow-sm overflow-hidden">
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-sm font-bold text-emerald-800 flex items-center gap-2">
+                    <Smile className="h-4 w-4 text-emerald-600" />
+                    Saves & Retention Breakdown (Save Kind / Strategy)
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500 mt-0.5">
+                    What kind of retention strategy was executed & retained monthly revenue
+                  </CardDescription>
+                </div>
+                <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 font-bold text-[11px]">
+                  +${metrics.totalMRRSaved.toLocaleString()}/mo Retained
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="p-4 pt-0">
+              {metrics.saveStrategyChartData.length === 0 ? (
+                <div className="h-64 flex flex-col items-center justify-center text-slate-400 text-xs italic">
+                  <Smile className="h-8 w-8 text-slate-300 mb-2" />
+                  No saved customer records in selected filter range.
+                </div>
+              ) : (
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={metrics.saveStrategyChartData}
+                      layout="vertical"
+                      margin={{ top: 10, right: 30, left: 10, bottom: 5 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
+                      <XAxis type="number" fontSize={11} stroke="#94a3b8" />
+                      <YAxis 
+                        dataKey="strategy" 
+                        type="category" 
+                        width={130} 
+                        fontSize={10} 
+                        stroke="#64748b" 
+                        tickLine={false}
+                      />
+                      <RechartsTooltip 
+                        formatter={(val: any, _name: any, item: any) => [
+                          `${val} saves (+${(item?.payload?.savedMRR || 0).toLocaleString()} Retained MRR)`,
+                          item?.payload?.fullStrategy || 'Strategy'
+                        ]}
+                      />
+                      <Bar dataKey="count" fill="#10b981" radius={[0, 4, 4, 0]}>
+                        {metrics.saveStrategyChartData.map((entry, index) => (
+                          <Cell key={`save-cell-${index}`} fill={entry.color} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between pt-3 border-t border-slate-100 text-xs text-slate-600">
+                <span className="font-medium">Total Saved Accounts: <strong className="text-slate-800">{metrics.savedCount}</strong></span>
+                <span className="font-medium">Commission-Tracked: <strong className="text-amber-800">{metrics.reductionSavesCount} accounts</strong></span>
+                <span className="font-medium">Save Rate: <strong className="text-emerald-700">{metrics.saveRate}%</strong></span>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* CHART 3: CANCELLATION THEME BREAKDOWN */}
+          <Card className="bg-white border-slate-200 shadow-sm overflow-hidden">
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-sm font-bold text-[#095c7b] flex items-center gap-2">
+                    <BarChart2 className="h-4 w-4 text-[#095c7b]" />
+                    Cancellation Themes Breakdown
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500 mt-0.5">
+                    Distribution of cancellation volume and lost revenue across primary Themes
+                  </CardDescription>
+                </div>
+                <Badge variant="outline" className="text-[11px] bg-slate-50 font-semibold">
+                  {metrics.themeChartData.length} Themes
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="p-4 pt-0">
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={metrics.themeChartData}
+                    layout="vertical"
+                    margin={{ top: 10, right: 30, left: 10, bottom: 5 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
+                    <XAxis type="number" fontSize={11} stroke="#94a3b8" />
+                    <YAxis 
+                      dataKey="theme" 
+                      type="category" 
+                      width={140} 
+                      fontSize={10} 
+                      stroke="#64748b" 
+                      tickLine={false}
+                    />
+                    <RechartsTooltip 
+                      formatter={(val: any, _name: any, item: any) => [
+                        `${val} requests ($${(item?.payload?.lostMRR || 0).toLocaleString()} Lost MRR)`,
+                        item?.payload?.fullTheme || 'Theme'
+                      ]}
+                    />
+                    <Bar dataKey="count" fill="#095c7b" radius={[0, 4, 4, 0]}>
+                      {metrics.themeChartData.map((entry, index) => (
+                        <Cell key={`theme-cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 text-center">
+                Top drivers: {metrics.themeChartData.slice(0, 3).map(t => `${t.fullTheme} (${t.count})`).join(', ') || 'N/A'}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* CHART 4: CANCELLATION CATEGORY / WHY BREAKDOWN */}
+          <Card className="bg-white border-slate-200 shadow-sm overflow-hidden">
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-sm font-bold text-[#095c7b] flex items-center gap-2">
+                    <Tag className="h-4 w-4 text-[#095c7b]" />
+                    Top Cancellation Categories / Whys
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500 mt-0.5">
+                    Granular cancellation category distribution ranked by volume
+                  </CardDescription>
+                </div>
+                <Badge variant="outline" className="text-[11px] bg-slate-50 font-semibold">
+                  Top 10 Categories
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="p-4 pt-0">
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={metrics.categoryChartData}
+                    layout="vertical"
+                    margin={{ top: 10, right: 30, left: 10, bottom: 5 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
+                    <XAxis type="number" fontSize={11} stroke="#94a3b8" />
+                    <YAxis 
+                      dataKey="category" 
+                      type="category" 
+                      width={140} 
+                      fontSize={10} 
+                      stroke="#64748b" 
+                      tickLine={false}
+                    />
+                    <RechartsTooltip 
+                      formatter={(val: any, _name: any, item: any) => [
+                        `${val} requests ($${(item?.payload?.lostMRR || 0).toLocaleString()} Lost MRR)`,
+                        item?.payload?.fullCategory || 'Category'
+                      ]}
+                    />
+                    <Bar dataKey="count" fill="#0284c7" radius={[0, 4, 4, 0]}>
+                      {metrics.categoryChartData.map((entry, index) => (
+                        <Cell key={`cat-cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 text-center">
+                Includes Head Office Cancelled (Datawash), Taking In-House, Closing Business, Relocation, Entity Change.
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* FILTER BAR */}
+      <Card className="bg-white/95 border-slate-200 shadow-xs">
+        <CardContent className="p-4 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            {/* Search */}
+            <div className="relative">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+              <Input
+                placeholder="Search company, contact..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-8 text-xs bg-white border-slate-300"
+              />
+            </div>
+
+            {/* Status Filter */}
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="text-xs bg-white border-slate-300">
+                <SelectValue placeholder="Status: All" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Status: All</SelectItem>
+                <SelectItem value="Cancelled">Cancelled Only</SelectItem>
+                <SelectItem value="Saved">Saved Only</SelectItem>
+                <SelectItem value="Pending">Pending Only</SelectItem>
+              </SelectContent>
+            </Select>
+
+            {/* Cancellation Type Classification Filter (2 Types) */}
+            <Select value={cancellationTypeFilter} onValueChange={setCancellationTypeFilter}>
+              <SelectTrigger className="text-xs bg-white border-slate-300 font-semibold">
+                <SelectValue placeholder="Type: All Classifications" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Type: All Classifications</SelectItem>
+                <SelectItem value="TRUE_CANCELLATION">🔴 True Cancellation</SelectItem>
+                <SelectItem value="NON_TRUE_CANCELLATION">⚪ Entity / Relocation / Datawash</SelectItem>
+              </SelectContent>
+            </Select>
+
+            {/* Theme Filter */}
+            <Select value={themeFilter} onValueChange={setThemeFilter}>
+              <SelectTrigger className="text-xs bg-white border-slate-300">
+                <SelectValue placeholder="Theme: All" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Theme: All</SelectItem>
+                {availableOptions.themes.map(t => (
+                  <SelectItem key={t} value={t}>{t}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {/* Franchisee Filter */}
+            <Select value={franchiseeFilter} onValueChange={setFranchiseeFilter}>
+              <SelectTrigger className="text-xs bg-white border-slate-300 font-medium">
+                <SelectValue placeholder="Franchisee: All" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Franchisee: All ({availableOptions.franchisees.length})</SelectItem>
+                {availableOptions.franchisees.map(f => (
+                  <SelectItem key={f} value={f}>{f}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {/* Reset Button */}
+            <Button 
+              variant="outline" 
+              onClick={resetFilters} 
+              className="text-xs border-slate-300 hover:bg-slate-100 gap-1.5"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Reset Filters
+            </Button>
+          </div>
+
+          {/* Additional Filter: Commission Tracked */}
+          <div className="flex items-center gap-2 pt-1 border-t border-slate-100 text-xs font-semibold text-slate-700">
+            <Checkbox 
+              id="commissionFilter" 
+              checked={commissionOnlyFilter} 
+              onCheckedChange={(checked) => setCommissionOnlyFilter(Boolean(checked))}
+            />
+            <Label htmlFor="commissionFilter" className="cursor-pointer flex items-center gap-1.5">
+              <Award className="h-4 w-4 text-[#095c7b]" />
+              Show Only Commission-Tracked Saved Reductions
+            </Label>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* MAIN TABS CONTAINER */}
+      <Tabs defaultValue="cancelled" className="flex-1 flex flex-col space-y-4">
         <TabsList className="bg-white/90 p-1.5 rounded-xl border border-white/60 w-fit flex flex-wrap gap-1 shadow-xs">
-          <TabsTrigger value="overview" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white text-xs font-bold px-4 py-2">
-            Detailed Cancellation List ({metrics.totalRequests})
-          </TabsTrigger>
-          <TabsTrigger value="ai-summary" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white text-xs font-bold px-4 py-2 flex items-center gap-1.5">
-            <Sparkles className="h-3.5 w-3.5 text-amber-300" /> AI Executive Summary
+          <TabsTrigger value="cancelled" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white text-xs font-bold px-4 py-2 flex items-center gap-1.5">
+            <ShieldAlert className="h-3.5 w-3.5 text-rose-300" /> Cancelled Customers ({metrics.cancelledRequests.length})
           </TabsTrigger>
           <TabsTrigger value="saves" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white text-xs font-bold px-4 py-2 flex items-center gap-1.5">
-            <Smile className="h-3.5 w-3.5" /> Saves of the Week ({metrics.savedCount})
+            <Smile className="h-3.5 w-3.5 text-emerald-300" /> Saved Companies ({metrics.savedRequests.length})
+          </TabsTrigger>
+          <TabsTrigger value="all" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white text-xs font-bold px-4 py-2">
+            All Records ({metrics.totalRequests})
           </TabsTrigger>
           <TabsTrigger value="franchisees" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white text-xs font-bold px-4 py-2 flex items-center gap-1.5">
             <Building className="h-3.5 w-3.5" /> Franchisee Tally ({metrics.franchiseeData.length})
@@ -1082,140 +1575,84 @@ export default function CancellationReportingClient() {
           <TabsTrigger value="weekly-split" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white text-xs font-bold px-4 py-2 flex items-center gap-1.5">
             <CalendarDays className="h-3.5 w-3.5" /> Weekly Split Breakdown
           </TabsTrigger>
+          <TabsTrigger value="ai-summary" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white text-xs font-bold px-4 py-2 flex items-center gap-1.5">
+            <Sparkles className="h-3.5 w-3.5 text-amber-300" /> AI Executive Summary
+          </TabsTrigger>
         </TabsList>
 
-        {/* TAB 1: DETAILED CANCELLATION LIST */}
-        <TabsContent value="overview" className="m-0 space-y-4">
-          
-          {/* Filters Bar */}
-          <Card className="bg-white/95 border-slate-200 shadow-xs">
-            <CardContent className="p-4 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-                {/* Search */}
-                <div className="relative">
-                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-                  <Input
-                    placeholder="Search company, contact..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-8 text-xs bg-white border-slate-300"
-                  />
-                </div>
-
-                {/* Status Filter */}
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="text-xs bg-white border-slate-300">
-                    <SelectValue placeholder="Status: All" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Status: All</SelectItem>
-                    <SelectItem value="Pending">Pending</SelectItem>
-                    <SelectItem value="Saved">Saved</SelectItem>
-                    <SelectItem value="Cancelled">Cancelled</SelectItem>
-                  </SelectContent>
-                </Select>
-
-                {/* Cancellation Type Classification Filter */}
-                <Select value={cancellationTypeFilter} onValueChange={setCancellationTypeFilter}>
-                  <SelectTrigger className="text-xs bg-white border-slate-300 font-semibold">
-                    <SelectValue placeholder="Type: All Classifications" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Type: All Classifications</SelectItem>
-                    <SelectItem value="RED">🔴 RED - True Cancellation</SelectItem>
-                    <SelectItem value="YELLOW">🟡 YELLOW - End of Month (EOM)</SelectItem>
-                    <SelectItem value="GREY">⚪ GREY - Data Wash</SelectItem>
-                    <SelectItem value="GREEN">🟢 GREEN - Still a Customer</SelectItem>
-                  </SelectContent>
-                </Select>
-
-                {/* Theme Filter */}
-                <Select value={themeFilter} onValueChange={setThemeFilter}>
-                  <SelectTrigger className="text-xs bg-white border-slate-300">
-                    <SelectValue placeholder="Theme: All" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Theme: All</SelectItem>
-                    {availableOptions.themes.map(t => (
-                      <SelectItem key={t} value={t}>{t}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-
-                {/* Franchisee Filter */}
-                <Select value={franchiseeFilter} onValueChange={setFranchiseeFilter}>
-                  <SelectTrigger className="text-xs bg-white border-slate-300">
-                    <SelectValue placeholder="Franchisee: All" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Franchisee: All</SelectItem>
-                    {availableOptions.franchisees.map(f => (
-                      <SelectItem key={f} value={f}>{f}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-
-                {/* Reset Button */}
-                <Button 
-                  variant="outline" 
-                  onClick={resetFilters} 
-                  className="text-xs border-slate-300 hover:bg-slate-100 gap-1.5"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> Reset Filters
-                </Button>
-              </div>
-
-              {/* Checkbox Filter for Commission Saved Reductions */}
-              <div className="flex items-center gap-2 pt-1 border-t border-slate-100 text-xs font-semibold text-slate-700">
-                <Checkbox 
-                  id="commissionFilter" 
-                  checked={commissionOnlyFilter} 
-                  onCheckedChange={(checked) => setCommissionOnlyFilter(Boolean(checked))}
-                />
-                <Label htmlFor="commissionFilter" className="cursor-pointer flex items-center gap-1.5">
-                  <Award className="h-4 w-4 text-[#095c7b]" />
-                  Show Only Commission-Tracked Saved Reductions
-                </Label>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Interactive Detailed Table */}
+        {/* TAB 1: CANCELLED CUSTOMERS TABLE */}
+        <TabsContent value="cancelled" className="m-0 space-y-4">
           <Card className="bg-white/95 border-slate-200 shadow-xs overflow-hidden">
-            <CardContent className="p-0">
+            <CardHeader className="py-3.5 px-4 bg-slate-50/70 border-b border-slate-100 flex flex-row items-center justify-between">
+              <div>
+                <CardTitle className="text-sm font-bold text-rose-800 flex items-center gap-2">
+                  <ShieldAlert className="h-4 w-4 text-rose-600" />
+                  List of Cancelled Customers ({metrics.cancelledRequests.length})
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Comprehensive listing featuring Date Request Created, Date Processed, Effective Date, Franchisee, Cancellation Type classification, and revenue impact.
+                </CardDescription>
+              </div>
+              <Badge className="bg-rose-100 text-rose-800 border-rose-300 font-bold">
+                -${metrics.totalMRRLost.toLocaleString()}/mo Lost MRR
+              </Badge>
+            </CardHeader>
+            <CardContent className="p-0 overflow-x-auto">
               <Table>
                 <TableHeader className="bg-slate-50">
                   <TableRow>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Date Request Created</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Date Process</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Effective Date</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs">Franchisee</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs">Company & Contact</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Cancellation Classification</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Franchisee EOM?</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Commission Save?</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Cancellation Type</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs">Theme & Category</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs">Reason Code</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Dates</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-right">MRR Lost / Saved</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">Franchisee EOM?</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">Commission Save?</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs text-right">Lost MRR ($)</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-center">Status</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredRequests.length === 0 ? (
+                  {metrics.cancelledRequests.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={10} className="text-center py-12 text-slate-400 italic text-sm">
-                        No cancellation records match the selected filters.
+                      <TableCell colSpan={12} className="text-center py-12 text-slate-400 italic text-sm">
+                        No cancelled customer records match the selected filters.
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredRequests.map(req => {
-                      const typeInfo = getCancellationTypeInfo(req);
+                    metrics.cancelledRequests.map(req => {
+                      const dual = getDualCancellationType(req);
                       const mrrLost = getLostMRR(req);
-                      const mrrSaved = getSavedMRR(req);
 
                       return (
                         <TableRow key={req.id} className="hover:bg-slate-50/80 transition-colors">
+                          {/* Date Request Created */}
+                          <TableCell className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+                            {safeFormatDate(req.requestedDate || req.createdAt, 'dd MMM yyyy')}
+                          </TableCell>
+
+                          {/* Date Process */}
+                          <TableCell className="text-xs text-slate-600 whitespace-nowrap">
+                            {safeFormatDate(req.processedAt || req.serviceCancelledOnDate, 'dd MMM yyyy', req.status === 'Pending' ? 'Pending' : 'N/A')}
+                          </TableCell>
+
+                          {/* Effective Date */}
+                          <TableCell className="text-xs font-medium text-slate-800 whitespace-nowrap">
+                            {safeFormatDate(req.trueServiceCancellationDate || req.cancellationDate, 'dd MMM yyyy')}
+                          </TableCell>
+
                           {/* Franchisee */}
-                          <TableCell className="text-xs font-semibold text-slate-700">
-                            {req.franchisee || <span className="text-slate-400 italic">Unassigned</span>}
+                          <TableCell className="text-xs font-bold text-[#095c7b]">
+                            {req.franchisee && req.franchisee !== 'Unassigned' ? (
+                              <Badge variant="outline" className="bg-sky-50 text-[#095c7b] border-sky-200 font-semibold text-[11px]">
+                                {req.franchisee}
+                              </Badge>
+                            ) : (
+                              <span className="text-slate-400 italic text-[11px]">Unassigned</span>
+                            )}
                           </TableCell>
 
                           {/* Company & Contact */}
@@ -1224,19 +1661,33 @@ export default function CancellationReportingClient() {
                               href={`/companies/${req.leadId}`} 
                               target="_blank" 
                               rel="noopener noreferrer"
-                              className="font-bold text-[#095c7b] hover:underline"
+                              className="font-bold text-[#095c7b] hover:underline flex items-center gap-1"
                             >
                               {req.companyName}
+                              <ExternalLink className="h-3 w-3 text-slate-400 opacity-60" />
                             </a>
                             <div className="text-[11px] text-slate-500 font-normal">
-                              {req.contactName} {req.contactEmail ? `(${req.contactEmail})` : ''}
+                              {req.contactName || 'No contact specified'} {req.contactEmail ? `(${req.contactEmail})` : ''}
                             </div>
                           </TableCell>
 
-                          {/* Classification Type Badge */}
-                          <TableCell className="text-xs">
-                            <Badge className={`${typeInfo.badgeClass} text-[11px] px-2 py-0.5`}>
-                              {typeInfo.shortLabel}
+                          {/* 2 Cancellation Types Badge */}
+                          <TableCell className="text-xs whitespace-nowrap">
+                            <Badge className={`${dual.badgeClass} text-[11px] px-2 py-0.5`}>
+                              {dual.shortLabel}
+                            </Badge>
+                          </TableCell>
+
+                          {/* Theme & Category */}
+                          <TableCell className="text-xs text-slate-600">
+                            <div className="font-semibold text-slate-800">{req.cancellationTheme || 'N/A'}</div>
+                            <div className="text-[11px] text-slate-500">{req.cancellationCategory || req.cancellationWhy || 'N/A'}</div>
+                          </TableCell>
+
+                          {/* Reason Code */}
+                          <TableCell className="text-xs font-medium text-slate-700">
+                            <Badge variant="outline" className="bg-slate-50 text-slate-700 text-[11px]">
+                              {req.cancellationReason || 'Other'}
                             </Badge>
                           </TableCell>
 
@@ -1258,44 +1709,276 @@ export default function CancellationReportingClient() {
                             />
                           </TableCell>
 
-                          {/* Theme & Category */}
-                          <TableCell className="text-xs text-slate-600">
-                            <div className="font-semibold text-slate-800">{req.cancellationTheme || 'N/A'}</div>
-                            {/* @ts-ignore */}
-                            <div className="text-[11px] text-slate-500">{req.cancellationCategory || req.cancellationWhy || 'N/A'}</div>
+                          {/* Revenue Impact */}
+                          <TableCell className="text-xs text-right font-bold text-rose-600 whitespace-nowrap">
+                            -${mrrLost.toFixed(2)}/mo
                           </TableCell>
 
-                          {/* Reason Code */}
+                          {/* Status */}
+                          <TableCell className="text-center">
+                            <Badge className="bg-rose-600 text-white text-[11px]">
+                              {req.status}
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 2: SAVED COMPANIES TABLE */}
+        <TabsContent value="saves" className="m-0 space-y-4">
+          <Card className="bg-white/95 border-slate-200 shadow-sm overflow-hidden">
+            <CardHeader className="py-3.5 px-4 bg-emerald-50/50 border-b border-emerald-100 flex flex-row items-center justify-between">
+              <div>
+                <CardTitle className="text-sm font-bold text-emerald-800 flex items-center gap-2">
+                  <Smile className="h-4 w-4 text-emerald-600" />
+                  List of Saved Companies & Retention Changes ({metrics.savedRequests.length})
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Shows Date Request Created, Date Processed, Date Effective, Company Name, Franchisee, New Service Rate, New Frequency, and New MRR vs Old MRR comparison.
+                </CardDescription>
+              </div>
+              <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 font-bold">
+                +${metrics.totalMRRSaved.toLocaleString()}/mo Retained Revenue
+              </Badge>
+            </CardHeader>
+            <CardContent className="p-0 overflow-x-auto">
+              <Table>
+                <TableHeader className="bg-slate-50">
+                  <TableRow>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Date Request Created</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Date Processed</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Date Effective</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Company Name</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Franchisee</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Retention Strategy</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">New Service Rate</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">New Frequency</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">New MRR vs Old MRR</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">Commission Save?</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Processed By</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Notes</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {metrics.savedRequests.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={12} className="text-center py-12 text-slate-400 italic text-sm">
+                        No saved customer records found in the selected date range.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    metrics.savedRequests.map(r => {
+                      const oldMRR = getLostMRR(r) || r.originalMRR || calculateMRR(r.originalServices);
+                      const newMRR = getSavedMRR(r);
+                      const diff = newMRR - oldMRR;
+                      const activeServices = r.updatedServices && r.updatedServices.length > 0 ? r.updatedServices : r.originalServices;
+
+                      return (
+                        <TableRow key={r.id} className="hover:bg-slate-50/80 transition-colors">
+                          {/* Date Request Created */}
+                          <TableCell className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+                            {safeFormatDate(r.requestedDate || r.createdAt, 'dd MMM yyyy')}
+                          </TableCell>
+
+                          {/* Date Processed */}
+                          <TableCell className="text-xs text-slate-600 whitespace-nowrap">
+                            {safeFormatDate(r.processedAt || r.savedDate, 'dd MMM yyyy')}
+                          </TableCell>
+
+                          {/* Date Effective */}
+                          <TableCell className="text-xs font-medium text-slate-800 whitespace-nowrap">
+                            {safeFormatDate(r.effectiveDate || r.savedDate || r.trueServiceCancellationDate || r.cancellationDate, 'dd MMM yyyy')}
+                          </TableCell>
+
+                          {/* Company Name */}
+                          <TableCell className="text-xs">
+                            <a 
+                              href={`/companies/${r.leadId}`} 
+                              target="_blank" 
+                              rel="noopener noreferrer"
+                              className="font-bold text-[#095c7b] hover:underline flex items-center gap-1"
+                            >
+                              {r.companyName}
+                              <ExternalLink className="h-3 w-3 text-slate-400 opacity-60" />
+                            </a>
+                            <div className="text-[11px] text-slate-500 font-normal">
+                              {r.contactName || ''} {r.contactEmail ? `(${r.contactEmail})` : ''}
+                            </div>
+                          </TableCell>
+
+                          {/* Franchisee */}
+                          <TableCell className="text-xs font-bold text-[#095c7b]">
+                            {r.franchisee && r.franchisee !== 'Unassigned' ? (
+                              <Badge variant="outline" className="bg-sky-50 text-[#095c7b] border-sky-200 font-semibold text-[11px]">
+                                {r.franchisee}
+                              </Badge>
+                            ) : (
+                              <span className="text-slate-400 italic text-[11px]">Unassigned</span>
+                            )}
+                          </TableCell>
+
+                          {/* Retention Strategy Selected */}
+                          <TableCell className="text-xs">
+                            <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-300 font-semibold text-[11px]">
+                              {normalizeRetentionStrategy(r.saveStrategy) || 'Keep Existing'}
+                            </Badge>
+                          </TableCell>
+
+                          {/* New Service Rate */}
+                          <TableCell className="text-xs font-semibold text-slate-800 whitespace-nowrap">
+                            {formatServiceRates(activeServices)}
+                          </TableCell>
+
+                          {/* New Frequency */}
+                          <TableCell className="text-xs text-slate-700 whitespace-nowrap">
+                            {formatServiceFrequencies(activeServices)}
+                          </TableCell>
+
+                          {/* New MRR vs Old MRR */}
+                          <TableCell className="text-xs whitespace-nowrap">
+                            <div className="flex flex-col">
+                              <div className="flex items-center gap-1 font-bold">
+                                <span className="text-slate-400 font-normal text-[11px]">Old:</span> ${oldMRR.toFixed(2)}
+                                <span className="text-slate-300">→</span>
+                                <span className="text-slate-400 font-normal text-[11px]">New:</span> 
+                                <span className="text-emerald-700">${newMRR.toFixed(2)}</span>
+                              </div>
+                              <div className="text-[10px] font-semibold mt-0.5">
+                                {diff > 0 ? (
+                                  <span className="text-emerald-600">+${diff.toFixed(2)}/mo</span>
+                                ) : diff < 0 ? (
+                                  <span className="text-amber-600">-${Math.abs(diff).toFixed(2)}/mo</span>
+                                ) : (
+                                  <span className="text-slate-400">Same rate</span>
+                                )}
+                              </div>
+                            </div>
+                          </TableCell>
+
+                          {/* Commission Save? */}
+                          <TableCell className="text-xs text-center">
+                            {r.isReductionTurnedCancellation ? (
+                              <Badge className="bg-amber-100 text-amber-900 border-amber-300 font-bold text-[10px]">
+                                🏆 Commission Save
+                              </Badge>
+                            ) : (
+                              <span className="text-slate-400 text-[11px]">Standard</span>
+                            )}
+                          </TableCell>
+
+                          {/* Processed By */}
+                          <TableCell className="text-xs text-slate-600 whitespace-nowrap">
+                            {r.processedBy || 'CS Team'}
+                          </TableCell>
+
+                          {/* Notes */}
+                          <TableCell className="text-xs text-slate-500 max-w-xs truncate" title={r.notes || ''}>
+                            {r.notes || 'No additional notes'}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 3: ALL RECORDS (OVERVIEW) */}
+        <TabsContent value="all" className="m-0 space-y-4">
+          <Card className="bg-white/95 border-slate-200 shadow-xs overflow-hidden">
+            <CardContent className="p-0 overflow-x-auto">
+              <Table>
+                <TableHeader className="bg-slate-50">
+                  <TableRow>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Date Request Created</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Date Process</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Effective Date</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Franchisee</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Company & Contact</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Classification Type</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Theme & Category</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs">Reason Code</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs text-right">Revenue Impact</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredRequests.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={10} className="text-center py-12 text-slate-400 italic text-sm">
+                        No cancellation records match the selected filters.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredRequests.map(req => {
+                      const dual = getDualCancellationType(req);
+                      const mrrLost = getLostMRR(req);
+                      const mrrSaved = getSavedMRR(req);
+
+                      return (
+                        <TableRow key={req.id} className="hover:bg-slate-50/80 transition-colors">
+                          <TableCell className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+                            {safeFormatDate(req.requestedDate || req.createdAt, 'dd MMM yyyy')}
+                          </TableCell>
+                          <TableCell className="text-xs text-slate-600 whitespace-nowrap">
+                            {safeFormatDate(req.processedAt || req.serviceCancelledOnDate || req.savedDate, 'dd MMM yyyy', req.status === 'Pending' ? 'Pending' : 'N/A')}
+                          </TableCell>
+                          <TableCell className="text-xs font-medium text-slate-800 whitespace-nowrap">
+                            {safeFormatDate(req.effectiveDate || req.trueServiceCancellationDate || req.cancellationDate || req.savedDate, 'dd MMM yyyy')}
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-[#095c7b]">
+                            {req.franchisee && req.franchisee !== 'Unassigned' ? (
+                              <Badge variant="outline" className="bg-sky-50 text-[#095c7b] border-sky-200 font-semibold text-[11px]">
+                                {req.franchisee}
+                              </Badge>
+                            ) : (
+                              <span className="text-slate-400 italic text-[11px]">Unassigned</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            <a 
+                              href={`/companies/${req.leadId}`} 
+                              target="_blank" 
+                              rel="noopener noreferrer"
+                              className="font-bold text-[#095c7b] hover:underline"
+                            >
+                              {req.companyName}
+                            </a>
+                            <div className="text-[11px] text-slate-500 font-normal">
+                              {req.contactName} {req.contactEmail ? `(${req.contactEmail})` : ''}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-xs whitespace-nowrap">
+                            <Badge className={`${dual.badgeClass} text-[11px] px-2 py-0.5`}>
+                              {dual.shortLabel}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-xs text-slate-600">
+                            <div className="font-semibold text-slate-800">{req.cancellationTheme || 'N/A'}</div>
+                            <div className="text-[11px] text-slate-500">{req.cancellationCategory || req.cancellationWhy || 'N/A'}</div>
+                          </TableCell>
                           <TableCell className="text-xs font-medium text-slate-700">
                             <Badge variant="outline" className="bg-slate-50 text-slate-700 text-[11px]">
                               {req.cancellationReason || 'Other'}
                             </Badge>
                           </TableCell>
-
-                          {/* Dates */}
-                          <TableCell className="text-[11px] text-slate-600">
-                            <div><span className="text-slate-400">Req:</span> {safeFormatDate(req.requestedDate, 'dd MMM yyyy')}</div>
-                            <div><span className="text-slate-400">Stop:</span> {safeFormatDate(req.trueServiceCancellationDate || req.cancellationDate, 'dd MMM yyyy')}</div>
-                          </TableCell>
-
-                          {/* Revenue Impact */}
-                          <TableCell className="text-xs text-right font-bold">
+                          <TableCell className="text-xs text-right font-bold whitespace-nowrap">
                             {req.status === 'Saved' ? (
-                              <div className="text-emerald-700">
-                                +${mrrSaved.toFixed(2)}/mo
-                              </div>
+                              <span className="text-emerald-700">+${mrrSaved.toFixed(2)}/mo</span>
                             ) : req.status === 'Cancelled' ? (
-                              <div className="text-rose-600">
-                                -${mrrLost.toFixed(2)}/mo
-                              </div>
+                              <span className="text-rose-600">-${mrrLost.toFixed(2)}/mo</span>
                             ) : (
-                              <div className="text-slate-500">
-                                ${mrrLost.toFixed(2)}/mo
-                              </div>
+                              <span className="text-slate-500">${mrrLost.toFixed(2)}/mo</span>
                             )}
                           </TableCell>
-
-                          {/* Status */}
                           <TableCell className="text-center">
                             <Badge className={
                               req.status === 'Pending' ? 'bg-amber-500 text-white' :
@@ -1315,134 +1998,6 @@ export default function CancellationReportingClient() {
           </Card>
         </TabsContent>
 
-        {/* TAB 2: AI EXECUTIVE SUMMARY */}
-        <TabsContent value="ai-summary" className="m-0 space-y-4">
-          <Card className="bg-white/95 border-slate-200 shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between">
-              <div>
-                <CardTitle className="text-[#095c7b] text-lg font-extrabold flex items-center gap-2">
-                  <Bot className="h-5 w-5 text-[#095c7b]" /> Genkit AI Weekly Executive Summary
-                </CardTitle>
-                <CardDescription className="text-xs text-slate-500">
-                  Generate an AI synthesis of cancellations, retention performance, classification splits, franchisee drivers, and actionable advice.
-                </CardDescription>
-              </div>
-              <Button 
-                onClick={handleGenerateAISummary}
-                disabled={aiSummaryLoading}
-                className="bg-[#095c7b] text-white hover:bg-[#074760] text-xs gap-2 shadow-xs"
-              >
-                {aiSummaryLoading ? <Loader /> : <Sparkles className="h-4 w-4 text-amber-300" />}
-                {aiSummaryLoading ? 'Analyzing Records...' : 'Generate Weekly AI Summary'}
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {!aiSummaryText && !aiSummaryLoading ? (
-                <div className="text-center py-12 bg-slate-50 rounded-xl border border-dashed border-slate-300 p-8 space-y-3">
-                  <Sparkles className="h-10 w-10 text-[#095c7b]/40 mx-auto" />
-                  <h4 className="font-bold text-slate-700">Click "Generate Weekly AI Summary"</h4>
-                  <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    The AI engine will analyze all {filteredRequests.length} currently filtered cancellation items, classify True Churn vs Franchisee EOM vs Data Wash, and provide executive insights.
-                  </p>
-                </div>
-              ) : aiSummaryLoading ? (
-                <div className="flex flex-col items-center justify-center py-16 space-y-3">
-                  <Loader />
-                  <p className="text-xs text-slate-600 font-medium">Running Genkit AI analysis across cancellation dataset...</p>
-                </div>
-              ) : (
-                <div className="bg-slate-50 p-6 rounded-xl border border-slate-200 text-slate-800 text-sm leading-relaxed prose max-w-none shadow-2xs">
-                  <div className="whitespace-pre-wrap font-sans">
-                    {aiSummaryText}
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* TAB 3: SAVES OF THE WEEK */}
-        <TabsContent value="saves" className="m-0 space-y-4">
-          <Card className="bg-white/95 border-slate-200 shadow-sm">
-            <CardHeader>
-              <CardTitle className="text-[#095c7b] text-lg font-bold flex items-center gap-2">
-                <Smile className="h-5 w-5 text-emerald-600" /> Saves of the Week & Reason Selected
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Detailed view of saved accounts, retained monthly revenue, retention strategies applied, and commission-tracked saved reductions.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="p-0">
-              <Table>
-                <TableHeader className="bg-slate-50">
-                  <TableRow>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Franchisee</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Company Name</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Saved / Retention Date</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Retention Strategy Selected</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Commission Saved Reduction?</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-right">Retained Monthly Revenue</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Processed By</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Notes</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {metrics.savedRequests.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={8} className="text-center py-12 text-slate-400 italic text-sm">
-                        No saved customer records found in the selected date range.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    metrics.savedRequests.map(r => (
-                      <TableRow key={r.id}>
-                        <TableCell className="text-xs font-semibold text-slate-700">
-                          {r.franchisee || <span className="text-slate-400 italic">Unassigned</span>}
-                        </TableCell>
-                        <TableCell className="text-xs font-bold text-[#095c7b]">
-                          {r.companyName}
-                        </TableCell>
-                        <TableCell className="text-xs text-slate-600 font-medium">
-                          {r.savedDate ? (
-                            r.savedDate.length === 10 ? r.savedDate : new Date(r.savedDate).toLocaleDateString()
-                          ) : r.processedAt ? (
-                            new Date(r.processedAt).toLocaleDateString()
-                          ) : (
-                            'N/A'
-                          )}
-                        </TableCell>
-                        <TableCell className="text-xs">
-                          <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-300 font-semibold">
-                            {normalizeRetentionStrategy(r.saveStrategy) || 'Keep Existing'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-xs text-center">
-                          {r.isReductionTurnedCancellation ? (
-                            <Badge className="bg-amber-100 text-amber-900 border-amber-300 font-bold">
-                              🏆 Commission Tracked Save
-                            </Badge>
-                          ) : (
-                            <span className="text-slate-400 text-[11px]">No</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-xs font-extrabold text-emerald-700 text-right">
-                          +${getSavedMRR(r).toFixed(2)}/mo
-                        </TableCell>
-                        <TableCell className="text-xs text-slate-600">
-                          {r.processedBy || 'CS Team'}
-                        </TableCell>
-                        <TableCell className="text-xs text-slate-500 max-w-xs truncate">
-                          {r.notes || 'No additional notes'}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
         {/* TAB 4: FRANCHISEE TALLY */}
         <TabsContent value="franchisees" className="m-0 space-y-4">
           <Card className="bg-white/95 border-slate-200 shadow-sm">
@@ -1451,19 +2006,17 @@ export default function CancellationReportingClient() {
                 <Building className="h-5 w-5 text-[#095c7b]" /> Franchisee Cancellation & Retention Tally
               </CardTitle>
               <CardDescription className="text-xs">
-                Tally of cancellations per Franchisee broken down by Red True Churn, Yellow EOM Franchisee Cancelled, Grey Data Wash, and Green Still Customer.
+                Tally of cancellations per Franchisee broken down by True Churn, Entity Change / Relocation / Datawash, Saves, and Financial impact.
               </CardDescription>
             </CardHeader>
-            <CardContent className="p-0">
+            <CardContent className="p-0 overflow-x-auto">
               <Table>
                 <TableHeader className="bg-slate-50">
                   <TableRow>
                     <TableHead className="font-bold text-[#095c7b] text-xs">Franchisee</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-center">Total Requests</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">🔴 Red True Churn</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">🟡 Yellow EOM (Franchisee)</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">⚪ Grey Data Wash</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">🟢 Green Still Customer</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">🔴 True Churn</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">⚪ Entity / Reloc / Wash</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-center">Saves Count</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-right">Retained Revenue ($)</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-right">Lost Revenue ($)</TableHead>
@@ -1472,13 +2025,13 @@ export default function CancellationReportingClient() {
                 <TableBody>
                   {metrics.franchiseeData.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={9} className="text-center py-12 text-slate-400 italic text-sm">
+                      <TableCell colSpan={7} className="text-center py-12 text-slate-400 italic text-sm">
                         No franchisee data available for selected filters.
                       </TableCell>
                     </TableRow>
                   ) : (
                     metrics.franchiseeData.map((f, idx) => (
-                      <TableRow key={idx}>
+                      <TableRow key={idx} className="hover:bg-slate-50/80">
                         <TableCell className="text-xs font-bold text-[#095c7b]">
                           {f.name}
                         </TableCell>
@@ -1486,16 +2039,10 @@ export default function CancellationReportingClient() {
                           {f.total}
                         </TableCell>
                         <TableCell className="text-xs font-bold text-center text-rose-700">
-                          {f.redCount}
-                        </TableCell>
-                        <TableCell className="text-xs font-bold text-center text-amber-800">
-                          {f.yellowCount}
+                          {f.trueCount}
                         </TableCell>
                         <TableCell className="text-xs font-bold text-center text-slate-600">
-                          {f.greyCount}
-                        </TableCell>
-                        <TableCell className="text-xs font-bold text-center text-emerald-700">
-                          {f.greenCount}
+                          {f.nonTrueCount}
                         </TableCell>
                         <TableCell className="text-xs font-bold text-center text-emerald-600">
                           {f.savedCount}
@@ -1523,19 +2070,17 @@ export default function CancellationReportingClient() {
                 <CalendarDays className="h-5 w-5 text-[#095c7b]" /> Weekly Split Breakdown (Filtered Period Variations)
               </CardTitle>
               <CardDescription className="text-xs">
-                Compare weekly variations across the month/date range for true churn, franchisee EOM cancellations, saves, and revenue impact.
+                Compare weekly variations across the month/date range for true churn, entity/relocation/datawash, saves, and revenue impact.
               </CardDescription>
             </CardHeader>
-            <CardContent className="p-0">
+            <CardContent className="p-0 overflow-x-auto">
               <Table>
                 <TableHeader className="bg-slate-50">
                   <TableRow>
                     <TableHead className="font-bold text-[#095c7b] text-xs">Week Range</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-center">Total Requests</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">🔴 Red True</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">🟡 Yellow EOM</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">⚪ Grey Wash</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">🟢 Green Customer</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">🔴 True Churn</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">⚪ Entity / Reloc / Wash</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-center">Saves</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-center">Save Rate %</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-right">Saved MRR ($)</TableHead>
@@ -1545,13 +2090,13 @@ export default function CancellationReportingClient() {
                 <TableBody>
                   {metrics.weeklySplitData.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={10} className="text-center py-12 text-slate-400 italic text-sm">
+                      <TableCell colSpan={8} className="text-center py-12 text-slate-400 italic text-sm">
                         No weekly split data found for selected period.
                       </TableCell>
                     </TableRow>
                   ) : (
                     metrics.weeklySplitData.map((w, idx) => (
-                      <TableRow key={idx}>
+                      <TableRow key={idx} className="hover:bg-slate-50/80">
                         <TableCell className="text-xs font-extrabold text-[#095c7b]">
                           {w.weekLabel}
                         </TableCell>
@@ -1559,16 +2104,10 @@ export default function CancellationReportingClient() {
                           {w.total}
                         </TableCell>
                         <TableCell className="text-xs font-bold text-center text-rose-700">
-                          {w.redCount}
-                        </TableCell>
-                        <TableCell className="text-xs font-bold text-center text-amber-800">
-                          {w.yellowCount}
+                          {w.trueCount}
                         </TableCell>
                         <TableCell className="text-xs font-bold text-center text-slate-600">
-                          {w.greyCount}
-                        </TableCell>
-                        <TableCell className="text-xs font-bold text-center text-emerald-700">
-                          {w.greenCount}
+                          {w.nonTrueCount}
                         </TableCell>
                         <TableCell className="text-xs font-bold text-center text-emerald-600">
                           {w.savedCount}
@@ -1587,6 +2126,52 @@ export default function CancellationReportingClient() {
                   )}
                 </TableBody>
               </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 6: AI EXECUTIVE SUMMARY */}
+        <TabsContent value="ai-summary" className="m-0 space-y-4">
+          <Card className="bg-white/95 border-slate-200 shadow-sm">
+            <CardHeader className="flex flex-row items-center justify-between">
+              <div>
+                <CardTitle className="text-[#095c7b] text-lg font-extrabold flex items-center gap-2">
+                  <Bot className="h-5 w-5 text-[#095c7b]" /> Genkit AI Weekly Executive Summary
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Generate an AI synthesis of cancellations, retention performance, classification splits, franchisee drivers, and actionable advice.
+                </CardDescription>
+              </div>
+              <Button 
+                onClick={handleGenerateAISummary}
+                disabled={aiSummaryLoading}
+                className="bg-[#095c7b] text-white hover:bg-[#074760] text-xs gap-2 shadow-xs"
+              >
+                {aiSummaryLoading ? <Loader /> : <Sparkles className="h-4 w-4 text-amber-300" />}
+                {aiSummaryLoading ? 'Analyzing Records...' : 'Generate Weekly AI Summary'}
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {!aiSummaryText && !aiSummaryLoading ? (
+                <div className="text-center py-12 bg-slate-50 rounded-xl border border-dashed border-slate-300 p-8 space-y-3">
+                  <Sparkles className="h-10 w-10 text-[#095c7b]/40 mx-auto" />
+                  <h4 className="font-bold text-slate-700">Click "Generate Weekly AI Summary"</h4>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    The AI engine will analyze all {filteredRequests.length} currently filtered cancellation items, classify True Churn vs Change of Entity / Relocation / Data Wash, and provide executive insights.
+                  </p>
+                </div>
+              ) : aiSummaryLoading ? (
+                <div className="flex flex-col items-center justify-center py-16 space-y-3">
+                  <Loader />
+                  <p className="text-xs text-slate-600 font-medium">Running Genkit AI analysis across cancellation dataset...</p>
+                </div>
+              ) : (
+                <div className="bg-slate-50 p-6 rounded-xl border border-slate-200 text-slate-800 text-sm leading-relaxed prose max-w-none shadow-2xs">
+                  <div className="whitespace-pre-wrap font-sans">
+                    {aiSummaryText}
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

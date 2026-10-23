@@ -546,4 +546,56 @@ export function getCancellationTypeInfo(r: {
   return CANCELLATION_TYPE_CONFIG.RED;
 }
 
+export type CancellationDualType = 'TRUE_CANCELLATION' | 'NON_TRUE_CANCELLATION';
+
+export interface DualCancellationTypeInfo {
+  type: CancellationDualType;
+  label: 'True Cancellation' | 'Change of Entity, Relocation or Datawash';
+  shortLabel: string;
+  subCategory?: 'Change of Entity' | 'Relocation' | 'Datawash';
+  color: string;
+  badgeClass: string;
+}
+
+export function getDualCancellationType(r: {
+  cancellationReason?: string;
+  cancellationCategory?: string;
+  cancellationWhy?: string;
+  cancellationTheme?: string;
+}): DualCancellationTypeInfo {
+  const text = [
+    r.cancellationCategory,
+    r.cancellationWhy,
+    r.cancellationTheme,
+    r.cancellationReason
+  ].filter(Boolean).join(' ').toLowerCase();
+
+  const isEntity = text.includes('change of entity') || text.includes('new owners');
+  const isRelocation = text.includes('relocat') || text.includes('moving location');
+  const isDatawash = text.includes('data wash') || text.includes('datawash') || text.includes('secure cash') || text.includes('duplicate account');
+
+  if (isEntity || isRelocation || isDatawash) {
+    let sub: 'Change of Entity' | 'Relocation' | 'Datawash' = 'Datawash';
+    if (isEntity) sub = 'Change of Entity';
+    else if (isRelocation) sub = 'Relocation';
+
+    return {
+      type: 'NON_TRUE_CANCELLATION',
+      label: 'Change of Entity, Relocation or Datawash',
+      shortLabel: sub,
+      subCategory: sub,
+      color: '#64748b',
+      badgeClass: 'bg-slate-100 text-slate-700 border-slate-300 font-semibold'
+    };
+  }
+
+  return {
+    type: 'TRUE_CANCELLATION',
+    label: 'True Cancellation',
+    shortLabel: 'True Cancellation',
+    color: '#ef4444',
+    badgeClass: 'bg-rose-100 text-rose-800 border-rose-300 font-bold'
+  };
+}
+
 

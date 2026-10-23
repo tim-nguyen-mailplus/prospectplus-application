@@ -128,32 +128,39 @@ export async function PATCH(
     const cancellationsRef = db.collection('cancellations');
     const existingCancellations = await cancellationsRef
       .where('leadId', '==', companyId)
-      .where('status', '==', 'Pending')
       .get();
 
-    if (!existingCancellations.empty) {
-      for (const cDoc of existingCancellations.docs) {
-        await cDoc.ref.update({
-          status: 'Cancelled',
-          cancellationDate,
-          trueServiceCancellationDate: cancellationDate,
-          cancellationReason: cancellationReason || 'Other',
-          cancellationReasonId: cancellationReasonId || '',
-          cancellationTheme: cancellationTheme || '',
-          cancellationThemeId: cancellationThemeId || '',
-          cancellationWhyId: cancellationWhyId || '',
-          cancellationCategory: cancellationCategory || '',
-          notes: notes || cDoc.data().notes || '',
-          serviceCancelledOnDate: cancelledOn,
-          serviceCancelledBy: cancelledBy,
-          processedBy: cancelledBy,
-          processedAt: new Date().toISOString(),
-          updatedAt: FieldValue.serverTimestamp()
-        });
-      }
+    // Check if there is an existing cancellation for this company within the last 45 days or in Pending status
+    const pendingDoc = existingCancellations.docs.find(d => d.data().status === 'Pending');
+    const recentDoc = pendingDoc || existingCancellations.docs.find(d => {
+      const dTime = new Date(d.data().requestedDate || d.data().processedAt || d.data().createdAt?.toDate?.() || 0).getTime();
+      return Math.abs(Date.now() - dTime) < 45 * 24 * 60 * 60 * 1000;
+    });
+
+    if (recentDoc) {
+      const cData = recentDoc.data();
+      await recentDoc.ref.update({
+        status: 'Cancelled',
+        franchisee: cData.franchisee && cData.franchisee !== 'Unassigned' ? cData.franchisee : (currentData.franchisee || currentData.franchiseeName || 'Unassigned'),
+        cancellationDate: cancellationDate || cData.cancellationDate,
+        trueServiceCancellationDate: cancellationDate || cData.trueServiceCancellationDate,
+        cancellationReason: cancellationReason || cData.cancellationReason || 'Other',
+        cancellationReasonId: cancellationReasonId || cData.cancellationReasonId || '',
+        cancellationTheme: cancellationTheme || cData.cancellationTheme || '',
+        cancellationThemeId: cancellationThemeId || cData.cancellationThemeId || '',
+        cancellationWhyId: cancellationWhyId || cData.cancellationWhyId || '',
+        cancellationCategory: cancellationCategory || cData.cancellationCategory || '',
+        notes: notes ? (cData.notes && !cData.notes.includes(notes) ? `${cData.notes}\n${notes}` : (cData.notes || notes)) : (cData.notes || ''),
+        serviceCancelledOnDate: cancelledOn || cData.serviceCancelledOnDate,
+        serviceCancelledBy: cancelledBy || cData.serviceCancelledBy,
+        processedBy: cData.processedBy && cData.processedBy !== 'API' ? cData.processedBy : cancelledBy,
+        processedAt: cData.processedAt || new Date().toISOString(),
+        updatedAt: FieldValue.serverTimestamp()
+      });
     } else {
       await cancellationsRef.add({
         leadId: companyId,
+        franchisee: currentData.franchisee || currentData.franchiseeName || 'Unassigned',
         companyName,
         contactName: currentData.contacts?.[0]?.name || '',
         contactEmail: currentData.customerServiceEmail || '',
