@@ -692,7 +692,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     pathname.startsWith('/fact-sheet') ||
     pathname.startsWith('/key-fact-sheet') ||
     pathname.startsWith('/eoi') ||
-    pathname.startsWith('/franchisee-im')
+    pathname.startsWith('/franchisee-im') ||
+    pathname.startsWith('/franchisee/update-details')
   ) {
     return <main className="flex min-h-svh flex-1 flex-col bg-[#d0dfcd]">{children}</main>;
   }

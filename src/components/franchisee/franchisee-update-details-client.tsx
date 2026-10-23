@@ -21,8 +21,10 @@ import {
   CheckCircle2, 
   AlertTriangle, 
   ArrowRight,
-  ExternalLink,
-  Lock
+  Send,
+  Lock,
+  RefreshCw,
+  Check
 } from 'lucide-react';
 import { 
   isValidAustralianMobile, 
@@ -42,6 +44,11 @@ export default function FranchiseeUpdateDetailsClient() {
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
 
+  // Self-service verification link request state (for users arriving without token or with expired token)
+  const [requestEmail, setRequestEmail] = useState('');
+  const [isRequestingLink, setIsRequestingLink] = useState(false);
+  const [requestLinkSent, setRequestLinkSent] = useState(false);
+
   // User form details
   const [uid, setUid] = useState<string>('');
   const [name, setName] = useState<string>('');
@@ -51,8 +58,25 @@ export default function FranchiseeUpdateDetailsClient() {
   const [franchiseeRole, setFranchiseeRole] = useState<string>('Owner');
 
   const [mobileNumber, setMobileNumber] = useState<string>('');
+  const [verifiedMobileCanonical, setVerifiedMobileCanonical] = useState<string>('');
   const [personalEmail, setPersonalEmail] = useState<string>('');
   const [twoFactorMethod, setTwoFactorMethod] = useState<'sms' | 'totp'>('sms');
+
+  // Mobile OTP verification state
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  // Cooldown timer effect
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const interval = setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [resendCooldown]);
 
   // Load user data either via token or active auth session
   useEffect(() => {
@@ -71,7 +95,8 @@ export default function FranchiseeUpdateDetailsClient() {
             setFranchisee(data.user.franchisee || '');
             setFranchiseeId(data.user.franchiseeId || '');
             setFranchiseeRole(data.user.franchiseeRole || 'Owner');
-            setMobileNumber(data.user.mobileNumber || data.user.rawMobile || '');
+            const initialMobile = data.user.mobileNumber || data.user.rawMobile || '';
+            setMobileNumber(initialMobile);
             setPersonalEmail(data.user.personalEmail || '');
             setTwoFactorMethod(data.user.twoFactorMethod === 'totp' ? 'totp' : 'sms');
           } else {
@@ -102,7 +127,7 @@ export default function FranchiseeUpdateDetailsClient() {
       }
 
       if (!authLoading && !user && !token) {
-        setTokenError('No verification token was provided. Please use the secure link sent to your email.');
+        setTokenError('No verification token was provided.');
         setLoading(false);
       }
     }
@@ -117,19 +142,171 @@ export default function FranchiseeUpdateDetailsClient() {
     if (!valid) {
       return { isValid: false, message: 'Invalid Australian mobile number (must be 04XX, +61, or 61)' };
     }
+    const canonical = normalizeAustralianMobile(mobileNumber);
     const formatted = formatAustralianMobileDisplay(mobileNumber);
-    return { isValid: true, message: `Formatted as: ${formatted}` };
+    return { isValid: true, canonical, message: `Formatted as: ${formatted}` };
   }, [mobileNumber]);
 
-  // Handle Form Submission
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Check if currently entered mobile is verified
+  const isMobileVerified = useMemo(() => {
+    if (!mobileValidation.isValid || !verifiedMobileCanonical) return false;
+    return mobileValidation.canonical === verifiedMobileCanonical;
+  }, [mobileValidation, verifiedMobileCanonical]);
 
+  // Handle Request Link Submission (Self-service fallback)
+  const handleRequestLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!requestEmail || !requestEmail.includes('@')) {
+      toast({
+        variant: 'destructive',
+        title: 'Valid Email Required',
+        description: 'Please enter your registered MailPlus email address.',
+      });
+      return;
+    }
+
+    setIsRequestingLink(true);
+    try {
+      const res = await fetch('/api/franchisee/profile/request-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: requestEmail.trim() }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setRequestLinkSent(true);
+        toast({
+          title: 'Verification Link Sent',
+          description: `If an account exists for ${requestEmail}, a secure link has been sent to your inbox.`,
+        });
+      } else {
+        throw new Error(data.message || 'Failed to dispatch verification email.');
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Request Failed',
+        description: err.message || 'Could not send verification email.',
+      });
+    } finally {
+      setIsRequestingLink(false);
+    }
+  };
+
+  // Handle Send Mobile OTP
+  const handleSendMobileOtp = async () => {
     if (!mobileValidation.isValid) {
       toast({
         variant: 'destructive',
-        title: 'Valid Mobile Required',
-        description: 'Please enter a valid Australian mobile number to receive 2FA codes.',
+        title: 'Invalid Mobile Number',
+        description: 'Please enter a valid Australian mobile number before requesting a code.',
+      });
+      return;
+    }
+
+    setIsSendingOtp(true);
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (!token && user) {
+        const idToken = await user.getIdToken();
+        headers['Authorization'] = `Bearer ${idToken}`;
+      }
+
+      const res = await fetch('/api/franchisee/profile/send-mobile-otp', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          token: token || undefined,
+          uid: token ? undefined : uid,
+          mobileNumber: mobileNumber.trim(),
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        setOtpSent(true);
+        setResendCooldown(60);
+        setOtpCode('');
+        toast({
+          title: 'Verification Code Sent',
+          description: data.message || 'A 6-digit SMS verification code has been dispatched.',
+        });
+      } else {
+        throw new Error(data.message || 'Failed to send SMS code.');
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'SMS Delivery Failed',
+        description: err.message || 'Could not deliver SMS verification code.',
+      });
+    } finally {
+      setIsSendingOtp(false);
+    }
+  };
+
+  // Handle Verify Mobile OTP
+  const handleVerifyMobileOtp = async () => {
+    if (!otpCode || otpCode.trim().length !== 6) {
+      toast({
+        variant: 'destructive',
+        title: '6-Digit Code Required',
+        description: 'Please enter the 6-digit verification code sent to your phone.',
+      });
+      return;
+    }
+
+    setIsVerifyingOtp(true);
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (!token && user) {
+        const idToken = await user.getIdToken();
+        headers['Authorization'] = `Bearer ${idToken}`;
+      }
+
+      const res = await fetch('/api/franchisee/profile/verify-mobile-otp', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          token: token || undefined,
+          uid: token ? undefined : uid,
+          mobileNumber: mobileNumber.trim(),
+          code: otpCode.trim(),
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        setVerifiedMobileCanonical(mobileValidation.canonical || '');
+        setOtpSent(false);
+        setOtpCode('');
+        toast({
+          title: 'Mobile Verified!',
+          description: 'Your mobile number has been successfully verified via SMS passcode.',
+        });
+      } else {
+        throw new Error(data.message || 'Invalid verification code.');
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Verification Failed',
+        description: err.message || 'Invalid code entered. Please try again.',
+      });
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  };
+
+  // Handle Final Form Submission
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!isMobileVerified) {
+      toast({
+        variant: 'destructive',
+        title: 'Mobile Verification Required',
+        description: 'Please verify your mobile number with a one-time passcode (OTP) before saving.',
       });
       return;
     }
@@ -161,8 +338,8 @@ export default function FranchiseeUpdateDetailsClient() {
       if (data.success) {
         setIsSuccess(true);
         toast({
-          title: 'Details Updated Successfully',
-          description: 'Your mobile number and personal email have been confirmed.',
+          title: 'Details Confirmed Successfully',
+          description: 'Your verified mobile number and personal email have been saved.',
         });
       } else {
         throw new Error(data.message || 'Failed to update contact details.');
@@ -187,7 +364,7 @@ export default function FranchiseeUpdateDetailsClient() {
     );
   }
 
-  // Error State (e.g. Expired Token)
+  // Self-Service Fallback Screen (No Token or Expired Token)
   if (tokenError) {
     return (
       <div className="flex items-center justify-center min-h-[75vh] p-4">
@@ -196,25 +373,89 @@ export default function FranchiseeUpdateDetailsClient() {
             <div className="w-12 h-12 bg-amber-100 text-amber-700 rounded-full flex items-center justify-center mx-auto mb-2">
               <AlertTriangle className="h-6 w-6" />
             </div>
-            <CardTitle className="text-xl font-bold text-foreground">Link Invalid or Expired</CardTitle>
+            <CardTitle className="text-xl font-bold text-foreground">
+              {requestLinkSent ? 'Verification Link Dispatched' : 'Verification Link Required'}
+            </CardTitle>
             <CardDescription className="text-xs">
-              {tokenError}
+              {requestLinkSent 
+                ? `We have dispatched a personalized verification link to ${requestEmail}.`
+                : 'To confirm your contact details without logging in, please request a secure link below.'}
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4 pt-2 text-center text-xs text-muted-foreground">
-            <p>
-              Security links expire after 14 days or after single-use confirmation to protect your franchise account.
-            </p>
-            <p>
-              If you need a new link or assistance, please contact the MailPlus IT Support Team:
-              <strong className="block text-foreground mt-1">mailplusit@mailplus.com.au</strong>
-            </p>
-          </CardContent>
-          <CardFooter className="flex justify-center pt-2">
-            <Button variant="outline" size="sm" onClick={() => router.push('/signin')}>
-              Go to Sign In
-            </Button>
-          </CardFooter>
+
+          {requestLinkSent ? (
+            <CardContent className="space-y-4 pt-2 text-center text-xs text-muted-foreground">
+              <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-left space-y-1">
+                <p className="font-semibold flex items-center gap-1.5 text-xs text-emerald-900">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Check Your Inbox
+                </p>
+                <p className="text-[11px] leading-relaxed">
+                  Open the email from <strong>MailPlus IT Support</strong> and click <strong>&quot;Review &amp; Confirm Details&quot;</strong>. The link is valid for 14 days and allows you to confirm your mobile number securely.
+                </p>
+              </div>
+              <p className="text-[11px]">
+                Did not receive the email? Check your junk/spam folder or try again in a moment.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => setRequestLinkSent(false)}
+              >
+                Send to a different email address
+              </Button>
+            </CardContent>
+          ) : (
+            <form onSubmit={handleRequestLink}>
+              <CardContent className="space-y-4 pt-2">
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600 leading-relaxed">
+                  Enter your official <strong>@mailplus.com.au</strong> email address. We will verify your identity by sending an encrypted, single-use access link.
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="request-email" className="text-xs font-semibold text-foreground">
+                    MailPlus Work Email Address
+                  </Label>
+                  <Input
+                    id="request-email"
+                    type="email"
+                    placeholder="e.g. yourname@mailplus.com.au"
+                    required
+                    value={requestEmail}
+                    onChange={(e) => setRequestEmail(e.target.value)}
+                    disabled={isRequestingLink}
+                    className="text-xs h-10"
+                  />
+                </div>
+              </CardContent>
+              <CardFooter className="flex flex-col gap-2 pt-2">
+                <Button
+                  type="submit"
+                  disabled={isRequestingLink || !requestEmail.trim()}
+                  className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white font-semibold text-xs h-10"
+                >
+                  {isRequestingLink ? (
+                    <>
+                      <Loader className="mr-2 h-4 w-4" /> Sending Link...
+                    </>
+                  ) : (
+                    <>
+                      <Send className="mr-2 h-3.5 w-3.5" /> Send Secure Verification Link
+                    </>
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="w-full text-xs text-slate-500"
+                  onClick={() => router.push('/signin')}
+                >
+                  Go to Standard Sign In
+                </Button>
+              </CardFooter>
+            </form>
+          )}
         </Card>
       </div>
     );
@@ -231,14 +472,17 @@ export default function FranchiseeUpdateDetailsClient() {
             </div>
             <CardTitle className="text-2xl font-bold text-foreground">Contact Details Confirmed!</CardTitle>
             <CardDescription className="text-xs">
-              Your franchise profile and 2FA credentials have been securely updated.
+              Your mobile number has been verified via SMS passcode and registered for 2FA.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 pt-2 text-xs">
             <div className="bg-slate-50 dark:bg-slate-900 p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 space-y-2">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Registered Mobile:</span>
-                <span className="font-mono font-bold text-[#095c7b]">{formatAustralianMobileDisplay(mobileNumber)}</span>
+              <div className="flex justify-between items-center">
+                <span className="text-muted-foreground">Verified Mobile:</span>
+                <span className="font-mono font-bold text-[#095c7b] flex items-center gap-1">
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  {formatAustralianMobileDisplay(mobileNumber)}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Personal Email:</span>
@@ -253,7 +497,7 @@ export default function FranchiseeUpdateDetailsClient() {
             </div>
 
             <p className="text-center text-muted-foreground pt-2">
-              When logging into Prospect+, verification codes will now be sent to this confirmed mobile number.
+              When SMS Two-Factor Authentication is enabled for your account, login verification codes will be sent directly to this verified mobile number.
             </p>
           </CardContent>
           <CardFooter className="flex justify-center pt-2">
@@ -274,10 +518,10 @@ export default function FranchiseeUpdateDetailsClient() {
           PROSPECT<span className="logo-plus">.plus</span>
         </div>
         <h1 className="text-2xl font-extrabold text-foreground tracking-tight">
-          Franchisee Contact & 2FA Details
+          Franchisee Contact &amp; 2FA Details
         </h1>
         <p className="text-xs text-muted-foreground max-w-md mx-auto">
-          Please review and confirm your mobile number and backup personal email to ensure secure two-factor authentication access.
+          Please review and verify your mobile number and backup personal email to ensure secure two-factor authentication access.
         </p>
       </div>
 
@@ -321,11 +565,11 @@ export default function FranchiseeUpdateDetailsClient() {
               Account Contact Details
             </CardTitle>
             <CardDescription className="text-xs">
-              These details are tied to your franchisee user profile and drive login authentication.
+              Verify your mobile number with a one-time passcode to ensure SMS 2FA delivery works on your device.
             </CardDescription>
           </CardHeader>
 
-          <CardContent className="p-5 space-y-5">
+          <CardContent className="p-5 space-y-6">
             {/* Field 1: Work Login Email (Read Only) */}
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-muted-foreground flex items-center justify-between">
@@ -345,16 +589,20 @@ export default function FranchiseeUpdateDetailsClient() {
               </p>
             </div>
 
-            {/* Field 2: Registered Mobile Number */}
-            <div className="space-y-1.5">
+            {/* Field 2: Registered Mobile Number & OTP Verification */}
+            <div className="space-y-3 p-4 rounded-xl border border-slate-200 bg-slate-50/50 dark:bg-slate-900/30">
               <div className="flex items-center justify-between">
                 <Label htmlFor="mobile" className="text-xs font-bold text-foreground flex items-center gap-1.5">
                   <Smartphone className="h-3.5 w-3.5 text-[#095c7b]" />
-                  Registered Mobile Number *
+                  Australian Mobile Number *
                 </Label>
-                {mobileValidation.isValid ? (
-                  <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[10px] font-semibold">
-                    Valid Australian Mobile
+                {isMobileVerified ? (
+                  <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[10px] font-semibold flex items-center gap-1">
+                    <Check className="h-3 w-3" /> Verified via Passcode
+                  </Badge>
+                ) : mobileValidation.isValid ? (
+                  <Badge variant="outline" className="text-amber-700 bg-amber-50 border-amber-300 text-[10px] font-semibold">
+                    Verification Required
                   </Badge>
                 ) : mobileNumber.trim() ? (
                   <Badge variant="destructive" className="text-[10px]">
@@ -362,23 +610,101 @@ export default function FranchiseeUpdateDetailsClient() {
                   </Badge>
                 ) : null}
               </div>
-              <Input
-                id="mobile"
-                type="tel"
-                placeholder="e.g. 0412 345 678, +61 412 345 678, or 61412345678"
-                required
-                value={mobileNumber}
-                onChange={(e) => setMobileNumber(e.target.value)}
-                className="font-mono text-sm h-11 bg-background"
-                disabled={saving}
-              />
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Input
+                  id="mobile"
+                  type="tel"
+                  placeholder="e.g. 0412 345 678 or +61 412 345 678"
+                  required
+                  value={mobileNumber}
+                  onChange={(e) => {
+                    setMobileNumber(e.target.value);
+                    // If user alters the mobile number after verifying, require re-verification
+                    if (isMobileVerified) {
+                      setVerifiedMobileCanonical('');
+                    }
+                  }}
+                  className="font-mono text-sm h-11 bg-background flex-1"
+                  disabled={saving || isVerifyingOtp}
+                />
+                <Button
+                  type="button"
+                  variant={isMobileVerified ? "outline" : "default"}
+                  disabled={!mobileValidation.isValid || isSendingOtp || resendCooldown > 0 || saving}
+                  onClick={handleSendMobileOtp}
+                  className={`h-11 px-4 text-xs font-semibold whitespace-nowrap ${
+                    isMobileVerified 
+                      ? 'text-slate-600 border-slate-300 hover:bg-slate-100' 
+                      : 'bg-[#095c7b] hover:bg-[#07465e] text-white shadow-sm'
+                  }`}
+                >
+                  {isSendingOtp ? (
+                    <>
+                      <Loader className="mr-1.5 h-3.5 w-3.5" /> Sending SMS...
+                    </>
+                  ) : resendCooldown > 0 ? (
+                    <>
+                      <RefreshCw className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Resend in {resendCooldown}s
+                    </>
+                  ) : isMobileVerified ? (
+                    'Re-verify Number'
+                  ) : (
+                    <>
+                      <Send className="mr-1.5 h-3.5 w-3.5" /> Send Passcode
+                    </>
+                  )}
+                </Button>
+              </div>
+
               <p className="text-[11px] text-muted-foreground">
-                This number is used to deliver <strong>SMS verification codes</strong>. Accepts standard <strong>04XX</strong>, <strong>+61</strong>, or <strong>61</strong> format.
+                Enter your mobile number and click <strong>&quot;Send Passcode&quot;</strong> to receive a 6-digit text message code.
               </p>
-              {mobileValidation.isValid && (
-                <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                  {mobileValidation.message}
-                </p>
+
+              {/* OTP Entry Section (Appears after code is requested) */}
+              {!isMobileVerified && otpSent && (
+                <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-lg space-y-2.5 animate-in fade-in slide-in-from-top-2 duration-200">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="otp-input" className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
+                      Enter 6-Digit SMS Passcode
+                    </Label>
+                    <span className="text-[11px] text-blue-800 font-medium">Valid for 10 minutes</span>
+                  </div>
+
+                  <div className="flex gap-2">
+                    <Input
+                      id="otp-input"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={6}
+                      placeholder="123456"
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                      className="font-mono text-center tracking-widest text-base font-bold h-10 bg-white border-blue-300 flex-1 max-w-[160px]"
+                      disabled={isVerifyingOtp}
+                    />
+                    <Button
+                      type="button"
+                      disabled={otpCode.length !== 6 || isVerifyingOtp}
+                      onClick={handleVerifyMobileOtp}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs h-10 px-4"
+                    >
+                      {isVerifyingOtp ? (
+                        <>
+                          <Loader className="mr-1.5 h-3.5 w-3.5" /> Verifying...
+                        </>
+                      ) : (
+                        <>
+                          <Check className="mr-1.5 h-3.5 w-3.5" /> Verify Code
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                  <p className="text-[11px] text-blue-900">
+                    Did not receive the SMS? Check that your phone has reception, or click &quot;Resend&quot; once the timer expires.
+                  </p>
+                </div>
               )}
             </div>
 
@@ -482,12 +808,14 @@ export default function FranchiseeUpdateDetailsClient() {
 
           <CardFooter className="bg-slate-50 dark:bg-slate-900/50 p-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
             <p className="text-[11px] text-muted-foreground text-center sm:text-left">
-              Saving will immediately update your 2FA profile for <strong>Prospect+</strong>.
+              {isMobileVerified 
+                ? 'Mobile verified. Click below to save your updated contact credentials.' 
+                : 'You must verify your mobile number with a one-time passcode before saving.'}
             </p>
             <Button
               type="submit"
-              disabled={saving || !mobileValidation.isValid}
-              className="w-full sm:w-auto bg-[#095c7b] hover:bg-[#07465e] text-white font-semibold px-6 shadow-sm"
+              disabled={saving || !isMobileVerified}
+              className="w-full sm:w-auto bg-[#095c7b] hover:bg-[#07465e] text-white font-semibold px-6 shadow-sm disabled:opacity-50"
             >
               {saving ? (
                 <>

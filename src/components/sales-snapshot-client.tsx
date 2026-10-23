@@ -16,7 +16,7 @@ import {
 } from 'recharts';
 import { 
   Phone, Percent, Filter, SlidersHorizontal, X, Star, Calendar as CalendarIcon, Goal, TrendingUp, BarChart3, RefreshCw, 
-  Flame, AlertCircle, ExternalLink, Layers, Send, User, Download, ClipboardCheck, CalendarCheck, Clock, ArrowRight, Info, Briefcase, DollarSign, BookOpen
+  Flame, AlertCircle, ExternalLink, Layers, Send, User, Download, FileSpreadsheet, ClipboardCheck, CalendarCheck, Clock, ArrowRight, Info, Briefcase, DollarSign, BookOpen
 } from 'lucide-react';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
@@ -44,6 +44,7 @@ import Link from 'next/link';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import * as XLSX from 'xlsx';
 
 const COLORS = ['#095c7b', '#38bdf8', '#fbbf24', '#f87171', '#a78bfa', '#f472b6', '#34d399', '#2dd4bf'];
 
@@ -359,6 +360,7 @@ export default function SalesSnapshotClient() {
   const [drilldownBucketFilter, setDrilldownBucketFilter] = useState<string | null>(null);
   const [franchiseeLeadSearch, setFranchiseeLeadSearch] = useState('');
   const [pipelineValueGroupBy, setPipelineValueGroupBy] = useState<'leadType' | 'bucket'>('bucket');
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
   
   const cacheRef = useRef<{ [key: string]: { leads: Lead[], activities: (Activity & { leadId: string })[], appointments: Appointment[], invoices?: ExtendedInvoice[] } }>({});
   const { userProfile } = useAuth();
@@ -1424,6 +1426,443 @@ export default function SalesSnapshotClient() {
     document.body.removeChild(link);
   };
 
+  // Helper to format dates cleanly for Excel
+  const formatExcelDate = (val: any): string => {
+    if (!val) return '';
+    const d = parseDateString(val);
+    return d && isValid(d) ? format(d, 'yyyy-MM-dd') : '';
+  };
+
+  // Helper to trigger browser download of XLSX workbook
+  const triggerExcelDownload = (wb: XLSX.WorkBook, filename: string) => {
+    const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([excelBuffer], { 
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8' 
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `${filename}.xlsx`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  // Comprehensive Excel export for Pipeline Stage Breakdown & Lead Details
+  const handleExportPipelineExcel = async () => {
+    if (filteredLeads.length === 0) {
+      toast({ title: 'No Data', description: 'No leads available to export with current filters.' });
+      return;
+    }
+
+    try {
+      setIsExportingExcel(true);
+      const wb = XLSX.utils.book_new();
+
+      // Pre-compute activity counts and appointment counts for each lead
+      const leadActCounts: Record<string, number> = {};
+      activities.forEach(act => {
+        if (act.leadId) {
+          leadActCounts[act.leadId] = (leadActCounts[act.leadId] || 0) + 1;
+        }
+      });
+      const leadAppts = metrics.leadApptCounts || {};
+
+      // -------------------------------------------------------------
+      // Sheet 1: Pipeline Summary & Operational Milestones
+      // -------------------------------------------------------------
+      const nowStr = format(new Date(), 'dd MMM yyyy, HH:mm');
+      const dateRangeStr = appliedFilters.dateRange?.from && appliedFilters.dateRange?.to
+        ? `${format(appliedFilters.dateRange.from, 'dd MMM yyyy')} - ${format(appliedFilters.dateRange.to, 'dd MMM yyyy')}`
+        : 'All Time';
+      const franchiseeFilterStr = appliedFilters.franchisee.length > 0 
+        ? appliedFilters.franchisee.join(', ') 
+        : (isFranchisee && userProfile?.franchisee ? userProfile.franchisee : 'All Franchisees');
+      const amFilterStr = appliedFilters.accountManager.length > 0 ? appliedFilters.accountManager.join(', ') : 'All Account Managers';
+      const dialerFilterStr = appliedFilters.dialer.length > 0 ? appliedFilters.dialer.join(', ') : 'All Dialers';
+
+      const summaryAoa: any[][] = [
+        ['PROSPECTPLUS - SALES SNAPSHOT PIPELINE STAGE BREAKDOWN'],
+        ['Report Generated:', nowStr],
+        ['Date Range Filter:', dateRangeStr],
+        ['Date Filter Mode:', appliedFilters.dateFilterType === 'activityDate' ? 'Activity Date' : 'Date Lead Entered'],
+        ['Franchisee Filter:', franchiseeFilterStr],
+        ['Account Manager Filter:', amFilterStr],
+        ['Dialer Filter:', dialerFilterStr],
+        ['Total Leads Sourced in Period:', metrics.totalLeads],
+        ['Total Pipeline MRR ($):', Number(metrics.totalPipelineMRR.toFixed(2))],
+        ['Total Signed MRR ($):', Number(metrics.totalSignedMRR.toFixed(2))],
+        ['Overall Signed Win Rate:', `${metrics.winRate.toFixed(1)}%`],
+        ['Quotes Quoting Rate:', `${metrics.quoteRate.toFixed(1)}% (${metrics.quotesCount} quotes sent)`],
+        ['Quotes Accepted (SCFs):', metrics.scfsCount],
+        ['Free Trials Active:', metrics.trialsCount],
+        ['Unique Leads with Appointments:', metrics.uniqueLeadsWithAppointments],
+        [],
+      ];
+
+      // Service Commencement Realization Cohort Block (if available)
+      if (prevMonthSummary) {
+        summaryAoa.push(
+          [`SERVICE COMMENCEMENT REALIZATION COHORT (${prevMonthSummary.prevMonthName || 'Last Month'})`],
+          ['Commenced Accounts Count:', prevMonthSummary.signedCount || 0],
+          ['Contracted MRR Value ($):', Number((prevMonthSummary.contractedMrr || 0).toFixed(2))],
+          ['Actual Billed Invoiced Value ($):', Number((prevMonthSummary.actualInvoicedTotal || 0).toFixed(2))],
+          ['MRR Realization Yield Rate:', `${(prevMonthSummary.realizationYield || 0).toFixed(1)}%`],
+          []
+        );
+      }
+
+      // Pipeline Stage Breakdown Table
+      summaryAoa.push(
+        ['MANAGEMENT & FRANCHISEE PIPELINE STAGE BREAKDOWN'],
+        ['Pipeline Stage', 'Lead Count', '% of Total Pipeline', 'Key Milestones & Metrics', 'Associated MRR ($)', 'Included Statuses', 'Operational Focus']
+      );
+
+      const stageDescriptions: Record<string, { metrics: string; mrr: number; statuses: string; focus: string }> = {
+        'New / Prospecting': {
+          metrics: `Total Sourced: ${metrics.totalLeads}`,
+          mrr: 0,
+          statuses: 'New, Unqualified, Address Check, Address Confirmed',
+          focus: 'Initial discovery and intake across inbound/outbound channels'
+        },
+        'Priority & Hot Leads': {
+          metrics: 'Priority & Field Lead focus',
+          mrr: 0,
+          statuses: 'Priority Lead, Priority Field Lead, Hot Lead',
+          focus: 'Immediate callback and urgent sales qualification'
+        },
+        'Active Engagement': {
+          metrics: `Unique Leads with Appointments: ${metrics.uniqueLeadsWithAppointments}`,
+          mrr: 0,
+          statuses: 'Contacted, Connected, In Progress, Reschedule, In Qualification, Pre Qualified, Appointment Booked, No Answer',
+          focus: 'Active phone calling cadence, follow-ups, and scheduled meetings'
+        },
+        'High-Intent / Opportunity': {
+          metrics: `Quotes Sent: ${metrics.quotesCount} (${metrics.quoteRate.toFixed(1)}%) | Accepted: ${metrics.scfsCount} | Free Trials: ${metrics.trialsCount}`,
+          mrr: Number(metrics.totalPipelineMRR.toFixed(2)),
+          statuses: 'Qualified, Prospect Opportunity, Customer Opportunity, LocalMile Opportunity, Quote Sent, Quote Accepted, Trialing ShipMate, Trialing LocalMile, Free Trial, LocalMile Pending, LPO Review, LPO Opportunity, High Touch',
+          focus: 'Proposal delivery, trialing products, and contract acceptance'
+        },
+        'Converted': {
+          metrics: `Signed Win Rate: ${metrics.winRate.toFixed(1)}% | Total Won: ${metrics.wonCount}`,
+          mrr: Number(metrics.totalSignedMRR.toFixed(2)),
+          statuses: 'Won, Signed, Customer',
+          focus: 'Customer service onboarding, commencement, and billing activation'
+        },
+        'Closed / Lost': {
+          metrics: 'Hard lost & unserviceable leads',
+          mrr: 0,
+          statuses: 'Lost, Lost Customer, Out of Territory, LocalMile Trial Stopped, ShipMate Trial Stopped',
+          focus: 'Competitor chosen, unserviceable location, or commercial loss'
+        },
+        'Inactive / Future Follow Up': {
+          metrics: 'Soft brush-off & future nurture',
+          mrr: 0,
+          statuses: 'Email Brush Off, Future Follow-up',
+          focus: 'Long-term automated nurture & future scheduled re-engagement'
+        }
+      };
+
+      const stageOrder = [
+        'New / Prospecting',
+        'Priority & Hot Leads',
+        'Active Engagement',
+        'High-Intent / Opportunity',
+        'Converted',
+        'Closed / Lost',
+        'Inactive / Future Follow Up'
+      ];
+
+      stageOrder.forEach(stageName => {
+        const stageData = metrics.pipelineStagesData.find(s => s.name === stageName);
+        const count = stageData ? stageData.count : 0;
+        const pct = stageData ? `${stageData.percentage}%` : '0.0%';
+        const meta = stageDescriptions[stageName] || { metrics: '', mrr: 0, statuses: '', focus: '' };
+
+        summaryAoa.push([
+          stageName,
+          count,
+          pct,
+          meta.metrics,
+          meta.mrr,
+          meta.statuses,
+          meta.focus
+        ]);
+      });
+
+      // Total row
+      summaryAoa.push([
+        'TOTAL PIPELINE',
+        metrics.totalLeads,
+        '100.0%',
+        `Quotes: ${metrics.quotesCount} | SCFs: ${metrics.scfsCount} | Trials: ${metrics.trialsCount}`,
+        Number((metrics.totalPipelineMRR + metrics.totalSignedMRR).toFixed(2)),
+        'All statuses included',
+        'Full operational pipeline'
+      ]);
+
+      const wsSummary = XLSX.utils.aoa_to_sheet(summaryAoa);
+      wsSummary['!cols'] = [
+        { wch: 30 },
+        { wch: 14 },
+        { wch: 20 },
+        { wch: 45 },
+        { wch: 22 },
+        { wch: 45 },
+        { wch: 40 }
+      ];
+      XLSX.utils.book_append_sheet(wb, wsSummary, 'Pipeline Summary');
+
+      // -------------------------------------------------------------
+      // Standard Lead Row Mapper
+      // -------------------------------------------------------------
+      const leadHeaders = [
+        'Pipeline Stage',
+        'Company Name',
+        'Prospect+ ID',
+        'Status',
+        'Customer Status',
+        'Franchisee',
+        'Bucket',
+        'User in Charge',
+        'Sales Rep Assigned',
+        'Account Manager',
+        'Dialer Assigned',
+        'Field Rep Assigned',
+        'Customer Success Assigned',
+        'Lead Type',
+        'Estimated MRR ($)',
+        'Monthly Value ($)',
+        'Date Lead Entered',
+        'Date Created',
+        'Quote Sent Date',
+        'Signed Up Date',
+        'Trial Started Date',
+        'Appointments Count',
+        'Activities Count',
+        'Campaign / Source',
+        'ABN',
+        'City',
+        'State',
+        'Postcode'
+      ];
+
+      const leadColWidths = [
+        { wch: 26 }, // Pipeline Stage
+        { wch: 32 }, // Company Name
+        { wch: 18 }, // Prospect+ ID
+        { wch: 20 }, // Status
+        { wch: 20 }, // Customer Status
+        { wch: 22 }, // Franchisee
+        { wch: 22 }, // Bucket
+        { wch: 22 }, // User in Charge
+        { wch: 20 }, // Sales Rep Assigned
+        { wch: 20 }, // Account Manager
+        { wch: 20 }, // Dialer Assigned
+        { wch: 20 }, // Field Rep Assigned
+        { wch: 22 }, // Customer Success Assigned
+        { wch: 16 }, // Lead Type
+        { wch: 18 }, // Estimated MRR ($)
+        { wch: 18 }, // Monthly Value ($)
+        { wch: 18 }, // Date Lead Entered
+        { wch: 18 }, // Date Created
+        { wch: 18 }, // Quote Sent Date
+        { wch: 18 }, // Signed Up Date
+        { wch: 18 }, // Trial Started Date
+        { wch: 20 }, // Appointments Count
+        { wch: 18 }, // Activities Count
+        { wch: 24 }, // Campaign / Source
+        { wch: 18 }, // ABN
+        { wch: 18 }, // City
+        { wch: 12 }, // State
+        { wch: 12 }, // Postcode
+      ];
+
+      const mapLeadToRow = (l: Lead) => {
+        const stage = getPipelinePhase(l.customerStatus || l.status);
+        const mrr = calculateMonthlyValue(l);
+        return [
+          stage,
+          l.companyName || 'Unknown Company',
+          l.prospectPlusId || l.id || '',
+          l.status || '',
+          l.customerStatus || '',
+          l.franchisee || '',
+          getLeadBucketLabel(l),
+          getUserInCharge(l),
+          l.salesRepAssigned || '',
+          l.accountManagerAssigned || '',
+          l.dialerAssigned || '',
+          l.fieldRepAssigned || '',
+          l.customerSuccessAssigned || '',
+          l.leadType || '',
+          Number(((l as any).estimatedMrr || 0).toFixed(2)),
+          Number(mrr.toFixed(2)),
+          formatExcelDate(l.dateLeadEntered),
+          formatExcelDate((l as any).createdAt),
+          formatExcelDate(l.quoteSentAt),
+          formatExcelDate(l.signedUpAt),
+          formatExcelDate(l.trialStartedAt),
+          leadAppts[l.id] || 0,
+          leadActCounts[l.id] || 0,
+          l.campaign || l.customerSource || l.leadSource || l.source || '',
+          l.abn || '',
+          l.city || l.address?.city || '',
+          l.state || l.address?.state || '',
+          l.zip || l.address?.zip || ''
+        ];
+      };
+
+      // -------------------------------------------------------------
+      // Sheet 2: All Leads Details (Complete Master List)
+      // -------------------------------------------------------------
+      const allLeadsRows = filteredLeads.map(mapLeadToRow);
+      const wsAllLeads = XLSX.utils.aoa_to_sheet([leadHeaders, ...allLeadsRows]);
+      wsAllLeads['!cols'] = leadColWidths;
+      XLSX.utils.book_append_sheet(wb, wsAllLeads, 'All Leads Details');
+
+      // -------------------------------------------------------------
+      // Sheets 3 to 9: Dedicated Sheets for each Pipeline Stage
+      // -------------------------------------------------------------
+      const stageSheetConfig: { stage: string; sheetName: string }[] = [
+        { stage: 'Converted', sheetName: 'Converted' },
+        { stage: 'High-Intent / Opportunity', sheetName: 'High-Intent Opportunity' },
+        { stage: 'Active Engagement', sheetName: 'Active Engagement' },
+        { stage: 'Priority & Hot Leads', sheetName: 'Priority & Hot Leads' },
+        { stage: 'New / Prospecting', sheetName: 'New - Prospecting' },
+        { stage: 'Closed / Lost', sheetName: 'Closed - Lost' },
+        { stage: 'Inactive / Future Follow Up', sheetName: 'Inactive - Follow Up' }
+      ];
+
+      stageSheetConfig.forEach(({ stage, sheetName }) => {
+        const stageLeads = filteredLeads.filter(l => getPipelinePhase(l.customerStatus || l.status) === stage);
+        const stageRows = stageLeads.map(mapLeadToRow);
+        const wsStage = XLSX.utils.aoa_to_sheet([leadHeaders, ...stageRows]);
+        wsStage['!cols'] = leadColWidths;
+        XLSX.utils.book_append_sheet(wb, wsStage, sheetName);
+      });
+
+      // -------------------------------------------------------------
+      // Trigger File Download
+      // -------------------------------------------------------------
+      const fileDate = format(new Date(), 'yyyyMMdd');
+      const franchiseeSuffix = appliedFilters.franchisee.length === 1 
+        ? `_${appliedFilters.franchisee[0].toLowerCase().replace(/[^a-z0-9]+/g, '_')}` 
+        : '';
+      const filename = `pipeline_stage_breakdown_${fileDate}${franchiseeSuffix}`;
+
+      triggerExcelDownload(wb, filename);
+
+      toast({
+        title: "Excel Export Complete",
+        description: `Exported Pipeline Stage Breakdown and ${filteredLeads.length} leads across 9 workbook sheets.`
+      });
+    } catch (err: any) {
+      console.error("Failed to export pipeline Excel:", err);
+      toast({
+        title: "Export Failed",
+        description: err?.message || "An error occurred while generating the Excel spreadsheet.",
+        variant: "destructive"
+      });
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
+  // Helper to export drilldown table to Excel
+  const handleExportDrilldownExcel = (data: Lead[], filename: string) => {
+    if (data.length === 0) {
+      toast({ title: 'No Data', description: 'List is empty.' });
+      return;
+    }
+
+    try {
+      const wb = XLSX.utils.book_new();
+      const leadAppts = metrics.leadApptCounts || {};
+      const leadActCounts: Record<string, number> = {};
+      activities.forEach(act => {
+        if (act.leadId) leadActCounts[act.leadId] = (leadActCounts[act.leadId] || 0) + 1;
+      });
+
+      const headers = [
+        'Pipeline Stage',
+        'Company Name',
+        'Prospect+ ID',
+        'Status',
+        'Customer Status',
+        'Franchisee',
+        'Bucket',
+        'User in Charge',
+        'Sales Rep Assigned',
+        'Account Manager',
+        'Dialer Assigned',
+        'Field Rep Assigned',
+        'Lead Type',
+        'Estimated MRR ($)',
+        'Monthly Value ($)',
+        'Date Lead Entered',
+        'Date Created',
+        'Quote Sent Date',
+        'Signed Up Date',
+        'Trial Started Date',
+        'Appointments Count',
+        'Activities Count',
+        'Campaign / Source'
+      ];
+
+      const rows = data.map(l => [
+        getPipelinePhase(l.customerStatus || l.status),
+        l.companyName || 'Unknown Company',
+        l.prospectPlusId || l.id || '',
+        l.status || '',
+        l.customerStatus || '',
+        l.franchisee || '',
+        getLeadBucketLabel(l),
+        getUserInCharge(l),
+        l.salesRepAssigned || '',
+        l.accountManagerAssigned || '',
+        l.dialerAssigned || '',
+        l.fieldRepAssigned || '',
+        l.leadType || '',
+        Number(((l as any).estimatedMrr || 0).toFixed(2)),
+        Number(calculateMonthlyValue(l).toFixed(2)),
+        formatExcelDate(l.dateLeadEntered),
+        formatExcelDate((l as any).createdAt),
+        formatExcelDate(l.quoteSentAt),
+        formatExcelDate(l.signedUpAt),
+        formatExcelDate(l.trialStartedAt),
+        leadAppts[l.id] || 0,
+        leadActCounts[l.id] || 0,
+        l.campaign || l.customerSource || l.leadSource || l.source || ''
+      ]);
+
+      const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+      ws['!cols'] = [
+        { wch: 26 }, { wch: 32 }, { wch: 18 }, { wch: 20 }, { wch: 20 },
+        { wch: 22 }, { wch: 22 }, { wch: 22 }, { wch: 20 }, { wch: 20 },
+        { wch: 20 }, { wch: 20 }, { wch: 16 }, { wch: 18 }, { wch: 18 },
+        { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 18 },
+        { wch: 20 }, { wch: 18 }, { wch: 24 }
+      ];
+      XLSX.utils.book_append_sheet(wb, ws, 'Leads Export');
+
+      triggerExcelDownload(wb, `${filename}_export_${format(new Date(), 'yyyyMMdd')}`);
+
+      toast({
+        title: "Excel Export Complete",
+        description: `Exported ${data.length} leads to Excel.`
+      });
+    } catch (err: any) {
+      console.error("Failed to export drilldown Excel:", err);
+      toast({
+        title: "Export Failed",
+        description: err?.message || "An error occurred generating Excel file.",
+        variant: "destructive"
+      });
+    }
+  };
+
   // PDF Export Trigger
   const triggerPdfExport = () => {
     window.print();
@@ -1699,12 +2138,29 @@ export default function SalesSnapshotClient() {
 
             {/* Unified Management & Franchisee Pipeline Stage Breakdown with Embedded Milestones */}
             <Card className="shadow-sm card min-w-0 max-w-full overflow-hidden">
-              <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardHeader className="flex flex-row items-center justify-between pb-2 flex-wrap gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Layers className="h-5 w-5 text-[#095c7b] shrink-0" />
                   <CardTitle className="text-sm font-semibold truncate">Management &amp; Franchisee Pipeline Stage Breakdown</CardTitle>
                 </div>
-                <SectionHelp content="High-level stages grouping all lead statuses with embedded milestone counts, quoting rates, and MRR financial values." />
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs font-semibold border-emerald-600/40 text-emerald-800 bg-emerald-50/80 hover:bg-emerald-100 hover:text-emerald-900 flex items-center gap-1.5 shadow-2xs transition-all"
+                    onClick={handleExportPipelineExcel}
+                    disabled={isExportingExcel || filteredLeads.length === 0}
+                    title="Export complete pipeline stage breakdown and lead details to Excel (.xlsx)"
+                  >
+                    {isExportingExcel ? (
+                      <Loader className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                    )}
+                    <span>{isExportingExcel ? "Generating Excel..." : "Export Pipeline Excel"}</span>
+                  </Button>
+                  <SectionHelp content="High-level stages grouping all lead statuses with embedded milestone counts, quoting rates, and MRR financial values." />
+                </div>
               </CardHeader>
               <CardContent className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3 min-w-0 max-w-full overflow-hidden">
                 {metrics.pipelineStagesData.map((stage, idx) => {
@@ -2466,6 +2922,38 @@ export default function SalesSnapshotClient() {
               }}
             >
               <Download className="mr-2 h-4 w-4" /> Export CSV List
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="border-emerald-600/40 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 hover:text-emerald-900"
+              onClick={() => {
+                let listToExport = activeDrilldownLeads;
+                if (drilldownStatusFilter) {
+                  listToExport = listToExport.filter(l => (l.customerStatus || l.status) === drilldownStatusFilter);
+                }
+                if (drilldownBucketFilter) {
+                  listToExport = listToExport.filter(l => (l.bucket || (l.fieldSales ? 'field_sales' : 'outbound')) === drilldownBucketFilter);
+                }
+                if (drilldownSearch.trim()) {
+                  const q = drilldownSearch.toLowerCase();
+                  listToExport = listToExport.filter(l => 
+                    l.companyName.toLowerCase().includes(q) ||
+                    (l.customerStatus || l.status || '').toLowerCase().includes(q) ||
+                    getLeadBucketLabel(l).toLowerCase().includes(q) ||
+                    getUserInCharge(l).toLowerCase().includes(q)
+                  );
+                }
+                if (drilldownType === 'mrr' || drilldownType === 'signed_mrr') {
+                  listToExport = [...listToExport].sort((a, b) => calculateMonthlyValue(b) - calculateMonthlyValue(a));
+                }
+                const filename = drilldownType === 'stage' && selectedStage 
+                  ? `pipeline_stage_${selectedStage.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_report` 
+                  : `${drilldownType}_report`;
+                handleExportDrilldownExcel(listToExport, filename);
+              }}
+            >
+              <FileSpreadsheet className="mr-2 h-4 w-4 text-emerald-600" /> Export Excel
             </Button>
           </div>
 

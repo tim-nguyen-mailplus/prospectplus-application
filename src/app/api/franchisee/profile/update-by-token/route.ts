@@ -77,7 +77,29 @@ export async function POST(request: Request) {
 
     const canonicalMobile = normalizeAustralianMobile(cleanMobileInput);
 
-    // 2. Validate Personal Email (if provided)
+    // 2. Enforce Mobile Verification via OTP
+    const verifRef = db.collection('_franchisee_mobile_verifications').doc(uid);
+    const verifDoc = await verifRef.get();
+    const verifData = verifDoc.data() || {};
+
+    const isMobileVerified = 
+      verifDoc.exists &&
+      verifData.verified === true &&
+      verifData.mobileNumber === canonicalMobile &&
+      verifData.verifiedAt;
+
+    if (!isMobileVerified) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'MOBILE_NOT_VERIFIED',
+          message: 'Please verify your mobile number with the one-time passcode (OTP) before saving.',
+        },
+        { status: 400 }
+      );
+    }
+
+    // 3. Validate Personal Email (if provided)
     const cleanPersonalEmail = (personalEmail || '').toString().trim().toLowerCase();
     if (cleanPersonalEmail) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
