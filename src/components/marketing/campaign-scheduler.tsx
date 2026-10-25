@@ -9,9 +9,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { useToast } from '@/hooks/use-toast';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, addDoc, doc, setDoc, deleteDoc, updateDoc } from 'firebase/firestore';
-import { CalendarIcon, Plus, Users, Send, Clock, Trash2, Edit3, X, Eye, FileText, CheckCircle2, ChevronRight, ListFilter, Play, FileDown, Search, Loader2, ShieldAlert, MailOpen, CheckCircle, Folder, Save, Smartphone, Mail, TestTube } from 'lucide-react';
+import { CalendarIcon, Plus, Users, Send, Clock, Trash2, Edit3, X, Eye, FileText, CheckCircle2, ChevronRight, ListFilter, Play, FileDown, Search, Loader2, ShieldAlert, MailOpen, CheckCircle, Folder, Save, Smartphone, Mail, TestTube, RefreshCw } from 'lucide-react';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { salesReps } from '@/lib/constants';
+import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
 
 interface Template {
   id: string;
@@ -72,6 +73,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const [isOpen, setIsOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [editingCampaign, setEditingCampaign] = useState<Campaign | null>(null);
+  const [resendCampaignId, setResendCampaignId] = useState<string | null>(null);
 
   // Library associations choices
   const [allJourneys, setAllJourneys] = useState<{ id: string; name: string }[]>([]);
@@ -1728,6 +1730,17 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                 )}
                               </Button>
                             )}
+                            {c.campaignType !== 'container' && c.campaignType !== 'sms' && (c.status === 'sent' || c.status === 'active') && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8 text-[#095c7b] hover:text-[#074b64] hover:bg-sky-50"
+                                onClick={(e) => { e.stopPropagation(); setResendCampaignId(c.id!); }}
+                                title="Resend to Unopened Recipients"
+                              >
+                                <RefreshCw className="h-4 w-4" />
+                              </Button>
+                            )}
                             <Button
                               size="icon"
                               variant="ghost"
@@ -1922,6 +1935,18 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Resend to Unopened Dialog */}
+      {resendCampaignId && (
+        <ResendUnopenedDialog
+          isOpen={!!resendCampaignId}
+          onClose={() => setResendCampaignId(null)}
+          campaignId={resendCampaignId}
+          onResendSuccess={() => {
+            fetchCampaignsAndTemplates();
+          }}
+        />
+      )}
     </div>
   );
 }

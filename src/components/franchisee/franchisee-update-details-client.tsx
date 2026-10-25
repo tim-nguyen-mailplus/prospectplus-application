@@ -513,8 +513,8 @@ export default function FranchiseeUpdateDetailsClient() {
   return (
     <div className="max-w-2xl mx-auto p-4 sm:p-6 space-y-6">
       {/* Brand Header */}
-      <div className="text-center space-y-1 pb-2">
-        <div className="logo-text !text-[var(--ink)] !text-2xl">
+      <div className="text-center space-y-1 pb-2 flex flex-col items-center justify-center">
+        <div className="logo-text !text-[var(--ink)] !text-2xl justify-center">
           PROSPECT<span className="logo-plus">.plus</span>
         </div>
         <h1 className="text-2xl font-extrabold text-foreground tracking-tight">

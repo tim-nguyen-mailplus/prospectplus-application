@@ -21,6 +21,7 @@ import {
   Clock, History, ExternalLink, ArrowRight, CheckCircle, Send
 } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, BarChart, Bar } from 'recharts';
+import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
 
 interface ClickEvent {
   url: string;
@@ -47,6 +48,10 @@ interface DeliveryLog {
   lastClickedAt?: string;
   lastOpenedAt?: string;
   unsubscribedAt?: string | null;
+  waveNumber?: number;
+  isResend?: boolean;
+  parentDeliveryId?: string;
+  subject?: string;
 }
 
 interface Campaign {
@@ -73,6 +78,7 @@ export function CampaignAnalytics() {
   const [loading, setLoading] = useState(true);
   const [simulating, setSimulating] = useState<string | null>(null);
   const [selectedAuditDelivery, setSelectedAuditDelivery] = useState<DeliveryLog | null>(null);
+  const [resendCampaignId, setResendCampaignId] = useState<string | null>(null);
 
   // Helper to format ISO dates to exact Australian timestamp (DD/MM/YYYY, HH:mm:ss)
   const formatExactDateTime = (isoString?: string) => {
@@ -781,6 +787,19 @@ export function CampaignAnalytics() {
               )}
             </div>
 
+            {selectedCampaignId !== 'all' && (
+              <Button
+                size="sm"
+                onClick={() => setResendCampaignId(selectedCampaignId)}
+                disabled={totalUnopened === 0}
+                className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 text-xs h-8 shadow-xs"
+                title={totalUnopened === 0 ? "All delivered emails have already been opened!" : `Resend campaign email to ${totalUnopened} unopened recipient(s)`}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Resend to Unopened ({totalUnopened})
+              </Button>
+            )}
+
             <Button
               size="sm"
               onClick={exportToCSV}
@@ -829,7 +848,14 @@ export function CampaignAnalytics() {
                       <tr key={d.id} className="hover:bg-slate-50/50">
                         <td className="p-4">
                           <div className="flex flex-col">
-                            <span className="font-semibold text-slate-800">{d.leadName || d.companyName || 'Recipient'}</span>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-semibold text-slate-800">{d.leadName || d.companyName || 'Recipient'}</span>
+                              {((d.waveNumber && d.waveNumber > 1) || d.isResend) && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                                  Wave {d.waveNumber || 2} (Resend)
+                                </span>
+                              )}
+                            </div>
                             <span className="text-[10px] text-muted-foreground">{d.leadEmail}</span>
                           </div>
                         </td>
@@ -1155,6 +1181,18 @@ export function CampaignAnalytics() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Resend to Unopened Dialog */}
+      {resendCampaignId && (
+        <ResendUnopenedDialog
+          isOpen={!!resendCampaignId}
+          onClose={() => setResendCampaignId(null)}
+          campaignId={resendCampaignId}
+          onResendSuccess={() => {
+            fetchAnalyticsData();
+          }}
+        />
+      )}
     </div>
   );
 }
