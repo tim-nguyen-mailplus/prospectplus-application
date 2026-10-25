@@ -340,8 +340,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/marketing/nurture-journeys': { label: 'Nurture Journeys', category: 'Marketing', icon: Settings, href: '/admin/marketing/nurture-journeys' },
     '/admin/marketing/nurture-report': { label: 'Nurture Reporting', category: 'Marketing', icon: BarChart2, href: '/admin/marketing/nurture-report' },
     '/admin/marketing': { label: 'Templates & Library', category: 'Marketing', icon: FileText, href: '/admin/marketing' },
+    '/admin/marketing/analytics': { label: 'Real-Time Analytics', category: 'Marketing', icon: BarChart3, href: '/admin/marketing/analytics' },
     '/admin/marketing/lists': { label: 'Marketing Lists', category: 'Marketing', icon: ListFilter, href: '/admin/marketing/lists' },
-    '/leads/suppressions': { label: 'Suppression & Opt-Outs', category: 'Marketing', icon: ShieldAlert, href: '/leads/suppressions' },
+    '/admin/marketing/suppressions': { label: 'Opt-Outs & Suppressions', category: 'Marketing', icon: ShieldAlert, href: '/admin/marketing/suppressions' },
+    '/leads/suppressions': { label: 'Opt-Outs & Suppressions', category: 'Marketing', icon: ShieldAlert, href: '/admin/marketing/suppressions' },
     '/admin/brand-bot': { label: 'Brand Bot', category: 'Marketing', icon: Settings, href: '/admin/brand-bot' },
 
     // Partners
@@ -1816,13 +1818,23 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           </SidebarMenuItem>
                         )}
                         <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/marketing") && !isActive("/admin/marketing/lists") && !isActive("/admin/marketing/campaigns") && !isActive("/admin/marketing/nurture-journeys") && !isActive("/admin/marketing/nurture-report") && !isActive("/admin/marketing/lead-campaigns")} tooltip="Templates & Library">
+                          <SidebarMenuButton asChild isActive={isActive("/admin/marketing") && !isActive("/admin/marketing/lists") && !isActive("/admin/marketing/campaigns") && !isActive("/admin/marketing/nurture-journeys") && !isActive("/admin/marketing/nurture-report") && !isActive("/admin/marketing/lead-campaigns") && !isActive("/admin/marketing/analytics") && !isActive("/admin/marketing/suppressions")} tooltip="Templates & Library">
                             <Link href="/admin/marketing">
                               <FileText />
                               <span>Templates & Library</span>
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
+                        {isMarketingAdmin && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton asChild isActive={isActive("/admin/marketing/analytics")} tooltip="Real-Time Analytics">
+                              <Link href="/admin/marketing/analytics">
+                                <BarChart3 />
+                                <span>Real-Time Analytics</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
                         {isMarketingAdmin && (
                           <SidebarMenuItem>
                             <SidebarMenuButton asChild isActive={isActive("/admin/marketing/lists")} tooltip="Marketing Lists">
@@ -1835,10 +1847,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         )}
                         {isMarketingAdmin && (
                           <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/leads/suppressions")} tooltip="Suppression & Opt-Outs">
-                              <Link href="/leads/suppressions">
+                            <SidebarMenuButton asChild isActive={isActive("/admin/marketing/suppressions") || isActive("/leads/suppressions")} tooltip="Opt-Outs & Suppressions">
+                              <Link href="/admin/marketing/suppressions">
                                 <ShieldAlert />
-                                <span>Suppression & Opt-Outs</span>
+                                <span>Opt-Outs & Suppressions</span>
                               </Link>
                             </SidebarMenuButton>
                           </SidebarMenuItem>

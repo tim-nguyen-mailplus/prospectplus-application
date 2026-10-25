@@ -610,11 +610,31 @@ export interface UploadAndAcceptManualScfParams {
   uploaderEmail?: string;
   uploaderUid?: string;
   notes?: string;
+  acceptanceType?: 'email_acceptance' | 'manual_scf';
+  services?: any[];
+  effectiveDate?: string;
+  retentionStrategy?: string;
+  isRetention?: boolean;
 }
 
 export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManualScfParams) {
   try {
-    const { leadId, scfId, pdfUrl, pdfName, acceptedAt, signerName, signerEmail, uploaderName, notes } = params;
+    const { 
+      leadId, 
+      scfId, 
+      pdfUrl, 
+      pdfName, 
+      acceptedAt, 
+      signerName, 
+      signerEmail, 
+      uploaderName, 
+      notes,
+      acceptanceType = 'manual_scf',
+      services,
+      effectiveDate,
+      retentionStrategy,
+      isRetention
+    } = params;
 
     if (!leadId) {
       return { success: false, message: 'Lead ID is required.' };
@@ -671,19 +691,29 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
       targetScfDocRef = scfCollection.doc();
     }
 
+    const resolvedServices = (services && services.length > 0)
+      ? services
+      : (existingScfData?.services || leadData?.services || []);
+
     const scfRecordData: any = {
       status: 'Accepted',
       acceptedAt: acceptedAtIso,
       termsAccepted: true,
       termsAcceptedAt: acceptedAtIso,
       isManualScf: true,
+      acceptanceType,
       uploadedPdfUrl: pdfUrl,
-      uploadedPdfName: pdfName || 'Manual_Signed_SCF.pdf',
+      uploadedPdfName: pdfName || (acceptanceType === 'email_acceptance' ? 'Email_Acceptance.pdf' : 'Manual_Signed_SCF.pdf'),
       uploadedPdfAt: nowStr,
       uploadedPdfBy: uploaderName || 'Account Manager',
       signerName: signerName || leadData?.customerName || '',
       signerEmail: signerEmail || leadData?.customerServiceEmail || leadData?.customerEmail || '',
       notes: notes || '',
+      services: resolvedServices,
+      products: leadData?.products || [],
+      effectiveDate: effectiveDate || acceptedDateFormatted,
+      retentionStrategy: retentionStrategy || undefined,
+      isRetention: Boolean(isRetention),
       updatedAt: nowStr,
     };
 
@@ -691,14 +721,12 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
       scfRecordData.id = targetScfDocRef.id;
       scfRecordData.createdAt = acceptedAtIso;
       scfRecordData.createdBy = uploaderName || 'Account Manager';
-      scfRecordData.services = leadData?.services || [];
-      scfRecordData.products = leadData?.products || [];
       await targetScfDocRef.set(scfRecordData);
     } else {
       await targetScfDocRef.update(scfRecordData);
     }
 
-    // Update Lead Document
+    // Update Lead / Company Document
     const currentStatus = leadData?.status || leadData?.customerStatus || '';
     const isCompanyOrSignedCustomer = 
       leadData?.leadType === 'Company' ||
@@ -709,8 +737,9 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
       scfStatus: 'Accepted',
       manualScfUploaded: true,
       manualScfUrl: pdfUrl,
-      manualScfName: pdfName || 'Manual_Signed_SCF.pdf',
+      manualScfName: pdfName || (acceptanceType === 'email_acceptance' ? 'Email_Acceptance.pdf' : 'Manual_Signed_SCF.pdf'),
       manualScfAcceptedDate: acceptedAtIso,
+      acceptanceType,
       termsAccepted: true,
       termsAcceptedAt: acceptedAtIso,
       localMileTermsAccepted: true,
@@ -718,9 +747,48 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
       updatedAt: nowStr
     };
 
-    if (!isCompanyOrSignedCustomer) {
+    // If retention processed
+    if (isRetention) {
+      leadUpdates.customerStatus = 'Won';
+      leadUpdates.status = 'Won';
+      leadUpdates.cancellationRequested = false;
+      leadUpdates.bucket = 'customer_success';
+    } else if (!isCompanyOrSignedCustomer) {
       leadUpdates.status = 'Quote Accepted';
       leadUpdates.customerStatus = 'Quote Accepted';
+    }
+
+    // Service schedule updates
+    if (services && Array.isArray(services) && services.length > 0) {
+      const currentServices = leadData?.services || [];
+      const currentHistory = leadData?.serviceHistory || [];
+
+      if (currentServices.length > 0) {
+        const historyRecord = {
+          services: currentServices,
+          products: leadData?.products || [],
+          replacedAt: nowStr,
+          replacedBy: `${uploaderName || 'Staff'} (Offline ${acceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Manual SCF'})`,
+          scfId: targetScfDocRef.id,
+          effectiveDate: effectiveDate || acceptedDateFormatted
+        };
+        leadUpdates.serviceHistory = [historyRecord, ...currentHistory];
+      }
+
+      const todayStr = new Date().toISOString().split('T')[0];
+      const targetEffDate = effectiveDate || acceptedDateFormatted;
+      if (targetEffDate > todayStr) {
+        leadUpdates.scheduledServiceChange = {
+          effectiveDate: targetEffDate,
+          services: services,
+          scfId: targetScfDocRef.id,
+          createdAt: nowStr,
+          source: isRetention ? 'Retention Acceptance' : 'Manual SCF'
+        };
+      } else {
+        leadUpdates.services = services;
+        leadUpdates.scheduledServiceChange = null;
+      }
     }
 
     await leadRef.update(leadUpdates);
@@ -739,14 +807,20 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
         if (!childSnaps.empty) {
           const batch = adminDb.batch();
           childSnaps.docs.forEach((cDoc) => {
-            batch.update(cDoc.ref, {
-              status: 'Quote Accepted',
-              customerStatus: 'Quote Accepted',
+            const childUpdates: any = {
               scfAcceptedAt: acceptedAtIso,
               termsAccepted: true,
               termsAcceptedAt: acceptedAtIso,
               updatedAt: nowStr
-            });
+            };
+            if (isRetention) {
+              childUpdates.customerStatus = 'Won';
+              childUpdates.cancellationRequested = false;
+            } else {
+              childUpdates.status = 'Quote Accepted';
+              childUpdates.customerStatus = 'Quote Accepted';
+            }
+            batch.update(cDoc.ref, childUpdates);
           });
           await batch.commit();
         }
@@ -783,7 +857,13 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
 
     // Log Activity
     try {
-      const activityNotes = `Manual signed SCF uploaded (${pdfName || 'Document'}) by ${uploaderName || 'User'}. Terms & Conditions accepted on ${acceptedDateFormatted}.`;
+      const typeLabel = acceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed Manual SCF';
+      let activityNotes = '';
+      if (isRetention) {
+        activityNotes = `Customer Retained from Cancellation (Strategy: ${retentionStrategy || 'Customer Saved'}). Acceptance verified via ${typeLabel} (${pdfName || 'Document'}) by ${uploaderName || 'Staff'}. Confirmed by: ${signerName || 'Customer'}${signerEmail ? ` (${signerEmail})` : ''} on ${acceptedDateFormatted}.${effectiveDate ? ` Effective: ${effectiveDate}.` : ''}${notes ? ` Notes: ${notes}` : ''}`;
+      } else {
+        activityNotes = `Manual signed SCF uploaded (${pdfName || 'Document'}) by ${uploaderName || 'User'}. Terms & Conditions accepted on ${acceptedDateFormatted}.`;
+      }
       await leadRef.collection('activity').add({
         type: 'Update',
         notes: activityNotes,
@@ -796,7 +876,9 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
 
     return { 
       success: true, 
-      message: `Manual SCF uploaded successfully. Terms & Conditions marked as accepted on ${acceptedDateFormatted}.`, 
+      message: isRetention 
+        ? `Customer retention processed & acceptance verified on ${acceptedDateFormatted}.` 
+        : `Manual SCF uploaded successfully. Terms & Conditions marked as accepted on ${acceptedDateFormatted}.`, 
       scfId: targetScfDocRef.id 
     };
   } catch (error: any) {

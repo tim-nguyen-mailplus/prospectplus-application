@@ -26,6 +26,8 @@ import { logActivity } from '@/services/firebase';
 import { initiateOutboundCall } from '@/lib/telephony';
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 import { ServiceSelectionDialog } from '@/components/service-selection-dialog';
+import { Checkbox } from '@/components/ui/checkbox';
+import { uploadAndAcceptManualScfAction } from '@/app/scf/[scfId]/actions';
 import { 
   ListTodo, 
   Wrench, 
@@ -51,7 +53,10 @@ import {
   ArrowDownRight,
   Equal,
   Info,
-  Zap
+  Zap,
+  UploadCloud,
+  FileCheck,
+  Check
 } from 'lucide-react';
 
 const REASONS = ['Price too high', 'Competitor offer', 'Service Quality issues', 'No longer needed', 'Business closed', 'Other'];
@@ -268,6 +273,48 @@ export default function CSRequestsDashboard() {
   const [trueCancellationDate, setTrueCancellationDate] = useState('');
   const [processMode, setProcessMode] = useState<'save' | 'cancel'>('save');
   const [cancelNotes, setCancelNotes] = useState('');
+
+  // Offline Acceptance & SCF Upload States for Retention (when electronic SCF is not sent)
+  const [retentionAcceptanceMode, setRetentionAcceptanceMode] = useState<'offline_upload' | 'electronic_scf'>('offline_upload');
+  const [retentionAcceptanceType, setRetentionAcceptanceType] = useState<'email_acceptance' | 'manual_scf'>('email_acceptance');
+  const [acceptanceFile, setAcceptanceFile] = useState<File | null>(null);
+  const [retentionSignerName, setRetentionSignerName] = useState('');
+  const [retentionSignerEmail, setRetentionSignerEmail] = useState('');
+  const [retentionAcceptedDate, setRetentionAcceptedDate] = useState('');
+  const [retentionEffectiveDate, setRetentionEffectiveDate] = useState('');
+  const [retentionExcerptNotes, setRetentionExcerptNotes] = useState('');
+  const [complianceAffirmed, setComplianceAffirmed] = useState(false);
+  const [showServiceEditorInRetention, setShowServiceEditorInRetention] = useState(false);
+
+  const handleAcceptanceFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const validExtensions = /\.(pdf|jpe?g|png|webp|eml|msg)$/i;
+    if (!validExtensions.test(file.name)) {
+      toast({
+        variant: 'destructive',
+        title: 'Unsupported File Type',
+        description: 'Please upload a PDF document, image (JPEG, PNG), or email file (.eml, .msg).',
+      });
+      return;
+    }
+
+    if (file.size > 30 * 1024 * 1024) {
+      toast({
+        variant: 'destructive',
+        title: 'File Too Large',
+        description: 'The maximum allowed file size is 30MB.',
+      });
+      return;
+    }
+
+    setAcceptanceFile(file);
+    toast({
+      title: 'Document Attached',
+      description: `${file.name} ready for retention verification.`,
+    });
+  };
 
   // Email Notification States for Processing CS Requests
   const [sendNotificationEmail, setSendNotificationEmail] = useState(true);
@@ -593,6 +640,19 @@ export default function CSRequestsDashboard() {
     setCancelNotes(req.notes || '');
     setProcessMode('save');
 
+    // Offline Acceptance & SCF defaults
+    setRetentionAcceptanceMode('offline_upload');
+    setRetentionAcceptanceType('email_acceptance');
+    setAcceptanceFile(null);
+    const todayStr = new Date().toISOString().substring(0, 10);
+    setRetentionAcceptedDate(todayStr);
+    setRetentionEffectiveDate(todayStr);
+    setRetentionSignerName(req.contactName || '');
+    setRetentionSignerEmail(req.contactEmail || '');
+    setRetentionExcerptNotes('');
+    setComplianceAffirmed(false);
+    setShowServiceEditorInRetention(false);
+
     // Email notification defaults
     setSendNotificationEmail(true);
     const initialTo = req.contactEmail || '';
@@ -604,6 +664,19 @@ export default function CSRequestsDashboard() {
     });
 
     if (req.leadId) {
+      // If services empty on request, fetch current services from company
+      if ((!req.requestedServices || req.requestedServices.length === 0) && (!req.originalServices || req.originalServices.length === 0)) {
+        getDoc(doc(firestore, 'companies', req.leadId))
+          .then(snap => {
+            if (snap.exists()) {
+              const data = snap.data();
+              if (data.services && data.services.length > 0) {
+                setEditServices(normalizeInitialServices(data.services));
+              }
+            }
+          }).catch(() => {});
+      }
+
       setLoadingRecipients(true);
       fetch(`/api/cs-requests?action=recipients&leadId=${req.leadId}`)
         .then(res => res.json())
@@ -615,6 +688,12 @@ export default function CSRequestsDashboard() {
               contactEmail: data.contactEmail || req.contactEmail,
               contactName: data.contactName || req.contactName,
             });
+            if (data.contactName && !req.contactName) {
+              setRetentionSignerName(data.contactName);
+            }
+            if (data.contactEmail && !req.contactEmail) {
+              setRetentionSignerEmail(data.contactEmail);
+            }
             // If franchisee email exists, default TO to franchisee email
             if (data.franchiseeEmail) {
               setEmailTo(data.franchiseeEmail);
@@ -1001,20 +1080,115 @@ export default function CSRequestsDashboard() {
 
       if (processMode === 'save') {
         if (['Change Frequency & Update Price', 'Keep Frequency & Update Price', 'Remove Specific Service Item'].includes(cancelSaveStrategy)) {
-          // If strategy involves service/rate changes, route user to Resell quote process
-          setSubmitting(false);
-          await handleOpenResellDialog();
-          return;
+          if (retentionAcceptanceMode === 'electronic_scf') {
+            // If strategy involves service/rate changes and electronic SCF is requested, route user to Resell quote process
+            setSubmitting(false);
+            await handleOpenResellDialog();
+            return;
+          }
         }
 
-        // Mark as Saved (Keep Existing Services & Pricing)
+        let updatedProofAttachments = [...proofAttachments];
+        let uploadedDocUrl = '';
+
+        if (retentionAcceptanceMode === 'offline_upload') {
+          if (!acceptanceFile) {
+            toast({
+              variant: 'destructive',
+              title: 'Acceptance Document Required',
+              description: 'Please upload the customer\'s email acceptance or signed manual SCF document.',
+            });
+            setSubmitting(false);
+            return;
+          }
+
+          if (!retentionSignerName.trim()) {
+            toast({
+              variant: 'destructive',
+              title: 'Confirmed By Name Required',
+              description: 'Please enter the name of the customer contact who confirmed the agreement.',
+            });
+            setSubmitting(false);
+            return;
+          }
+
+          if (!complianceAffirmed) {
+            toast({
+              variant: 'destructive',
+              title: 'Authorization Affirmation Required',
+              description: 'Please check the box confirming customer authorization.',
+            });
+            setSubmitting(false);
+            return;
+          }
+
+          try {
+            // Upload to Firebase Storage
+            const cleanFileName = acceptanceFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+            const storagePath = `scf_documents/${selectedRequest.leadId}_retention_${Date.now()}_${cleanFileName}`;
+            const storageRef = ref(storage, storagePath);
+            await uploadBytes(storageRef, acceptanceFile);
+            uploadedDocUrl = await getDownloadURL(storageRef);
+          } catch (storageErr) {
+            console.warn('[Retention Upload] Storage upload fallback to base64:', storageErr);
+            uploadedDocUrl = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result as string);
+              reader.onerror = reject;
+              reader.readAsDataURL(acceptanceFile);
+            });
+          }
+
+          updatedProofAttachments.push({
+            name: acceptanceFile.name,
+            url: uploadedDocUrl,
+            size: acceptanceFile.size,
+            type: retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed Manual SCF',
+            uploadedAt: processedAt
+          });
+
+          // Call Server Action to register manual SCF and accept terms
+          try {
+            await uploadAndAcceptManualScfAction({
+              leadId: selectedRequest.leadId,
+              pdfUrl: uploadedDocUrl,
+              pdfName: acceptanceFile.name,
+              acceptedAt: retentionAcceptedDate ? new Date(`${retentionAcceptedDate}T12:00:00`).toISOString() : processedAt,
+              signerName: retentionSignerName.trim(),
+              signerEmail: retentionSignerEmail.trim(),
+              uploaderName: userDisplayName,
+              uploaderEmail: userProfile?.email || '',
+              uploaderUid: userProfile?.uid || '',
+              notes: retentionExcerptNotes ? `[Acceptance Excerpt]: ${retentionExcerptNotes}` : cancelNotes,
+              acceptanceType: retentionAcceptanceType,
+              services: editServices,
+              effectiveDate: retentionEffectiveDate || effectiveSavedDate,
+              retentionStrategy: cancelSaveStrategy,
+              isRetention: true
+            });
+          } catch (scfActionErr) {
+            console.warn('[CS Requests] Error in uploadAndAcceptManualScfAction:', scfActionErr);
+          }
+        }
+
+        const combinedNotes = [
+          cancelNotes ? `Notes: ${cancelNotes}` : '',
+          retentionExcerptNotes ? `[Customer Acceptance Excerpt]: ${retentionExcerptNotes}` : '',
+          retentionAcceptanceMode === 'offline_upload' 
+            ? `[Verification]: Verified via ${retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed Manual SCF'} from ${retentionSignerName}${retentionSignerEmail ? ` (${retentionSignerEmail})` : ''} on ${retentionAcceptedDate || effectiveSavedDate}.` 
+            : ''
+        ].filter(Boolean).join('\n');
+
+        // Mark as Saved (cs_requests document)
         await updateDoc(doc(firestore, 'cs_requests', selectedRequest.id), {
           status: 'Saved',
           saveStrategy: cancelSaveStrategy,
           savedDate: effectiveSavedDate,
+          effectiveDate: retentionEffectiveDate || effectiveSavedDate,
+          acceptanceMethod: retentionAcceptanceMode === 'offline_upload' ? retentionAcceptanceType : 'electronic_scf',
           updatedServices: editServices,
-          notes: cancelNotes,
-          attachments: proofAttachments,
+          notes: combinedNotes,
+          attachments: updatedProofAttachments,
           processedBy: userDisplayName,
           processedAt
         });
@@ -1024,9 +1198,11 @@ export default function CSRequestsDashboard() {
           status: 'Saved',
           saveStrategy: cancelSaveStrategy,
           savedDate: effectiveSavedDate,
+          effectiveDate: retentionEffectiveDate || effectiveSavedDate,
+          acceptanceMethod: retentionAcceptanceMode === 'offline_upload' ? retentionAcceptanceType : 'electronic_scf',
           updatedServices: editServices,
-          notes: cancelNotes,
-          attachments: proofAttachments,
+          notes: combinedNotes,
+          attachments: updatedProofAttachments,
           processedBy: userDisplayName,
           processedAt
         });
@@ -1039,18 +1215,36 @@ export default function CSRequestsDashboard() {
           getDoc(saveLeadRef)
         ]);
 
-        const saveUpdates = {
+        const saveUpdates: any = {
           services: editServices,
           cancellationRequested: false,
-          customerStatus: 'Won'
+          customerStatus: 'Won',
+          bucket: 'customer_success'
         };
+
+        if (retentionAcceptanceMode === 'offline_upload' && uploadedDocUrl) {
+          saveUpdates.scfAcceptedAt = processedAt;
+          saveUpdates.scfStatus = 'Accepted';
+          saveUpdates.manualScfUploaded = true;
+          saveUpdates.manualScfUrl = uploadedDocUrl;
+          saveUpdates.manualScfName = acceptanceFile?.name || 'Customer_Acceptance.pdf';
+          saveUpdates.manualScfAcceptedDate = retentionAcceptedDate ? new Date(`${retentionAcceptedDate}T12:00:00`).toISOString() : processedAt;
+          saveUpdates.termsAccepted = true;
+          saveUpdates.termsAcceptedAt = processedAt;
+        }
+
+        const activityNote = `Customer Saved from Cancellation (Strategy: ${cancelSaveStrategy}).${
+          retentionAcceptanceMode === 'offline_upload'
+            ? ` Acceptance verified via ${retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed Manual SCF'} from ${retentionSignerName}${retentionSignerEmail ? ` (${retentionSignerEmail})` : ''} on ${retentionAcceptedDate || effectiveSavedDate}.${acceptanceFile ? ` Document: ${acceptanceFile.name}.` : ''}`
+            : ''
+        }${retentionExcerptNotes ? ` Excerpt: "${retentionExcerptNotes}".` : ''}${cancelNotes ? ` Notes: ${cancelNotes}` : ''}`;
 
         if (saveCompSnap.exists()) {
           await updateDoc(saveCompRef, saveUpdates);
           await logActivity(selectedRequest.leadId, {
             type: 'Update',
             date: processedAt,
-            notes: `Customer Saved from Cancellation. Strategy: ${cancelSaveStrategy}. Notes: ${cancelNotes}`,
+            notes: activityNote,
             author: userDisplayName,
           }, 'companies');
         }
@@ -1060,7 +1254,7 @@ export default function CSRequestsDashboard() {
           await logActivity(selectedRequest.leadId, {
             type: 'Update',
             date: processedAt,
-            notes: `Customer Saved from Cancellation. Strategy: ${cancelSaveStrategy}. Notes: ${cancelNotes}`,
+            notes: activityNote,
             author: userDisplayName,
           }, 'leads');
         }
@@ -1070,6 +1264,12 @@ export default function CSRequestsDashboard() {
         const sanitizedCc = emailCc.split(',').map(e => e.trim()).filter(Boolean).join(', ');
 
         if (sendNotificationEmail && sanitizedTo) {
+          const emailNotes = `${cancelNotes ? cancelNotes + '\n' : ''}${
+            retentionAcceptanceMode === 'offline_upload'
+              ? `[Customer Acceptance On File]: Verified via ${retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed Manual SCF'} from ${retentionSignerName} on ${retentionAcceptedDate || effectiveSavedDate}.`
+              : ''
+          }`;
+
           fetch('/api/notifications/email', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1082,7 +1282,7 @@ export default function CSRequestsDashboard() {
                 saveStrategy: cancelSaveStrategy,
                 savedDate: effectiveSavedDate,
                 services: editServices,
-                saveNotes: cancelNotes,
+                saveNotes: emailNotes,
                 processedBy: userDisplayName,
                 processedByEmail: userProfile?.email || '',
                 customFrom: userProfile?.email ? `${userDisplayName} <${userProfile.email}>` : undefined,
@@ -2108,7 +2308,7 @@ export default function CSRequestsDashboard() {
                   </div>
 
                       {processMode === 'save' ? (
-                        <div className="space-y-3 p-4 rounded-xl bg-emerald-50/50 border border-emerald-200">
+                        <div className="space-y-4 p-4 rounded-xl bg-emerald-50/50 border border-emerald-200">
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             <div>
                               <Label className="text-xs font-semibold text-slate-700 mb-1 block">Retention Strategy</Label>
@@ -2133,20 +2333,69 @@ export default function CSRequestsDashboard() {
                               <Input
                                 type="date"
                                 value={cancelSavedDate}
-                                onChange={(e) => setCancelSavedDate(e.target.value)}
+                                onChange={(e) => {
+                                  setCancelSavedDate(e.target.value);
+                                  if (!retentionAcceptedDate) setRetentionAcceptedDate(e.target.value);
+                                  if (!retentionEffectiveDate) setRetentionEffectiveDate(e.target.value);
+                                }}
                                 className="h-9 text-xs bg-white"
                               />
                             </div>
                           </div>
 
-                          {['Change Frequency & Update Price', 'Keep Frequency & Update Price', 'Remove Specific Service Item'].includes(cancelSaveStrategy) && (selectedRequest as any)?.bucket !== 'lpo_network' && (
-                            <div className="p-3.5 rounded-xl bg-emerald-100/80 border border-emerald-300 space-y-2.5 shadow-2xs">
+                          {/* Customer Acceptance Route Selector */}
+                          <div className="pt-2 border-t border-emerald-200/80">
+                            <Label className="text-xs font-bold text-slate-800 mb-1.5 block">
+                              Customer Acceptance Method
+                            </Label>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setRetentionAcceptanceMode('offline_upload')}
+                                className={`p-3 rounded-xl border text-left transition-all ${
+                                  retentionAcceptanceMode === 'offline_upload'
+                                    ? 'bg-white border-[#095c7b] ring-2 ring-[#095c7b]/20 shadow-xs'
+                                    : 'bg-white/60 border-slate-200 hover:bg-white text-slate-600'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2">
+                                  <UploadCloud className={`w-4 h-4 ${retentionAcceptanceMode === 'offline_upload' ? 'text-[#095c7b]' : 'text-slate-400'}`} />
+                                  <span className="text-xs font-bold text-slate-800">Customer Already Accepted (Offline)</span>
+                                </div>
+                                <p className="text-[11px] text-slate-500 mt-1">
+                                  Upload customer email approval or signed manual SCF. No signing link sent.
+                                </p>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setRetentionAcceptanceMode('electronic_scf')}
+                                className={`p-3 rounded-xl border text-left transition-all ${
+                                  retentionAcceptanceMode === 'electronic_scf'
+                                    ? 'bg-white border-[#095c7b] ring-2 ring-[#095c7b]/20 shadow-xs'
+                                    : 'bg-white/60 border-slate-200 hover:bg-white text-slate-600'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2">
+                                  <Mail className={`w-4 h-4 ${retentionAcceptanceMode === 'electronic_scf' ? 'text-[#095c7b]' : 'text-slate-400'}`} />
+                                  <span className="text-xs font-bold text-slate-800">Send Electronic Resell Quote</span>
+                                </div>
+                                <p className="text-[11px] text-slate-500 mt-1">
+                                  Issue digital quote &amp; SCF agreement for customer to sign online.
+                                </p>
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Mode A: Electronic Resell Quote */}
+                          {retentionAcceptanceMode === 'electronic_scf' && (
+                            <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 space-y-2.5">
                               <div className="flex items-start gap-2">
-                                <Sparkles className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                                <Sparkles className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
                                 <div>
-                                  <h5 className="text-xs font-bold text-emerald-900">Resell Quote Process Required</h5>
-                                  <p className="text-[11.5px] text-emerald-800 leading-snug mt-0.5">
-                                    Modifying services or rates requires launching the official Resell workflow to issue an updated quote & commencement agreement for customer sign-off.
+                                  <h5 className="text-xs font-bold text-sky-900">Resell Quote Flow</h5>
+                                  <p className="text-[11.5px] text-sky-800 leading-snug mt-0.5">
+                                    Launch the Resell workflow to configure services, generate an electronic quote, and email the SCF link to the client for digital signing.
                                   </p>
                                 </div>
                               </div>
@@ -2157,22 +2406,353 @@ export default function CSRequestsDashboard() {
                                 className="w-full h-8 text-xs bg-[#095c7b] hover:bg-[#07475f] text-white font-bold flex items-center justify-center gap-1.5 rounded-lg shadow-2xs"
                               >
                                 {loadingResellLead ? <Loader className="w-3.5 h-3.5" /> : <TrendingUp className="w-3.5 h-3.5" />}
-                                Modify Services & Send Resell Quote
+                                Configure Services &amp; Send Resell Quote
                               </Button>
                             </div>
                           )}
 
-                      <div>
-                        <Label className="text-xs font-semibold text-slate-700 mb-1 block">Retention Notes</Label>
-                        <Textarea
-                          placeholder="Log agreement details with client..."
-                          value={cancelNotes}
-                          onChange={(e) => setCancelNotes(e.target.value)}
-                          rows={2}
-                          className="text-xs bg-white"
-                        />
-                      </div>
-                    </div>
+                          {/* Mode B: Offline Acceptance Upload */}
+                          {retentionAcceptanceMode === 'offline_upload' && (
+                            <div className="space-y-3.5 p-3.5 rounded-xl bg-white border border-emerald-300 shadow-2xs">
+                              {/* Acceptance Document Type */}
+                              <div>
+                                <Label className="text-xs font-semibold text-slate-700 mb-1.5 block">
+                                  Acceptance Document Type
+                                </Label>
+                                <div className="flex rounded-lg bg-slate-100 p-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setRetentionAcceptanceType('email_acceptance')}
+                                    className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all flex items-center justify-center gap-1.5 ${
+                                      retentionAcceptanceType === 'email_acceptance'
+                                        ? 'bg-[#095c7b] text-white shadow-xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                  >
+                                    <Mail className="w-3.5 h-3.5" />
+                                    Email Acceptance (PDF / Screenshot / EML)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setRetentionAcceptanceType('manual_scf')}
+                                    className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all flex items-center justify-center gap-1.5 ${
+                                      retentionAcceptanceType === 'manual_scf'
+                                        ? 'bg-[#095c7b] text-white shadow-xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                  >
+                                    <FileCheck className="w-3.5 h-3.5" />
+                                    Signed Manual SCF (Physical / Scanned)
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* File Upload Dropzone */}
+                              <div>
+                                <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                                  Upload Proof Document <span className="text-rose-500">*</span>
+                                </Label>
+                                {acceptanceFile ? (
+                                  <div className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-xs">
+                                    <div className="flex items-center gap-2 truncate max-w-[80%]">
+                                      <Paperclip className="w-4 h-4 text-emerald-700 shrink-0" />
+                                      <div className="truncate">
+                                        <p className="font-semibold text-emerald-950 truncate">{acceptanceFile.name}</p>
+                                        <p className="text-[10.5px] text-emerald-700">{(acceptanceFile.size / 1024).toFixed(1)} KB • {retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed SCF'}</p>
+                                      </div>
+                                    </div>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => setAcceptanceFile(null)}
+                                      className="h-7 px-2 text-rose-600 hover:bg-rose-50 text-xs"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5 mr-1" />
+                                      Change
+                                    </Button>
+                                  </div>
+                                ) : (
+                                  <label className="flex flex-col items-center justify-center border-2 border-dashed border-emerald-300 hover:border-emerald-500 rounded-xl p-4 bg-emerald-50/30 cursor-pointer transition-all">
+                                    <UploadCloud className="w-6 h-6 text-emerald-600 mb-1" />
+                                    <span className="text-xs font-semibold text-slate-800">
+                                      {retentionAcceptanceType === 'email_acceptance' ? 'Click or drag email proof (.pdf, .eml, .msg, .png, .jpg)' : 'Click or drag signed manual SCF (.pdf, .png, .jpg)'}
+                                    </span>
+                                    <span className="text-[11px] text-slate-500 mt-0.5">Maximum file size: 30MB</span>
+                                    <input
+                                      type="file"
+                                      accept=".pdf,.png,.jpg,.jpeg,.webp,.eml,.msg"
+                                      onChange={handleAcceptanceFileChange}
+                                      className="hidden"
+                                    />
+                                  </label>
+                                )}
+                              </div>
+
+                              {/* Confirmer Details */}
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                  <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                                    Confirmed By (Contact Name) <span className="text-rose-500">*</span>
+                                  </Label>
+                                  <Input
+                                    value={retentionSignerName}
+                                    onChange={(e) => setRetentionSignerName(e.target.value)}
+                                    placeholder="e.g. Jane Smith"
+                                    className="h-8 text-xs bg-white"
+                                  />
+                                </div>
+                                <div>
+                                  <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                                    Confirmed By (Email)
+                                  </Label>
+                                  <Input
+                                    type="email"
+                                    value={retentionSignerEmail}
+                                    onChange={(e) => setRetentionSignerEmail(e.target.value)}
+                                    placeholder="e.g. jane@client.com.au"
+                                    className="h-8 text-xs bg-white"
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Acceptance Date & Effective Date */}
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                  <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                                    Acceptance Date <span className="text-rose-500">*</span>
+                                  </Label>
+                                  <Input
+                                    type="date"
+                                    value={retentionAcceptedDate}
+                                    onChange={(e) => setRetentionAcceptedDate(e.target.value)}
+                                    className="h-8 text-xs bg-white"
+                                  />
+                                </div>
+                                <div>
+                                  <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                                    Effective Date Services Apply
+                                  </Label>
+                                  <Input
+                                    type="date"
+                                    value={retentionEffectiveDate}
+                                    onChange={(e) => setRetentionEffectiveDate(e.target.value)}
+                                    className="h-8 text-xs bg-white"
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Email Excerpt / Agreement Summary */}
+                              <div>
+                                <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                                  Email Excerpt / Acceptance Note
+                                </Label>
+                                <Textarea
+                                  value={retentionExcerptNotes}
+                                  onChange={(e) => setRetentionExcerptNotes(e.target.value)}
+                                  placeholder="Paste confirmation text or summary (e.g. 'Customer confirmed via email 26/10 agreeing to revised $14/day rate across 5 days')..."
+                                  rows={2}
+                                  className="text-xs bg-white"
+                                />
+                              </div>
+
+                              {/* Toggle to Review / Adjust Agreed Services */}
+                              <div className="pt-2 border-t border-slate-200">
+                                <div className="flex items-center justify-between">
+                                  <div>
+                                    <span className="text-xs font-bold text-slate-800 block">Agreed Services Schedule</span>
+                                    <span className="text-[11px] text-slate-500">
+                                      {editServices.length} service(s) configured • Total Est. ${calculateTotalMRR(editServices).toFixed(2)}/mo
+                                    </span>
+                                  </div>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setShowServiceEditorInRetention(!showServiceEditorInRetention)}
+                                    className="h-7 text-xs border-slate-300 font-semibold"
+                                  >
+                                    {showServiceEditorInRetention ? 'Hide Service Editor' : 'Review / Adjust Services'}
+                                  </Button>
+                                </div>
+
+                                {/* Collapsible Service Editor */}
+                                {showServiceEditorInRetention && (
+                                  <div className="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-xs font-bold text-[#095c7b]">Adjust Rates &amp; Days of Week</span>
+                                      {!isAddingCustomService && (
+                                        <Select
+                                          value={selectedServiceToAdd}
+                                          onValueChange={(val) => {
+                                            if (val === '__custom__') {
+                                              setIsAddingCustomService(true);
+                                            } else {
+                                              handleAddService(val);
+                                            }
+                                          }}
+                                        >
+                                          <SelectTrigger className="h-7 text-xs bg-white border-dashed border-[#095c7b] text-[#095c7b] px-2.5 font-semibold w-[140px]">
+                                            <Plus className="w-3.5 h-3.5 mr-1" />
+                                            <span>Add Service</span>
+                                          </SelectTrigger>
+                                          <SelectContent>
+                                            {COMMON_SERVICES.filter(cs => !editServices.some(es => es.name.toLowerCase() === cs.toLowerCase())).map((name) => (
+                                              <SelectItem key={name} value={name} className="text-xs">
+                                                + {name}
+                                              </SelectItem>
+                                            ))}
+                                            <SelectItem value="__custom__" className="text-xs text-sky-600 font-semibold border-t">
+                                              + Custom Service Name...
+                                            </SelectItem>
+                                          </SelectContent>
+                                        </Select>
+                                      )}
+                                    </div>
+
+                                    {/* Custom Service Name Input Box */}
+                                    {isAddingCustomService && (
+                                      <div className="p-2.5 rounded-lg border border-sky-200 bg-sky-50 flex items-center gap-2">
+                                        <Input
+                                          type="text"
+                                          placeholder="Enter custom service name"
+                                          value={customServiceName}
+                                          onChange={(e) => setCustomServiceName(e.target.value)}
+                                          className="h-7 text-xs bg-white flex-1"
+                                          autoFocus
+                                        />
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          onClick={() => handleAddService(customServiceName)}
+                                          className="h-7 text-xs bg-[#095c7b] text-white"
+                                        >
+                                          Add
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="sm"
+                                          onClick={() => setIsAddingCustomService(false)}
+                                          className="h-7 text-xs text-slate-500"
+                                        >
+                                          Cancel
+                                        </Button>
+                                      </div>
+                                    )}
+
+                                    {/* Service Items */}
+                                    <div className="space-y-2">
+                                      {editServices.map((srv, idx) => {
+                                        const currentDays = parseFrequencyDays(srv.frequency);
+                                        const isAdhoc = srv.frequency === 'Adhoc';
+                                        const serviceMonthlyCost = calculateServiceMonthlyCost(srv.rate || 0, srv.frequency);
+                                        return (
+                                          <div key={srv.id || idx} className="p-2.5 rounded-md bg-white border border-slate-200 space-y-2">
+                                            <div className="flex items-center justify-between">
+                                              <div className="flex items-center gap-2">
+                                                <span className="font-bold text-xs text-slate-900 bg-slate-100 px-2 py-0.5 rounded">{srv.name}</span>
+                                                <span className="text-[11px] font-semibold text-[#095c7b]">Est. ${serviceMonthlyCost.toFixed(2)}/mo</span>
+                                              </div>
+                                              <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => setEditServices(editServices.filter((_, i) => i !== idx))}
+                                                className="h-6 px-1.5 text-rose-600 hover:bg-rose-50 text-[11px]"
+                                              >
+                                                <Trash2 className="w-3 h-3 mr-1" /> Remove
+                                              </Button>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 items-center">
+                                              <div>
+                                                <div className="flex flex-wrap items-center gap-1">
+                                                  {DAYS_OF_WEEK.map((day) => {
+                                                    const isSelected = !isAdhoc && currentDays.includes(day);
+                                                    return (
+                                                      <button
+                                                        key={day}
+                                                        type="button"
+                                                        onClick={() => handleToggleServiceDay(idx, day)}
+                                                        className={`h-6 px-2 text-[11px] font-bold rounded transition-all ${
+                                                          isSelected ? 'bg-[#095c7b] text-white shadow-2xs' : 'bg-slate-50 text-slate-600 border border-slate-200'
+                                                        }`}
+                                                      >
+                                                        {day}
+                                                      </button>
+                                                    );
+                                                  })}
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleSetAllDays(idx)}
+                                                    className="h-6 px-1.5 text-[10px] rounded border bg-white text-slate-600 hover:bg-slate-100"
+                                                  >
+                                                    All (M-F)
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleSetAdhoc(idx)}
+                                                    className={`h-6 px-1.5 text-[10px] rounded border transition-all ${
+                                                      isAdhoc ? 'bg-amber-100 text-amber-900 border-amber-300 font-bold' : 'bg-white text-slate-600'
+                                                    }`}
+                                                  >
+                                                    Adhoc
+                                                  </button>
+                                                </div>
+                                              </div>
+
+                                              <div className="flex items-center justify-end gap-2">
+                                                <Label className="text-[11px] text-slate-600">Rate ($):</Label>
+                                                <Input
+                                                  type="number"
+                                                  step="0.01"
+                                                  value={srv.rate ?? 0}
+                                                  onChange={(e) => {
+                                                    const val = parseFloat(e.target.value) || 0;
+                                                    const updated = [...editServices];
+                                                    updated[idx] = { ...updated[idx], rate: val };
+                                                    setEditServices(updated);
+                                                  }}
+                                                  className="h-7 w-24 text-xs text-right bg-white"
+                                                />
+                                              </div>
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Compliance / Authorization Affirmation */}
+                              <div className="pt-2 border-t border-slate-200">
+                                <label className="flex items-start gap-2 cursor-pointer select-none">
+                                  <Checkbox
+                                    checked={complianceAffirmed}
+                                    onCheckedChange={(checked) => setComplianceAffirmed(Boolean(checked))}
+                                    className="mt-0.5"
+                                  />
+                                  <span className="text-[11.5px] text-slate-700 leading-snug">
+                                    I confirm that the customer has formally authorized this service schedule and pricing via the attached proof document (Terms &amp; Conditions accepted).
+                                  </span>
+                                </label>
+                              </div>
+                            </div>
+                          )}
+
+                          <div>
+                            <Label className="text-xs font-semibold text-slate-700 mb-1 block">General Retention Notes</Label>
+                            <Textarea
+                              placeholder="Log conversation details or agreement notes with client..."
+                              value={cancelNotes}
+                              onChange={(e) => setCancelNotes(e.target.value)}
+                              rows={2}
+                              className="text-xs bg-white"
+                            />
+                          </div>
+                        </div>
                   ) : (
                     <div className="space-y-4 p-4 rounded-xl bg-rose-50/50 border border-rose-200">
                       <div>
@@ -2434,7 +3014,13 @@ export default function CSRequestsDashboard() {
               ) : (
                 <Button
                   size="sm"
-                  onClick={handleProcessCancellation}
+                  onClick={
+                    processMode === 'save' &&
+                    ['Change Frequency & Update Price', 'Keep Frequency & Update Price', 'Remove Specific Service Item'].includes(cancelSaveStrategy) &&
+                    retentionAcceptanceMode === 'electronic_scf'
+                      ? handleOpenResellDialog
+                      : handleProcessCancellation
+                  }
                   disabled={submitting}
                   className={`font-bold text-white ${
                     processMode === 'save' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
@@ -2443,7 +3029,11 @@ export default function CSRequestsDashboard() {
                   {submitting ? (
                     <Loader />
                   ) : processMode === 'save' ? (
-                    ['Keep Existing Services & Pricing', 'One-Off Credit or Goodwill Gesture', 'MailPlus Absorbing a Cost'].includes(cancelSaveStrategy) ? 'Save Customer' : 'Save & Launch Resell Quote'
+                    (['Change Frequency & Update Price', 'Keep Frequency & Update Price', 'Remove Specific Service Item'].includes(cancelSaveStrategy) && retentionAcceptanceMode === 'electronic_scf')
+                      ? 'Launch Resell Quote'
+                      : retentionAcceptanceMode === 'offline_upload'
+                        ? 'Save Customer & Verify Acceptance'
+                        : 'Save Customer'
                   ) : (
                     'Confirm Cancellation'
                   )}

@@ -3,13 +3,11 @@
 import { useState, useEffect } from 'react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { TemplateBuilder } from '@/components/marketing/template-builder';
-import { CampaignAnalytics } from '@/components/marketing/campaign-analytics';
 import { OutlookSettings } from '@/components/marketing/outlook-settings';
-import { SuppressionList } from '@/components/marketing/suppression-list';
 import { SnippetBuilder } from '@/components/marketing/snippet-builder';
 import { AssetLibrary } from '@/components/marketing/asset-library';
 import { SmsTemplateBuilder } from '@/components/marketing/sms-template-builder';
-import { Mail, FileText, BarChart3, Settings, ShieldAlert, AlignLeft, Image as ImageIcon, MessageSquare } from 'lucide-react';
+import { FileText, Settings, AlignLeft, Image as ImageIcon, MessageSquare } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { Loader } from '@/components/ui/loader';
 import { useRouter } from 'next/navigation';
@@ -20,7 +18,7 @@ export default function MarketingCampaignsPage() {
   const router = useRouter();
 
   const isSettingsAllowed = user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
-  const isFullMarketingAdmin = (userProfile?.activeRole && ['admin', 'Marketing Manager', 'Dashback'].includes(userProfile.activeRole)) || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
+  const isFullMarketingAdmin = (userProfile?.activeRole && ['admin', 'Marketing Manager', 'Dashback', 'super user'].includes(userProfile.activeRole)) || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
   const isAmOrSalesManager = (userProfile?.activeRole && ['Sales Manager', 'Account Managers', 'Account Manager', 'account managers'].includes(userProfile.activeRole));
   const isCustomerService = userProfile?.activeRole === 'Customer Service';
   const isAllowed = isFullMarketingAdmin || isAmOrSalesManager || isCustomerService;
@@ -30,6 +28,19 @@ export default function MarketingCampaignsPage() {
       router.replace('/leads');
     }
   }, [loading, isAllowed, router]);
+
+  // Handle redirect if legacy query params are passed
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get('tab');
+      if (tab === 'analytics') {
+        router.replace('/admin/marketing/analytics');
+      } else if (tab === 'suppressions') {
+        router.replace('/admin/marketing/suppressions');
+      }
+    }
+  }, [router]);
 
   if (loading || !isAllowed) {
     return (
@@ -48,7 +59,7 @@ export default function MarketingCampaignsPage() {
             Templates & Library Manager
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
-            Design, schedule, track, and manage native templates, snippets, and brand settings for MailPlus
+            Design, schedule, and manage native templates, snippets, and brand settings for MailPlus
           </p>
         </div>
       </div>
@@ -69,12 +80,6 @@ export default function MarketingCampaignsPage() {
               </TabsTrigger>
               <TabsTrigger value="assets" className="flex items-center gap-2 text-xs font-semibold data-[state=active]:bg-white">
                 <ImageIcon className="h-4 w-4" /> Asset Library
-              </TabsTrigger>
-              <TabsTrigger value="analytics" className="flex items-center gap-2 text-xs font-semibold data-[state=active]:bg-white">
-                <BarChart3 className="h-4 w-4" /> Real-Time Analytics
-              </TabsTrigger>
-              <TabsTrigger value="suppressions" className="flex items-center gap-2 text-xs font-semibold data-[state=active]:bg-white">
-                <ShieldAlert className="h-4 w-4" /> Opt-Outs & Suppressions
               </TabsTrigger>
             </>
           )}
@@ -102,14 +107,6 @@ export default function MarketingCampaignsPage() {
 
               <TabsContent value="assets" className="m-0 focus-visible:ring-0 focus-visible:outline-none">
                 <AssetLibrary />
-              </TabsContent>
-
-              <TabsContent value="analytics" className="m-0 focus-visible:ring-0 focus-visible:outline-none">
-                <CampaignAnalytics />
-              </TabsContent>
-
-              <TabsContent value="suppressions" className="m-0 focus-visible:ring-0 focus-visible:outline-none">
-                <SuppressionList />
               </TabsContent>
             </>
           )}
