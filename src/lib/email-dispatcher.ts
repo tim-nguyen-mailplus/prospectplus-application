@@ -27,6 +27,7 @@ interface EmailDispatchOptions {
   skipTracking?: boolean;
   campaignId?: string;
   campaignName?: string;
+  deliveryId?: string;
 }
 
 function extractCleanEmail(toField: string): string {
@@ -50,7 +51,77 @@ function isInternalRecipient(toField: string): boolean {
   return true;
 }
 
-export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc, leadId, prospectPlusId, attachments, ticketId, notifyOnOpen, notifyUserId, notifyUserEmail, trackingCategory, skipTracking, campaignId, campaignName }: EmailDispatchOptions): Promise<{ success: boolean; simulated: boolean; error?: string }> {
+/**
+ * Wraps HTML <a> hyperlinks into click tracking redirects.
+ * Extracts button text or labels (such as "[Review & Confirm Your Details]") so that click analytics
+ * accurately identifies which action button was clicked in real-time.
+ */
+export function wrapLinksWithTracking(html: string, deliveryId: string, baseUrl: string): string {
+  if (!html || !deliveryId) return html;
+
+  // Regex to match <a ... href="..." ...>...</a>
+  const fullAnchorRegex = /<a([\s\S]*?)href=(["'])([\s\S]*?)\2([\s\S]*?)>([\s\S]*?)<\/a>/gi;
+
+  return html.replace(fullAnchorRegex, (fullMatch, beforeHref, quote, rawUrl, afterHref, innerText) => {
+    let url = (rawUrl || '').trim();
+
+    // Ignore non-http, mailto, tel, anchors or already-tracked urls
+    if (
+      !url ||
+      url.startsWith('mailto:') ||
+      url.startsWith('tel:') ||
+      url.startsWith('#') ||
+      url.includes('/api/campaigns/track/')
+    ) {
+      return fullMatch;
+    }
+
+    // Convert relative URLs to full absolute URLs
+    if (url.startsWith('/')) {
+      url = `${baseUrl}${url}`;
+    }
+
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      return fullMatch;
+    }
+
+    // Extract button or link label
+    // 1. Check data-btn-label="XYZ" or data-label="XYZ"
+    // 2. Check aria-label="XYZ" or title="XYZ"
+    // 3. Clean inner text (strip HTML tags, decode entities)
+    let label = '';
+    const labelMatch =
+      (beforeHref + afterHref).match(/data-btn-label=(["'])(.*?)\1/i) ||
+      (beforeHref + afterHref).match(/data-label=(["'])(.*?)\1/i) ||
+      (beforeHref + afterHref).match(/aria-label=(["'])(.*?)\1/i) ||
+      (beforeHref + afterHref).match(/title=(["'])(.*?)\1/i);
+
+    if (labelMatch && labelMatch[2]) {
+      label = labelMatch[2].trim();
+    } else {
+      const cleaned = innerText
+        .replace(/<[^>]+>/g, '') // remove inner HTML tags like <span> or <strong>
+        .replace(/&amp;/g, '&')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (cleaned && cleaned.length <= 120) {
+        label = cleaned;
+      }
+    }
+
+    const btnParam = label ? `&btn=${encodeURIComponent(label)}` : '';
+    const trackingUrl = `${baseUrl}/api/campaigns/track/click?id=${deliveryId}&url=${encodeURIComponent(url)}${btnParam}`;
+
+    return `<a${beforeHref}href=${quote}${trackingUrl}${quote}${afterHref}>${innerText}</a>`;
+  });
+}
+
+export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc, leadId, prospectPlusId, attachments, ticketId, notifyOnOpen, notifyUserId, notifyUserEmail, trackingCategory, skipTracking, campaignId, campaignName, deliveryId: providedDeliveryId }: EmailDispatchOptions): Promise<{ success: boolean; simulated: boolean; error?: string }> {
   try {
     const configSnap = await db.collection('outlook_integrations').doc('active_config').get();
     if (!configSnap.exists) {
@@ -123,12 +194,20 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
     }
 
     let updatedHtml = html;
-    let deliveryId: string | null = null;
+    let deliveryId: string | null = providedDeliveryId || null;
 
-    if (!skipTracking && html && !isInternalRecipient(to)) {
+    if (!skipTracking && html) {
       try {
-        const deliveryRef = db.collection('campaign_deliveries').doc();
+        const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
+        const deliveryRef = deliveryId 
+          ? db.collection('campaign_deliveries').doc(deliveryId) 
+          : db.collection('campaign_deliveries').doc();
         deliveryId = deliveryRef.id;
+
+        // Wrap links in click tracking if not already wrapped
+        if (!updatedHtml.includes('/api/campaigns/track/click')) {
+          updatedHtml = wrapLinksWithTracking(updatedHtml, deliveryId, baseUrl);
+        }
 
         let resolvedCompanyName: string | null = null;
         let resolvedLeadName: string | null = null;
@@ -152,23 +231,25 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
           }
         }
 
-        const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
-        const trackingPixel = `<img src="${baseUrl}/api/campaigns/track/open?id=${deliveryId}" width="1" height="1" border="0" alt="" style="display:block; width:1px; height:1px; border:0; outline:none; text-decoration:none;" />`;
+        // Inject open tracking pixel if not already present
+        if (!updatedHtml.includes('/api/campaigns/track/open')) {
+          const trackingPixel = `<img src="${baseUrl}/api/campaigns/track/open?id=${deliveryId}" width="1" height="1" border="0" alt="" style="display:block; width:1px; height:1px; border:0; outline:none; text-decoration:none;" />`;
 
-        if (updatedHtml.toLowerCase().includes('</body>')) {
-          const bodyCloseIndex = updatedHtml.toLowerCase().lastIndexOf('</body>');
-          updatedHtml = updatedHtml.slice(0, bodyCloseIndex) + trackingPixel + updatedHtml.slice(bodyCloseIndex);
-        } else if (updatedHtml.toLowerCase().includes('</td>')) {
-          const tdCloseIndex = updatedHtml.toLowerCase().lastIndexOf('</td>');
-          updatedHtml = updatedHtml.slice(0, tdCloseIndex) + trackingPixel + updatedHtml.slice(tdCloseIndex);
-        } else {
-          updatedHtml += trackingPixel;
+          if (updatedHtml.toLowerCase().includes('</body>')) {
+            const bodyCloseIndex = updatedHtml.toLowerCase().lastIndexOf('</body>');
+            updatedHtml = updatedHtml.slice(0, bodyCloseIndex) + trackingPixel + updatedHtml.slice(bodyCloseIndex);
+          } else if (updatedHtml.toLowerCase().includes('</td>')) {
+            const tdCloseIndex = updatedHtml.toLowerCase().lastIndexOf('</td>');
+            updatedHtml = updatedHtml.slice(0, tdCloseIndex) + trackingPixel + updatedHtml.slice(tdCloseIndex);
+          } else {
+            updatedHtml += trackingPixel;
+          }
         }
 
         await deliveryRef.set({
           id: deliveryId,
-          campaignId: campaignId || null,
-          campaignName: campaignName || null,
+          campaignId: campaignId || 'direct',
+          campaignName: campaignName || 'Direct Outbound',
           leadId: leadId || null,
           leadEmail: extractCleanEmail(to),
           companyName: resolvedCompanyName || null,
@@ -178,12 +259,14 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
           status: 'delivered',
           openedAt: [],
           clickedAt: [],
+          clickEvents: [],
+          clickedButtons: [],
           notifyOnOpen: !!notifyOnOpen,
           notifyUserId: notifyUserId || null,
           notifyUserEmail: notifyUserEmail || null,
           trackingCategory: trackingCategory || 'custom',
           customFrom: finalSender
-        });
+        }, { merge: true });
       } catch (trackErr) {
         console.error('[Email Dispatcher] Error initializing tracking pixel:', trackErr);
       }

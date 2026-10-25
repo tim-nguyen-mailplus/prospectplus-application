@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
-import { sendPhysicalEmail } from '@/lib/email-dispatcher';
+import { sendPhysicalEmail, wrapLinksWithTracking } from '@/lib/email-dispatcher';
 import { logEmailServer } from '@/services/firebase-server';
 
 import { encryptLeadId } from '@/lib/localmile-security';
@@ -491,8 +491,8 @@ export async function POST(request: Request) {
           }
         }
 
-        // Inject link tracking redirector (wrap general anchor tags)
-        const wrappedBody = wrapLinks(compiledBody, deliveryId, baseUrl);
+        // Inject link tracking redirector (wrap hyperlinks and buttons with label tracking)
+        const wrappedBody = wrapLinksWithTracking(compiledBody, deliveryId, baseUrl);
 
         // Handle custom unsubscribe links or fallback to default footer
         const unsubscribeUrl = `${baseUrl}/api/campaigns/track/unsubscribe?id=${deliveryId}`;
@@ -530,10 +530,14 @@ export async function POST(request: Request) {
         } else {
           // Attempt real sending via physical transmission module
           const sendResult = await sendPhysicalEmail({
+            deliveryId,
             to: rec.email,
             subject: compiledSubject,
             html: finalHtml,
-            customFrom: leadSenderEmail
+            customFrom: leadSenderEmail,
+            campaignId,
+            campaignName: campaignData.name,
+            skipTracking: true
           });
 
           if (!sendResult.success) {
@@ -565,6 +569,8 @@ export async function POST(request: Request) {
           bounceType: isBounced ? 'hard' : null,
           openedAt: [],
           clickedAt: [],
+          clickEvents: [],
+          clickedButtons: [],
           unsubscribedAt: null
         });
 
@@ -624,18 +630,8 @@ export async function POST(request: Request) {
 }
 
 /**
- * Parses HTML body and wraps hyperlinks in tracking redirects.
+ * Parses HTML body and wraps hyperlinks and buttons in tracking redirects.
  */
 function wrapLinks(html: string, deliveryId: string, baseUrl: string): string {
-  // Regex to match <a href="LINK"> but avoid unsubscribe link or local anchors
-  const anchorRegex = /<a\s+(?:[^>]*?\s+)?href=["'](https?:\/\/[^"']+)["']/gi;
-  
-  return html.replace(anchorRegex, (match, url) => {
-    // Avoid re-wrapping track urls
-    if (url.includes('/api/campaigns/track/')) {
-      return match;
-    }
-    const trackingUrl = `${baseUrl}/api/campaigns/track/click?id=${deliveryId}&url=${encodeURIComponent(url)}`;
-    return match.replace(url, trackingUrl);
-  });
+  return wrapLinksWithTracking(html, deliveryId, baseUrl);
 }

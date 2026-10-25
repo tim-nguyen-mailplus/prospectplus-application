@@ -8244,7 +8244,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         </CardContent>
                     </Card>
                     )}
-                    {hasAmpoService && (
+                    {(hasAmpoService || (scfLinks || []).some(s => s.status !== 'Cancelled' && checkHasAmpo(s))) && (
                     <Card className={cn("border-2 h-full flex flex-col", lead.sofDetails?.signatureDataUrl ? "border-green-200 bg-green-50/5" : "border-amber-200 bg-amber-50/5")}>
                         <CardHeader className="pb-3 border-b flex flex-row items-center justify-between">
                             <div>

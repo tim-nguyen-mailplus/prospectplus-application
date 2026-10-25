@@ -9,6 +9,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const deliveryId = searchParams.get('id');
   const targetUrl = searchParams.get('url');
+  const buttonLabel = (searchParams.get('btn') || searchParams.get('label') || searchParams.get('button') || '').trim();
 
   const fallbackUrl = '/'; // Default redirect fallback if parsing fails
 
@@ -31,39 +32,58 @@ export async function GET(request: Request) {
       const isFirstClick = clickedAt.length === 0;
       const isFirstOpen = openedAt.length === 0;
 
-      const updateData: Record<string, any> = {
-        clickedAt: FieldValue.arrayUnion(now)
+      const clickEvent = {
+        url: targetUrl,
+        button: buttonLabel || 'Button Click',
+        timestamp: now
       };
+
+      const updateData: Record<string, any> = {
+        clickedAt: FieldValue.arrayUnion(now),
+        clickEvents: FieldValue.arrayUnion(clickEvent),
+        lastClickedButton: buttonLabel || 'Button / Link',
+        lastClickedUrl: targetUrl,
+        lastClickedAt: now
+      };
+
+      if (buttonLabel) {
+        updateData.clickedButtons = FieldValue.arrayUnion(buttonLabel);
+      }
 
       if (isFirstOpen) {
         updateData.openedAt = FieldValue.arrayUnion(now);
         updateData.status = 'opened';
+        updateData.lastOpenedAt = now;
       }
 
       await deliveryRef.update(updateData);
 
-      if (isFirstClick && campaignId) {
-        // Increment global campaign clicks
+      if (campaignId) {
         const campaignRef = db.collection('marketing_campaigns').doc(campaignId);
-        await campaignRef.update({
-          'metrics.clicked': FieldValue.increment(1)
-        });
-      }
-
-      if (isFirstOpen && campaignId) {
-        const campaignRef = db.collection('marketing_campaigns').doc(campaignId);
-        await campaignRef.update({
-          'metrics.opened': FieldValue.increment(1)
-        });
+        const campUpdates: Record<string, any> = {
+          'metrics.totalClicks': FieldValue.increment(1)
+        };
+        if (isFirstClick) {
+          campUpdates['metrics.clicked'] = FieldValue.increment(1);
+        }
+        if (buttonLabel) {
+          const safeKey = buttonLabel.replace(/[\.\/\$\[\]\#]/g, '_');
+          campUpdates[`metrics.buttonClicks.${safeKey}`] = FieldValue.increment(1);
+        }
+        if (isFirstOpen) {
+          campUpdates['metrics.opened'] = FieldValue.increment(1);
+        }
+        await campaignRef.update(campUpdates).catch(e => console.error('Error updating campaign metrics:', e));
       }
 
       // Update lead document & post timeline activity
       if (leadId) {
         try {
+          const buttonDisplay = buttonLabel ? `button '${buttonLabel}'` : 'link';
           await db.collection('leads').doc(leadId).collection('activity').add({
             type: 'Email',
             date: now,
-            notes: `Recipient (${data?.leadEmail || 'Contact'}) clicked link in email '${data?.subject || 'Outbound Email'}'.`,
+            notes: `Recipient (${data?.leadEmail || 'Contact'}) clicked ${buttonDisplay} in email '${data?.subject || 'Outbound Email'}'.`,
             author: 'Email Click Tracker'
           });
 
@@ -129,12 +149,14 @@ export async function GET(request: Request) {
             }
           }
 
-          const notifMessage = `${recipientLabel} opened email & clicked link: "${emailSubject}"`;
+          const notifMessage = buttonLabel 
+            ? `${recipientLabel} clicked button "${buttonLabel}" in: "${emailSubject}"` 
+            : `${recipientLabel} opened email & clicked link: "${emailSubject}"`;
           const notifLink = leadId ? `/leads/${leadId}` : '/admin/mailbox';
 
           if (targetUserId && targetUserId !== 'all') {
             await db.collection('users').doc(targetUserId).collection('notifications').add({
-              title: '📬 Email Link Clicked & Opened',
+              title: buttonLabel ? '📬 Email Action Button Clicked' : '📬 Email Link Clicked & Opened',
               message: notifMessage,
               type: 'email_opened',
               link: notifLink,
@@ -146,7 +168,9 @@ export async function GET(request: Request) {
 
           if (repEmail) {
             const formattedDate = new Date(now).toLocaleString('en-AU', { timeZone: 'Australia/Sydney' });
-            const alertSubject = `[Click & Open Alert] ${recipientLabel} clicked link in email: "${emailSubject}"`;
+            const alertSubject = buttonLabel 
+              ? `[Button Click Alert] ${recipientLabel} clicked "${buttonLabel}" in "${emailSubject}"`
+              : `[Click & Open Alert] ${recipientLabel} clicked link in email: "${emailSubject}"`;
             
             const alertHtml = `
 <table width="100%" style="background-color: #f4f7f8; padding: 20px 0; margin: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif;">

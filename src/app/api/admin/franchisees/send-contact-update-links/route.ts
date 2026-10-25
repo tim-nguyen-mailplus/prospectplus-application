@@ -174,6 +174,20 @@ export async function POST(request: Request) {
     let sentCount = 0;
     let failedCount = 0;
 
+    // Ensure campaign container exists so it appears in Real-Time Analytics
+    try {
+      const campRef = db.collection('marketing_campaigns').doc('franchisee-contact-verification');
+      await campRef.set({
+        name: 'Franchisee 2FA & Contact Verification',
+        subjectLine: 'Action Required: Confirm Your Contact & 2FA Details | MailPlus',
+        targetAudience: 'franchisees',
+        status: 'active',
+        updatedAt: new Date().toISOString()
+      }, { merge: true });
+    } catch (e) {
+      console.warn('[Broadcast Update Link] Could not ensure campaign doc:', e);
+    }
+
     for (const fUser of franchiseeUsers) {
       try {
         const token = generateFranchiseeProfileToken({
@@ -243,7 +257,7 @@ export async function POST(request: Request) {
               <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 0 0 28px;">
                 <tr>
                   <td align="center">
-                    <a href="${updateLink}" target="_blank" style="display: inline-block; background-color: #095c7b; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 700; padding: 14px 32px; border-radius: 6px; box-shadow: 0 4px 6px -1px rgba(9, 92, 123, 0.25);">
+                    <a href="${updateLink}" target="_blank" data-btn-label="Review & Confirm Your Details" style="display: inline-block; background-color: #095c7b; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 700; padding: 14px 32px; border-radius: 6px; box-shadow: 0 4px 6px -1px rgba(9, 92, 123, 0.25);">
                       Review & Confirm Your Details
                     </a>
                   </td>
@@ -329,6 +343,10 @@ export async function POST(request: Request) {
           subject: emailSubject,
           html: emailHtml,
           customFrom: 'MailPlus Support <mailplusit@mailplus.com.au>',
+          campaignId: 'franchisee-contact-verification',
+          campaignName: 'Franchisee 2FA & Contact Verification',
+          leadId: fUser.uid || undefined,
+          trackingCategory: 'system'
         });
 
         sentCount++;

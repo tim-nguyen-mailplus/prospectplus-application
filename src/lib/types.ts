@@ -1012,6 +1012,7 @@ export interface Lead {
   snoozedUntil?: string;
   lpoPlusOpportunity?: boolean;
   scfs?: any[];
+  scheduledServiceChange?: any;
   isExported?: boolean;
   exportedAt?: string;
   exportedBy?: string;

@@ -9,7 +9,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { useToast } from '@/hooks/use-toast';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, addDoc, doc, updateDoc, deleteDoc, getDoc } from 'firebase/firestore';
-import { Loader2, Plus, Save, Trash2, FileText, Code, Type, Copy, ChevronDown, AlignLeft, HelpCircle, Image as ImageIcon, Sparkles, ChevronRight, TestTube, Send, Users, ShieldCheck, CheckCircle2, AlertTriangle, Smartphone } from 'lucide-react';
+import { Loader2, Plus, Save, Trash2, FileText, Code, Type, Copy, ChevronDown, AlignLeft, HelpCircle, Image as ImageIcon, Sparkles, ChevronRight, TestTube, Send, Users, ShieldCheck, CheckCircle2, AlertTriangle, Smartphone, MousePointerClick } from 'lucide-react';
 import { BrandProfile } from '@/lib/types';
 import { Snippet } from '@/components/marketing/snippet-builder';
 import { VisualIframeEditor } from '@/components/ui/visual-iframe-editor';
@@ -120,6 +120,12 @@ export function TemplateBuilder() {
   const [isTestModalOpen, setIsTestModalOpen] = useState(false);
   const [testRecipientEmail, setTestRecipientEmail] = useState('');
   const [sendingTest, setSendingTest] = useState(false);
+
+  // Tracked CTA Action Button Modal state
+  const [isButtonModalOpen, setIsButtonModalOpen] = useState(false);
+  const [customBtnText, setCustomBtnText] = useState('Review & Confirm Your Details');
+  const [customBtnUrl, setCustomBtnUrl] = useState('{{franchisee_contact_update_link}}');
+  const [customBtnColor, setCustomBtnColor] = useState('#095c7b');
 
 
 
@@ -389,14 +395,16 @@ export function TemplateBuilder() {
     }, 0);
   };
 
-  // Insert Franchisee Contact Update Button (CTA)
-  const handleInsertFranchiseeButton = () => {
+  // Insert Tracked Action Button (CTA)
+  const handleInsertCustomButton = (text: string, url: string, color: string = '#095c7b') => {
+    const cleanText = text.trim() || 'Review & Confirm Your Details';
+    const cleanUrl = url.trim() || '{{franchisee_contact_update_link}}';
     const buttonHtml = `
 <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 24px 0;">
   <tr>
     <td align="center">
-      <a href="{{franchisee_contact_update_link}}" target="_blank" style="display: inline-block; background-color: #095c7b; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 700; padding: 14px 32px; border-radius: 6px; box-shadow: 0 4px 6px -1px rgba(9, 92, 123, 0.25); font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-        Review &amp; Confirm Your Details
+      <a href="${cleanUrl}" target="_blank" data-btn-label="${cleanText.replace(/"/g, '&quot;')}" style="display: inline-block; background-color: ${color}; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 700; padding: 14px 32px; border-radius: 6px; box-shadow: 0 4px 6px -1px rgba(9, 92, 123, 0.25); font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+        ${cleanText}
       </a>
     </td>
   </tr>
@@ -404,9 +412,15 @@ export function TemplateBuilder() {
 `;
     insertContent(buttonHtml);
     toast({
-      title: 'Button Inserted',
-      description: 'Franchisee Contact Update Page button added to editor.',
+      title: 'Action Button Inserted',
+      description: `Tracked button "[${cleanText}]" added to template. Opens & clicks will appear in Real-Time Analytics.`
     });
+    setIsButtonModalOpen(false);
+  };
+
+  // Insert Franchisee Contact Update Button (CTA)
+  const handleInsertFranchiseeButton = () => {
+    handleInsertCustomButton('Review & Confirm Your Details', '{{franchisee_contact_update_link}}', '#095c7b');
   };
 
   // Load official Franchisee 2FA and Contact Update notice template
@@ -426,7 +440,7 @@ export function TemplateBuilder() {
 <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 24px 0;">
   <tr>
     <td align="center">
-      <a href="{{franchisee_contact_update_link}}" target="_blank" style="display: inline-block; background-color: #095c7b; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 700; padding: 14px 32px; border-radius: 6px; box-shadow: 0 4px 6px -1px rgba(9, 92, 123, 0.25); font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+      <a href="{{franchisee_contact_update_link}}" target="_blank" data-btn-label="Review &amp; Confirm Your Details" style="display: inline-block; background-color: #095c7b; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 700; padding: 14px 32px; border-radius: 6px; box-shadow: 0 4px 6px -1px rgba(9, 92, 123, 0.25); font-family: 'Inter', system-ui, -apple-system, sans-serif;">
         Review &amp; Confirm Your Details
       </a>
     </td>
@@ -854,10 +868,16 @@ export function TemplateBuilder() {
 
         <CardHeader className="border-t border-b px-4 py-2.5 bg-slate-50 shrink-0">
           <CardTitle className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-            <HelpCircle className="h-3.5 w-3.5 text-blue-500" /> Action Button Guide
+            <HelpCircle className="h-3.5 w-3.5 text-blue-500" /> Action Button Guide &amp; Real-Time Analytics
           </CardTitle>
         </CardHeader>
         <CardContent className="p-3 text-[11px] space-y-2 overflow-y-auto max-h-[220px] shrink-0 border-t bg-slate-50/50">
+          <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-2 rounded text-[10px] flex items-start gap-1.5">
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+            <span>
+              <strong>Real-Time Tracking Enabled:</strong> All buttons inserted into templates (e.g. <code>[Review &amp; Confirm Your Details]</code>) automatically record email opens and recipient button clicks in <strong>Real-Time Analytics</strong>.
+            </span>
+          </div>
           <p className="text-slate-500 leading-normal">
             To stop nurture sequences upon click, insert these dynamic action links into your email templates:
           </p>
@@ -1127,6 +1147,19 @@ export function TemplateBuilder() {
                 + Contact Update Button
               </Button>
 
+              {/* Insert Tracked CTA Action Button */}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setIsButtonModalOpen(true)}
+                className="h-8 text-xs px-3 border-teal-200 text-teal-800 bg-teal-50/60 hover:bg-teal-100/80 gap-1.5 font-semibold"
+                disabled={!isEditable}
+                title="Insert customizable tracked CTA action button with real-time click tracking"
+              >
+                <MousePointerClick className="h-3.5 w-3.5 text-teal-700" />
+                + Action Button (CTA)
+              </Button>
+
               {/* Placeholders */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -1308,6 +1341,143 @@ export function TemplateBuilder() {
         </DialogContent>
       </Dialog>
 
+
+      {/* Tracked Action Button Modal */}
+      <Dialog open={isButtonModalOpen} onOpenChange={setIsButtonModalOpen}>
+        <DialogContent className="sm:max-w-[500px]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-800">
+              <MousePointerClick className="h-5 w-5 text-teal-600" /> Insert Tracked Action Button
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Add a styled, Outlook-safe action button to your template. Opens and button clicks will be automatically tracked in Real-Time Analytics.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            {/* Quick Presets */}
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Quick Presets</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {[
+                  {
+                    name: 'Review & Confirm Your Details',
+                    url: '{{franchisee_contact_update_link}}',
+                    desc: 'Franchisee 2FA / contact confirmation'
+                  },
+                  {
+                    name: 'Book Strategy Call',
+                    url: '{{Lead.GeneralBookingLink}}',
+                    desc: 'Calendar / appointment booking'
+                  },
+                  {
+                    name: 'Review & Sign Order Form',
+                    url: '{{Lead.StandingOrderFormLink}}',
+                    desc: 'Standing Order Form (SOF)'
+                  },
+                  {
+                    name: 'Activate LocalMile Account',
+                    url: '{{Lead.LocalMileActivationLink}}',
+                    desc: 'LocalMile onboarding & security'
+                  }
+                ].map(preset => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() => {
+                      setCustomBtnText(preset.name);
+                      setCustomBtnUrl(preset.url);
+                    }}
+                    className={`text-left p-2 rounded border text-xs transition-all ${
+                      customBtnText === preset.name ? 'border-teal-500 bg-teal-50/50 shadow-xs' : 'border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="font-semibold text-slate-800 truncate">{preset.name}</div>
+                    <div className="text-[10px] text-muted-foreground truncate">{preset.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Custom inputs */}
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-700">Button Label / Text</label>
+              <Input
+                value={customBtnText}
+                onChange={(e) => setCustomBtnText(e.target.value)}
+                placeholder="e.g. Review & Confirm Your Details"
+                className="bg-white text-xs"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-700">Target URL or Placeholder</label>
+              <Input
+                value={customBtnUrl}
+                onChange={(e) => setCustomBtnUrl(e.target.value)}
+                placeholder="e.g. {{franchisee_contact_update_link}} or https://..."
+                className="bg-white text-xs font-mono"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-700">Button Theme</label>
+              <div className="flex gap-2">
+                {[
+                  { label: 'MailPlus Navy', value: '#095c7b' },
+                  { label: 'Emerald Green', value: '#059669' },
+                  { label: 'Sunset Amber', value: '#d97706' },
+                  { label: 'Dark Slate', value: '#1e293b' },
+                ].map(c => (
+                  <button
+                    key={c.value}
+                    type="button"
+                    onClick={() => setCustomBtnColor(c.value)}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs border font-medium transition-all ${
+                      customBtnColor === c.value ? 'ring-2 ring-offset-1 ring-slate-400 font-bold' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className="w-3 h-3 rounded-full" style={{ backgroundColor: c.value }} />
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Button Preview */}
+            <div className="mt-3 p-3 bg-slate-50 rounded-lg border text-center">
+              <span className="text-[10px] uppercase font-bold text-slate-400 block mb-2">Live Button Preview</span>
+              <div
+                style={{
+                  display: 'inline-block',
+                  backgroundColor: customBtnColor,
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  fontSize: '14px',
+                  padding: '10px 24px',
+                  borderRadius: '6px',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
+                }}
+              >
+                {customBtnText || 'Button Text'}
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setIsButtonModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => handleInsertCustomButton(customBtnText, customBtnUrl, customBtnColor)}
+              className="bg-teal-700 hover:bg-teal-800 text-white gap-1.5"
+            >
+              <Plus className="h-4 w-4" /> Insert Button
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
     </div>
   );

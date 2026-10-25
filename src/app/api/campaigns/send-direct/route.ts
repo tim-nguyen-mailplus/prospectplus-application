@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
-import { sendPhysicalEmail } from '@/lib/email-dispatcher';
+import { sendPhysicalEmail, wrapLinksWithTracking } from '@/lib/email-dispatcher';
 import { logEmailServer } from '@/services/firebase-server';
 
 import { encryptLeadId } from '@/lib/localmile-security';
@@ -475,6 +475,7 @@ export async function POST(request: Request) {
         } else {
           // Attempt real sending via physical transmission module
           const sendResult = await sendPhysicalEmail({
+            deliveryId,
             to: rec.email,
             subject: compiledSubject,
             html: finalHtmlFormatted,
@@ -486,7 +487,8 @@ export async function POST(request: Request) {
             notifyOnOpen: notifyOnOpen !== false,
             notifyUserId,
             notifyUserEmail: notifyUserEmail || customSenderEmail,
-            trackingCategory: trackingCategory || 'marketing'
+            trackingCategory: trackingCategory || 'marketing',
+            skipTracking: true
           });
 
           if (!sendResult.success) {
@@ -517,6 +519,8 @@ export async function POST(request: Request) {
           bounceType: isBounced ? 'hard' : null,
           openedAt: [],
           clickedAt: [],
+          clickEvents: [],
+          clickedButtons: [],
           unsubscribedAt: null
         });
 
@@ -598,12 +602,5 @@ export async function POST(request: Request) {
 }
 
 function wrapLinks(html: string, deliveryId: string, baseUrl: string): string {
-  const anchorRegex = /<a\s+(?:[^>]*?\s+)?href=["'](https?:\/\/[^"']+)["']/gi;
-  return html.replace(anchorRegex, (match, url) => {
-    if (url.includes('/api/campaigns/track/')) {
-      return match;
-    }
-    const trackingUrl = `${baseUrl}/api/campaigns/track/click?id=${deliveryId}&url=${encodeURIComponent(url)}`;
-    return match.replace(url, trackingUrl);
-  });
+  return wrapLinksWithTracking(html, deliveryId, baseUrl);
 }

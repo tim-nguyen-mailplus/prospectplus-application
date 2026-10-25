@@ -100,17 +100,42 @@ export function isSofEligibleService(service: any): boolean {
 
 /**
  * Checks whether a lead or company entity has at least one SOF-eligible service.
+ * Supports:
+ * - Direct services array (data.services or data.selectedServices)
+ * - Scheduled / staged future service change (data.scheduledServiceChange?.services)
+ * - Associated SCF records (data.scfs or data.scfLinks)
  */
 export function checkHasAmpo(data: any): boolean {
   if (!data) return false;
 
-  const services = Array.isArray(data.services) 
+  const directServices = Array.isArray(data.services) 
     ? data.services 
     : Array.isArray(data.selectedServices) 
       ? data.selectedServices 
       : [];
 
-  return services.some((s: any) => isSofEligibleService(s));
+  if (directServices.some((s: any) => isSofEligibleService(s))) {
+    return true;
+  }
+
+  // Check scheduledServiceChange (future service commencement staged upon SCF acceptance)
+  if (data.scheduledServiceChange && Array.isArray(data.scheduledServiceChange.services)) {
+    if (data.scheduledServiceChange.services.some((s: any) => isSofEligibleService(s))) {
+      return true;
+    }
+  }
+
+  // Check embedded scfs array or scfLinks array if present on object
+  const scfs = Array.isArray(data.scfs) ? data.scfs : Array.isArray(data.scfLinks) ? data.scfLinks : [];
+  for (const scf of scfs) {
+    if (scf && scf.status !== 'Cancelled' && Array.isArray(scf.services)) {
+      if (scf.services.some((s: any) => isSofEligibleService(s))) {
+        return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 /**
