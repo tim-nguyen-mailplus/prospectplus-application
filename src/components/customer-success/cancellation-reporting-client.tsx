@@ -58,7 +58,9 @@ import {
   Bot,
   ExternalLink,
   Info,
-  Check
+  Check,
+  X,
+  ChevronsUpDown
 } from 'lucide-react';
 import { 
   PieChart, 
@@ -78,20 +80,50 @@ import type { DateRange } from 'react-day-picker';
 import { fetch3MonthAvgInvoiceMRR } from '@/lib/cancellation-invoice-helper';
 import { useToast } from '@/hooks/use-toast';
 
-export const safeFormatDate = (dateStr?: string | null, formatPattern: string = 'dd MMM yyyy', fallback: string = 'N/A'): string => {
-  if (!dateStr || typeof dateStr !== 'string') return fallback;
-  try {
-    let dt = parseISO(dateStr);
-    if (!isValid(dt)) {
-      dt = new Date(dateStr);
-    }
-    if (!isValid(dt)) {
-      return fallback;
-    }
-    return format(dt, formatPattern);
-  } catch {
-    return fallback;
+export const parseAnyDate = (dateVal: any): Date | null => {
+  if (!dateVal) return null;
+  if (dateVal instanceof Date) return isNaN(dateVal.getTime()) ? null : dateVal;
+  if (typeof dateVal?.toDate === 'function') {
+    try {
+      const dt = dateVal.toDate();
+      return isNaN(dt.getTime()) ? null : dt;
+    } catch {}
   }
+  const s = String(dateVal).trim();
+  if (!s) return null;
+
+  // Check Australian DD/MM/YYYY or D/M/YYYY
+  const dmyMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if (dmyMatch) {
+    const day = parseInt(dmyMatch[1], 10);
+    const month = parseInt(dmyMatch[2], 10) - 1;
+    const year = parseInt(dmyMatch[3], 10);
+    const dt = new Date(year, month, day);
+    if (!isNaN(dt.getTime())) return dt;
+  }
+
+  try {
+    let dt = parseISO(s);
+    if (!isValid(dt)) dt = new Date(s);
+    return isValid(dt) ? dt : null;
+  } catch {
+    return null;
+  }
+};
+
+export const safeFormatDate = (dateStr?: any, formatPattern: string = 'dd MMM yyyy', fallback: string = 'N/A'): string => {
+  const dt = parseAnyDate(dateStr);
+  if (!dt) return fallback;
+  return format(dt, formatPattern);
+};
+
+export const isDateInRange = (dateVal: any, range?: DateRange): boolean => {
+  if (!range?.from) return true;
+  const dt = parseAnyDate(dateVal);
+  if (!dt) return false;
+  const from = startOfDay(range.from);
+  const to = endOfDay(range.to || range.from);
+  return isWithinInterval(dt, { start: from, end: to });
 };
 
 export const calculateMRR = (services?: ServiceSelection[]): number => {
@@ -184,13 +216,23 @@ export default function CancellationReportingClient() {
   const [whyFilter, setWhyFilter] = useState<string>('all');
   const [reasonFilter, setReasonFilter] = useState<string>('all');
   const [strategyFilter, setStrategyFilter] = useState<string>('all');
-  const [franchiseeFilter, setFranchiseeFilter] = useState<string>('all');
+  const [selectedFranchisees, setSelectedFranchisees] = useState<string[]>([]);
+  const [franchiseeSearch, setFranchiseeSearch] = useState<string>('');
   const [commissionOnlyFilter, setCommissionOnlyFilter] = useState<boolean>(false);
+
+  // Date filters
+  const [dateBasis, setDateBasis] = useState<'requested' | 'processed' | 'effective' | 'any'>('requested');
   const [quickDateRange, setQuickDateRange] = useState<string>('thisMonth');
   const [dateRange, setDateRange] = useState<DateRange | undefined>({
     from: startOfMonth(new Date()),
     to: endOfMonth(new Date())
   });
+  const [requestedDateRange, setRequestedDateRange] = useState<DateRange | undefined>({
+    from: startOfMonth(new Date()),
+    to: endOfMonth(new Date())
+  });
+  const [processedDateRange, setProcessedDateRange] = useState<DateRange | undefined>(undefined);
+  const [effectiveDateRange, setEffectiveDateRange] = useState<DateRange | undefined>(undefined);
 
   // AI Summary States
   const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
@@ -400,16 +442,90 @@ export default function CancellationReportingClient() {
   const handleQuickDateChange = (val: string) => {
     setQuickDateRange(val);
     const now = new Date();
+    let newRange: DateRange | undefined = undefined;
+
     if (val === '7days') {
-      setDateRange({ from: subDays(now, 7), to: now });
+      newRange = { from: subDays(now, 7), to: now };
     } else if (val === '30days') {
-      setDateRange({ from: subDays(now, 30), to: now });
+      newRange = { from: subDays(now, 30), to: now };
     } else if (val === '90days') {
-      setDateRange({ from: subDays(now, 90), to: now });
+      newRange = { from: subDays(now, 90), to: now };
     } else if (val === 'thisMonth') {
-      setDateRange({ from: startOfMonth(now), to: endOfMonth(now) });
+      newRange = { from: startOfMonth(now), to: endOfMonth(now) };
+    } else if (val === 'lastMonth') {
+      const prevMonth = subDays(startOfMonth(now), 1);
+      newRange = { from: startOfMonth(prevMonth), to: endOfMonth(prevMonth) };
     } else if (val === 'allTime') {
-      setDateRange(undefined);
+      newRange = undefined;
+    }
+
+    setDateRange(newRange);
+    if (!newRange) {
+      setRequestedDateRange(undefined);
+      setProcessedDateRange(undefined);
+      setEffectiveDateRange(undefined);
+      return;
+    }
+
+    if (dateBasis === 'requested') {
+      setRequestedDateRange(newRange);
+      setProcessedDateRange(undefined);
+      setEffectiveDateRange(undefined);
+    } else if (dateBasis === 'processed') {
+      setProcessedDateRange(newRange);
+      setRequestedDateRange(undefined);
+      setEffectiveDateRange(undefined);
+    } else if (dateBasis === 'effective') {
+      setEffectiveDateRange(newRange);
+      setRequestedDateRange(undefined);
+      setProcessedDateRange(undefined);
+    } else if (dateBasis === 'any') {
+      setRequestedDateRange(undefined);
+      setProcessedDateRange(undefined);
+      setEffectiveDateRange(undefined);
+    }
+  };
+
+  const handleDateBasisChange = (basis: 'requested' | 'processed' | 'effective' | 'any') => {
+    setDateBasis(basis);
+    if (basis === 'requested') {
+      setRequestedDateRange(dateRange);
+      setProcessedDateRange(undefined);
+      setEffectiveDateRange(undefined);
+    } else if (basis === 'processed') {
+      setProcessedDateRange(dateRange);
+      setRequestedDateRange(undefined);
+      setEffectiveDateRange(undefined);
+    } else if (basis === 'effective') {
+      setEffectiveDateRange(dateRange);
+      setRequestedDateRange(undefined);
+      setProcessedDateRange(undefined);
+    } else if (basis === 'any') {
+      setRequestedDateRange(undefined);
+      setProcessedDateRange(undefined);
+      setEffectiveDateRange(undefined);
+    }
+  };
+
+  const handlePrimaryDateRangeSelect = (range: DateRange | undefined) => {
+    setDateRange(range);
+    setQuickDateRange('custom');
+    if (dateBasis === 'requested') {
+      setRequestedDateRange(range);
+      setProcessedDateRange(undefined);
+      setEffectiveDateRange(undefined);
+    } else if (dateBasis === 'processed') {
+      setProcessedDateRange(range);
+      setRequestedDateRange(undefined);
+      setEffectiveDateRange(undefined);
+    } else if (dateBasis === 'effective') {
+      setEffectiveDateRange(range);
+      setRequestedDateRange(undefined);
+      setProcessedDateRange(undefined);
+    } else if (dateBasis === 'any') {
+      setRequestedDateRange(undefined);
+      setProcessedDateRange(undefined);
+      setEffectiveDateRange(undefined);
     }
   };
 
@@ -494,7 +610,11 @@ export default function CancellationReportingClient() {
       if (r.cancellationReason && typeof r.cancellationReason === 'string') reasons.add(r.cancellationReason.trim());
       const strat = normalizeRetentionStrategy(r.saveStrategy);
       if (strat && strat !== 'Unspecified') strategies.add(strat);
-      if (r.franchisee && r.franchisee !== 'Unassigned') franchisees.add(r.franchisee.trim());
+      if (r.franchisee && r.franchisee.trim()) {
+        franchisees.add(r.franchisee.trim());
+      } else {
+        franchisees.add('Unassigned');
+      }
     });
 
     RETENTION_STRATEGIES.forEach(s => strategies.add(s));
@@ -508,6 +628,38 @@ export default function CancellationReportingClient() {
     };
   }, [requests]);
 
+  // Franchisee record count mapping
+  const franchiseeCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    requests.forEach(r => {
+      const f = r.franchisee?.trim() || 'Unassigned';
+      map.set(f, (map.get(f) || 0) + 1);
+    });
+    return map;
+  }, [requests]);
+
+  const filteredFranchiseesList = useMemo(() => {
+    if (!franchiseeSearch.trim()) return availableOptions.franchisees;
+    const q = franchiseeSearch.toLowerCase();
+    return availableOptions.franchisees.filter(f => f.toLowerCase().includes(q));
+  }, [availableOptions.franchisees, franchiseeSearch]);
+
+  const handleSelectAllFilteredFranchisees = () => {
+    if (!franchiseeSearch.trim()) {
+      setSelectedFranchisees(availableOptions.franchisees);
+    } else {
+      setSelectedFranchisees(prev => Array.from(new Set([...prev, ...filteredFranchiseesList])));
+    }
+  };
+
+  const handleClearFilteredFranchisees = () => {
+    if (!franchiseeSearch.trim()) {
+      setSelectedFranchisees([]);
+    } else {
+      setSelectedFranchisees(prev => prev.filter(f => !filteredFranchiseesList.includes(f)));
+    }
+  };
+
   const resetFilters = () => {
     setSearchQuery('');
     setStatusFilter('all');
@@ -516,14 +668,36 @@ export default function CancellationReportingClient() {
     setWhyFilter('all');
     setReasonFilter('all');
     setStrategyFilter('all');
-    setFranchiseeFilter('all');
+    setSelectedFranchisees([]);
+    setFranchiseeSearch('');
     setCommissionOnlyFilter(false);
+    setDateBasis('requested');
     setQuickDateRange('thisMonth');
-    setDateRange({
-      from: startOfMonth(new Date()),
-      to: endOfMonth(new Date())
-    });
+    const now = new Date();
+    const currMonthRange: DateRange = {
+      from: startOfMonth(now),
+      to: endOfMonth(now)
+    };
+    setDateRange(currMonthRange);
+    setRequestedDateRange(currMonthRange);
+    setProcessedDateRange(undefined);
+    setEffectiveDateRange(undefined);
   };
+
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() ||
+    statusFilter !== 'all' ||
+    cancellationTypeFilter !== 'all' ||
+    themeFilter !== 'all' ||
+    whyFilter !== 'all' ||
+    reasonFilter !== 'all' ||
+    strategyFilter !== 'all' ||
+    selectedFranchisees.length > 0 ||
+    commissionOnlyFilter ||
+    requestedDateRange?.from ||
+    processedDateRange?.from ||
+    effectiveDateRange?.from
+  );
 
   // Filtered requests
   const filteredRequests = useMemo(() => {
@@ -549,10 +723,30 @@ export default function CancellationReportingClient() {
         return false;
       }
 
-      // 2 Cancellation Types Filter (True Cancellation vs Change of Entity / Relocation / Datawash)
+      // 2 Cancellation Types Filter (True Cancellation vs Change of Entity / Relocation / Datawash + sub-types)
       if (cancellationTypeFilter !== 'all') {
         const dual = getDualCancellationType(req);
-        if (dual.type !== cancellationTypeFilter) {
+        if (cancellationTypeFilter === 'TRUE_CANCELLATION' && dual.type !== 'TRUE_CANCELLATION') {
+          return false;
+        }
+        if (cancellationTypeFilter === 'NON_TRUE_CANCELLATION' && dual.type !== 'NON_TRUE_CANCELLATION') {
+          return false;
+        }
+        if (cancellationTypeFilter === 'SUB_ENTITY' && dual.subCategory !== 'Change of Entity') {
+          return false;
+        }
+        if (cancellationTypeFilter === 'SUB_RELOCATION' && dual.subCategory !== 'Relocation') {
+          return false;
+        }
+        if (cancellationTypeFilter === 'SUB_DATAWASH' && dual.subCategory !== 'Datawash') {
+          return false;
+        }
+      }
+
+      // Franchisee Multi-select Filter
+      if (selectedFranchisees.length > 0) {
+        const reqFran = req.franchisee || 'Unassigned';
+        if (!selectedFranchisees.includes(reqFran)) {
           return false;
         }
       }
@@ -578,41 +772,64 @@ export default function CancellationReportingClient() {
         return false;
       }
 
-      // Franchisee Filter
-      if (franchiseeFilter !== 'all' && req.franchisee !== franchiseeFilter) {
-        return false;
-      }
-
       // Commission Saved Reductions Only
       if (commissionOnlyFilter && !req.isReductionTurnedCancellation) {
         return false;
       }
 
-      // Date range filter
-      if (dateRange?.from) {
+      // Date Requested Filter
+      if (requestedDateRange?.from) {
+        const reqDateVal = req.requestedDate || (req as any).createdAt;
+        if (!isDateInRange(reqDateVal, requestedDateRange)) {
+          return false;
+        }
+      }
+
+      // Date Processed Filter
+      if (processedDateRange?.from) {
+        const procDateVal = req.processedAt || req.serviceCancelledOnDate || req.savedDate;
+        if (!isDateInRange(procDateVal, processedDateRange)) {
+          return false;
+        }
+      }
+
+      // Effective Date Filter
+      if (effectiveDateRange?.from) {
+        const effDateVal = req.effectiveDate || req.trueServiceCancellationDate || req.cancellationDate;
+        if (!isDateInRange(effDateVal, effectiveDateRange)) {
+          return false;
+        }
+      }
+
+      // General / Fallback Date filter (when dateBasis === 'any' and dateRange is set)
+      if (dateBasis === 'any' && dateRange?.from) {
         const targetDateStr = (req.status === 'Saved' 
           ? (req.savedDate || req.processedAt || req.effectiveDate || req.requestedDate) 
-          : (req.processedAt || req.requestedDate || req.cancellationDate || req.trueServiceCancellationDate || req.createdAt));
-        if (!targetDateStr) return false;
-        try {
-          let targetDate = parseISO(targetDateStr);
-          if (isNaN(targetDate.getTime())) {
-            targetDate = new Date(targetDateStr);
-          }
-          if (isNaN(targetDate.getTime())) return false;
-          const from = startOfDay(dateRange.from);
-          const to = endOfDay(dateRange.to || dateRange.from);
-          if (!isWithinInterval(targetDate, { start: from, end: to })) {
-            return false;
-          }
-        } catch {
+          : (req.processedAt || req.requestedDate || req.cancellationDate || req.trueServiceCancellationDate || (req as any).createdAt));
+        if (!isDateInRange(targetDateStr, dateRange)) {
           return false;
         }
       }
 
       return true;
     });
-  }, [requests, searchQuery, statusFilter, cancellationTypeFilter, themeFilter, whyFilter, reasonFilter, strategyFilter, franchiseeFilter, commissionOnlyFilter, dateRange]);
+  }, [
+    requests,
+    searchQuery,
+    statusFilter,
+    cancellationTypeFilter,
+    selectedFranchisees,
+    themeFilter,
+    whyFilter,
+    reasonFilter,
+    strategyFilter,
+    commissionOnlyFilter,
+    requestedDateRange,
+    processedDateRange,
+    effectiveDateRange,
+    dateBasis,
+    dateRange
+  ]);
 
   // Comprehensive Metrics, Charts, & Tallies
   const metrics = useMemo(() => {
@@ -1042,17 +1259,31 @@ export default function CancellationReportingClient() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+          {/* Date Basis: Which date field to apply quick range to */}
+          <Select value={dateBasis} onValueChange={(val: any) => handleDateBasisChange(val)}>
+            <SelectTrigger className="w-[155px] bg-white border-slate-300 text-xs font-semibold text-[#095c7b]">
+              <SelectValue placeholder="Date Basis" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="requested">Date: Requested</SelectItem>
+              <SelectItem value="processed">Date: Processed</SelectItem>
+              <SelectItem value="effective">Date: Effective</SelectItem>
+              <SelectItem value="any">Date: Fallback / Any</SelectItem>
+            </SelectContent>
+          </Select>
+
           {/* Quick Date Range */}
           <Select value={quickDateRange} onValueChange={handleQuickDateChange}>
-            <SelectTrigger className="w-[140px] bg-white border-slate-300">
+            <SelectTrigger className="w-[130px] bg-white border-slate-300 text-xs">
               <SelectValue placeholder="Date Range" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="allTime">All Time</SelectItem>
+              <SelectItem value="thisMonth">This Month</SelectItem>
+              <SelectItem value="lastMonth">Last Month</SelectItem>
               <SelectItem value="7days">Last 7 Days</SelectItem>
               <SelectItem value="30days">Last 30 Days</SelectItem>
               <SelectItem value="90days">Last 90 Days</SelectItem>
-              <SelectItem value="thisMonth">This Month</SelectItem>
+              <SelectItem value="allTime">All Time</SelectItem>
             </SelectContent>
           </Select>
 
@@ -1078,10 +1309,7 @@ export default function CancellationReportingClient() {
                 mode="range"
                 defaultMonth={dateRange?.from}
                 selected={dateRange}
-                onSelect={(range) => {
-                  setDateRange(range);
-                  setQuickDateRange('custom');
-                }}
+                onSelect={handlePrimaryDateRangeSelect}
                 numberOfMonths={2}
               />
             </PopoverContent>
@@ -1494,15 +1722,18 @@ export default function CancellationReportingClient() {
               </SelectContent>
             </Select>
 
-            {/* Cancellation Type Classification Filter (2 Types) */}
+            {/* Cancellation Type Classification Filter */}
             <Select value={cancellationTypeFilter} onValueChange={setCancellationTypeFilter}>
               <SelectTrigger className="text-xs bg-white border-slate-300 font-semibold">
                 <SelectValue placeholder="Type: All Classifications" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Type: All Classifications</SelectItem>
-                <SelectItem value="TRUE_CANCELLATION">🔴 True Cancellation</SelectItem>
+                <SelectItem value="all">Type: All Cancellation Types</SelectItem>
+                <SelectItem value="TRUE_CANCELLATION">🔴 True Cancellation Only</SelectItem>
                 <SelectItem value="NON_TRUE_CANCELLATION">⚪ Entity / Relocation / Datawash</SelectItem>
+                <SelectItem value="SUB_ENTITY">— Change of Entity Only</SelectItem>
+                <SelectItem value="SUB_RELOCATION">— Relocation Only</SelectItem>
+                <SelectItem value="SUB_DATAWASH">— Data Wash Only</SelectItem>
               </SelectContent>
             </Select>
 
@@ -1519,18 +1750,121 @@ export default function CancellationReportingClient() {
               </SelectContent>
             </Select>
 
-            {/* Franchisee Filter */}
-            <Select value={franchiseeFilter} onValueChange={setFranchiseeFilter}>
-              <SelectTrigger className="text-xs bg-white border-slate-300 font-medium">
-                <SelectValue placeholder="Franchisee: All" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Franchisee: All ({availableOptions.franchisees.length})</SelectItem>
-                {availableOptions.franchisees.map(f => (
-                  <SelectItem key={f} value={f}>{f}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {/* Franchisee Multiselect Filter */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="outline"
+                  className="text-xs bg-white border-slate-300 font-medium justify-between px-3 h-9 gap-1.5 truncate"
+                >
+                  <div className="flex items-center gap-1.5 truncate">
+                    <Building className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                    <span className="truncate">
+                      {selectedFranchisees.length === 0
+                        ? `Franchisee: All (${availableOptions.franchisees.length})`
+                        : selectedFranchisees.length === 1
+                        ? `Franchisee: ${selectedFranchisees[0]}`
+                        : `Franchisees: ${selectedFranchisees.length} selected`}
+                    </span>
+                  </div>
+                  {selectedFranchisees.length > 0 && (
+                    <Badge variant="secondary" className="ml-1 text-[10px] px-1.5 py-0 bg-blue-100 text-[#095c7b]">
+                      {selectedFranchisees.length}
+                    </Badge>
+                  )}
+                  {selectedFranchisees.length > 0 ? (
+                    <span
+                      title="Clear Franchisee selection"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedFranchisees([]);
+                      }}
+                      className="inline-flex items-center"
+                    >
+                      <X className="h-3.5 w-3.5 ml-1 text-slate-400 hover:text-rose-600 shrink-0" />
+                    </span>
+                  ) : (
+                    <ChevronsUpDown className="h-3.5 w-3.5 opacity-50 shrink-0" />
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-72 p-3 space-y-2.5 z-[60]" align="start">
+                <div className="flex items-center justify-between pb-1 border-b border-slate-100">
+                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Building className="h-3.5 w-3.5 text-[#095c7b]" />
+                    Filter Franchisees
+                  </span>
+                  {selectedFranchisees.length > 0 && (
+                    <span className="text-[10px] bg-blue-50 text-[#095c7b] font-bold px-1.5 py-0.5 rounded">
+                      {selectedFranchisees.length} selected
+                    </span>
+                  )}
+                </div>
+
+                {/* Search input inside popover */}
+                <div className="relative">
+                  <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-slate-400" />
+                  <Input
+                    placeholder="Search franchisees..."
+                    value={franchiseeSearch}
+                    onChange={(e) => setFranchiseeSearch(e.target.value)}
+                    className="h-7 pl-7 text-xs bg-slate-50 border-slate-200"
+                  />
+                </div>
+
+                {/* Quick actions */}
+                <div className="flex items-center justify-between text-[11px] px-0.5">
+                  <button
+                    type="button"
+                    onClick={handleSelectAllFilteredFranchisees}
+                    className="text-[#095c7b] hover:underline font-semibold"
+                  >
+                    Select All ({filteredFranchiseesList.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearFilteredFranchisees}
+                    className="text-slate-500 hover:text-slate-800"
+                  >
+                    {franchiseeSearch.trim() ? 'Clear Filtered' : 'Clear All'}
+                  </button>
+                </div>
+
+                {/* Scrollable checkbox list with counts */}
+                <div className="max-h-56 overflow-y-auto space-y-0.5 pr-1 divide-y divide-slate-50">
+                  {filteredFranchiseesList.length === 0 ? (
+                    <div className="py-4 text-center text-xs text-slate-400 italic">
+                      No franchisees found.
+                    </div>
+                  ) : (
+                    filteredFranchiseesList.map((f) => {
+                      const isChecked = selectedFranchisees.includes(f);
+                      return (
+                        <div
+                          key={f}
+                          onClick={() => {
+                            setSelectedFranchisees(prev =>
+                              prev.includes(f) ? prev.filter(x => x !== f) : [...prev, f]
+                            );
+                          }}
+                          className={`flex items-center justify-between p-1.5 rounded cursor-pointer text-xs transition-colors ${
+                            isChecked ? 'bg-blue-50/70 font-semibold text-[#095c7b]' : 'hover:bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 truncate">
+                            <Checkbox checked={isChecked} />
+                            <span className="truncate">{f}</span>
+                          </div>
+                          <span className="text-[10px] text-slate-400 font-mono ml-1 shrink-0">
+                            {franchiseeCounts.get(f) || 0}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </PopoverContent>
+            </Popover>
 
             {/* Reset Button */}
             <Button 
@@ -1542,18 +1876,368 @@ export default function CancellationReportingClient() {
             </Button>
           </div>
 
-          {/* Additional Filter: Commission Tracked */}
-          <div className="flex items-center gap-2 pt-1 border-t border-slate-100 text-xs font-semibold text-slate-700">
-            <Checkbox 
-              id="commissionFilter" 
-              checked={commissionOnlyFilter} 
-              onCheckedChange={(checked) => setCommissionOnlyFilter(Boolean(checked))}
-            />
-            <Label htmlFor="commissionFilter" className="cursor-pointer flex items-center gap-1.5">
-              <Award className="h-4 w-4 text-[#095c7b]" />
-              Show Only Commission-Tracked Saved Reductions
-            </Label>
+          {/* Row 2: Date Filters: Date Requested, Date Processed, Effective Date */}
+          <div className="flex flex-wrap items-center gap-2.5 pt-2.5 border-t border-slate-100">
+            <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5 shrink-0">
+              <CalendarIcon className="h-3.5 w-3.5 text-[#095c7b]" />
+              Date Filters:
+            </span>
+
+            {/* Date Requested Filter */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={`h-8 text-xs border-slate-300 gap-1.5 ${
+                    requestedDateRange?.from
+                      ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
+                      : 'bg-white text-slate-600'
+                  }`}
+                >
+                  <CalendarDays className="h-3.5 w-3.5 text-[#095c7b]" />
+                  {requestedDateRange?.from ? (
+                    <div className="flex items-center gap-1">
+                      <span>Requested: {format(requestedDateRange.from, 'dd MMM')} - {requestedDateRange.to ? format(requestedDateRange.to, 'dd MMM yyyy') : format(requestedDateRange.from, 'dd MMM yyyy')}</span>
+                      <X
+                        className="h-3 w-3 ml-1 hover:text-rose-600 shrink-0"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRequestedDateRange(undefined);
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <span>Date Requested: Any</span>
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-3 space-y-2 z-[60]" align="start">
+                <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
+                  <span className="text-xs font-bold text-slate-800">Filter by Date Requested</span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 text-[11px] text-slate-500 hover:text-rose-600 px-1.5"
+                    onClick={() => setRequestedDateRange(undefined)}
+                  >
+                    Clear
+                  </Button>
+                </div>
+                <div className="flex items-center gap-1.5 pb-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-[10px] px-2"
+                    onClick={() => {
+                      const now = new Date();
+                      setRequestedDateRange({ from: startOfMonth(now), to: endOfMonth(now) });
+                    }}
+                  >
+                    This Month
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-[10px] px-2"
+                    onClick={() => {
+                      const now = new Date();
+                      setRequestedDateRange({ from: subDays(now, 30), to: now });
+                    }}
+                  >
+                    Last 30 Days
+                  </Button>
+                </div>
+                <CalendarComponent
+                  initialFocus
+                  mode="range"
+                  defaultMonth={requestedDateRange?.from || new Date()}
+                  selected={requestedDateRange}
+                  onSelect={setRequestedDateRange}
+                  numberOfMonths={1}
+                />
+              </PopoverContent>
+            </Popover>
+
+            {/* Date Processed Filter */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={`h-8 text-xs border-slate-300 gap-1.5 ${
+                    processedDateRange?.from
+                      ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
+                      : 'bg-white text-slate-600'
+                  }`}
+                >
+                  <CalendarIcon className="h-3.5 w-3.5 text-[#095c7b]" />
+                  {processedDateRange?.from ? (
+                    <div className="flex items-center gap-1">
+                      <span>Processed: {format(processedDateRange.from, 'dd MMM')} - {processedDateRange.to ? format(processedDateRange.to, 'dd MMM yyyy') : format(processedDateRange.from, 'dd MMM yyyy')}</span>
+                      <X
+                        className="h-3 w-3 ml-1 hover:text-rose-600 shrink-0"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setProcessedDateRange(undefined);
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <span>Date Processed: Any</span>
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-3 space-y-2 z-[60]" align="start">
+                <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
+                  <span className="text-xs font-bold text-slate-800">Filter by Date Processed</span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 text-[11px] text-slate-500 hover:text-rose-600 px-1.5"
+                    onClick={() => setProcessedDateRange(undefined)}
+                  >
+                    Clear
+                  </Button>
+                </div>
+                <div className="flex items-center gap-1.5 pb-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-[10px] px-2"
+                    onClick={() => {
+                      const now = new Date();
+                      setProcessedDateRange({ from: startOfMonth(now), to: endOfMonth(now) });
+                    }}
+                  >
+                    This Month
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-[10px] px-2"
+                    onClick={() => {
+                      const now = new Date();
+                      setProcessedDateRange({ from: subDays(now, 30), to: now });
+                    }}
+                  >
+                    Last 30 Days
+                  </Button>
+                </div>
+                <CalendarComponent
+                  initialFocus
+                  mode="range"
+                  defaultMonth={processedDateRange?.from || new Date()}
+                  selected={processedDateRange}
+                  onSelect={setProcessedDateRange}
+                  numberOfMonths={1}
+                />
+              </PopoverContent>
+            </Popover>
+
+            {/* Effective Date Filter */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={`h-8 text-xs border-slate-300 gap-1.5 ${
+                    effectiveDateRange?.from
+                      ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
+                      : 'bg-white text-slate-600'
+                  }`}
+                >
+                  <CalendarDays className="h-3.5 w-3.5 text-[#095c7b]" />
+                  {effectiveDateRange?.from ? (
+                    <div className="flex items-center gap-1">
+                      <span>Effective: {format(effectiveDateRange.from, 'dd MMM')} - {effectiveDateRange.to ? format(effectiveDateRange.to, 'dd MMM yyyy') : format(effectiveDateRange.from, 'dd MMM yyyy')}</span>
+                      <X
+                        className="h-3 w-3 ml-1 hover:text-rose-600 shrink-0"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEffectiveDateRange(undefined);
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <span>Effective Date: Any</span>
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-3 space-y-2 z-[60]" align="start">
+                <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
+                  <span className="text-xs font-bold text-slate-800">Filter by Effective Date</span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 text-[11px] text-slate-500 hover:text-rose-600 px-1.5"
+                    onClick={() => setEffectiveDateRange(undefined)}
+                  >
+                    Clear
+                  </Button>
+                </div>
+                <div className="flex items-center gap-1.5 pb-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-[10px] px-2"
+                    onClick={() => {
+                      const now = new Date();
+                      setEffectiveDateRange({ from: startOfMonth(now), to: endOfMonth(now) });
+                    }}
+                  >
+                    This Month
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-[10px] px-2"
+                    onClick={() => {
+                      const now = new Date();
+                      setEffectiveDateRange({ from: subDays(now, 30), to: now });
+                    }}
+                  >
+                    Last 30 Days
+                  </Button>
+                </div>
+                <CalendarComponent
+                  initialFocus
+                  mode="range"
+                  defaultMonth={effectiveDateRange?.from || new Date()}
+                  selected={effectiveDateRange}
+                  onSelect={setEffectiveDateRange}
+                  numberOfMonths={1}
+                />
+              </PopoverContent>
+            </Popover>
+
+            {/* Additional Filter: Commission Tracked */}
+            <div className="flex items-center gap-2 ml-auto text-xs font-semibold text-slate-700">
+              <Checkbox 
+                id="commissionFilter" 
+                checked={commissionOnlyFilter} 
+                onCheckedChange={(checked) => setCommissionOnlyFilter(Boolean(checked))}
+              />
+              <Label htmlFor="commissionFilter" className="cursor-pointer flex items-center gap-1.5">
+                <Award className="h-4 w-4 text-[#095c7b]" />
+                Commission-Tracked Only
+              </Label>
+            </div>
           </div>
+
+          {/* Active Filter Badges Row */}
+          {hasActiveFilters && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-100 text-xs">
+              <span className="text-[11px] font-bold text-slate-500 mr-1 flex items-center gap-1">
+                <Tag className="h-3 w-3 text-[#095c7b]" />
+                Active Filters:
+              </span>
+
+              {/* Search Badge */}
+              {searchQuery.trim() && (
+                <Badge variant="secondary" className="bg-slate-100 text-slate-700 text-[11px] gap-1 px-2 py-0.5 font-medium">
+                  Search: "{searchQuery}"
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setSearchQuery('')} />
+                </Badge>
+              )}
+
+              {/* Status Badge */}
+              {statusFilter !== 'all' && (
+                <Badge variant="secondary" className="bg-slate-100 text-slate-700 text-[11px] gap-1 px-2 py-0.5 font-medium">
+                  Status: {statusFilter}
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setStatusFilter('all')} />
+                </Badge>
+              )}
+
+              {/* Cancellation Type Badge */}
+              {cancellationTypeFilter !== 'all' && (
+                <Badge variant="secondary" className="bg-rose-50 text-rose-800 border border-rose-200 text-[11px] gap-1 px-2 py-0.5 font-bold">
+                  Type: {
+                    cancellationTypeFilter === 'TRUE_CANCELLATION' ? '🔴 True Churn Only' :
+                    cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? '⚪ Entity / Reloc / Wash' :
+                    cancellationTypeFilter === 'SUB_ENTITY' ? 'Entity Change' :
+                    cancellationTypeFilter === 'SUB_RELOCATION' ? 'Relocation' :
+                    'Data Wash'
+                  }
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setCancellationTypeFilter('all')} />
+                </Badge>
+              )}
+
+              {/* Franchisee Multiselect Badges */}
+              {selectedFranchisees.length > 0 && (
+                <>
+                  {selectedFranchisees.length <= 3 ? (
+                    selectedFranchisees.map(f => (
+                      <Badge key={f} variant="secondary" className="bg-sky-50 text-[#095c7b] border border-sky-200 text-[11px] gap-1 px-2 py-0.5 font-semibold">
+                        <Building className="h-3 w-3" />
+                        {f}
+                        <X 
+                          className="h-3 w-3 cursor-pointer hover:text-rose-600" 
+                          onClick={() => setSelectedFranchisees(prev => prev.filter(x => x !== f))} 
+                        />
+                      </Badge>
+                    ))
+                  ) : (
+                    <Badge variant="secondary" className="bg-sky-50 text-[#095c7b] border border-sky-200 text-[11px] gap-1 px-2 py-0.5 font-semibold">
+                      <Building className="h-3 w-3" />
+                      Franchisees: {selectedFranchisees.length} selected
+                      <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setSelectedFranchisees([])} />
+                    </Badge>
+                  )}
+                </>
+              )}
+
+              {/* Date Requested Badge */}
+              {requestedDateRange?.from && (
+                <Badge variant="secondary" className="bg-blue-50 text-blue-800 border border-blue-200 text-[11px] gap-1 px-2 py-0.5 font-medium">
+                  Requested: {format(requestedDateRange.from, 'dd MMM')} - {requestedDateRange.to ? format(requestedDateRange.to, 'dd MMM yyyy') : format(requestedDateRange.from, 'dd MMM yyyy')}
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setRequestedDateRange(undefined)} />
+                </Badge>
+              )}
+
+              {/* Date Processed Badge */}
+              {processedDateRange?.from && (
+                <Badge variant="secondary" className="bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] gap-1 px-2 py-0.5 font-medium">
+                  Processed: {format(processedDateRange.from, 'dd MMM')} - {processedDateRange.to ? format(processedDateRange.to, 'dd MMM yyyy') : format(processedDateRange.from, 'dd MMM yyyy')}
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setProcessedDateRange(undefined)} />
+                </Badge>
+              )}
+
+              {/* Effective Date Badge */}
+              {effectiveDateRange?.from && (
+                <Badge variant="secondary" className="bg-purple-50 text-purple-800 border border-purple-200 text-[11px] gap-1 px-2 py-0.5 font-medium">
+                  Effective: {format(effectiveDateRange.from, 'dd MMM')} - {effectiveDateRange.to ? format(effectiveDateRange.to, 'dd MMM yyyy') : format(effectiveDateRange.from, 'dd MMM yyyy')}
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setEffectiveDateRange(undefined)} />
+                </Badge>
+              )}
+
+              {/* Theme Badge */}
+              {themeFilter !== 'all' && (
+                <Badge variant="secondary" className="bg-slate-100 text-slate-700 text-[11px] gap-1 px-2 py-0.5 font-medium">
+                  Theme: {themeFilter}
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setThemeFilter('all')} />
+                </Badge>
+              )}
+
+              {/* Commission Only Badge */}
+              {commissionOnlyFilter && (
+                <Badge variant="secondary" className="bg-amber-50 text-amber-900 border border-amber-200 text-[11px] gap-1 px-2 py-0.5 font-medium">
+                  <Award className="h-3 w-3 text-amber-700" />
+                  Commission Saves Only
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setCommissionOnlyFilter(false)} />
+                </Badge>
+              )}
+
+              {/* Clear All Shortcut */}
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-[11px] text-slate-400 hover:text-rose-600 font-semibold underline ml-auto"
+              >
+                Clear All
+              </button>
+            </div>
+          )}
         </CardContent>
       </Card>
 
