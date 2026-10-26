@@ -513,17 +513,6 @@ export function getCancellationTypeInfo(r: {
   isFranchiseeCancelled?: boolean;
   cancellationType?: string;
 }): CancellationTypeInfo {
-  // 1. YELLOW - FRANCHISEE
-  if (
-    r.cancelledByFranchisee || 
-    r.isFranchiseeCancelled || 
-    r.cancellationType === 'YELLOW' || 
-    r.cancellationType === 'Franchisee' ||
-    r.cancellationType?.toLowerCase() === 'franchisee'
-  ) {
-    return CANCELLATION_TYPE_CONFIG.YELLOW;
-  }
-
   // Explicit Customer Cancellation
   if (
     r.cancellationType === 'Customer' || 
@@ -531,6 +520,30 @@ export function getCancellationTypeInfo(r: {
     r.cancellationType === 'RED'
   ) {
     return CANCELLATION_TYPE_CONFIG.RED;
+  }
+
+  // Explicit Franchisee Cancellation
+  if (
+    r.cancellationType === 'Franchisee' ||
+    r.cancellationType?.toLowerCase() === 'franchisee' ||
+    r.cancellationType === 'YELLOW'
+  ) {
+    return CANCELLATION_TYPE_CONFIG.YELLOW;
+  }
+
+  // Explicit Data Wash
+  if (r.cancellationType === 'Data Wash' || r.cancellationType === 'GREY') {
+    return CANCELLATION_TYPE_CONFIG.GREY;
+  }
+
+  // Explicit Change of Entity or Relocation
+  if (r.cancellationType === 'Change of Entity' || r.cancellationType === 'Relocation' || r.cancellationType === 'GREEN') {
+    return CANCELLATION_TYPE_CONFIG.GREEN;
+  }
+
+  // Fallback to legacy Franchisee flags
+  if (r.cancelledByFranchisee || r.isFranchiseeCancelled) {
+    return CANCELLATION_TYPE_CONFIG.YELLOW;
   }
 
   const reason = (r.cancellationReason || '').trim().toLowerCase();
@@ -550,7 +563,7 @@ export function getCancellationTypeInfo(r: {
     'debt with mailplus'
   ];
 
-  if (greyKeywords.some(kw => reason.includes(kw) || kw.includes(reason)) || r.cancellationType === 'Data Wash' || r.cancellationType === 'GREY') {
+  if (greyKeywords.some(kw => reason.includes(kw) || kw.includes(reason))) {
     return CANCELLATION_TYPE_CONFIG.GREY;
   }
 
@@ -561,7 +574,7 @@ export function getCancellationTypeInfo(r: {
     'moving locations signed new scf'
   ];
 
-  if (greenKeywords.some(kw => reason.includes(kw) || kw.includes(reason)) || r.cancellationType === 'GREEN') {
+  if (greenKeywords.some(kw => reason.includes(kw) || kw.includes(reason))) {
     return CANCELLATION_TYPE_CONFIG.GREEN;
   }
 
@@ -589,12 +602,46 @@ export function getDualCancellationType(r: {
   cancelledByFranchisee?: boolean;
   isFranchiseeCancelled?: boolean;
 }): DualCancellationTypeInfo {
+  // 1. Explicit cancellationType takes highest precedence
+  const ct = r.cancellationType?.trim();
+  if (ct === 'Customer' || ct === 'Customer Cancellation' || ct === 'RED') {
+    return {
+      type: 'CUSTOMER_CANCELLATION',
+      label: 'Customer Cancellation',
+      shortLabel: 'Customer',
+      subCategory: 'Customer Cancellation',
+      color: '#ef4444',
+      badgeClass: 'bg-rose-100 text-rose-800 border-rose-300 font-bold'
+    };
+  }
+
+  if (ct === 'Franchisee' || ct?.toLowerCase() === 'franchisee' || ct === 'YELLOW') {
+    return {
+      type: 'FRANCHISEE',
+      label: 'Franchisee',
+      shortLabel: 'Franchisee',
+      subCategory: 'Franchisee',
+      color: '#eab308',
+      badgeClass: 'bg-amber-100 text-amber-900 border-amber-300 font-semibold'
+    };
+  }
+
+  if (ct === 'Change of Entity' || ct === 'Relocation' || ct === 'Data Wash' || ct === 'Datawash') {
+    const sub = (ct === 'Data Wash' || ct === 'Datawash') ? 'Datawash' : ct;
+    return {
+      type: 'NON_TRUE_CANCELLATION',
+      label: 'Change of Entity, Relocation or Datawash',
+      shortLabel: (ct === 'Datawash' || ct === 'Data Wash') ? 'Data Wash' : ct,
+      subCategory: sub as any,
+      color: '#64748b',
+      badgeClass: 'bg-slate-100 text-slate-700 border-slate-300 font-semibold'
+    };
+  }
+
+  // 2. Fallback to legacy Franchisee flags
   if (
     r.cancelledByFranchisee || 
-    r.isFranchiseeCancelled || 
-    r.cancellationType === 'YELLOW' || 
-    r.cancellationType === 'Franchisee' ||
-    r.cancellationType?.toLowerCase() === 'franchisee'
+    r.isFranchiseeCancelled
   ) {
     return {
       type: 'FRANCHISEE',
@@ -614,9 +661,9 @@ export function getDualCancellationType(r: {
     r.cancellationType
   ].filter(Boolean).join(' ').toLowerCase();
 
-  const isEntity = text.includes('change of entity') || text.includes('new owners') || r.cancellationType === 'Change of Entity';
-  const isRelocation = text.includes('relocat') || text.includes('moving location') || r.cancellationType === 'Relocation';
-  const isDatawash = text.includes('data wash') || text.includes('datawash') || text.includes('secure cash') || text.includes('duplicate account') || r.cancellationType === 'Data Wash';
+  const isEntity = text.includes('change of entity') || text.includes('new owners');
+  const isRelocation = text.includes('relocat') || text.includes('moving location');
+  const isDatawash = text.includes('data wash') || text.includes('datawash') || text.includes('secure cash') || text.includes('duplicate account');
 
   if (isEntity || isRelocation || isDatawash) {
     let sub: 'Change of Entity' | 'Relocation' | 'Datawash' = 'Datawash';
@@ -626,7 +673,7 @@ export function getDualCancellationType(r: {
     return {
       type: 'NON_TRUE_CANCELLATION',
       label: 'Change of Entity, Relocation or Datawash',
-      shortLabel: sub,
+      shortLabel: sub === 'Datawash' ? 'Data Wash' : sub,
       subCategory: sub,
       color: '#64748b',
       badgeClass: 'bg-slate-100 text-slate-700 border-slate-300 font-semibold'
@@ -636,7 +683,7 @@ export function getDualCancellationType(r: {
   return {
     type: 'CUSTOMER_CANCELLATION',
     label: 'Customer Cancellation',
-    shortLabel: 'Customer Cancellation',
+    shortLabel: 'Customer',
     subCategory: 'Customer Cancellation',
     color: '#ef4444',
     badgeClass: 'bg-rose-100 text-rose-800 border-rose-300 font-bold'

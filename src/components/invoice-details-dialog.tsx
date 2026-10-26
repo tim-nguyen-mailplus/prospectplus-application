@@ -79,16 +79,29 @@ export function InvoiceDetailsDialog({
 
   const lineItems = getInvoiceLineItems(invoice);
 
-  // Address and ABN resolution
-  const resolvedAbn = companyAbn || (invoice as any)?.companyAbn || (invoice as any)?.abn || (companyAddress as any)?.abn || '';
-  const poBoxLine = (companyAddress as any)?.poBox || (companyAddress as any)?.box || '';
-  const streetLine = companyAddress?.street || companyAddress?.street1 || '';
-  const street2Line = (companyAddress as any)?.street2 || '';
-  const cityStatePostcode = [
-    companyAddress?.city || companyAddress?.suburb || '',
-    companyAddress?.state || '',
-    companyAddress?.postcode || companyAddress?.postalCode || ''
-  ].filter(Boolean).join(' ');
+  // Address, ABN, and Company Name resolution (Invoice snapshot takes priority over live company props)
+  const invoiceAddr = (invoice as any)?.billingAddress || (invoice as any)?.companyAddress;
+  const hasInvoiceAddr = Boolean(
+    invoiceAddr && (
+      invoiceAddr.street || invoiceAddr.street1 || invoiceAddr.street2 ||
+      invoiceAddr.city || invoiceAddr.suburb || invoiceAddr.state ||
+      invoiceAddr.postcode || invoiceAddr.postalCode || invoiceAddr.poBox || invoiceAddr.box
+    )
+  );
+
+  const poBoxLine = invoiceAddr?.poBox || invoiceAddr?.box || (!hasInvoiceAddr ? ((companyAddress as any)?.poBox || (companyAddress as any)?.box || '') : '');
+  const streetLine = invoiceAddr?.street1 || invoiceAddr?.street || (!hasInvoiceAddr ? (companyAddress?.street || companyAddress?.street1 || '') : '');
+  const street2Line = invoiceAddr?.street2 || (!hasInvoiceAddr ? ((companyAddress as any)?.street2 || '') : '');
+  const rawCity = invoiceAddr?.city || invoiceAddr?.suburb || (!hasInvoiceAddr ? (companyAddress?.city || companyAddress?.suburb || '') : '');
+  const rawState = invoiceAddr?.state || (!hasInvoiceAddr ? (companyAddress?.state || '') : '');
+  const rawPostcode = invoiceAddr?.postcode || invoiceAddr?.postalCode || (!hasInvoiceAddr ? (companyAddress?.postcode || companyAddress?.postalCode || (companyAddress as any)?.zip || '') : '');
+  const cityStatePostcode = [rawCity, rawState, rawPostcode].filter(Boolean).join(' ');
+
+  // ABN: Invoice snapshot takes priority over live company prop
+  const resolvedAbn = (invoice as any)?.companyAbn || (invoice as any)?.abn || invoiceAddr?.abn || companyAbn || (companyAddress as any)?.abn || '';
+
+  // Bill To Name: Invoice snapshot takes priority over live company prop
+  const resolvedCustomerName = invoiceAddr?.companyName || invoiceAddr?.name || (invoice as any)?.companyName || (invoice as any)?.customerName || companyName || 'Valued Customer';
 
   const handlePrint = () => {
     window.print();
@@ -137,7 +150,7 @@ export function InvoiceDetailsDialog({
             <div>
               <div className="text-[11px] font-bold text-slate-900 mb-1 uppercase tracking-wider text-slate-500">Bill To</div>
               <div className="text-slate-900 font-bold text-xs">
-                {companyName || (invoice as any).customerName || 'Valued Customer'}
+                {resolvedCustomerName}
               </div>
               {poBoxLine && <div className="text-slate-700 text-[11px] font-medium">{poBoxLine}</div>}
               {streetLine && <div className="text-slate-600 text-[11px]">{streetLine}</div>}

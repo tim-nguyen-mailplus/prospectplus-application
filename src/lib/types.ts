@@ -443,12 +443,29 @@ export interface InvoiceItem {
     totalAmount: number;
 }
 
+export interface InvoiceBillingAddress {
+    companyName?: string;
+    name?: string;
+    poBox?: string;
+    street?: string;
+    street1?: string;
+    street2?: string;
+    city?: string;
+    suburb?: string;
+    state?: string;
+    postcode?: string;
+    postalCode?: string;
+    abn?: string;
+}
+
 export interface Invoice {
     id?: string;
     documentId?: string;
     invoiceDocumentID?: string;
     invoiceInternalID?: string;
     invoiceDate?: string;
+    periodStartDate?: string;
+    periodEndDate?: string;
     invoiceTotal: number | string;
     invoiceType: string;
     invoiceURL?: string;
@@ -458,6 +475,23 @@ export interface Invoice {
     customerPO?: string;
     poNumber?: string;
     items?: InvoiceItem[];
+    billingAddress?: InvoiceBillingAddress;
+    companyAddress?: InvoiceBillingAddress | any;
+    abn?: string;
+    companyAbn?: string;
+    companyName?: string;
+    customerName?: string;
+    customerId?: string;
+    franchiseeId?: string;
+    location?: string;
+    department?: string;
+    createdByUser?: {
+        uid?: string | null;
+        name?: string;
+        role?: string;
+    };
+    createdAt?: string;
+    updatedAt?: string;
 }
 
 export interface InvoiceTemplateLine {
@@ -1945,10 +1979,12 @@ export interface CancellationRequest {
   cancellationReasonId?: string;
   effectiveDate?: string;
   serviceCancelledOnDate?: string;
-  status: 'Pending' | 'Saved' | 'Cancelled';
+  status: 'Pending' | 'Saved' | 'Cancelled' | 'Completed' | 'Service Change Processed' | string;
   saveStrategy?: RetentionStrategy | string;
   originalServices: ServiceSelection[];
   updatedServices?: ServiceSelection[];
+  mrrDelta?: number;
+  requestType?: 'cancellation' | 'change_of_service' | 'service_change' | string;
   notes?: string;
   processedBy?: string;
   processedAt?: string;
@@ -2024,7 +2060,7 @@ export interface CSRequest {
   requestedBy?: string;
   capturedBy?: string;
   notes?: string;
-  status: 'Pending' | 'In Progress' | 'Completed' | 'Saved' | 'Cancelled';
+  status: 'Pending' | 'In Progress' | 'Completed' | 'Service Change Processed' | 'Saved' | 'Cancelled' | string;
   originalServices?: ServiceSelection[];
   updatedServices?: ServiceSelection[];
   processedBy?: string;

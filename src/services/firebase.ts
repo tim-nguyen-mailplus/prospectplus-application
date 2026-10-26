@@ -4251,6 +4251,7 @@ async function getLastInvoiceForCompany(companyId: string): Promise<Invoice | nu
             invoiceStatus: data.invoiceStatus || data.status || 'Paid In Full',
             syncedWithNetSuite: data.syncedWithNetSuite !== undefined ? Boolean(data.syncedWithNetSuite) : true,
             items: Array.isArray(data.items) ? data.items : [],
+            ...data
         } as Invoice;
     } catch (error) {
         console.error(`Failed to fetch last invoice for company ${companyId}:`, error);

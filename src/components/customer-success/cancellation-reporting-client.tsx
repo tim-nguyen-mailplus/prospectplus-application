@@ -13,7 +13,8 @@ import {
   CancellationType,
   getDualCancellationType,
   DualCancellationTypeInfo,
-  CancellationDualType
+  CancellationDualType,
+  CANCELLATION_TYPE_OPTIONS
 } from '@/lib/cancellation-reasons-mapper';
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -60,7 +61,8 @@ import {
   Info,
   Check,
   X,
-  ChevronsUpDown
+  ChevronsUpDown,
+  Repeat
 } from 'lucide-react';
 import { 
   PieChart, 
@@ -198,6 +200,329 @@ export const getSavedMRR = (r: CancellationRequest): number => {
   return calculateMRR(r.updatedServices && r.updatedServices.length > 0 ? r.updatedServices : r.originalServices);
 };
 
+export const getCustomerKey = (r: { leadId?: string; companyName?: string; id?: string }): string => {
+  if (r.leadId && r.leadId.trim()) return `lead_${r.leadId.trim()}`;
+  const normName = (r.companyName || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  return normName ? `comp_${normName}` : `id_${r.id || 'unknown'}`;
+};
+
+export interface CustomerSummaryGroup {
+  customerKey: string;
+  leadId: string;
+  companyName: string;
+  contactName?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  franchisee: string;
+  primaryRequest: CancellationRequest;
+  requests: CancellationRequest[];
+  requestCount: number;
+  hasMultipleRequests: boolean;
+  status: string;
+  effectiveCancellationType: string;
+  dualType: DualCancellationTypeInfo;
+  cancellationTheme?: string;
+  cancellationCategory?: string;
+  cancellationReason?: string;
+  saveStrategy?: string;
+  mrrLost: number;
+  mrrSaved: number;
+  mrrDelta?: number;
+}
+
+export const isServiceChangeProcessed = (status?: string): boolean => {
+  if (!status) return false;
+  const s = status.trim().toLowerCase();
+  return s === 'completed' || s === 'service change processed' || s === 'service_change_processed' || s === 'service change completed';
+};
+
+export const formatStatusBadge = (status?: string): { label: string; badgeClass: string } => {
+  if (!status) return { label: 'Cancelled', badgeClass: 'bg-rose-600 text-white' };
+  const s = status.trim().toLowerCase();
+  if (s === 'pending') {
+    return { label: 'Pending', badgeClass: 'bg-amber-500 text-white' };
+  }
+  if (s === 'saved') {
+    return { label: 'Saved', badgeClass: 'bg-emerald-600 text-white' };
+  }
+  if (isServiceChangeProcessed(status)) {
+    return { label: 'Service Change Processed', badgeClass: 'bg-sky-700 text-white' };
+  }
+  return { label: 'Cancelled', badgeClass: 'bg-rose-600 text-white' };
+};
+
+export const normalizeCancellationType = (
+  type?: string,
+  dual?: DualCancellationTypeInfo
+): 'Customer' | 'Franchisee' | 'Change of Entity' | 'Relocation' | 'Data Wash' => {
+  const clean = (type || '').trim();
+  if (['Customer', 'Customer Cancellation', 'CUSTOMER_CANCELLATION', 'TRUE_CANCELLATION', 'RED'].includes(clean)) {
+    return 'Customer';
+  }
+  if (['Franchisee', 'FRANCHISEE', 'YELLOW'].includes(clean) || clean.toLowerCase() === 'franchisee') {
+    return 'Franchisee';
+  }
+  if (['Change of Entity', 'Entity Change', 'SUB_ENTITY'].includes(clean)) {
+    return 'Change of Entity';
+  }
+  if (['Relocation', 'SUB_RELOCATION'].includes(clean)) {
+    return 'Relocation';
+  }
+  if (['Data Wash', 'Datawash', 'datawash', 'data wash', 'SUB_DATAWASH', 'GREY'].includes(clean)) {
+    return 'Data Wash';
+  }
+
+  if (dual) {
+    if (dual.type === 'CUSTOMER_CANCELLATION' || dual.type === 'TRUE_CANCELLATION') return 'Customer';
+    if (dual.type === 'FRANCHISEE') return 'Franchisee';
+    if (dual.subCategory === 'Change of Entity') return 'Change of Entity';
+    if (dual.subCategory === 'Relocation') return 'Relocation';
+    return 'Data Wash';
+  }
+
+  return 'Customer';
+};
+
+export const getCancellationTypeBadgeClass = (type: string): string => {
+  switch (type) {
+    case 'Customer':
+      return 'bg-rose-100 text-rose-800 border-rose-300 font-bold';
+    case 'Franchisee':
+      return 'bg-amber-100 text-amber-900 border-amber-300 font-semibold';
+    case 'Change of Entity':
+    case 'Relocation':
+    case 'Data Wash':
+    default:
+      return 'bg-slate-100 text-slate-700 border-slate-300 font-semibold';
+  }
+};
+
+export const groupRequestsByCustomer = (
+  reqList: CancellationRequest[]
+): CustomerSummaryGroup[] => {
+  const map = new Map<string, CustomerSummaryGroup>();
+
+  for (const req of reqList) {
+    const key = getCustomerKey(req);
+    const existing = map.get(key);
+
+    const rawSubmissions: CancellationRequest[] = (req as any).customerAllSubmissions || [req];
+    const mirroredCount = Math.max(
+      rawSubmissions.length,
+      (req as any).mirroredIds?.length || 1,
+      1
+    );
+
+    if (!existing) {
+      const dual = getDualCancellationType(req);
+      const effectiveType = normalizeCancellationType(req.cancellationType, dual);
+
+      const delta = req.mrrDelta ?? (typeof req.savedMRR === 'number' && typeof req.originalMRR === 'number' ? req.savedMRR - req.originalMRR : 0);
+
+      map.set(key, {
+        customerKey: key,
+        leadId: req.leadId || '',
+        companyName: req.companyName || 'Unknown Company',
+        contactName: req.contactName,
+        contactEmail: req.contactEmail,
+        contactPhone: req.contactPhone,
+        franchisee: req.franchisee || 'Unassigned',
+        primaryRequest: req,
+        requests: [...rawSubmissions],
+        requestCount: mirroredCount,
+        hasMultipleRequests: mirroredCount > 1,
+        status: req.status || 'Cancelled',
+        effectiveCancellationType: effectiveType,
+        dualType: dual,
+        cancellationTheme: req.cancellationTheme,
+        cancellationCategory: req.cancellationCategory || req.cancellationWhy,
+        cancellationReason: req.cancellationReason,
+        saveStrategy: req.saveStrategy,
+        mrrLost: getLostMRR(req),
+        mrrSaved: getSavedMRR(req),
+        mrrDelta: delta
+      });
+    } else {
+      // Add any submissions not already in existing.requests
+      for (const sub of rawSubmissions) {
+        if (!existing.requests.some(r => r.id === sub.id)) {
+          existing.requests.push(sub);
+        }
+      }
+      existing.requestCount = Math.max(existing.requestCount + 1, existing.requests.length);
+      existing.hasMultipleRequests = true;
+
+      // Keep most recent or most complete as primaryRequest
+      const existingDate = new Date(existing.primaryRequest.processedAt || existing.primaryRequest.requestedDate || (existing.primaryRequest as any).createdAt || 0).getTime();
+      const newDate = new Date(req.processedAt || req.requestedDate || (req as any).createdAt || 0).getTime();
+      if (newDate >= existingDate) {
+        existing.primaryRequest = req;
+        existing.status = req.status || existing.status;
+        if (req.franchisee && req.franchisee !== 'Unassigned') existing.franchisee = req.franchisee;
+        if (req.cancellationTheme) existing.cancellationTheme = req.cancellationTheme;
+        if (req.cancellationCategory || req.cancellationWhy) existing.cancellationCategory = req.cancellationCategory || req.cancellationWhy;
+        if (req.cancellationReason) existing.cancellationReason = req.cancellationReason;
+        if (req.saveStrategy) existing.saveStrategy = req.saveStrategy;
+        const dual = getDualCancellationType(req);
+        existing.dualType = dual;
+        existing.effectiveCancellationType = normalizeCancellationType(req.cancellationType, dual);
+      }
+      existing.mrrLost = Math.max(existing.mrrLost, getLostMRR(req));
+      existing.mrrSaved = Math.max(existing.mrrSaved, getSavedMRR(req));
+      if (req.mrrDelta !== undefined) {
+        existing.mrrDelta = req.mrrDelta;
+      }
+    }
+  }
+
+  return Array.from(map.values());
+};
+
+export const sortCustomerGroups = (
+  groups: CustomerSummaryGroup[],
+  field: string,
+  dir: 'asc' | 'desc'
+): CustomerSummaryGroup[] => {
+  return [...groups].sort((a, b) => {
+    let aVal: any = '';
+    let bVal: any = '';
+
+    switch (field) {
+      case 'requestedDate':
+        aVal = new Date(a.primaryRequest.requestedDate || (a.primaryRequest as any).createdAt || 0).getTime();
+        bVal = new Date(b.primaryRequest.requestedDate || (b.primaryRequest as any).createdAt || 0).getTime();
+        break;
+      case 'processedAt':
+        aVal = new Date(a.primaryRequest.processedAt || a.primaryRequest.serviceCancelledOnDate || a.primaryRequest.savedDate || 0).getTime();
+        bVal = new Date(b.primaryRequest.processedAt || b.primaryRequest.serviceCancelledOnDate || b.primaryRequest.savedDate || 0).getTime();
+        break;
+      case 'effectiveDate':
+        aVal = new Date(a.primaryRequest.effectiveDate || a.primaryRequest.trueServiceCancellationDate || a.primaryRequest.cancellationDate || a.primaryRequest.savedDate || 0).getTime();
+        bVal = new Date(b.primaryRequest.effectiveDate || b.primaryRequest.trueServiceCancellationDate || b.primaryRequest.cancellationDate || b.primaryRequest.savedDate || 0).getTime();
+        break;
+      case 'franchisee':
+        aVal = (a.franchisee || '').toLowerCase();
+        bVal = (b.franchisee || '').toLowerCase();
+        break;
+      case 'companyName':
+        aVal = (a.companyName || '').toLowerCase();
+        bVal = (b.companyName || '').toLowerCase();
+        break;
+      case 'cancellationType':
+        aVal = (a.effectiveCancellationType || a.dualType.label || '').toLowerCase();
+        bVal = (b.effectiveCancellationType || b.dualType.label || '').toLowerCase();
+        break;
+      case 'cancellationTheme':
+        aVal = (a.cancellationTheme || a.primaryRequest.cancellationTheme || '').toLowerCase();
+        bVal = (b.cancellationTheme || b.primaryRequest.cancellationTheme || '').toLowerCase();
+        break;
+      case 'cancellationReason':
+        aVal = (a.cancellationReason || a.primaryRequest.cancellationReason || '').toLowerCase();
+        bVal = (b.cancellationReason || b.primaryRequest.cancellationReason || '').toLowerCase();
+        break;
+      case 'revenue':
+        aVal = Math.max(a.mrrLost, a.mrrSaved, Math.abs(a.mrrDelta || 0));
+        bVal = Math.max(b.mrrLost, b.mrrSaved, Math.abs(b.mrrDelta || 0));
+        break;
+      case 'status':
+        aVal = (formatStatusBadge(a.status).label).toLowerCase();
+        bVal = (formatStatusBadge(b.status).label).toLowerCase();
+        break;
+      case 'saveStrategy':
+        aVal = (a.saveStrategy || a.primaryRequest.saveStrategy || '').toLowerCase();
+        bVal = (b.saveStrategy || b.primaryRequest.saveStrategy || '').toLowerCase();
+        break;
+      case 'processedBy':
+        aVal = (a.primaryRequest.processedBy || '').toLowerCase();
+        bVal = (b.primaryRequest.processedBy || '').toLowerCase();
+        break;
+      case 'newRate': {
+        const aServices = a.primaryRequest.updatedServices && a.primaryRequest.updatedServices.length > 0 ? a.primaryRequest.updatedServices : a.primaryRequest.originalServices;
+        const bServices = b.primaryRequest.updatedServices && b.primaryRequest.updatedServices.length > 0 ? b.primaryRequest.updatedServices : b.primaryRequest.originalServices;
+        aVal = formatServiceRates(aServices);
+        bVal = formatServiceRates(bServices);
+        break;
+      }
+      case 'newFrequency': {
+        const aServices = a.primaryRequest.updatedServices && a.primaryRequest.updatedServices.length > 0 ? a.primaryRequest.updatedServices : a.primaryRequest.originalServices;
+        const bServices = b.primaryRequest.updatedServices && b.primaryRequest.updatedServices.length > 0 ? b.primaryRequest.updatedServices : b.primaryRequest.originalServices;
+        aVal = formatServiceFrequencies(aServices);
+        bVal = formatServiceFrequencies(bServices);
+        break;
+      }
+      case 'commission':
+        aVal = a.requests.some(req => req.isReductionTurnedCancellation) ? 1 : 0;
+        bVal = b.requests.some(req => req.isReductionTurnedCancellation) ? 1 : 0;
+        break;
+      case 'notes':
+        aVal = (a.primaryRequest.notes || '').toLowerCase();
+        bVal = (b.primaryRequest.notes || '').toLowerCase();
+        break;
+      default:
+        aVal = a.companyName || '';
+        bVal = b.companyName || '';
+        break;
+    }
+
+    if (['requestedDate', 'processedAt', 'effectiveDate'].includes(field)) {
+      const aTime = isNaN(aVal) ? 0 : aVal;
+      const bTime = isNaN(bVal) ? 0 : bVal;
+      // Missing or un-processed dates (0) should always appear at the end
+      if (!aTime && bTime) return 1;
+      if (aTime && !bTime) return -1;
+      if (!aTime && !bTime) return 0;
+      if (aTime === bTime) {
+        return (a.companyName || '').localeCompare(b.companyName || '');
+      }
+      return dir === 'asc' ? aTime - bTime : bTime - aTime;
+    }
+
+    if (typeof aVal === 'number' && typeof bVal === 'number') {
+      return dir === 'asc' ? aVal - bVal : bVal - aVal;
+    }
+
+    if (aVal < bVal) return dir === 'asc' ? -1 : 1;
+    if (aVal > bVal) return dir === 'asc' ? 1 : -1;
+    return (a.companyName || '').localeCompare(b.companyName || '');
+  });
+};
+
+export const SortableHeader = ({
+  field,
+  currentField,
+  direction,
+  onSort,
+  children,
+  className = ''
+}: {
+  field: string;
+  currentField: string;
+  direction: 'asc' | 'desc';
+  onSort: (field: string) => void;
+  children: React.ReactNode;
+  className?: string;
+}) => {
+  const isActive = currentField === field;
+  return (
+    <TableHead
+      className={`font-bold text-[#095c7b] text-xs cursor-pointer select-none transition-colors hover:bg-slate-100/90 group ${className}`}
+      onClick={() => onSort(field)}
+      title={`Click to sort by ${typeof children === 'string' ? children : field}`}
+    >
+      <div className={`flex items-center gap-1.5 ${className.includes('text-right') ? 'justify-end' : className.includes('text-center') ? 'justify-center' : 'justify-start'}`}>
+        <span>{children}</span>
+        <span className={`inline-flex shrink-0 transition-opacity ${isActive ? 'opacity-100 text-[#095c7b]' : 'opacity-25 group-hover:opacity-60'}`}>
+          {isActive ? (
+            direction === 'asc' ? <ChevronUp className="h-3.5 w-3.5 stroke-[2.5]" /> : <ChevronDown className="h-3.5 w-3.5 stroke-[2.5]" />
+          ) : (
+            <ChevronsUpDown className="h-3.5 w-3.5" />
+          )}
+        </span>
+      </div>
+    </TableHead>
+  );
+};
+
 export default function CancellationReportingClient() {
   const { userProfile } = useAuth();
   const { canView } = usePermissions();
@@ -207,6 +532,52 @@ export default function CancellationReportingClient() {
   const [refreshing, setRefreshing] = useState(false);
   const [requests, setRequests] = useState<CancellationRequest[]>([]);
   const [showCharts, setShowCharts] = useState(true);
+
+  // Sorting state for Customer Groups tables (Cancelled, Saved, Service Changes, All Records)
+  // Default: Date Processed, Old to New (asc)
+  const [sortField, setSortField] = useState<string>('processedAt');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+
+  // Sorting state for Franchisee Tally
+  const [franchiseeSortField, setFranchiseeSortField] = useState<string>('total');
+  const [franchiseeSortDirection, setFranchiseeSortDirection] = useState<'asc' | 'desc'>('desc');
+
+  // Sorting state for Weekly Split
+  const [weeklySortField, setWeeklySortField] = useState<string>('weekLabel');
+  const [weeklySortDirection, setWeeklySortDirection] = useState<'asc' | 'desc'>('asc');
+
+  const handleSort = (field: string) => {
+    if (sortField === field) {
+      setSortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortField(field);
+      if (field === 'processedAt') {
+        setSortDirection('asc'); // Default old to new for Date Processed
+      } else if (['requestedDate', 'effectiveDate', 'revenue'].includes(field)) {
+        setSortDirection('desc');
+      } else {
+        setSortDirection('asc');
+      }
+    }
+  };
+
+  const handleFranchiseeSort = (field: string) => {
+    if (franchiseeSortField === field) {
+      setFranchiseeSortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
+    } else {
+      setFranchiseeSortField(field);
+      setFranchiseeSortDirection(field === 'name' ? 'asc' : 'desc');
+    }
+  };
+
+  const handleWeeklySort = (field: string) => {
+    if (weeklySortField === field) {
+      setWeeklySortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
+    } else {
+      setWeeklySortField(field);
+      setWeeklySortDirection(field === 'weekLabel' ? 'asc' : 'desc');
+    }
+  };
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -219,19 +590,20 @@ export default function CancellationReportingClient() {
   const [selectedFranchisees, setSelectedFranchisees] = useState<string[]>([]);
   const [franchiseeSearch, setFranchiseeSearch] = useState<string>('');
   const [commissionOnlyFilter, setCommissionOnlyFilter] = useState<boolean>(false);
+  const [multiRequestOnlyFilter, setMultiRequestOnlyFilter] = useState<boolean>(false);
 
-  // Date filters
-  const [dateBasis, setDateBasis] = useState<'requested' | 'processed' | 'effective' | 'any'>('requested');
+  // Date filters (Default: Current month on Date Processed)
+  const [dateBasis, setDateBasis] = useState<'requested' | 'processed' | 'effective' | 'any'>('processed');
   const [quickDateRange, setQuickDateRange] = useState<string>('thisMonth');
   const [dateRange, setDateRange] = useState<DateRange | undefined>({
     from: startOfMonth(new Date()),
     to: endOfMonth(new Date())
   });
-  const [requestedDateRange, setRequestedDateRange] = useState<DateRange | undefined>({
+  const [requestedDateRange, setRequestedDateRange] = useState<DateRange | undefined>(undefined);
+  const [processedDateRange, setProcessedDateRange] = useState<DateRange | undefined>({
     from: startOfMonth(new Date()),
     to: endOfMonth(new Date())
   });
-  const [processedDateRange, setProcessedDateRange] = useState<DateRange | undefined>(undefined);
   const [effectiveDateRange, setEffectiveDateRange] = useState<DateRange | undefined>(undefined);
 
   // AI Summary States
@@ -263,6 +635,8 @@ export default function CancellationReportingClient() {
         return {
           id: d.id,
           ...data,
+          mrrDelta: data.mrrDelta ?? 0,
+          requestType: data.requestType || 'cancellation',
           franchisee: data.franchisee || data.franchiseeName || 'Unassigned'
         } as CancellationRequest;
       });
@@ -300,6 +674,8 @@ export default function CancellationReportingClient() {
             effectiveDate: data.effectiveDate || '',
             originalMRR: data.originalMRR,
             savedMRR: data.savedMRR,
+            mrrDelta: data.mrrDelta ?? (typeof data.savedMRR === 'number' && typeof data.originalMRR === 'number' ? data.savedMRR - data.originalMRR : 0),
+            requestType: data.requestType || (data.requestType === 'change_of_service' ? 'change_of_service' : 'cancellation'),
             isSignedCustomer: data.isSignedCustomer,
             avg3MonthInvoiceMRR: data.avg3MonthInvoiceMRR,
             newInvoiceMRR: data.newInvoiceMRR,
@@ -317,27 +693,40 @@ export default function CancellationReportingClient() {
 
       // Combine & Deduplicate intelligently
       // Priority scoring: Keep the most complete, authoritative record
-      // (CS requests with user notes, human-processed records over automated 'API' syncs)
-      const allItems = [...csList, ...cancelList];
+      // Exclude requests with Pending status from reporting
+      const allItems = [...csList, ...cancelList].filter(r => {
+        const s = (r.status || '').trim().toLowerCase();
+        return s && s !== 'pending';
+      });
       allItems.sort((a, b) => {
         const aQuality =
           (a.notes && a.notes.length > 5 ? 10 : 0) +
           (a.processedBy && a.processedBy !== 'API' ? 6 : 0) +
           ((a as any).attachments && (a as any).attachments.length > 0 ? 5 : 0) +
           ((a as any)._sourceCollection === 'cs_requests' ? 4 : 0) +
-          (a.status === 'Cancelled' || a.status === 'Saved' ? 2 : 0);
+          (a.status === 'Cancelled' || a.status === 'Saved' || isServiceChangeProcessed(a.status) ? 2 : 0);
         const bQuality =
           (b.notes && b.notes.length > 5 ? 10 : 0) +
           (b.processedBy && b.processedBy !== 'API' ? 6 : 0) +
           ((b as any).attachments && (b as any).attachments.length > 0 ? 5 : 0) +
           ((b as any)._sourceCollection === 'cs_requests' ? 4 : 0) +
-          (b.status === 'Cancelled' || b.status === 'Saved' ? 2 : 0);
+          (b.status === 'Cancelled' || b.status === 'Saved' || isServiceChangeProcessed(b.status) ? 2 : 0);
         return bQuality - aQuality;
       });
 
       const normalizeStr = (s?: string) => s ? s.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
-      const retainedByLead = new Map<string, (CancellationRequest & { mirroredIds?: string[] })[]>();
-      const dedupedList: (CancellationRequest & { mirroredIds?: string[] })[] = [];
+      
+      // Pre-map all raw submissions per customer so any customer with multiple submissions can be identified and inspected
+      const rawCustomerHistoryMap = new Map<string, CancellationRequest[]>();
+      for (const item of allItems) {
+        const leadKey = item.leadId ? `lead_${item.leadId}` : `comp_${normalizeStr(item.companyName)}`;
+        const list = rawCustomerHistoryMap.get(leadKey) || [];
+        list.push(item);
+        rawCustomerHistoryMap.set(leadKey, list);
+      }
+
+      const retainedByLead = new Map<string, (CancellationRequest & { mirroredIds?: string[]; customerAllSubmissions?: CancellationRequest[] })[]>();
+      const dedupedList: (CancellationRequest & { mirroredIds?: string[]; customerAllSubmissions?: CancellationRequest[] })[] = [];
 
       for (const item of allItems) {
         const leadKey = item.leadId ? `lead_${item.leadId}` : `comp_${normalizeStr(item.companyName)}`;
@@ -354,9 +743,10 @@ export default function CancellationReportingClient() {
         });
 
         if (!duplicateOf) {
-          const newEntry: CancellationRequest & { mirroredIds?: string[] } = {
+          const newEntry: CancellationRequest & { mirroredIds?: string[]; customerAllSubmissions?: CancellationRequest[] } = {
             ...item,
-            mirroredIds: [item.id]
+            mirroredIds: [item.id],
+            customerAllSubmissions: rawCustomerHistoryMap.get(leadKey) || [item]
           };
           existingEvents.push(newEntry);
           retainedByLead.set(leadKey, existingEvents);
@@ -595,6 +985,61 @@ export default function CancellationReportingClient() {
     }
   };
 
+  // Helper to get normalized cancellation type for any request
+  const getEffectiveCancellationType = (r: any): string => {
+    return normalizeCancellationType(r.cancellationType, getDualCancellationType(r));
+  };
+
+  // Update Cancellation Type inline
+  const handleUpdateCancellationType = async (reqId: string, newType: string) => {
+    const req = requests.find(r => r.id === reqId);
+    if (!req) return;
+    const custKey = getCustomerKey(req);
+    // Find all matching requests for this customer to ensure complete consistency
+    const customerReqs = requests.filter(r => getCustomerKey(r) === custKey);
+    const targetIds = Array.from(new Set([
+      reqId,
+      ...((req as any)?.mirroredIds || []),
+      ...customerReqs.map(r => r.id)
+    ]));
+    const isFranchisee = newType === 'Franchisee';
+
+    // Optimistic update
+    setRequests(prev => prev.map(r => targetIds.includes(r.id) ? {
+      ...r,
+      cancellationType: newType,
+      cancelledByFranchisee: isFranchisee,
+      isFranchiseeCancelled: isFranchisee
+    } : r));
+
+    try {
+      for (const id of targetIds) {
+        await updateDoc(doc(firestore, 'cancellations', id), {
+          cancellationType: newType,
+          cancelledByFranchisee: isFranchisee,
+          isFranchiseeCancelled: isFranchisee
+        }).catch(() => {});
+        await updateDoc(doc(firestore, 'cs_requests', id), {
+          cancellationType: newType,
+          cancelledByFranchisee: isFranchisee,
+          isFranchiseeCancelled: isFranchisee
+        }).catch(() => {});
+      }
+      toast({
+        title: "Cancellation Type Updated",
+        description: `Set to "${newType}" for ${req.companyName || 'customer'}.`
+      });
+    } catch (e) {
+      console.error("Failed to update cancellation type:", e);
+      toast({
+        title: "Update Failed",
+        description: "Could not update cancellation type in database.",
+        variant: "destructive"
+      });
+      fetchRequests();
+    }
+  };
+
   // Dynamic filter options
   const availableOptions = useMemo(() => {
     const themes = new Set<string>();
@@ -671,7 +1116,8 @@ export default function CancellationReportingClient() {
     setSelectedFranchisees([]);
     setFranchiseeSearch('');
     setCommissionOnlyFilter(false);
-    setDateBasis('requested');
+    setMultiRequestOnlyFilter(false);
+    setDateBasis('processed');
     setQuickDateRange('thisMonth');
     const now = new Date();
     const currMonthRange: DateRange = {
@@ -679,10 +1125,17 @@ export default function CancellationReportingClient() {
       to: endOfMonth(now)
     };
     setDateRange(currMonthRange);
-    setRequestedDateRange(currMonthRange);
-    setProcessedDateRange(undefined);
+    setRequestedDateRange(undefined);
+    setProcessedDateRange(currMonthRange);
     setEffectiveDateRange(undefined);
   };
+
+  const isDefaultDateFilter = 
+    dateBasis === 'processed' &&
+    quickDateRange === 'thisMonth' &&
+    processedDateRange?.from &&
+    !requestedDateRange?.from &&
+    !effectiveDateRange?.from;
 
   const hasActiveFilters = Boolean(
     searchQuery.trim() ||
@@ -694,14 +1147,18 @@ export default function CancellationReportingClient() {
     strategyFilter !== 'all' ||
     selectedFranchisees.length > 0 ||
     commissionOnlyFilter ||
-    requestedDateRange?.from ||
-    processedDateRange?.from ||
-    effectiveDateRange?.from
+    multiRequestOnlyFilter ||
+    !isDefaultDateFilter
   );
 
   // Filtered requests
   const filteredRequests = useMemo(() => {
     return requests.filter(req => {
+      // Exclude any requests with pending status
+      if (!req.status || req.status.toLowerCase() === 'pending') {
+        return false;
+      }
+
       // Search
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -719,8 +1176,16 @@ export default function CancellationReportingClient() {
       }
 
       // Status
-      if (statusFilter !== 'all' && req.status !== statusFilter) {
-        return false;
+      if (statusFilter !== 'all') {
+        if (statusFilter === 'Service Change Processed' || statusFilter === 'Completed') {
+          if (!isServiceChangeProcessed(req.status)) return false;
+        } else if (statusFilter === 'Cancelled') {
+          if (req.status !== 'Cancelled') return false;
+        } else if (statusFilter === 'Saved') {
+          if (req.status !== 'Saved') return false;
+        } else if (req.status !== statusFilter) {
+          return false;
+        }
       }
 
       // Cancellation Types Filter (Customer Cancellation vs Franchisee vs Change of Entity / Relocation / Datawash + sub-types)
@@ -780,6 +1245,15 @@ export default function CancellationReportingClient() {
         return false;
       }
 
+      // Multi-Request Customers Only filter
+      if (multiRequestOnlyFilter) {
+        const mirroredCount = (req as any).mirroredIds?.length || 1;
+        const subCount = (req as any).customerAllSubmissions?.length || 1;
+        if (mirroredCount <= 1 && subCount <= 1) {
+          return false;
+        }
+      }
+
       // Date Requested Filter
       if (requestedDateRange?.from) {
         const reqDateVal = req.requestedDate || (req as any).createdAt;
@@ -827,6 +1301,7 @@ export default function CancellationReportingClient() {
     reasonFilter,
     strategyFilter,
     commissionOnlyFilter,
+    multiRequestOnlyFilter,
     requestedDateRange,
     processedDateRange,
     effectiveDateRange,
@@ -834,95 +1309,173 @@ export default function CancellationReportingClient() {
     dateRange
   ]);
 
-  // Comprehensive Metrics, Charts, & Tallies
+  // Comprehensive Metrics, Charts, & Tallies (Grouped by Unique Customers)
   const metrics = useMemo(() => {
     const totalRequests = filteredRequests.length;
     const pendingRequests = filteredRequests.filter(r => r.status === 'Pending');
     const savedRequests = filteredRequests.filter(r => r.status === 'Saved');
     const cancelledRequests = filteredRequests.filter(r => r.status === 'Cancelled');
+    const serviceChangeRequests = filteredRequests.filter(r => isServiceChangeProcessed(r.status));
 
-    // 1. Dual Classification Tallies (2 Types as defined by user)
-    // Customer Cancellation are cancellations initiated by the customer (not Franchisee or Change of Entity, Relocation, Datawash).
-    let dualCustomerCount = 0;
+    // 1. Group into Unique Customer Groups
+    const cancelledCustomerGroups = groupRequestsByCustomer(cancelledRequests);
+    const savedCustomerGroups = groupRequestsByCustomer(savedRequests);
+    const serviceChangeCustomerGroups = groupRequestsByCustomer(serviceChangeRequests);
+    const allFilteredCustomerGroups = groupRequestsByCustomer(filteredRequests);
+
+    const uniqueCancelledCount = cancelledCustomerGroups.length;
+    const uniqueSavedCount = savedCustomerGroups.length;
+    const uniqueServiceChangeCount = serviceChangeCustomerGroups.length;
+    const uniqueTotalCustomers = allFilteredCustomerGroups.length;
+
+    // Multi-request / repeat customer counts
+    const repeatCancelledCount = cancelledCustomerGroups.filter(g => g.hasMultipleRequests).length;
+    const repeatSavedCount = savedCustomerGroups.filter(g => g.hasMultipleRequests).length;
+    const repeatServiceChangeCount = serviceChangeCustomerGroups.filter(g => g.hasMultipleRequests).length;
+    const repeatTotalCustomersCount = allFilteredCustomerGroups.filter(g => g.hasMultipleRequests).length;
+
+    const totalCancelledRequests = cancelledCustomerGroups.reduce((acc, g) => acc + g.requestCount, 0);
+    const totalSavedRequests = savedCustomerGroups.reduce((acc, g) => acc + g.requestCount, 0);
+    const totalServiceChangeRequests = serviceChangeCustomerGroups.reduce((acc, g) => acc + g.requestCount, 0);
+    const totalAllRequests = allFilteredCustomerGroups.reduce((acc, g) => acc + g.requestCount, 0);
+
+    const netServiceChangeDelta = serviceChangeCustomerGroups.reduce((acc, g) => {
+      return acc + (g.mrrDelta ?? (g.primaryRequest.mrrDelta ?? 0));
+    }, 0);
+
+    // 2. Dual Classification Tallies (Cancellation Types Donut Chart)
+    // When viewing Saved Only, classify savedCustomerGroups; otherwise classify cancelledCustomerGroups
+    const targetCustomerGroups = statusFilter === 'Saved' ? savedCustomerGroups : cancelledCustomerGroups;
+
+    let dualCustomerCount = 0; // UNIQUE CUSTOMERS!
+    let dualCustomerRequestCount = 0;
+    let dualCustomerRepeatCount = 0;
     let dualCustomerMRRLost = 0;
-    let dualFranchiseeCount = 0;
-    let dualFranchiseeMRRLost = 0;
-    let dualNonTrueCount = 0;
-    let dualNonTrueMRRLost = 0;
-    let subEntityCount = 0;
-    let subRelocationCount = 0;
-    let subDatawashCount = 0;
 
-    filteredRequests.forEach(r => {
-      const dual = getDualCancellationType(r);
-      const mrr = getLostMRR(r);
+    let dualFranchiseeCount = 0; // UNIQUE CUSTOMERS!
+    let dualFranchiseeRequestCount = 0;
+    let dualFranchiseeRepeatCount = 0;
+    let dualFranchiseeMRRLost = 0;
+
+    let dualNonTrueCount = 0; // UNIQUE CUSTOMERS!
+    let dualNonTrueRequestCount = 0;
+    let dualNonTrueRepeatCount = 0;
+    let dualNonTrueMRRLost = 0;
+
+    let subEntityCount = 0; // UNIQUE CUSTOMERS!
+    let subEntityRequestCount = 0;
+    let subRelocationCount = 0; // UNIQUE CUSTOMERS!
+    let subRelocationRequestCount = 0;
+    let subDatawashCount = 0; // UNIQUE CUSTOMERS!
+    let subDatawashRequestCount = 0;
+
+    targetCustomerGroups.forEach(g => {
+      const dual = g.dualType;
+      const mrr = g.mrrLost;
+      const reqCount = g.requestCount;
+      const isRepeat = g.hasMultipleRequests;
+
       if (dual.type === 'CUSTOMER_CANCELLATION' || dual.type === 'TRUE_CANCELLATION') {
         dualCustomerCount++;
-        if (r.status === 'Cancelled') dualCustomerMRRLost += mrr;
+        dualCustomerRequestCount += reqCount;
+        if (isRepeat) dualCustomerRepeatCount++;
+        dualCustomerMRRLost += mrr;
       } else if (dual.type === 'FRANCHISEE') {
         dualFranchiseeCount++;
-        if (r.status === 'Cancelled') dualFranchiseeMRRLost += mrr;
+        dualFranchiseeRequestCount += reqCount;
+        if (isRepeat) dualFranchiseeRepeatCount++;
+        dualFranchiseeMRRLost += mrr;
       } else {
         dualNonTrueCount++;
-        if (r.status === 'Cancelled') dualNonTrueMRRLost += mrr;
-        if (dual.subCategory === 'Change of Entity') subEntityCount++;
-        else if (dual.subCategory === 'Relocation') subRelocationCount++;
-        else subDatawashCount++;
+        dualNonTrueRequestCount += reqCount;
+        if (isRepeat) dualNonTrueRepeatCount++;
+        dualNonTrueMRRLost += mrr;
+
+        if (dual.subCategory === 'Change of Entity') {
+          subEntityCount++;
+          subEntityRequestCount += reqCount;
+        } else if (dual.subCategory === 'Relocation') {
+          subRelocationCount++;
+          subRelocationRequestCount += reqCount;
+        } else {
+          subDatawashCount++;
+          subDatawashRequestCount += reqCount;
+        }
       }
     });
+
+    const targetCustomerCount = targetCustomerGroups.length;
+    const targetRequestCount = targetCustomerGroups.reduce((acc, g) => acc + g.requestCount, 0);
+    const targetRepeatCount = targetCustomerGroups.filter(g => g.hasMultipleRequests).length;
 
     const dualTypePieData = [
       { 
         name: 'Customer Cancellation', 
-        value: dualCustomerCount, 
+        value: dualCustomerCount, // <--- UNIQUE CUSTOMERS!
+        customerCount: dualCustomerCount,
+        requestCount: dualCustomerRequestCount,
+        repeatCustomers: dualCustomerRepeatCount,
         mrr: Math.round(dualCustomerMRRLost), 
         color: '#ef4444' 
       },
       { 
         name: 'Franchisee', 
-        value: dualFranchiseeCount, 
+        value: dualFranchiseeCount, // <--- UNIQUE CUSTOMERS!
+        customerCount: dualFranchiseeCount,
+        requestCount: dualFranchiseeRequestCount,
+        repeatCustomers: dualFranchiseeRepeatCount,
         mrr: Math.round(dualFranchiseeMRRLost), 
         color: '#eab308' 
       },
       { 
         name: 'Change of Entity / Relocation / Datawash', 
-        value: dualNonTrueCount, 
+        value: dualNonTrueCount, // <--- UNIQUE CUSTOMERS!
+        customerCount: dualNonTrueCount,
+        requestCount: dualNonTrueRequestCount,
+        repeatCustomers: dualNonTrueRepeatCount,
         mrr: Math.round(dualNonTrueMRRLost), 
         color: '#64748b' 
       }
     ].filter(d => d.value > 0);
 
-    const totalProcessed = savedRequests.length + cancelledRequests.length;
-    const saveRate = totalProcessed > 0 ? Math.round((savedRequests.length / totalProcessed) * 100) : 0;
+    const totalProcessedCustomers = uniqueSavedCount + uniqueCancelledCount;
+    const saveRate = totalProcessedCustomers > 0 ? Math.round((uniqueSavedCount / totalProcessedCustomers) * 100) : 0;
 
     // Money Calculations
     let totalMRRSaved = 0;
     let totalMRRLost = 0;
-    let reductionSavesCount = 0;
+    let reductionSavesCount = 0; // unique customers
+    let reductionSavesRequestCount = 0;
     let reductionMRRSaved = 0;
 
-    savedRequests.forEach(r => {
-      const savedAmount = getSavedMRR(r);
-      totalMRRSaved += savedAmount;
-      if (r.isReductionTurnedCancellation) {
+    savedCustomerGroups.forEach(g => {
+      totalMRRSaved += g.mrrSaved;
+      if (g.primaryRequest.isReductionTurnedCancellation || g.requests.some(r => r.isReductionTurnedCancellation)) {
         reductionSavesCount++;
-        reductionMRRSaved += savedAmount;
+        reductionSavesRequestCount += g.requestCount;
+        reductionMRRSaved += g.mrrSaved;
       }
     });
 
-    cancelledRequests.forEach(r => {
-      totalMRRLost += getLostMRR(r);
+    cancelledCustomerGroups.forEach(g => {
+      totalMRRLost += g.mrrLost;
     });
 
-    // 2. Cancellation Theme Graphical Data
-    const themeMap: Record<string, { count: number; lostMRR: number }> = {};
-    filteredRequests.forEach(r => {
-      if (r.status === 'Cancelled' || r.status === 'Pending') {
-        const t = r.cancellationTheme?.trim() || 'Unspecified';
-        if (!themeMap[t]) themeMap[t] = { count: 0, lostMRR: 0 };
-        themeMap[t].count += 1;
-        themeMap[t].lostMRR += getLostMRR(r);
-      }
+    // 3. Cancellation Theme Graphical Data (Unique Customers)
+    const themeMap: Record<string, {
+      customerCount: number;
+      requestCount: number;
+      repeatCustomers: number;
+      lostMRR: number;
+    }> = {};
+
+    cancelledCustomerGroups.forEach(g => {
+      const t = g.cancellationTheme?.trim() || 'Unspecified';
+      if (!themeMap[t]) themeMap[t] = { customerCount: 0, requestCount: 0, repeatCustomers: 0, lostMRR: 0 };
+      themeMap[t].customerCount += 1;
+      themeMap[t].requestCount += g.requestCount;
+      if (g.hasMultipleRequests) themeMap[t].repeatCustomers += 1;
+      themeMap[t].lostMRR += g.mrrLost;
     });
 
     const themeColors = ['#095c7b', '#0284c7', '#6366f1', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981', '#64748b', '#059669', '#d97706'];
@@ -930,41 +1483,61 @@ export default function CancellationReportingClient() {
       .map(([theme, data], idx) => ({
         theme: theme.length > 25 ? `${theme.substring(0, 22)}...` : theme,
         fullTheme: theme,
-        count: data.count,
+        count: data.customerCount, // <--- UNIQUE CUSTOMERS!
+        customerCount: data.customerCount,
+        requestCount: data.requestCount,
+        repeatCustomers: data.repeatCustomers,
         lostMRR: Math.round(data.lostMRR),
         color: themeColors[idx % themeColors.length]
       }))
       .sort((a, b) => b.count - a.count);
 
-    // 3. Cancellation Category / Why Graphical Data
-    const categoryMap: Record<string, { count: number; lostMRR: number }> = {};
-    filteredRequests.forEach(r => {
-      if (r.status === 'Cancelled' || r.status === 'Pending') {
-        const c = (r.cancellationCategory || r.cancellationWhy)?.trim() || 'Unspecified';
-        if (!categoryMap[c]) categoryMap[c] = { count: 0, lostMRR: 0 };
-        categoryMap[c].count += 1;
-        categoryMap[c].lostMRR += getLostMRR(r);
-      }
+    // 4. Cancellation Category / Why Graphical Data (Unique Customers)
+    const categoryMap: Record<string, {
+      customerCount: number;
+      requestCount: number;
+      repeatCustomers: number;
+      lostMRR: number;
+    }> = {};
+
+    cancelledCustomerGroups.forEach(g => {
+      const c = g.cancellationCategory?.trim() || 'Unspecified';
+      if (!categoryMap[c]) categoryMap[c] = { customerCount: 0, requestCount: 0, repeatCustomers: 0, lostMRR: 0 };
+      categoryMap[c].customerCount += 1;
+      categoryMap[c].requestCount += g.requestCount;
+      if (g.hasMultipleRequests) categoryMap[c].repeatCustomers += 1;
+      categoryMap[c].lostMRR += g.mrrLost;
     });
 
     const categoryChartData = Object.entries(categoryMap)
       .map(([category, data], idx) => ({
         category: category.length > 26 ? `${category.substring(0, 23)}...` : category,
         fullCategory: category,
-        count: data.count,
+        count: data.customerCount, // <--- UNIQUE CUSTOMERS!
+        customerCount: data.customerCount,
+        requestCount: data.requestCount,
+        repeatCustomers: data.repeatCustomers,
         lostMRR: Math.round(data.lostMRR),
         color: themeColors[idx % themeColors.length]
       }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 10);
 
-    // 4. Saves & Retention Kinds Graphical Data
-    const saveStrategyMap: Record<string, { count: number; savedMRR: number }> = {};
-    savedRequests.forEach(r => {
-      const strat = normalizeRetentionStrategy(r.saveStrategy) || 'Keep Existing Services & Pricing';
-      if (!saveStrategyMap[strat]) saveStrategyMap[strat] = { count: 0, savedMRR: 0 };
-      saveStrategyMap[strat].count += 1;
-      saveStrategyMap[strat].savedMRR += getSavedMRR(r);
+    // 5. Saves & Retention Kinds Graphical Data (Unique Customers)
+    const saveStrategyMap: Record<string, {
+      customerCount: number;
+      requestCount: number;
+      repeatCustomers: number;
+      savedMRR: number;
+    }> = {};
+
+    savedCustomerGroups.forEach(g => {
+      const strat = normalizeRetentionStrategy(g.saveStrategy) || 'Keep Existing Services & Pricing';
+      if (!saveStrategyMap[strat]) saveStrategyMap[strat] = { customerCount: 0, requestCount: 0, repeatCustomers: 0, savedMRR: 0 };
+      saveStrategyMap[strat].customerCount += 1;
+      saveStrategyMap[strat].requestCount += g.requestCount;
+      if (g.hasMultipleRequests) saveStrategyMap[strat].repeatCustomers += 1;
+      saveStrategyMap[strat].savedMRR += g.mrrSaved;
     });
 
     const saveColors = ['#10b981', '#06b6d4', '#3b82f6', '#8b5cf6', '#f59e0b', '#ec4899', '#14b8a6'];
@@ -972,48 +1545,66 @@ export default function CancellationReportingClient() {
       .map(([strategy, data], idx) => ({
         strategy: strategy.length > 28 ? `${strategy.substring(0, 25)}...` : strategy,
         fullStrategy: strategy,
-        count: data.count,
+        count: data.customerCount, // <--- UNIQUE CUSTOMERS!
+        customerCount: data.customerCount,
+        requestCount: data.requestCount,
+        repeatCustomers: data.repeatCustomers,
         savedMRR: Math.round(data.savedMRR),
         color: saveColors[idx % saveColors.length]
       }))
       .sort((a, b) => b.count - a.count);
 
-    // Franchisee Tally Aggregation
+    // 6. Franchisee Tally Aggregation (Unique Customers)
     const franchiseeMap: Record<string, {
-      total: number;
-      savedCount: number;
-      cancelledCount: number;
-      trueCount: number;
-      nonTrueCount: number;
+      totalCustomers: number;
+      totalRequests: number;
+      savedCustomers: number;
+      savedRequests: number;
+      cancelledCustomers: number;
+      cancelledRequests: number;
+      trueCustomers: number;
+      nonTrueCustomers: number;
+      repeatCustomers: number;
       mrrSaved: number;
       mrrLost: number;
     }> = {};
 
-    filteredRequests.forEach(r => {
-      const fran = r.franchisee || 'Unassigned';
+    allFilteredCustomerGroups.forEach(g => {
+      const fran = g.franchisee || 'Unassigned';
       if (!franchiseeMap[fran]) {
         franchiseeMap[fran] = {
-          total: 0,
-          savedCount: 0,
-          cancelledCount: 0,
-          trueCount: 0,
-          nonTrueCount: 0,
+          totalCustomers: 0,
+          totalRequests: 0,
+          savedCustomers: 0,
+          savedRequests: 0,
+          cancelledCustomers: 0,
+          cancelledRequests: 0,
+          trueCustomers: 0,
+          nonTrueCustomers: 0,
+          repeatCustomers: 0,
           mrrSaved: 0,
           mrrLost: 0
         };
       }
 
-      franchiseeMap[fran].total += 1;
-      const dual = getDualCancellationType(r);
-      if (dual.type === 'CUSTOMER_CANCELLATION' || dual.type === 'TRUE_CANCELLATION') franchiseeMap[fran].trueCount += 1;
-      else franchiseeMap[fran].nonTrueCount += 1;
+      franchiseeMap[fran].totalCustomers += 1;
+      franchiseeMap[fran].totalRequests += g.requestCount;
+      if (g.hasMultipleRequests) franchiseeMap[fran].repeatCustomers += 1;
 
-      if (r.status === 'Saved') {
-        franchiseeMap[fran].savedCount += 1;
-        franchiseeMap[fran].mrrSaved += getSavedMRR(r);
-      } else if (r.status === 'Cancelled') {
-        franchiseeMap[fran].cancelledCount += 1;
-        franchiseeMap[fran].mrrLost += getLostMRR(r);
+      if (g.dualType.type === 'CUSTOMER_CANCELLATION' || g.dualType.type === 'TRUE_CANCELLATION') {
+        franchiseeMap[fran].trueCustomers += 1;
+      } else {
+        franchiseeMap[fran].nonTrueCustomers += 1;
+      }
+
+      if (g.status === 'Saved') {
+        franchiseeMap[fran].savedCustomers += 1;
+        franchiseeMap[fran].savedRequests += g.requestCount;
+        franchiseeMap[fran].mrrSaved += g.mrrSaved;
+      } else {
+        franchiseeMap[fran].cancelledCustomers += 1;
+        franchiseeMap[fran].cancelledRequests += g.requestCount;
+        franchiseeMap[fran].mrrLost += g.mrrLost;
       }
     });
 
@@ -1021,33 +1612,38 @@ export default function CancellationReportingClient() {
       .map(([name, data]) => ({
         name,
         ...data,
+        total: data.totalCustomers, // <--- UNIQUE CUSTOMERS!
+        savedCount: data.savedCustomers,
+        cancelledCount: data.cancelledCustomers,
+        trueCount: data.trueCustomers,
+        nonTrueCount: data.nonTrueCustomers,
         mrrSaved: Math.round(data.mrrSaved),
         mrrLost: Math.round(data.mrrLost)
       }))
-      .sort((a, b) => b.total - a.total);
+      .sort((a, b) => b.totalCustomers - a.totalCustomers);
 
-    // Weekly Split Aggregation across filtered period
+    // 7. Weekly Split Aggregation across filtered period (Unique Customers)
     const weekMap: Record<string, {
       weekLabel: string;
-      total: number;
-      savedCount: number;
-      cancelledCount: number;
-      trueCount: number;
-      nonTrueCount: number;
+      totalCustomers: number;
+      totalRequests: number;
+      savedCustomers: number;
+      cancelledCustomers: number;
+      trueCustomers: number;
+      nonTrueCustomers: number;
+      repeatCustomers: number;
       mrrSaved: number;
       mrrLost: number;
     }> = {};
 
-    filteredRequests.forEach(r => {
-      const dStr = r.processedAt || r.requestedDate || r.cancellationDate;
+    allFilteredCustomerGroups.forEach(g => {
+      const dStr = g.primaryRequest.processedAt || g.primaryRequest.requestedDate || g.primaryRequest.cancellationDate;
       let weekKey = 'Unknown';
       let weekLabel = 'Unknown';
       if (dStr) {
         try {
           let dt = parseISO(dStr);
-          if (isNaN(dt.getTime())) {
-            dt = new Date(dStr);
-          }
+          if (isNaN(dt.getTime())) dt = new Date(dStr);
           if (!isNaN(dt.getTime())) {
             const wStart = startOfWeek(dt, { weekStartsOn: 1 });
             const wEnd = endOfWeek(dt, { weekStartsOn: 1 });
@@ -1060,27 +1656,34 @@ export default function CancellationReportingClient() {
       if (!weekMap[weekKey]) {
         weekMap[weekKey] = {
           weekLabel,
-          total: 0,
-          savedCount: 0,
-          cancelledCount: 0,
-          trueCount: 0,
-          nonTrueCount: 0,
+          totalCustomers: 0,
+          totalRequests: 0,
+          savedCustomers: 0,
+          cancelledCustomers: 0,
+          trueCustomers: 0,
+          nonTrueCustomers: 0,
+          repeatCustomers: 0,
           mrrSaved: 0,
           mrrLost: 0
         };
       }
 
-      weekMap[weekKey].total += 1;
-      const dual = getDualCancellationType(r);
-      if (dual.type === 'CUSTOMER_CANCELLATION' || dual.type === 'TRUE_CANCELLATION') weekMap[weekKey].trueCount += 1;
-      else weekMap[weekKey].nonTrueCount += 1;
+      weekMap[weekKey].totalCustomers += 1;
+      weekMap[weekKey].totalRequests += g.requestCount;
+      if (g.hasMultipleRequests) weekMap[weekKey].repeatCustomers += 1;
 
-      if (r.status === 'Saved') {
-        weekMap[weekKey].savedCount += 1;
-        weekMap[weekKey].mrrSaved += getSavedMRR(r);
-      } else if (r.status === 'Cancelled') {
-        weekMap[weekKey].cancelledCount += 1;
-        weekMap[weekKey].mrrLost += getLostMRR(r);
+      if (g.dualType.type === 'CUSTOMER_CANCELLATION' || g.dualType.type === 'TRUE_CANCELLATION') {
+        weekMap[weekKey].trueCustomers += 1;
+      } else {
+        weekMap[weekKey].nonTrueCustomers += 1;
+      }
+
+      if (g.status === 'Saved') {
+        weekMap[weekKey].savedCustomers += 1;
+        weekMap[weekKey].mrrSaved += g.mrrSaved;
+      } else {
+        weekMap[weekKey].cancelledCustomers += 1;
+        weekMap[weekKey].mrrLost += g.mrrLost;
       }
     });
 
@@ -1088,8 +1691,13 @@ export default function CancellationReportingClient() {
       .map(([key, data]) => ({
         weekKey: key,
         ...data,
-        saveRate: (data.savedCount + data.cancelledCount) > 0 
-          ? Math.round((data.savedCount / (data.savedCount + data.cancelledCount)) * 100)
+        total: data.totalCustomers, // <--- UNIQUE CUSTOMERS!
+        savedCount: data.savedCustomers,
+        cancelledCount: data.cancelledCustomers,
+        trueCount: data.trueCustomers,
+        nonTrueCount: data.nonTrueCustomers,
+        saveRate: (data.savedCustomers + data.cancelledCustomers) > 0 
+          ? Math.round((data.savedCustomers / (data.savedCustomers + data.cancelledCustomers)) * 100)
           : 0,
         mrrSaved: Math.round(data.mrrSaved),
         mrrLost: Math.round(data.mrrLost)
@@ -1098,16 +1706,37 @@ export default function CancellationReportingClient() {
 
     return {
       totalRequests,
+      uniqueTotalCustomers,
+      uniqueCancelledCount,
+      uniqueSavedCount,
+      repeatCancelledCount,
+      repeatSavedCount,
+      repeatTotalCustomersCount,
+      totalCancelledRequests,
+      totalSavedRequests,
+      totalAllRequests,
+      targetCustomerCount,
+      targetRequestCount,
+      targetRepeatCount,
       pendingCount: pendingRequests.length,
-      savedCount: savedRequests.length,
-      cancelledCount: cancelledRequests.length,
+      savedCount: uniqueSavedCount,
+      cancelledCount: uniqueCancelledCount,
       dualCustomerCount,
+      dualCustomerRequestCount,
+      dualCustomerRepeatCount,
       dualFranchiseeCount,
+      dualFranchiseeRequestCount,
+      dualFranchiseeRepeatCount,
       dualTrueCount: dualCustomerCount,
       dualNonTrueCount,
+      dualNonTrueRequestCount,
+      dualNonTrueRepeatCount,
       subEntityCount,
+      subEntityRequestCount,
       subRelocationCount,
+      subRelocationRequestCount,
       subDatawashCount,
+      subDatawashRequestCount,
       dualCustomerMRRLost: Math.round(dualCustomerMRRLost),
       dualFranchiseeMRRLost: Math.round(dualFranchiseeMRRLost),
       dualTrueMRRLost: Math.round(dualCustomerMRRLost),
@@ -1116,6 +1745,7 @@ export default function CancellationReportingClient() {
       totalMRRSaved: Math.round(totalMRRSaved),
       totalMRRLost: Math.round(totalMRRLost),
       reductionSavesCount,
+      reductionSavesRequestCount,
       reductionMRRSaved: Math.round(reductionMRRSaved),
       dualTypePieData,
       themeChartData,
@@ -1124,9 +1754,69 @@ export default function CancellationReportingClient() {
       franchiseeData,
       weeklySplitData,
       savedRequests,
-      cancelledRequests
+      cancelledRequests,
+      serviceChangeRequests,
+      cancelledCustomerGroups,
+      savedCustomerGroups,
+      serviceChangeCustomerGroups,
+      allFilteredCustomerGroups,
+      uniqueServiceChangeCount,
+      repeatServiceChangeCount,
+      totalServiceChangeRequests,
+      netServiceChangeDelta
     };
-  }, [filteredRequests]);
+  }, [filteredRequests, statusFilter]);
+
+  // Sorted Customer Groups per Table
+  const sortedCancelledGroups = useMemo(() => {
+    return sortCustomerGroups(metrics.cancelledCustomerGroups, sortField, sortDirection);
+  }, [metrics.cancelledCustomerGroups, sortField, sortDirection]);
+
+  const sortedSavedGroups = useMemo(() => {
+    return sortCustomerGroups(metrics.savedCustomerGroups, sortField, sortDirection);
+  }, [metrics.savedCustomerGroups, sortField, sortDirection]);
+
+  const sortedServiceChangeGroups = useMemo(() => {
+    return sortCustomerGroups(metrics.serviceChangeCustomerGroups, sortField, sortDirection);
+  }, [metrics.serviceChangeCustomerGroups, sortField, sortDirection]);
+
+  const sortedAllGroups = useMemo(() => {
+    return sortCustomerGroups(metrics.allFilteredCustomerGroups, sortField, sortDirection);
+  }, [metrics.allFilteredCustomerGroups, sortField, sortDirection]);
+
+  const sortedFranchiseeData = useMemo(() => {
+    return [...metrics.franchiseeData].sort((a: any, b: any) => {
+      let aVal = a[franchiseeSortField] ?? 0;
+      let bVal = b[franchiseeSortField] ?? 0;
+      if (typeof aVal === 'string') aVal = aVal.toLowerCase();
+      if (typeof bVal === 'string') bVal = bVal.toLowerCase();
+      if (typeof aVal === 'number' && typeof bVal === 'number') {
+        return franchiseeSortDirection === 'asc' ? aVal - bVal : bVal - aVal;
+      }
+      if (aVal < bVal) return franchiseeSortDirection === 'asc' ? -1 : 1;
+      if (aVal > bVal) return franchiseeSortDirection === 'asc' ? 1 : -1;
+      return 0;
+    });
+  }, [metrics.franchiseeData, franchiseeSortField, franchiseeSortDirection]);
+
+  const sortedWeeklySplitData = useMemo(() => {
+    return [...metrics.weeklySplitData].sort((a: any, b: any) => {
+      let aVal = a[weeklySortField] ?? 0;
+      let bVal = b[weeklySortField] ?? 0;
+      if (weeklySortField === 'weekLabel') {
+        aVal = a.weekKey || a.weekLabel || '';
+        bVal = b.weekKey || b.weekLabel || '';
+      }
+      if (typeof aVal === 'string') aVal = aVal.toLowerCase();
+      if (typeof bVal === 'string') bVal = bVal.toLowerCase();
+      if (typeof aVal === 'number' && typeof bVal === 'number') {
+        return weeklySortDirection === 'asc' ? aVal - bVal : bVal - aVal;
+      }
+      if (aVal < bVal) return weeklySortDirection === 'asc' ? -1 : 1;
+      if (aVal > bVal) return weeklySortDirection === 'asc' ? 1 : -1;
+      return 0;
+    });
+  }, [metrics.weeklySplitData, weeklySortField, weeklySortDirection]);
 
   // Handle Generating AI Summary
   const handleGenerateAISummary = async () => {
@@ -1312,7 +2002,7 @@ export default function CancellationReportingClient() {
             <Filter className="h-4 w-4 text-[#095c7b]" />
             <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">Filters & Dashboard Controls</span>
             <Badge variant="outline" className="text-[11px] bg-sky-50 text-[#095c7b] border-sky-200 font-semibold ml-1">
-              {filteredRequests.length} of {requests.length} Records
+              {metrics.uniqueTotalCustomers} Customers ({filteredRequests.length} Requests)
             </Badge>
           </div>
           <div className="flex items-center gap-2">
@@ -1475,10 +2165,10 @@ export default function CancellationReportingClient() {
                 <SelectValue placeholder="Status: All" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Status: All</SelectItem>
-                <SelectItem value="Cancelled">Cancelled Only</SelectItem>
-                <SelectItem value="Saved">Saved Only</SelectItem>
-                <SelectItem value="Pending">Pending Only</SelectItem>
+                <SelectItem value="all">Status: All Records ({metrics.uniqueTotalCustomers})</SelectItem>
+                <SelectItem value="Cancelled">Cancelled Only ({metrics.uniqueCancelledCount})</SelectItem>
+                <SelectItem value="Saved">Saved Only ({metrics.uniqueSavedCount})</SelectItem>
+                <SelectItem value="Service Change Processed">Service Changes Only ({metrics.uniqueServiceChangeCount})</SelectItem>
               </SelectContent>
             </Select>
 
@@ -1794,17 +2484,39 @@ export default function CancellationReportingClient() {
               </PopoverContent>
             </Popover>
 
-            {/* Additional Filter: Commission Tracked */}
-            <div className="flex items-center gap-2 ml-auto text-xs font-semibold text-slate-700">
-              <Checkbox 
-                id="commissionFilter" 
-                checked={commissionOnlyFilter} 
-                onCheckedChange={(checked) => setCommissionOnlyFilter(Boolean(checked))}
-              />
-              <Label htmlFor="commissionFilter" className="cursor-pointer flex items-center gap-1.5">
-                <Award className="h-4 w-4 text-[#095c7b]" />
-                Commission-Tracked Only
-              </Label>
+            {/* Additional Filter: Multi-Request Customers & Commission Tracked */}
+            <div className="flex items-center gap-2.5 ml-auto flex-wrap justify-end">
+              {metrics.repeatTotalCustomersCount > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setMultiRequestOnlyFilter(!multiRequestOnlyFilter)}
+                  className={`h-8 text-xs font-semibold gap-1.5 transition-all ${
+                    multiRequestOnlyFilter
+                      ? 'bg-amber-100 text-amber-900 border-amber-400 hover:bg-amber-200'
+                      : 'bg-white text-slate-700 hover:bg-slate-50 border-slate-300'
+                  }`}
+                >
+                  <Repeat className="h-3.5 w-3.5 text-amber-600" />
+                  <span>Multi-Request Customers</span>
+                  <Badge className="bg-amber-200 text-amber-900 text-[10px] px-1.5 py-0 font-bold ml-0.5">
+                    {metrics.repeatTotalCustomersCount}
+                  </Badge>
+                </Button>
+              )}
+
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                <Checkbox 
+                  id="commissionFilter" 
+                  checked={commissionOnlyFilter} 
+                  onCheckedChange={(checked) => setCommissionOnlyFilter(Boolean(checked))}
+                />
+                <Label htmlFor="commissionFilter" className="cursor-pointer flex items-center gap-1.5">
+                  <Award className="h-4 w-4 text-[#095c7b]" />
+                  Commission-Tracked Only
+                </Label>
+              </div>
             </div>
           </div>
 
@@ -1838,6 +2550,15 @@ export default function CancellationReportingClient() {
                     </Badge>
                   )}
                 </>
+              )}
+
+              {/* Multi-Request Customers Badge */}
+              {multiRequestOnlyFilter && (
+                <Badge variant="secondary" className="bg-amber-50 text-amber-900 border border-amber-300 text-[11px] gap-1 px-2 py-0.5 font-bold">
+                  <Repeat className="h-3 w-3 text-amber-700" />
+                  Multi-Request Customers Only ({metrics.repeatTotalCustomersCount})
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setMultiRequestOnlyFilter(false)} />
+                </Badge>
               )}
 
               {/* Cancellation Type Badge */}
@@ -1934,9 +2655,17 @@ export default function CancellationReportingClient() {
               <Badge className="bg-rose-100 text-rose-800 border-rose-300 font-bold text-[10px] mb-1">
                 🔴 Customer Cancellation
               </Badge>
-              <h3 className="text-2xl font-extrabold text-rose-700">{metrics.dualCustomerCount ?? metrics.dualTrueCount}</h3>
+              <div className="flex items-baseline gap-1.5">
+                <h3 className="text-2xl font-extrabold text-rose-700">{metrics.dualCustomerCount}</h3>
+                <span className="text-xs font-semibold text-slate-500">Customers</span>
+              </div>
               <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                Lost MRR: <span className="font-bold text-rose-600">${(metrics.dualCustomerMRRLost ?? metrics.dualTrueMRRLost).toLocaleString()}</span>
+                Lost MRR: <span className="font-bold text-rose-600">${metrics.dualCustomerMRRLost.toLocaleString()}</span>
+                {metrics.dualCustomerRequestCount > metrics.dualCustomerCount && (
+                  <span className="ml-1 text-[10px] font-semibold text-amber-700 bg-amber-50 px-1 py-0.5 rounded border border-amber-200">
+                    ({metrics.dualCustomerRequestCount} reqs • {metrics.dualCustomerRepeatCount} multi)
+                  </span>
+                )}
               </p>
             </div>
             <div className="p-2.5 bg-rose-50 text-rose-600 rounded-xl">
@@ -1952,9 +2681,17 @@ export default function CancellationReportingClient() {
               <Badge className="bg-slate-100 text-slate-800 border-slate-300 font-bold text-[10px] mb-1">
                 ⚪ Entity / Relocation / Wash
               </Badge>
-              <h3 className="text-2xl font-extrabold text-slate-800">{metrics.dualNonTrueCount}</h3>
+              <div className="flex items-baseline gap-1.5">
+                <h3 className="text-2xl font-extrabold text-slate-800">{metrics.dualNonTrueCount}</h3>
+                <span className="text-xs font-semibold text-slate-500">Customers</span>
+              </div>
               <p className="text-[11px] text-slate-500 font-medium mt-0.5">
                 E: {metrics.subEntityCount} | R: {metrics.subRelocationCount} | W: {metrics.subDatawashCount}
+                {metrics.dualNonTrueRequestCount > metrics.dualNonTrueCount && (
+                  <span className="ml-1 text-[10px] font-semibold text-slate-500">
+                    ({metrics.dualNonTrueRequestCount} reqs)
+                  </span>
+                )}
               </p>
             </div>
             <div className="p-2.5 bg-slate-100 text-slate-700 rounded-xl">
@@ -1972,7 +2709,12 @@ export default function CancellationReportingClient() {
               </Badge>
               <h3 className="text-2xl font-extrabold text-emerald-700">${metrics.totalMRRSaved.toLocaleString()}/mo</h3>
               <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                {metrics.savedCount} Accounts Retained
+                {metrics.uniqueSavedCount} Customers Retained
+                {metrics.totalSavedRequests > metrics.uniqueSavedCount && (
+                  <span className="ml-1 text-[10px] font-semibold text-emerald-800">
+                    ({metrics.totalSavedRequests} reqs)
+                  </span>
+                )}
               </p>
             </div>
             <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl">
@@ -1988,7 +2730,10 @@ export default function CancellationReportingClient() {
               <Badge className="bg-amber-100 text-amber-900 border-amber-300 font-bold text-[10px] mb-1">
                 🏆 Commission Saves
               </Badge>
-              <h3 className="text-2xl font-extrabold text-amber-800">{metrics.reductionSavesCount}</h3>
+              <div className="flex items-baseline gap-1.5">
+                <h3 className="text-2xl font-extrabold text-amber-800">{metrics.reductionSavesCount}</h3>
+                <span className="text-xs font-semibold text-slate-500">Customers</span>
+              </div>
               <p className="text-[11px] text-slate-500 font-medium mt-0.5">
                 Saved: <span className="font-bold text-amber-800">${metrics.reductionMRRSaved.toLocaleString()}/mo</span>
               </p>
@@ -2008,7 +2753,7 @@ export default function CancellationReportingClient() {
               </Badge>
               <h3 className="text-2xl font-extrabold text-[#095c7b]">{metrics.saveRate}%</h3>
               <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                {metrics.savedCount} Saved / {metrics.savedCount + metrics.cancelledCount} Closed
+                {metrics.uniqueSavedCount} Saved / {metrics.uniqueSavedCount + metrics.uniqueCancelledCount} Customers
               </p>
             </div>
             <div className="p-2.5 bg-sky-50 text-[#095c7b] rounded-xl">
@@ -2035,9 +2780,17 @@ export default function CancellationReportingClient() {
                     Customer Cancellation vs Franchisee vs Change of Entity, Relocation or Datawash
                   </CardDescription>
                 </div>
-                <Badge variant="outline" className="text-[11px] bg-slate-50 font-semibold">
-                  {metrics.dualCustomerCount + metrics.dualFranchiseeCount + metrics.dualNonTrueCount} Total
-                </Badge>
+                <div className="flex items-center gap-1.5">
+                  <Badge variant="outline" className="text-[11px] bg-slate-50 font-bold text-slate-800">
+                    {metrics.targetCustomerCount} Unique Customers
+                  </Badge>
+                  {metrics.targetRequestCount > metrics.targetCustomerCount && (
+                    <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-800 border-amber-200 font-semibold gap-1">
+                      <Repeat className="h-3 w-3 text-amber-600" />
+                      {metrics.targetRequestCount} Requests
+                    </Badge>
+                  )}
+                </div>
               </div>
             </CardHeader>
             <CardContent className="p-4 pt-0">
@@ -2060,10 +2813,18 @@ export default function CancellationReportingClient() {
                       ))}
                     </Pie>
                     <RechartsTooltip 
-                      formatter={(val: any, name: any, item: any) => [
-                        `${val} requests ($${(item?.payload?.mrr || 0).toLocaleString()} Lost MRR)`,
-                        name
-                      ]}
+                      formatter={(val: any, name: any, item: any) => {
+                        const reqCount = item?.payload?.requests || val;
+                        const repeatCount = item?.payload?.repeatCount || 0;
+                        const mrr = item?.payload?.mrr || 0;
+                        const reqInfo = reqCount > val 
+                          ? ` (${reqCount} requests • ${repeatCount} multi-request)` 
+                          : ` (${reqCount} request${reqCount > 1 ? 's' : ''})`;
+                        return [
+                          `${val} unique customers${reqInfo} • $${mrr.toLocaleString()} Lost MRR`,
+                          name
+                        ];
+                      }}
                     />
                     <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ fontSize: '11px' }} />
                   </PieChart>
@@ -2074,28 +2835,63 @@ export default function CancellationReportingClient() {
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-3 border-t border-slate-100 text-xs">
                 <div className="bg-rose-50 p-2 rounded-lg border border-rose-100 text-center">
                   <div className="text-[10px] text-rose-700 font-semibold">🔴 Customer</div>
-                  <div className="font-extrabold text-rose-800 text-sm">{metrics.dualCustomerCount}</div>
+                  <div className="font-extrabold text-rose-800 text-sm">
+                    {metrics.dualCustomerCount} <span className="text-[10px] font-normal text-rose-600">Cust</span>
+                  </div>
                   <div className="text-[10px] text-slate-500">${metrics.dualCustomerMRRLost.toLocaleString()}</div>
+                  {metrics.dualCustomerRequestCount > metrics.dualCustomerCount && (
+                    <div className="text-[9px] font-bold text-amber-700 mt-0.5">
+                      {metrics.dualCustomerRequestCount} reqs ({metrics.dualCustomerRepeatCount} multi)
+                    </div>
+                  )}
                 </div>
                 <div className="bg-amber-50 p-2 rounded-lg border border-amber-100 text-center">
                   <div className="text-[10px] text-amber-700 font-semibold">🟡 Franchisee</div>
-                  <div className="font-extrabold text-amber-800 text-sm">{metrics.dualFranchiseeCount}</div>
+                  <div className="font-extrabold text-amber-800 text-sm">
+                    {metrics.dualFranchiseeCount} <span className="text-[10px] font-normal text-amber-600">Cust</span>
+                  </div>
                   <div className="text-[10px] text-slate-500">${metrics.dualFranchiseeMRRLost.toLocaleString()}</div>
+                  {metrics.dualFranchiseeRequestCount > metrics.dualFranchiseeCount && (
+                    <div className="text-[9px] font-bold text-amber-700 mt-0.5">
+                      {metrics.dualFranchiseeRequestCount} requests
+                    </div>
+                  )}
                 </div>
                 <div className="bg-slate-50 p-2 rounded-lg border border-slate-200 text-center">
                   <div className="text-[10px] text-slate-600 font-semibold">Entity Change</div>
-                  <div className="font-extrabold text-slate-800 text-sm">{metrics.subEntityCount}</div>
+                  <div className="font-extrabold text-slate-800 text-sm">
+                    {metrics.subEntityCount} <span className="text-[10px] font-normal text-slate-500">Cust</span>
+                  </div>
                   <div className="text-[10px] text-slate-500">Non-True</div>
+                  {metrics.subEntityRequestCount > metrics.subEntityCount && (
+                    <div className="text-[9px] font-bold text-slate-600 mt-0.5">
+                      {metrics.subEntityRequestCount} requests
+                    </div>
+                  )}
                 </div>
                 <div className="bg-slate-50 p-2 rounded-lg border border-slate-200 text-center">
                   <div className="text-[10px] text-slate-600 font-semibold">Relocation</div>
-                  <div className="font-extrabold text-slate-800 text-sm">{metrics.subRelocationCount}</div>
+                  <div className="font-extrabold text-slate-800 text-sm">
+                    {metrics.subRelocationCount} <span className="text-[10px] font-normal text-slate-500">Cust</span>
+                  </div>
                   <div className="text-[10px] text-slate-500">Non-True</div>
+                  {metrics.subRelocationRequestCount > metrics.subRelocationCount && (
+                    <div className="text-[9px] font-bold text-slate-600 mt-0.5">
+                      {metrics.subRelocationRequestCount} requests
+                    </div>
+                  )}
                 </div>
                 <div className="bg-slate-50 p-2 rounded-lg border border-slate-200 text-center">
                   <div className="text-[10px] text-slate-600 font-semibold">Data Wash</div>
-                  <div className="font-extrabold text-slate-800 text-sm">{metrics.subDatawashCount}</div>
+                  <div className="font-extrabold text-slate-800 text-sm">
+                    {metrics.subDatawashCount} <span className="text-[10px] font-normal text-slate-500">Cust</span>
+                  </div>
                   <div className="text-[10px] text-slate-500">Non-True</div>
+                  {metrics.subDatawashRequestCount > metrics.subDatawashCount && (
+                    <div className="text-[9px] font-bold text-slate-600 mt-0.5">
+                      {metrics.subDatawashRequestCount} requests
+                    </div>
+                  )}
                 </div>
               </div>
             </CardContent>
@@ -2144,10 +2940,14 @@ export default function CancellationReportingClient() {
                         tickLine={false}
                       />
                       <RechartsTooltip 
-                        formatter={(val: any, _name: any, item: any) => [
-                          `${val} saves (+${(item?.payload?.savedMRR || 0).toLocaleString()} Retained MRR)`,
-                          item?.payload?.fullStrategy || 'Strategy'
-                        ]}
+                        formatter={(val: any, _name: any, item: any) => {
+                          const reqs = item?.payload?.requests || val;
+                          const reqInfo = reqs > val ? ` (${reqs} requests)` : '';
+                          return [
+                            `${val} customers${reqInfo} (+${(item?.payload?.savedMRR || 0).toLocaleString()} Retained MRR)`,
+                            item?.payload?.fullStrategy || 'Strategy'
+                          ];
+                        }}
                       />
                       <Bar dataKey="count" fill="#10b981" radius={[0, 4, 4, 0]}>
                         {metrics.saveStrategyChartData.map((entry, index) => (
@@ -2160,7 +2960,12 @@ export default function CancellationReportingClient() {
               )}
 
               <div className="flex flex-wrap items-center justify-between pt-3 border-t border-slate-100 text-xs text-slate-600">
-                <span className="font-medium">Total Saved Accounts: <strong className="text-slate-800">{metrics.savedCount}</strong></span>
+                <span className="font-medium">
+                  Total Saved Accounts: <strong className="text-slate-800">{metrics.uniqueSavedCount}</strong>
+                  {metrics.totalSavedRequests > metrics.uniqueSavedCount && (
+                    <span className="text-slate-500 ml-1">({metrics.totalSavedRequests} requests)</span>
+                  )}
+                </span>
                 <span className="font-medium">Commission-Tracked: <strong className="text-amber-800">{metrics.reductionSavesCount} accounts</strong></span>
                 <span className="font-medium">Save Rate: <strong className="text-emerald-700">{metrics.saveRate}%</strong></span>
               </div>
@@ -2204,10 +3009,14 @@ export default function CancellationReportingClient() {
                       tickLine={false}
                     />
                     <RechartsTooltip 
-                      formatter={(val: any, _name: any, item: any) => [
-                        `${val} requests ($${(item?.payload?.lostMRR || 0).toLocaleString()} Lost MRR)`,
-                        item?.payload?.fullTheme || 'Theme'
-                      ]}
+                      formatter={(val: any, _name: any, item: any) => {
+                        const reqs = item?.payload?.requests || val;
+                        const reqInfo = reqs > val ? ` (${reqs} requests)` : '';
+                        return [
+                          `${val} customers${reqInfo} ($${(item?.payload?.lostMRR || 0).toLocaleString()} Lost MRR)`,
+                          item?.payload?.fullTheme || 'Theme'
+                        ];
+                      }}
                     />
                     <Bar dataKey="count" fill="#095c7b" radius={[0, 4, 4, 0]}>
                       {metrics.themeChartData.map((entry, index) => (
@@ -2218,7 +3027,7 @@ export default function CancellationReportingClient() {
                 </ResponsiveContainer>
               </div>
               <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 text-center">
-                Top drivers: {metrics.themeChartData.slice(0, 3).map(t => `${t.fullTheme} (${t.count})`).join(', ') || 'N/A'}
+                Top drivers: {metrics.themeChartData.slice(0, 3).map(t => `${t.fullTheme} (${t.count} cust${t.requestCount > t.count ? ` / ${t.requestCount} reqs` : ''})`).join(', ') || 'N/A'}
               </div>
             </CardContent>
           </Card>
@@ -2260,10 +3069,14 @@ export default function CancellationReportingClient() {
                       tickLine={false}
                     />
                     <RechartsTooltip 
-                      formatter={(val: any, _name: any, item: any) => [
-                        `${val} requests ($${(item?.payload?.lostMRR || 0).toLocaleString()} Lost MRR)`,
-                        item?.payload?.fullCategory || 'Category'
-                      ]}
+                      formatter={(val: any, _name: any, item: any) => {
+                        const reqs = item?.payload?.requests || val;
+                        const reqInfo = reqs > val ? ` (${reqs} requests)` : '';
+                        return [
+                          `${val} customers${reqInfo} ($${(item?.payload?.lostMRR || 0).toLocaleString()} Lost MRR)`,
+                          item?.payload?.fullCategory || 'Category'
+                        ];
+                      }}
                     />
                     <Bar dataKey="count" fill="#0284c7" radius={[0, 4, 4, 0]}>
                       {metrics.categoryChartData.map((entry, index) => (
@@ -2285,13 +3098,16 @@ export default function CancellationReportingClient() {
       <Tabs defaultValue="cancelled" className="flex-1 flex flex-col space-y-4">
         <TabsList className="bg-white/90 p-1.5 rounded-xl border border-white/60 w-fit flex flex-wrap gap-1 shadow-xs">
           <TabsTrigger value="cancelled" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white text-xs font-bold px-4 py-2 flex items-center gap-1.5">
-            <ShieldAlert className="h-3.5 w-3.5 text-rose-300" /> Cancelled Customers ({metrics.cancelledRequests.length})
+            <ShieldAlert className="h-3.5 w-3.5 text-rose-300" /> Cancelled Customers ({metrics.uniqueCancelledCount})
           </TabsTrigger>
           <TabsTrigger value="saves" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white text-xs font-bold px-4 py-2 flex items-center gap-1.5">
-            <Smile className="h-3.5 w-3.5 text-emerald-300" /> Saved Companies ({metrics.savedRequests.length})
+            <Smile className="h-3.5 w-3.5 text-emerald-300" /> Saved Companies ({metrics.uniqueSavedCount})
+          </TabsTrigger>
+          <TabsTrigger value="service-changes" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white text-xs font-bold px-4 py-2 flex items-center gap-1.5">
+            <RefreshCw className="h-3.5 w-3.5 text-sky-300" /> Service Changes Processed ({metrics.uniqueServiceChangeCount})
           </TabsTrigger>
           <TabsTrigger value="all" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white text-xs font-bold px-4 py-2">
-            All Records ({metrics.totalRequests})
+            All Records ({metrics.uniqueTotalCustomers})
           </TabsTrigger>
           <TabsTrigger value="franchisees" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white text-xs font-bold px-4 py-2 flex items-center gap-1.5">
             <Building className="h-3.5 w-3.5" /> Franchisee Tally ({metrics.franchiseeData.length})
@@ -2311,7 +3127,13 @@ export default function CancellationReportingClient() {
               <div>
                 <CardTitle className="text-sm font-bold text-rose-800 flex items-center gap-2">
                   <ShieldAlert className="h-4 w-4 text-rose-600" />
-                  List of Cancelled Customers ({metrics.cancelledRequests.length})
+                  List of Cancelled Customers ({metrics.uniqueCancelledCount})
+                  {metrics.totalCancelledRequests > metrics.uniqueCancelledCount && (
+                    <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-800 border-amber-200 font-semibold gap-1 ml-1">
+                      <Repeat className="h-3 w-3 text-amber-600" />
+                      {metrics.totalCancelledRequests} Total Requests
+                    </Badge>
+                  )}
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
                   Comprehensive listing featuring Date Request Created, Date Processed, Effective Date, Franchisee, Cancellation Type classification, and revenue impact.
@@ -2325,34 +3147,35 @@ export default function CancellationReportingClient() {
               <Table>
                 <TableHeader className="bg-slate-50">
                   <TableRow>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Date Request Created</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Date Process</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Effective Date</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Franchisee</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Company & Contact</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Cancellation Type</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Theme & Category</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Reason Code</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">Franchisee EOM?</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">Commission Save?</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-right">Lost MRR ($)</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">Status</TableHead>
+                    <SortableHeader field="requestedDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Request Created</SortableHeader>
+                    <SortableHeader field="processedAt" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Processed</SortableHeader>
+                    <SortableHeader field="effectiveDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Effective Date</SortableHeader>
+                    <SortableHeader field="franchisee" currentField={sortField} direction={sortDirection} onSort={handleSort}>Franchisee</SortableHeader>
+                    <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company & Contact</SortableHeader>
+                    <SortableHeader field="cancellationType" currentField={sortField} direction={sortDirection} onSort={handleSort}>Cancellation Type</SortableHeader>
+                    <SortableHeader field="cancellationTheme" currentField={sortField} direction={sortDirection} onSort={handleSort}>Theme & Category</SortableHeader>
+                    <SortableHeader field="cancellationReason" currentField={sortField} direction={sortDirection} onSort={handleSort}>Reason Code</SortableHeader>
+                    <SortableHeader field="revenue" currentField={sortField} direction={sortDirection} onSort={handleSort} className="text-right">Lost MRR ($)</SortableHeader>
+                    <SortableHeader field="status" currentField={sortField} direction={sortDirection} onSort={handleSort} className="text-center">Status</SortableHeader>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {metrics.cancelledRequests.length === 0 ? (
+                  {sortedCancelledGroups.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={12} className="text-center py-12 text-slate-400 italic text-sm">
+                      <TableCell colSpan={10} className="text-center py-12 text-slate-400 italic text-sm">
                         No cancelled customer records match the selected filters.
                       </TableCell>
                     </TableRow>
                   ) : (
-                    metrics.cancelledRequests.map(req => {
-                      const dual = getDualCancellationType(req);
-                      const mrrLost = getLostMRR(req);
+                    sortedCancelledGroups.map(group => {
+                      const req = group.primaryRequest;
+                      const dual = group.dualType;
+                      const mrrLost = group.mrrLost;
+                      const currentType = normalizeCancellationType(group.effectiveCancellationType, group.dualType);
+                      const badgeClass = getCancellationTypeBadgeClass(currentType);
 
                       return (
-                        <TableRow key={req.id} className="hover:bg-slate-50/80 transition-colors">
+                        <TableRow key={group.customerKey} className="hover:bg-slate-50/80 transition-colors">
                           {/* Date Request Created */}
                           <TableCell className="text-xs font-semibold text-slate-700 whitespace-nowrap">
                             {safeFormatDate(req.requestedDate || req.createdAt, 'dd MMM yyyy')}
@@ -2370,9 +3193,9 @@ export default function CancellationReportingClient() {
 
                           {/* Franchisee */}
                           <TableCell className="text-xs font-bold text-[#095c7b]">
-                            {req.franchisee && req.franchisee !== 'Unassigned' ? (
+                            {group.franchisee && group.franchisee !== 'Unassigned' ? (
                               <Badge variant="outline" className="bg-sky-50 text-[#095c7b] border-sky-200 font-semibold text-[11px]">
-                                {req.franchisee}
+                                {group.franchisee}
                               </Badge>
                             ) : (
                               <span className="text-slate-400 italic text-[11px]">Unassigned</span>
@@ -2381,25 +3204,101 @@ export default function CancellationReportingClient() {
 
                           {/* Company & Contact */}
                           <TableCell className="text-xs">
-                            <a 
-                              href={`/companies/${req.leadId}`} 
-                              target="_blank" 
-                              rel="noopener noreferrer"
-                              className="font-bold text-[#095c7b] hover:underline flex items-center gap-1"
-                            >
-                              {req.companyName}
-                              <ExternalLink className="h-3 w-3 text-slate-400 opacity-60" />
-                            </a>
-                            <div className="text-[11px] text-slate-500 font-normal">
-                              {req.contactName || 'No contact specified'} {req.contactEmail ? `(${req.contactEmail})` : ''}
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <a 
+                                href={`/companies/${group.leadId}`} 
+                                target="_blank" 
+                                rel="noopener noreferrer"
+                                className="font-bold text-[#095c7b] hover:underline flex items-center gap-1"
+                              >
+                                {group.companyName}
+                                <ExternalLink className="h-3 w-3 text-slate-400 opacity-60" />
+                              </a>
+                              {group.hasMultipleRequests && (
+                                <Popover>
+                                  <PopoverTrigger asChild>
+                                    <button 
+                                      type="button"
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded text-[10px] font-bold cursor-pointer transition-colors shadow-2xs"
+                                      title="Click to view all requests submitted by this customer"
+                                    >
+                                      <Repeat className="h-2.5 w-2.5 text-amber-700" />
+                                      {group.requestCount}x Requests
+                                    </button>
+                                  </PopoverTrigger>
+                                  <PopoverContent className="w-80 p-3 space-y-2.5 z-[70] shadow-lg border-amber-200" align="start">
+                                    <div className="flex items-center justify-between border-b border-amber-100 pb-1.5">
+                                      <div className="font-bold text-xs text-amber-900 flex items-center gap-1.5">
+                                        <Repeat className="h-3.5 w-3.5 text-amber-700" />
+                                        Customer Request History ({group.requestCount})
+                                      </div>
+                                      <span className="text-[10px] font-medium text-slate-500">
+                                        {group.companyName}
+                                      </span>
+                                    </div>
+                                    <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                                      {group.requests.map((r, idx) => (
+                                        <div key={r.id || idx} className="p-2 bg-amber-50/60 rounded-md border border-amber-100/80 text-[11px] space-y-1">
+                                          <div className="flex items-center justify-between font-semibold">
+                                            <span className="text-slate-700">
+                                              #{idx + 1} • {safeFormatDate(r.requestedDate || r.createdAt, 'dd MMM yyyy')}
+                                            </span>
+                                            <Badge className={`text-[10px] px-1.5 py-0 ${r.status === 'Cancelled' ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'}`}>
+                                              {r.status}
+                                            </Badge>
+                                          </div>
+                                          <div className="text-slate-600 flex justify-between">
+                                            <span>Type: <strong>{getEffectiveCancellationType(r)}</strong></span>
+                                            <span className="text-rose-700 font-semibold">-${getLostMRR(r).toFixed(2)}/mo</span>
+                                          </div>
+                                          {r.cancellationTheme && (
+                                            <div className="text-slate-500 text-[10px] truncate" title={r.cancellationTheme}>
+                                              Theme: {r.cancellationTheme}
+                                            </div>
+                                          )}
+                                          {r.notes && (
+                                            <div className="text-slate-500 text-[10px] italic truncate" title={r.notes}>
+                                              "{r.notes}"
+                                            </div>
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </PopoverContent>
+                                </Popover>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-normal mt-0.5">
+                              {group.contactName || 'No contact specified'} {group.contactEmail ? `(${group.contactEmail})` : ''}
                             </div>
                           </TableCell>
 
-                          {/* 2 Cancellation Types Badge */}
+                          {/* Cancellation Type Selector */}
                           <TableCell className="text-xs whitespace-nowrap">
-                            <Badge className={`${dual.badgeClass} text-[11px] px-2 py-0.5`}>
-                              {dual.shortLabel}
-                            </Badge>
+                            <Select
+                              value={currentType}
+                              onValueChange={(val) => handleUpdateCancellationType(req.id, val)}
+                            >
+                              <SelectTrigger 
+                                className={`h-7 w-[145px] text-[11px] font-bold px-2 py-0 border ${badgeClass} rounded-md shadow-2xs focus:ring-1 focus:ring-[#095c7b] cursor-pointer`}
+                                title="Click to change cancellation type"
+                              >
+                                <SelectValue placeholder={currentType}>
+                                  {currentType === 'Customer' ? '🔴 Customer' :
+                                   currentType === 'Franchisee' ? '🟡 Franchisee' :
+                                   `⚪ ${currentType}`}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent align="start">
+                                {CANCELLATION_TYPE_OPTIONS.map(opt => (
+                                  <SelectItem key={opt.value} value={opt.value} className="text-xs font-semibold">
+                                    {opt.value === 'Customer' ? '🔴 Customer' :
+                                     opt.value === 'Franchisee' ? '🟡 Franchisee' :
+                                     `⚪ ${opt.value}`}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
                           </TableCell>
 
                           {/* Theme & Category */}
@@ -2415,24 +3314,6 @@ export default function CancellationReportingClient() {
                             </Badge>
                           </TableCell>
 
-                          {/* Franchisee EOM Checkbox */}
-                          <TableCell className="text-xs text-center">
-                            <Checkbox 
-                              checked={Boolean(req.cancelledByFranchisee || req.isFranchiseeCancelled)}
-                              onCheckedChange={() => handleToggleFranchiseeCancelled(req.id, Boolean(req.cancelledByFranchisee || req.isFranchiseeCancelled))}
-                              title="Toggle Franchisee EOM Tag"
-                            />
-                          </TableCell>
-
-                          {/* Commission Save Checkbox */}
-                          <TableCell className="text-xs text-center">
-                            <Checkbox 
-                              checked={Boolean(req.isReductionTurnedCancellation)}
-                              onCheckedChange={() => handleToggleReductionSave(req.id, Boolean(req.isReductionTurnedCancellation))}
-                              title="Toggle Commission Save Tag"
-                            />
-                          </TableCell>
-
                           {/* Revenue Impact */}
                           <TableCell className="text-xs text-right font-bold text-rose-600 whitespace-nowrap">
                             -${mrrLost.toFixed(2)}/mo
@@ -2441,7 +3322,7 @@ export default function CancellationReportingClient() {
                           {/* Status */}
                           <TableCell className="text-center">
                             <Badge className="bg-rose-600 text-white text-[11px]">
-                              {req.status}
+                              {group.status}
                             </Badge>
                           </TableCell>
                         </TableRow>
@@ -2461,7 +3342,13 @@ export default function CancellationReportingClient() {
               <div>
                 <CardTitle className="text-sm font-bold text-emerald-800 flex items-center gap-2">
                   <Smile className="h-4 w-4 text-emerald-600" />
-                  List of Saved Companies & Retention Changes ({metrics.savedRequests.length})
+                  List of Saved Companies & Retention Changes ({metrics.uniqueSavedCount})
+                  {metrics.totalSavedRequests > metrics.uniqueSavedCount && (
+                    <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-800 border-amber-200 font-semibold gap-1 ml-1">
+                      <Repeat className="h-3 w-3 text-amber-600" />
+                      {metrics.totalSavedRequests} Total Requests
+                    </Badge>
+                  )}
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
                   Shows Date Request Created, Date Processed, Date Effective, Company Name, Franchisee, New Service Rate, New Frequency, and New MRR vs Old MRR comparison.
@@ -2475,36 +3362,37 @@ export default function CancellationReportingClient() {
               <Table>
                 <TableHeader className="bg-slate-50">
                   <TableRow>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Date Request Created</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Date Processed</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Date Effective</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Company Name</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Franchisee</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Retention Strategy</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">New Service Rate</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">New Frequency</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">New MRR vs Old MRR</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">Commission Save?</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Processed By</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Notes</TableHead>
+                    <SortableHeader field="requestedDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Request Created</SortableHeader>
+                    <SortableHeader field="processedAt" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Processed</SortableHeader>
+                    <SortableHeader field="effectiveDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Effective</SortableHeader>
+                    <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company Name</SortableHeader>
+                    <SortableHeader field="franchisee" currentField={sortField} direction={sortDirection} onSort={handleSort}>Franchisee</SortableHeader>
+                    <SortableHeader field="saveStrategy" currentField={sortField} direction={sortDirection} onSort={handleSort}>Retention Strategy</SortableHeader>
+                    <SortableHeader field="newRate" currentField={sortField} direction={sortDirection} onSort={handleSort}>New Service Rate</SortableHeader>
+                    <SortableHeader field="newFrequency" currentField={sortField} direction={sortDirection} onSort={handleSort}>New Frequency</SortableHeader>
+                    <SortableHeader field="revenue" currentField={sortField} direction={sortDirection} onSort={handleSort}>New MRR vs Old MRR</SortableHeader>
+                    <SortableHeader field="commission" currentField={sortField} direction={sortDirection} onSort={handleSort} className="text-center">Commission Save?</SortableHeader>
+                    <SortableHeader field="processedBy" currentField={sortField} direction={sortDirection} onSort={handleSort}>Processed By</SortableHeader>
+                    <SortableHeader field="notes" currentField={sortField} direction={sortDirection} onSort={handleSort}>Notes</SortableHeader>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {metrics.savedRequests.length === 0 ? (
+                  {sortedSavedGroups.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={12} className="text-center py-12 text-slate-400 italic text-sm">
                         No saved customer records found in the selected date range.
                       </TableCell>
                     </TableRow>
                   ) : (
-                    metrics.savedRequests.map(r => {
+                    sortedSavedGroups.map(group => {
+                      const r = group.primaryRequest;
                       const oldMRR = getLostMRR(r) || r.originalMRR || calculateMRR(r.originalServices);
-                      const newMRR = getSavedMRR(r);
+                      const newMRR = group.mrrSaved || getSavedMRR(r);
                       const diff = newMRR - oldMRR;
                       const activeServices = r.updatedServices && r.updatedServices.length > 0 ? r.updatedServices : r.originalServices;
 
                       return (
-                        <TableRow key={r.id} className="hover:bg-slate-50/80 transition-colors">
+                        <TableRow key={group.customerKey} className="hover:bg-slate-50/80 transition-colors">
                           {/* Date Request Created */}
                           <TableCell className="text-xs font-semibold text-slate-700 whitespace-nowrap">
                             {safeFormatDate(r.requestedDate || r.createdAt, 'dd MMM yyyy')}
@@ -2520,27 +3408,72 @@ export default function CancellationReportingClient() {
                             {safeFormatDate(r.effectiveDate || r.savedDate || r.trueServiceCancellationDate || r.cancellationDate, 'dd MMM yyyy')}
                           </TableCell>
 
-                          {/* Company Name */}
+                          {/* Company Name & Multi-request Popover */}
                           <TableCell className="text-xs">
-                            <a 
-                              href={`/companies/${r.leadId}`} 
-                              target="_blank" 
-                              rel="noopener noreferrer"
-                              className="font-bold text-[#095c7b] hover:underline flex items-center gap-1"
-                            >
-                              {r.companyName}
-                              <ExternalLink className="h-3 w-3 text-slate-400 opacity-60" />
-                            </a>
-                            <div className="text-[11px] text-slate-500 font-normal">
-                              {r.contactName || ''} {r.contactEmail ? `(${r.contactEmail})` : ''}
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <a 
+                                href={`/companies/${group.leadId}`} 
+                                target="_blank" 
+                                rel="noopener noreferrer"
+                                className="font-bold text-[#095c7b] hover:underline flex items-center gap-1"
+                              >
+                                {group.companyName}
+                                <ExternalLink className="h-3 w-3 text-slate-400 opacity-60" />
+                              </a>
+                              {group.hasMultipleRequests && (
+                                <Popover>
+                                  <PopoverTrigger asChild>
+                                    <button 
+                                      type="button"
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded text-[10px] font-bold cursor-pointer transition-colors shadow-2xs"
+                                      title="Click to view all requests submitted by this customer"
+                                    >
+                                      <Repeat className="h-2.5 w-2.5 text-amber-700" />
+                                      {group.requestCount}x Requests
+                                    </button>
+                                  </PopoverTrigger>
+                                  <PopoverContent className="w-80 p-3 space-y-2.5 z-[70] shadow-lg border-amber-200" align="start">
+                                    <div className="flex items-center justify-between border-b border-amber-100 pb-1.5">
+                                      <div className="font-bold text-xs text-amber-900 flex items-center gap-1.5">
+                                        <Repeat className="h-3.5 w-3.5 text-amber-700" />
+                                        Customer Request History ({group.requestCount})
+                                      </div>
+                                      <span className="text-[10px] font-medium text-slate-500">
+                                        {group.companyName}
+                                      </span>
+                                    </div>
+                                    <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                                      {group.requests.map((reqItem, idx) => (
+                                        <div key={reqItem.id || idx} className="p-2 bg-amber-50/60 rounded-md border border-amber-100/80 text-[11px] space-y-1">
+                                          <div className="flex items-center justify-between font-semibold">
+                                            <span className="text-slate-700">
+                                              #{idx + 1} • {safeFormatDate(reqItem.requestedDate || reqItem.createdAt, 'dd MMM yyyy')}
+                                            </span>
+                                            <Badge className="bg-emerald-600 text-white text-[10px] px-1.5 py-0">
+                                              {reqItem.status}
+                                            </Badge>
+                                          </div>
+                                          <div className="text-slate-600 flex justify-between">
+                                            <span>Strategy: <strong>{normalizeRetentionStrategy(reqItem.saveStrategy) || 'Save'}</strong></span>
+                                            <span className="text-emerald-700 font-semibold">+${getSavedMRR(reqItem).toFixed(2)}/mo</span>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </PopoverContent>
+                                </Popover>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-normal mt-0.5">
+                              {group.contactName || ''} {group.contactEmail ? `(${group.contactEmail})` : ''}
                             </div>
                           </TableCell>
 
                           {/* Franchisee */}
                           <TableCell className="text-xs font-bold text-[#095c7b]">
-                            {r.franchisee && r.franchisee !== 'Unassigned' ? (
+                            {group.franchisee && group.franchisee !== 'Unassigned' ? (
                               <Badge variant="outline" className="bg-sky-50 text-[#095c7b] border-sky-200 font-semibold text-[11px]">
-                                {r.franchisee}
+                                {group.franchisee}
                               </Badge>
                             ) : (
                               <span className="text-slate-400 italic text-[11px]">Unassigned</span>
@@ -2587,7 +3520,7 @@ export default function CancellationReportingClient() {
 
                           {/* Commission Save? */}
                           <TableCell className="text-xs text-center">
-                            {r.isReductionTurnedCancellation ? (
+                            {group.requests.some(req => req.isReductionTurnedCancellation) ? (
                               <Badge className="bg-amber-100 text-amber-900 border-amber-300 font-bold text-[10px]">
                                 🏆 Commission Save
                               </Badge>
@@ -2615,40 +3548,218 @@ export default function CancellationReportingClient() {
           </Card>
         </TabsContent>
 
-        {/* TAB 3: ALL RECORDS (OVERVIEW) */}
-        <TabsContent value="all" className="m-0 space-y-4">
+        {/* TAB 3: PROCESSED SERVICE CHANGES TABLE */}
+        <TabsContent value="service-changes" className="m-0 space-y-4">
           <Card className="bg-white/95 border-slate-200 shadow-xs overflow-hidden">
+            <CardHeader className="py-3.5 px-4 bg-sky-50/50 border-b border-sky-100 flex flex-row items-center justify-between">
+              <div>
+                <CardTitle className="text-sm font-bold text-sky-900 flex items-center gap-2">
+                  <RefreshCw className="h-4 w-4 text-sky-700" />
+                  List of Processed Service Changes ({metrics.uniqueServiceChangeCount})
+                  {metrics.totalServiceChangeRequests > metrics.uniqueServiceChangeCount && (
+                    <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-800 border-amber-200 font-semibold gap-1 ml-1">
+                      <Repeat className="h-3 w-3 text-amber-600" />
+                      {metrics.totalServiceChangeRequests} Total Requests
+                    </Badge>
+                  )}
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Listing of customer leads and companies with completed or scheduled service changes and adjustments.
+                </CardDescription>
+              </div>
+              <Badge className={metrics.netServiceChangeDelta >= 0 ? "bg-emerald-100 text-emerald-800 border-emerald-300 font-bold" : "bg-amber-100 text-amber-800 border-amber-300 font-bold"}>
+                {metrics.netServiceChangeDelta >= 0 ? `+$${metrics.netServiceChangeDelta.toFixed(2)}/mo Net Impact` : `-$${Math.abs(metrics.netServiceChangeDelta).toFixed(2)}/mo Net Impact`}
+              </Badge>
+            </CardHeader>
             <CardContent className="p-0 overflow-x-auto">
               <Table>
                 <TableHeader className="bg-slate-50">
                   <TableRow>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Date Request Created</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Date Process</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Effective Date</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Franchisee</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Company & Contact</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Classification Type</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Theme & Category</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Reason Code</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-right">Revenue Impact</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">Status</TableHead>
+                    <SortableHeader field="requestedDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Request Created</SortableHeader>
+                    <SortableHeader field="processedAt" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Processed</SortableHeader>
+                    <SortableHeader field="effectiveDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Effective Date</SortableHeader>
+                    <SortableHeader field="franchisee" currentField={sortField} direction={sortDirection} onSort={handleSort}>Franchisee</SortableHeader>
+                    <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company & Contact</SortableHeader>
+                    <SortableHeader field="cancellationType" currentField={sortField} direction={sortDirection} onSort={handleSort}>Classification Type</SortableHeader>
+                    <SortableHeader field="cancellationTheme" currentField={sortField} direction={sortDirection} onSort={handleSort}>Theme & Category</SortableHeader>
+                    <SortableHeader field="cancellationReason" currentField={sortField} direction={sortDirection} onSort={handleSort}>Reason Code</SortableHeader>
+                    <SortableHeader field="revenue" currentField={sortField} direction={sortDirection} onSort={handleSort} className="text-right">Revenue Impact</SortableHeader>
+                    <SortableHeader field="status" currentField={sortField} direction={sortDirection} onSort={handleSort} className="text-center">Status</SortableHeader>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredRequests.length === 0 ? (
+                  {sortedServiceChangeGroups.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={10} className="text-center py-12 text-slate-400 italic text-sm">
+                        No processed service changes match the selected filters.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    sortedServiceChangeGroups.map(group => {
+                      const req = group.primaryRequest;
+                      const delta = group.mrrDelta ?? (req.mrrDelta ?? 0);
+                      const currentType = normalizeCancellationType(group.effectiveCancellationType, group.dualType);
+                      const badgeClass = getCancellationTypeBadgeClass(currentType);
+
+                      return (
+                        <TableRow key={group.customerKey} className="hover:bg-slate-50/80 transition-colors">
+                          <TableCell className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+                            {safeFormatDate(req.requestedDate || (req as any).createdAt, 'dd MMM yyyy')}
+                          </TableCell>
+                          <TableCell className="text-xs text-slate-600 whitespace-nowrap">
+                            {safeFormatDate(req.processedAt || req.savedDate, 'dd MMM yyyy', 'N/A')}
+                          </TableCell>
+                          <TableCell className="text-xs font-medium text-slate-800 whitespace-nowrap">
+                            {safeFormatDate(req.effectiveDate || req.trueServiceCancellationDate, 'dd MMM yyyy')}
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-[#095c7b]">
+                            {group.franchisee && group.franchisee !== 'Unassigned' ? (
+                              <Badge variant="outline" className="bg-sky-50 text-[#095c7b] border-sky-200 font-semibold text-[11px]">
+                                {group.franchisee}
+                              </Badge>
+                            ) : (
+                              <span className="text-slate-400 italic text-[11px]">Unassigned</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <a 
+                                href={`/companies/${group.leadId}`} 
+                                target="_blank" 
+                                rel="noopener noreferrer"
+                                className="font-bold text-[#095c7b] hover:underline flex items-center gap-1"
+                              >
+                                {group.companyName}
+                                <ExternalLink className="h-3 w-3 text-slate-400 opacity-60" />
+                              </a>
+                              {group.hasMultipleRequests && (
+                                <Popover>
+                                  <PopoverTrigger asChild>
+                                    <button 
+                                      type="button"
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded text-[10px] font-bold cursor-pointer transition-colors shadow-2xs"
+                                      title="Click to view all requests submitted by this customer"
+                                    >
+                                      <Repeat className="h-2.5 w-2.5 text-amber-700" />
+                                      {group.requestCount}x Requests
+                                    </button>
+                                  </PopoverTrigger>
+                                  <PopoverContent className="w-80 p-3 space-y-2.5 z-[70] shadow-lg border-amber-200" align="start">
+                                    <div className="flex items-center justify-between border-b border-amber-100 pb-1.5">
+                                      <div className="font-bold text-xs text-amber-900 flex items-center gap-1.5">
+                                        <Repeat className="h-3.5 w-3.5 text-amber-700" />
+                                        Request History ({group.requestCount} Submissions)
+                                      </div>
+                                    </div>
+                                    <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                                      {group.requests.map((r, idx) => (
+                                        <div key={r.id || idx} className="text-[11px] p-2 bg-slate-50 rounded border border-slate-200 space-y-1">
+                                          <div className="flex items-center justify-between text-slate-600 font-medium">
+                                            <span>Req #{idx + 1}: {safeFormatDate(r.requestedDate || (r as any).createdAt, 'dd MMM yyyy')}</span>
+                                            <Badge className="text-[10px] px-1.5 py-0 bg-sky-700 text-white">
+                                              Service Change Processed
+                                            </Badge>
+                                          </div>
+                                          <div className="text-slate-500 text-[10px]">
+                                            Eff: {safeFormatDate(r.effectiveDate || r.trueServiceCancellationDate, 'dd MMM yyyy')} | Theme: {r.cancellationTheme || 'Service Change'}
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </PopoverContent>
+                                </Popover>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 truncate max-w-[200px]">
+                              {group.contactName || 'Primary Contact'}
+                              {group.contactEmail ? ` (${group.contactEmail})` : ''}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            <Badge variant="outline" className={`${badgeClass} text-[11px]`}>
+                              {currentType}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-xs text-slate-600">
+                            <div className="font-semibold text-slate-800">{req.cancellationTheme || 'Service Change'}</div>
+                            <div className="text-[11px] text-slate-500">{req.cancellationCategory || req.cancellationWhy || 'N/A'}</div>
+                          </TableCell>
+                          <TableCell className="text-xs font-medium text-slate-700">
+                            <Badge variant="outline" className="bg-slate-50 text-slate-700 text-[11px]">
+                              {req.cancellationReason || 'Other'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-xs text-right font-bold whitespace-nowrap">
+                            {delta > 0 ? (
+                              <span className="text-emerald-700">+${delta.toFixed(2)}/mo</span>
+                            ) : delta < 0 ? (
+                              <span className="text-amber-700">-${Math.abs(delta).toFixed(2)}/mo</span>
+                            ) : (
+                              <span className="text-slate-500">$0.00/mo</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-center">
+                            <Badge className="bg-sky-700 text-white font-medium text-[11px]">
+                              Service Change Processed
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 4: ALL RECORDS (OVERVIEW) */}
+        <TabsContent value="all" className="m-0 space-y-4">
+          <Card className="bg-white/95 border-slate-200 shadow-xs overflow-hidden">
+            <CardHeader className="py-3 px-4 bg-slate-50/70 border-b border-slate-100 flex flex-row items-center justify-between">
+              <div>
+                <CardTitle className="text-sm font-bold text-slate-800">
+                  All Cancellation & Save Records ({metrics.uniqueTotalCustomers} Customers)
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Complete dataset of all customer accounts ({filteredRequests.length} total requests)
+                </CardDescription>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0 overflow-x-auto">
+              <Table>
+                <TableHeader className="bg-slate-50">
+                  <TableRow>
+                    <SortableHeader field="requestedDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Request Created</SortableHeader>
+                    <SortableHeader field="processedAt" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Processed</SortableHeader>
+                    <SortableHeader field="effectiveDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Effective Date</SortableHeader>
+                    <SortableHeader field="franchisee" currentField={sortField} direction={sortDirection} onSort={handleSort}>Franchisee</SortableHeader>
+                    <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company & Contact</SortableHeader>
+                    <SortableHeader field="cancellationType" currentField={sortField} direction={sortDirection} onSort={handleSort}>Classification Type</SortableHeader>
+                    <SortableHeader field="cancellationTheme" currentField={sortField} direction={sortDirection} onSort={handleSort}>Theme & Category</SortableHeader>
+                    <SortableHeader field="cancellationReason" currentField={sortField} direction={sortDirection} onSort={handleSort}>Reason Code</SortableHeader>
+                    <SortableHeader field="revenue" currentField={sortField} direction={sortDirection} onSort={handleSort} className="text-right">Revenue Impact</SortableHeader>
+                    <SortableHeader field="status" currentField={sortField} direction={sortDirection} onSort={handleSort} className="text-center">Status</SortableHeader>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {sortedAllGroups.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={10} className="text-center py-12 text-slate-400 italic text-sm">
                         No cancellation records match the selected filters.
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredRequests.map(req => {
-                      const dual = getDualCancellationType(req);
-                      const mrrLost = getLostMRR(req);
-                      const mrrSaved = getSavedMRR(req);
+                    sortedAllGroups.map(group => {
+                      const req = group.primaryRequest;
+                      const dual = group.dualType;
+                      const mrrLost = group.mrrLost;
+                      const mrrSaved = group.mrrSaved;
+                      const currentType = normalizeCancellationType(group.effectiveCancellationType, group.dualType);
+                      const badgeClass = getCancellationTypeBadgeClass(currentType);
 
                       return (
-                        <TableRow key={req.id} className="hover:bg-slate-50/80 transition-colors">
+                        <TableRow key={group.customerKey} className="hover:bg-slate-50/80 transition-colors">
                           <TableCell className="text-xs font-semibold text-slate-700 whitespace-nowrap">
                             {safeFormatDate(req.requestedDate || req.createdAt, 'dd MMM yyyy')}
                           </TableCell>
@@ -2659,30 +3770,80 @@ export default function CancellationReportingClient() {
                             {safeFormatDate(req.effectiveDate || req.trueServiceCancellationDate || req.cancellationDate || req.savedDate, 'dd MMM yyyy')}
                           </TableCell>
                           <TableCell className="text-xs font-bold text-[#095c7b]">
-                            {req.franchisee && req.franchisee !== 'Unassigned' ? (
+                            {group.franchisee && group.franchisee !== 'Unassigned' ? (
                               <Badge variant="outline" className="bg-sky-50 text-[#095c7b] border-sky-200 font-semibold text-[11px]">
-                                {req.franchisee}
+                                {group.franchisee}
                               </Badge>
                             ) : (
                               <span className="text-slate-400 italic text-[11px]">Unassigned</span>
                             )}
                           </TableCell>
                           <TableCell className="text-xs">
-                            <a 
-                              href={`/companies/${req.leadId}`} 
-                              target="_blank" 
-                              rel="noopener noreferrer"
-                              className="font-bold text-[#095c7b] hover:underline"
-                            >
-                              {req.companyName}
-                            </a>
-                            <div className="text-[11px] text-slate-500 font-normal">
-                              {req.contactName} {req.contactEmail ? `(${req.contactEmail})` : ''}
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <a 
+                                href={`/companies/${group.leadId}`} 
+                                target="_blank" 
+                                rel="noopener noreferrer"
+                                className="font-bold text-[#095c7b] hover:underline flex items-center gap-1"
+                              >
+                                {group.companyName}
+                                <ExternalLink className="h-3 w-3 text-slate-400 opacity-60" />
+                              </a>
+                              {group.hasMultipleRequests && (
+                                <Popover>
+                                  <PopoverTrigger asChild>
+                                    <button 
+                                      type="button"
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded text-[10px] font-bold cursor-pointer transition-colors shadow-2xs"
+                                      title="Click to view all requests submitted by this customer"
+                                    >
+                                      <Repeat className="h-2.5 w-2.5 text-amber-700" />
+                                      {group.requestCount}x Requests
+                                    </button>
+                                  </PopoverTrigger>
+                                  <PopoverContent className="w-80 p-3 space-y-2.5 z-[70] shadow-lg border-amber-200" align="start">
+                                    <div className="flex items-center justify-between border-b border-amber-100 pb-1.5">
+                                      <div className="font-bold text-xs text-amber-900 flex items-center gap-1.5">
+                                        <Repeat className="h-3.5 w-3.5 text-amber-700" />
+                                        Customer Request History ({group.requestCount})
+                                      </div>
+                                      <span className="text-[10px] font-medium text-slate-500">
+                                        {group.companyName}
+                                      </span>
+                                    </div>
+                                    <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                                      {group.requests.map((r, idx) => (
+                                        <div key={r.id || idx} className="p-2 bg-amber-50/60 rounded-md border border-amber-100/80 text-[11px] space-y-1">
+                                          <div className="flex items-center justify-between font-semibold">
+                                            <span className="text-slate-700">
+                                              #{idx + 1} • {safeFormatDate(r.requestedDate || r.createdAt, 'dd MMM yyyy')}
+                                            </span>
+                                            <Badge className={`text-[10px] px-1.5 py-0 ${r.status === 'Cancelled' ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'}`}>
+                                              {r.status}
+                                            </Badge>
+                                          </div>
+                                          <div className="text-slate-600 flex justify-between">
+                                            <span>Type: <strong>{getEffectiveCancellationType(r)}</strong></span>
+                                            {r.status === 'Saved' ? (
+                                              <span className="text-emerald-700 font-semibold">+${getSavedMRR(r).toFixed(2)}/mo</span>
+                                            ) : (
+                                              <span className="text-rose-700 font-semibold">-${getLostMRR(r).toFixed(2)}/mo</span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </PopoverContent>
+                                </Popover>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-normal mt-0.5">
+                              {group.contactName} {group.contactEmail ? `(${group.contactEmail})` : ''}
                             </div>
                           </TableCell>
                           <TableCell className="text-xs whitespace-nowrap">
-                            <Badge className={`${dual.badgeClass} text-[11px] px-2 py-0.5`}>
-                              {dual.shortLabel}
+                            <Badge className={`${badgeClass} text-[11px] px-2 py-0.5`}>
+                              {currentType}
                             </Badge>
                           </TableCell>
                           <TableCell className="text-xs text-slate-600">
@@ -2695,21 +3856,28 @@ export default function CancellationReportingClient() {
                             </Badge>
                           </TableCell>
                           <TableCell className="text-xs text-right font-bold whitespace-nowrap">
-                            {req.status === 'Saved' ? (
+                            {group.status === 'Saved' ? (
                               <span className="text-emerald-700">+${mrrSaved.toFixed(2)}/mo</span>
-                            ) : req.status === 'Cancelled' ? (
-                              <span className="text-rose-600">-${mrrLost.toFixed(2)}/mo</span>
+                            ) : isServiceChangeProcessed(group.status) ? (
+                              (group.mrrDelta ?? 0) > 0 ? (
+                                <span className="text-emerald-700">+${(group.mrrDelta ?? 0).toFixed(2)}/mo</span>
+                              ) : (group.mrrDelta ?? 0) < 0 ? (
+                                <span className="text-amber-700">-${Math.abs(group.mrrDelta ?? 0).toFixed(2)}/mo</span>
+                              ) : (
+                                <span className="text-slate-500">$0.00/mo</span>
+                              )
                             ) : (
-                              <span className="text-slate-500">${mrrLost.toFixed(2)}/mo</span>
+                              <span className="text-rose-600">-${mrrLost.toFixed(2)}/mo</span>
                             )}
                           </TableCell>
                           <TableCell className="text-center">
                             <Badge className={
-                              req.status === 'Pending' ? 'bg-amber-500 text-white' :
-                              req.status === 'Saved' ? 'bg-emerald-600 text-white' :
+                              group.status === 'Pending' ? 'bg-amber-500 text-white' :
+                              group.status === 'Saved' ? 'bg-emerald-600 text-white' :
+                              isServiceChangeProcessed(group.status) ? 'bg-sky-700 text-white' :
                               'bg-rose-600 text-white'
                             }>
-                              {req.status}
+                              {formatStatusBadge(group.status).label}
                             </Badge>
                           </TableCell>
                         </TableRow>
@@ -2730,37 +3898,42 @@ export default function CancellationReportingClient() {
                 <Building className="h-5 w-5 text-[#095c7b]" /> Franchisee Cancellation & Retention Tally
               </CardTitle>
               <CardDescription className="text-xs">
-                Tally of cancellations per Franchisee broken down by Customer Churn, Entity Change / Relocation / Datawash, Saves, and Financial impact.
+                Tally of unique customer accounts per Franchisee broken down by Customer Churn, Entity Change / Relocation / Datawash, Saves, and Financial impact.
               </CardDescription>
             </CardHeader>
             <CardContent className="p-0 overflow-x-auto">
               <Table>
                 <TableHeader className="bg-slate-50">
                   <TableRow>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Franchisee</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">Total Requests</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">🔴 Customer Churn</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">⚪ Entity / Reloc / Wash</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">Saves Count</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-right">Retained Revenue ($)</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-right">Lost Revenue ($)</TableHead>
+                    <SortableHeader field="name" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort}>Franchisee</SortableHeader>
+                    <SortableHeader field="total" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort} className="text-center">Total Customers</SortableHeader>
+                    <SortableHeader field="trueCount" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort} className="text-center">🔴 Customer Churn</SortableHeader>
+                    <SortableHeader field="nonTrueCount" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort} className="text-center">⚪ Entity / Reloc / Wash</SortableHeader>
+                    <SortableHeader field="savedCount" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort} className="text-center">Saves Count</SortableHeader>
+                    <SortableHeader field="mrrSaved" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort} className="text-right">Retained Revenue ($)</SortableHeader>
+                    <SortableHeader field="mrrLost" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort} className="text-right">Lost Revenue ($)</SortableHeader>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {metrics.franchiseeData.length === 0 ? (
+                  {sortedFranchiseeData.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={7} className="text-center py-12 text-slate-400 italic text-sm">
                         No franchisee data available for selected filters.
                       </TableCell>
                     </TableRow>
                   ) : (
-                    metrics.franchiseeData.map((f, idx) => (
+                    sortedFranchiseeData.map((f, idx) => (
                       <TableRow key={idx} className="hover:bg-slate-50/80">
                         <TableCell className="text-xs font-bold text-[#095c7b]">
                           {f.name}
                         </TableCell>
                         <TableCell className="text-xs font-bold text-center text-slate-800">
                           {f.total}
+                          {f.totalRequests > f.total && (
+                            <span className="text-[10px] text-slate-400 font-normal block">
+                              ({f.totalRequests} reqs)
+                            </span>
+                          )}
                         </TableCell>
                         <TableCell className="text-xs font-bold text-center text-rose-700">
                           {f.trueCount}
@@ -2794,38 +3967,43 @@ export default function CancellationReportingClient() {
                 <CalendarDays className="h-5 w-5 text-[#095c7b]" /> Weekly Split Breakdown (Filtered Period Variations)
               </CardTitle>
               <CardDescription className="text-xs">
-                Compare weekly variations across the month/date range for true churn, entity/relocation/datawash, saves, and revenue impact.
+                Compare weekly variations across the month/date range for true churn, entity/relocation/datawash, saves, and revenue impact based on unique customer accounts.
               </CardDescription>
             </CardHeader>
             <CardContent className="p-0 overflow-x-auto">
               <Table>
                 <TableHeader className="bg-slate-50">
                   <TableRow>
-                    <TableHead className="font-bold text-[#095c7b] text-xs">Week Range</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">Total Requests</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">🔴 Customer Churn</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">⚪ Entity / Reloc / Wash</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">Saves</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">Save Rate %</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-right">Saved MRR ($)</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-right">Lost MRR ($)</TableHead>
+                    <SortableHeader field="weekLabel" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort}>Week Range</SortableHeader>
+                    <SortableHeader field="total" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-center">Total Customers</SortableHeader>
+                    <SortableHeader field="trueCount" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-center">🔴 Customer Churn</SortableHeader>
+                    <SortableHeader field="nonTrueCount" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-center">⚪ Entity / Reloc / Wash</SortableHeader>
+                    <SortableHeader field="savedCount" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-center">Saves</SortableHeader>
+                    <SortableHeader field="saveRate" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-center">Save Rate %</SortableHeader>
+                    <SortableHeader field="mrrSaved" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-right">Saved MRR ($)</SortableHeader>
+                    <SortableHeader field="mrrLost" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-right">Lost MRR ($)</SortableHeader>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {metrics.weeklySplitData.length === 0 ? (
+                  {sortedWeeklySplitData.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={8} className="text-center py-12 text-slate-400 italic text-sm">
                         No weekly split data found for selected period.
                       </TableCell>
                     </TableRow>
                   ) : (
-                    metrics.weeklySplitData.map((w, idx) => (
+                    sortedWeeklySplitData.map((w, idx) => (
                       <TableRow key={idx} className="hover:bg-slate-50/80">
                         <TableCell className="text-xs font-extrabold text-[#095c7b]">
                           {w.weekLabel}
                         </TableCell>
                         <TableCell className="text-xs font-bold text-center text-slate-800">
                           {w.total}
+                          {w.totalRequests > w.total && (
+                            <span className="text-[10px] text-slate-400 font-normal block">
+                              ({w.totalRequests} reqs)
+                            </span>
+                          )}
                         </TableCell>
                         <TableCell className="text-xs font-bold text-center text-rose-700">
                           {w.trueCount}

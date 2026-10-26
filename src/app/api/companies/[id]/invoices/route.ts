@@ -85,6 +85,106 @@ export async function POST(
       }));
     }
 
+    const existingDocSnap = await invoicesRef.doc(docId).get();
+    const existingData = existingDocSnap.exists ? existingDocSnap.data() || {} : {};
+
+    const companyData = companyDoc.exists ? companyDoc.data() || {} : {};
+    const compAddr = companyData.address || companyData.customerAddress || companyData.billingAddress || {};
+
+    // Preserve existing snapshot if already recorded, otherwise snapshot current company state
+    const resolvedBillingName = String(
+      existingData.companyName ||
+      existingData.customerName ||
+      existingData.billingAddress?.companyName ||
+      body.companyName ||
+      body.billingAddress?.companyName ||
+      body.billingAddress?.name ||
+      companyData.companyName ||
+      'Valued Customer'
+    ).trim();
+
+    const resolvedBillingPoBox = String(
+      existingData.billingAddress?.poBox ||
+      body.billingAddress?.poBox ||
+      compAddr.poBox ||
+      compAddr.box ||
+      ''
+    ).trim();
+
+    const resolvedBillingStreet1 = String(
+      existingData.billingAddress?.street1 ||
+      existingData.billingAddress?.street ||
+      body.billingAddress?.street1 ||
+      body.billingAddress?.street ||
+      compAddr.street1 ||
+      compAddr.street ||
+      compAddr.address1 ||
+      ''
+    ).trim();
+
+    const resolvedBillingStreet2 = String(
+      existingData.billingAddress?.street2 ||
+      body.billingAddress?.street2 ||
+      compAddr.street2 ||
+      compAddr.address2 ||
+      ''
+    ).trim();
+
+    const resolvedBillingCity = String(
+      existingData.billingAddress?.city ||
+      existingData.billingAddress?.suburb ||
+      body.billingAddress?.city ||
+      body.billingAddress?.suburb ||
+      compAddr.city ||
+      compAddr.suburb ||
+      ''
+    ).trim();
+
+    const resolvedBillingState = String(
+      existingData.billingAddress?.state ||
+      body.billingAddress?.state ||
+      compAddr.state ||
+      ''
+    ).trim();
+
+    const resolvedBillingPostcode = String(
+      existingData.billingAddress?.postcode ||
+      existingData.billingAddress?.postalCode ||
+      body.billingAddress?.postcode ||
+      body.billingAddress?.postalCode ||
+      compAddr.postcode ||
+      compAddr.postalCode ||
+      compAddr.zip ||
+      ''
+    ).trim();
+
+    const resolvedAbn = String(
+      existingData.abn ||
+      existingData.companyAbn ||
+      existingData.billingAddress?.abn ||
+      body.companyAbn ||
+      body.abn ||
+      body.billingAddress?.abn ||
+      companyData.abn ||
+      companyData.custentity_abn ||
+      ''
+    ).trim();
+
+    const frozenBillingAddress = {
+      companyName: resolvedBillingName,
+      name: resolvedBillingName,
+      poBox: resolvedBillingPoBox || null,
+      street: resolvedBillingStreet1 || null,
+      street1: resolvedBillingStreet1 || null,
+      street2: resolvedBillingStreet2 || null,
+      suburb: resolvedBillingCity || null,
+      city: resolvedBillingCity || null,
+      state: resolvedBillingState || null,
+      postcode: resolvedBillingPostcode || null,
+      postalCode: resolvedBillingPostcode || null,
+      abn: resolvedAbn || null,
+    };
+
     const invoicePayload = {
       invoiceDate: body.invoiceDate || new Date().toISOString(),
       invoiceDocumentID: body.invoiceDocumentID || body.invoiceNum || docId,
@@ -95,7 +195,13 @@ export async function POST(
       invoiceURL: body.invoiceURL || '',
       syncedWithNetSuite: body.syncedWithNetSuite !== undefined ? Boolean(body.syncedWithNetSuite) : true,
       items: items,
-      createdAt: new Date().toISOString(),
+      billingAddress: frozenBillingAddress,
+      companyAddress: frozenBillingAddress,
+      companyName: resolvedBillingName,
+      customerName: resolvedBillingName,
+      abn: resolvedAbn || null,
+      companyAbn: resolvedAbn || null,
+      createdAt: existingData.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
 

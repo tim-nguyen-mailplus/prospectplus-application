@@ -101,7 +101,7 @@ export function BulkExportInvoices() {
           'Customer Internal ID (Firebase ID)': parentId,
           'Customer ID (Entity ID)': customer?.entityId || '',
           'NetSuite Internal ID': customer?.salesRecordInternalId || '',
-          'Company Name': customer?.companyName || '',
+          'Company Name': data.companyName || data.customerName || data.billingAddress?.companyName || customer?.companyName || '',
           'Customer Type': customer?.type || (parentCol === 'companies' ? 'Company' : parentCol === 'leads' ? 'Lead' : 'Unknown'),
           'Invoice DB Document ID': doc.id,
         };

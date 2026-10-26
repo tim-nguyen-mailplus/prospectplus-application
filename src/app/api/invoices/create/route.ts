@@ -322,6 +322,39 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const companyData = companyDocSnap.exists ? companyDocSnap.data() || {} : {};
+    const compAddr = companyData.address || companyData.customerAddress || companyData.billingAddress || {};
+
+    const resolvedBillingName = String(
+      billingAddress?.companyName ||
+      billingAddress?.name ||
+      companyData.companyName ||
+      'Valued Customer'
+    ).trim();
+
+    const resolvedBillingPoBox = String(billingAddress?.poBox || compAddr.poBox || compAddr.box || '').trim();
+    const resolvedBillingStreet1 = String(billingAddress?.street1 || billingAddress?.street || compAddr.street1 || compAddr.street || compAddr.address1 || '').trim();
+    const resolvedBillingStreet2 = String(billingAddress?.street2 || compAddr.street2 || compAddr.address2 || '').trim();
+    const resolvedBillingCity = String(billingAddress?.city || billingAddress?.suburb || compAddr.city || compAddr.suburb || '').trim();
+    const resolvedBillingState = String(billingAddress?.state || compAddr.state || '').trim();
+    const resolvedBillingPostcode = String(billingAddress?.postcode || billingAddress?.postalCode || compAddr.postcode || compAddr.postalCode || compAddr.zip || '').trim();
+    const resolvedAbn = String(companyAbn || billingAddress?.abn || companyData.abn || companyData.custentity_abn || '').trim();
+
+    const frozenBillingAddress = {
+      companyName: resolvedBillingName,
+      name: resolvedBillingName,
+      poBox: resolvedBillingPoBox || null,
+      street: resolvedBillingStreet1 || null,
+      street1: resolvedBillingStreet1 || null,
+      street2: resolvedBillingStreet2 || null,
+      suburb: resolvedBillingCity || null,
+      city: resolvedBillingCity || null,
+      state: resolvedBillingState || null,
+      postcode: resolvedBillingPostcode || null,
+      postalCode: resolvedBillingPostcode || null,
+      abn: resolvedAbn || null,
+    };
+
     const firestoreInvoiceDoc = {
       id: String(invoiceId),
       documentId: String(invoiceId),
@@ -345,10 +378,12 @@ export async function POST(req: NextRequest) {
       invoiceCustomerId: invoiceCustomerId || null,
       resolvedCustomerId: resolvedCustomerId || null,
       items: normalizedItems,
-      billingAddress: billingAddress || null,
-      companyAddress: billingAddress || null,
-      abn: companyAbn || (companyDocSnap.exists ? companyDocSnap.data()?.abn : null) || null,
-      companyAbn: companyAbn || (companyDocSnap.exists ? companyDocSnap.data()?.abn : null) || null,
+      billingAddress: frozenBillingAddress,
+      companyAddress: frozenBillingAddress,
+      companyName: resolvedBillingName,
+      customerName: resolvedBillingName,
+      abn: resolvedAbn || null,
+      companyAbn: resolvedAbn || null,
       adminFeeRows: (adminFeeRows || []).map((r: any) => ({
         qty: Number(r.qty || 1),
         rate: Number(r.rate || 9.0)

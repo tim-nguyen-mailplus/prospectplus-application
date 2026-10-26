@@ -59,10 +59,49 @@ import {
   FileCheck,
   Check,
   Award,
-  Ban
+  Ban,
+  ChevronUp,
+  ChevronDown,
+  ChevronsUpDown
 } from 'lucide-react';
 
 const REASONS = ['Price too high', 'Competitor offer', 'Service Quality issues', 'No longer needed', 'Business closed', 'Other'];
+
+export const SortableHeader = ({
+  field,
+  currentField,
+  direction,
+  onSort,
+  children,
+  className = ''
+}: {
+  field: string;
+  currentField: string;
+  direction: 'asc' | 'desc';
+  onSort: (field: string) => void;
+  children: React.ReactNode;
+  className?: string;
+}) => {
+  const isActive = currentField === field;
+  return (
+    <TableHead
+      className={`font-bold text-[#095c7b] text-xs cursor-pointer select-none transition-colors hover:bg-slate-100/90 group ${className}`}
+      onClick={() => onSort(field)}
+      title={`Click to sort by ${typeof children === 'string' ? children : field}`}
+    >
+      <div className={`flex items-center gap-1.5 ${className.includes('text-right') ? 'justify-end' : className.includes('text-center') ? 'justify-center' : 'justify-start'}`}>
+        <span>{children}</span>
+        <span className={`inline-flex shrink-0 transition-opacity ${isActive ? 'opacity-100 text-[#095c7b]' : 'opacity-25 group-hover:opacity-60'}`}>
+          {isActive ? (
+            direction === 'asc' ? <ChevronUp className="h-3.5 w-3.5 stroke-[2.5]" /> : <ChevronDown className="h-3.5 w-3.5 stroke-[2.5]" />
+          ) : (
+            <ChevronsUpDown className="h-3.5 w-3.5" />
+          )}
+        </span>
+      </div>
+    </TableHead>
+  );
+};
 
 export const DAYS_OF_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const;
 export type DayOfWeek = typeof DAYS_OF_WEEK[number];
@@ -589,7 +628,9 @@ export default function CSRequestsDashboard() {
       // 2. Status filter
       if (statusFilter !== 'all') {
         if (statusFilter === 'Pending' && req.status !== 'Pending') return false;
-        if (statusFilter === 'Completed' && req.status !== 'Completed' && req.status !== 'Saved') return false;
+        if (statusFilter === 'Completed' && req.status !== 'Completed' && req.status !== 'Service Change Processed' && req.status !== 'Saved') return false;
+        if (statusFilter === 'Service Change Processed' && req.status !== 'Completed' && req.status !== 'Service Change Processed') return false;
+        if (statusFilter === 'Saved' && req.status !== 'Saved') return false;
         if (statusFilter === 'Cancelled' && req.status !== 'Cancelled') return false;
       }
 
@@ -606,6 +647,68 @@ export default function CSRequestsDashboard() {
       return true;
     });
   }, [requests, activeTab, statusFilter, searchQuery]);
+
+  // Sorting state for Requests Table
+  const [sortField, setSortField] = useState<string>('requestedDate');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
+
+  const handleSort = (field: string) => {
+    if (sortField === field) {
+      setSortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortField(field);
+      setSortDirection(field === 'requestedDate' ? 'desc' : 'asc');
+    }
+  };
+
+  const sortedRequests = useMemo(() => {
+    return [...filteredRequests].sort((a, b) => {
+      let aVal: any = '';
+      let bVal: any = '';
+
+      switch (sortField) {
+        case 'requestedDate':
+          aVal = new Date(a.requestedDate || a.createdAt || 0).getTime();
+          bVal = new Date(b.requestedDate || b.createdAt || 0).getTime();
+          break;
+        case 'processedAt':
+          aVal = new Date(a.processedAt || 0).getTime();
+          bVal = new Date(b.processedAt || 0).getTime();
+          break;
+        case 'companyName':
+          aVal = (a.companyName || '').toLowerCase();
+          bVal = (b.companyName || '').toLowerCase();
+          break;
+        case 'requestType':
+          aVal = (a.requestType || '').toLowerCase();
+          bVal = (b.requestType || '').toLowerCase();
+          break;
+        case 'details':
+          aVal = (a.requestType === 'change_of_service' ? (a.notes || '') : (a.cancellationReason || a.cancellationTheme || a.notes || '')).toLowerCase();
+          bVal = (b.requestType === 'change_of_service' ? (b.notes || '') : (b.cancellationReason || b.cancellationTheme || b.notes || '')).toLowerCase();
+          break;
+        case 'contactPerson':
+          aVal = (a.contactName || a.contactEmail || '').toLowerCase();
+          bVal = (b.contactName || b.contactEmail || '').toLowerCase();
+          break;
+        case 'status':
+          aVal = (a.status || '').toLowerCase();
+          bVal = (b.status || '').toLowerCase();
+          break;
+        default:
+          aVal = (a.companyName || '').toLowerCase();
+          bVal = (b.companyName || '').toLowerCase();
+          break;
+      }
+
+      if (typeof aVal === 'number' && typeof bVal === 'number') {
+        return sortDirection === 'asc' ? aVal - bVal : bVal - aVal;
+      }
+      if (aVal < bVal) return sortDirection === 'asc' ? -1 : 1;
+      if (aVal > bVal) return sortDirection === 'asc' ? 1 : -1;
+      return 0;
+    });
+  }, [filteredRequests, sortField, sortDirection]);
 
   // Statistics
   const stats = useMemo(() => {
@@ -834,7 +937,7 @@ export default function CSRequestsDashboard() {
   };
 
   // Process Change of Service (Applies new services & completes request)
-  const handleProcessServiceChange = async (newStatus: 'Completed' | 'Cancelled') => {
+  const handleProcessServiceChange = async (newStatus: 'Completed' | 'Service Change Processed' | 'Cancelled') => {
     if (!selectedRequest) return;
     setSubmitting(true);
     try {
@@ -845,7 +948,7 @@ export default function CSRequestsDashboard() {
       const targetEffectiveDate = (serviceEffectiveDate || selectedRequest.effectiveDate || todayStr).trim();
       const isFutureDated = targetEffectiveDate > todayStr;
 
-      if (newStatus === 'Completed') {
+      if (newStatus === 'Completed' || newStatus === 'Service Change Processed') {
         const compRef = doc(firestore, 'companies', selectedRequest.leadId);
         const leadRef = doc(firestore, 'leads', selectedRequest.leadId);
         const [compSnap, leadSnap] = await Promise.all([
@@ -897,7 +1000,7 @@ export default function CSRequestsDashboard() {
 
           // Update cs_requests document
           await updateDoc(doc(firestore, 'cs_requests', selectedRequest.id), {
-            status: 'Completed',
+            status: 'Service Change Processed',
             cancellationType: selectedCancellationType,
             processCommission,
             isEligibleForCommission: processCommission,
@@ -966,7 +1069,7 @@ export default function CSRequestsDashboard() {
 
           // Update cs_requests document
           await updateDoc(doc(firestore, 'cs_requests', selectedRequest.id), {
-            status: 'Completed',
+            status: 'Service Change Processed',
             cancellationType: selectedCancellationType,
             processCommission,
             isEligibleForCommission: processCommission,
@@ -998,7 +1101,7 @@ export default function CSRequestsDashboard() {
           const sanitizedCc = emailCc.split(',').map(e => e.trim()).filter(Boolean).join(', ');
 
           toast({
-            title: 'Service Change Completed',
+            title: 'Service Change Processed',
             description: `Services and MRR ($${calculatedNewMRR.toFixed(2)}/mo) updated immediately (Effective: ${targetEffectiveDate}).${sendNotificationEmail && sanitizedTo ? ` Notification sent to ${sanitizedTo}.` : ''}`,
           });
 
@@ -1676,7 +1779,8 @@ export default function CSRequestsDashboard() {
                 <SelectContent>
                   <SelectItem value="all">All Statuses</SelectItem>
                   <SelectItem value="Pending">Pending</SelectItem>
-                  <SelectItem value="Completed">Completed / Saved</SelectItem>
+                  <SelectItem value="Service Change Processed">Service Change Processed</SelectItem>
+                  <SelectItem value="Saved">Saved</SelectItem>
                   <SelectItem value="Cancelled">Cancelled / Lost</SelectItem>
                 </SelectContent>
               </Select>
@@ -1702,17 +1806,17 @@ export default function CSRequestsDashboard() {
               <Table>
                 <TableHeader className="bg-slate-50">
                   <TableRow>
-                    <TableHead className="text-xs font-bold">Requested Date</TableHead>
-                    <TableHead className="text-xs font-bold">Company Name</TableHead>
-                    <TableHead className="text-xs font-bold">Request Type</TableHead>
-                    <TableHead className="text-xs font-bold">Details / Reason</TableHead>
-                    <TableHead className="text-xs font-bold">Contact Person</TableHead>
-                    <TableHead className="text-xs font-bold">Status</TableHead>
+                    <SortableHeader field="requestedDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Requested Date</SortableHeader>
+                    <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company Name</SortableHeader>
+                    <SortableHeader field="requestType" currentField={sortField} direction={sortDirection} onSort={handleSort}>Request Type</SortableHeader>
+                    <SortableHeader field="details" currentField={sortField} direction={sortDirection} onSort={handleSort}>Details / Reason</SortableHeader>
+                    <SortableHeader field="contactPerson" currentField={sortField} direction={sortDirection} onSort={handleSort}>Contact Person</SortableHeader>
+                    <SortableHeader field="status" currentField={sortField} direction={sortDirection} onSort={handleSort}>Status</SortableHeader>
                     <TableHead className="text-xs font-bold text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredRequests.map((req) => {
+                  {sortedRequests.map((req) => {
                     const isServiceChange = req.requestType === 'change_of_service';
                     const formattedDate = req.requestedDate 
                       ? new Date(req.requestedDate).toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -1788,7 +1892,7 @@ export default function CSRequestsDashboard() {
                           {req.effectiveDate && (
                             <div className="flex items-center gap-1 mt-0.5">
                               <span className="text-[10px] text-slate-400">Eff: {req.effectiveDate}</span>
-                              {(req as any).isScheduledFuture && req.status === 'Completed' && (
+                              {(req as any).isScheduledFuture && (req.status === 'Completed' || req.status === 'Service Change Processed') && (
                                 <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-semibold bg-amber-100 text-amber-800">
                                   Future Scheduled
                                 </span>
@@ -1813,15 +1917,17 @@ export default function CSRequestsDashboard() {
                           <Badge 
                             variant={
                               req.status === 'Pending' ? 'outline' : 
-                              req.status === 'Completed' || req.status === 'Saved' ? 'default' : 'secondary'
+                              req.status === 'Completed' || req.status === 'Service Change Processed' || req.status === 'Saved' ? 'default' : 'secondary'
                             }
                             className={`text-[11px] ${
                               req.status === 'Pending' ? 'border-amber-400 text-amber-800 bg-amber-50' :
-                              req.status === 'Completed' || req.status === 'Saved' ? 'bg-emerald-600 text-white' :
+                              req.status === 'Saved' ? 'bg-emerald-600 text-white' :
+                              req.status === 'Completed' || req.status === 'Service Change Processed' ? 'bg-sky-700 text-white' :
+                              req.status === 'Cancelled' ? 'bg-rose-600 text-white' :
                               'bg-slate-200 text-slate-700'
                             }`}
                           >
-                            {req.status}
+                            {req.status === 'Completed' || req.status === 'Service Change Processed' ? 'Service Change Processed' : req.status}
                           </Badge>
                         </TableCell>
 
@@ -3298,7 +3404,7 @@ export default function CSRequestsDashboard() {
                   </Button>
                   <Button
                     size="sm"
-                    onClick={() => handleProcessServiceChange('Completed')}
+                    onClick={() => handleProcessServiceChange('Service Change Processed')}
                     disabled={submitting}
                     className="bg-[#095c7b] hover:bg-[#07475f] text-white font-bold"
                   >
