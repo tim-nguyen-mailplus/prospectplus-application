@@ -363,7 +363,7 @@ export async function GET(request: Request) {
         franchiseeContact: franInfo.franchiseeContact || '',
         contactEmail,
         contactName,
-        defaultCc: 'mailplusit@mailplus.com.au, sarah.hart@mailplus.com.au',
+        defaultCc: 'mailplusit@mailplus.com.au, sarah.hart@mailplus.com.au, alexandra.bathman@mailplus.com.au',
         suggestedTo: franInfo.franchiseeEmail || contactEmail || '',
       });
     }

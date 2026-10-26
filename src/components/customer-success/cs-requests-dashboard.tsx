@@ -7,7 +7,7 @@ import { collection, getDocs, updateDoc, doc, getDoc, query, where } from 'fireb
 import { firestore, storage } from '@/lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { LossReasonPicker } from '@/components/loss-reason-picker';
-import { getMergedCancellationHierarchy } from '@/lib/cancellation-reasons-mapper';
+import { getMergedCancellationHierarchy, CANCELLATION_TYPE_OPTIONS } from '@/lib/cancellation-reasons-mapper';
 import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivation';
 import { Lead, CSRequest, ServiceSelection, RETENTION_STRATEGIES, RetentionStrategy } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -27,6 +27,7 @@ import { initiateOutboundCall } from '@/lib/telephony';
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 import { ServiceSelectionDialog } from '@/components/service-selection-dialog';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import { uploadAndAcceptManualScfAction } from '@/app/scf/[scfId]/actions';
 import { 
   ListTodo, 
@@ -56,7 +57,9 @@ import {
   Zap,
   UploadCloud,
   FileCheck,
-  Check
+  Check,
+  Award,
+  Ban
 } from 'lucide-react';
 
 const REASONS = ['Price too high', 'Competitor offer', 'Service Quality issues', 'No longer needed', 'Business closed', 'Other'];
@@ -266,6 +269,15 @@ export default function CSRequestsDashboard() {
   // Processing States for Service Change
   const [serviceEffectiveDate, setServiceEffectiveDate] = useState<string>('');
 
+  // Cancellation Type (Required for both service change & cancellation, default: 'Customer')
+  const [selectedCancellationType, setSelectedCancellationType] = useState<string>('Customer');
+
+  // Staff Commission Switch (Service change default: false; Cancellation Save default: true)
+  const [processCommission, setProcessCommission] = useState<boolean>(false);
+
+  // Transition from Service Change to Cancellation flow
+  const [isCancellingFromServiceChange, setIsCancellingFromServiceChange] = useState<boolean>(false);
+
   // Processing States for Cancellation
   const [cancelSaveStrategy, setCancelSaveStrategy] = useState<RetentionStrategy>('Keep Existing Services & Pricing');
   const [cancelSavedDate, setCancelSavedDate] = useState<string>('');
@@ -319,7 +331,7 @@ export default function CSRequestsDashboard() {
   // Email Notification States for Processing CS Requests
   const [sendNotificationEmail, setSendNotificationEmail] = useState(true);
   const [emailTo, setEmailTo] = useState('');
-  const [emailCc, setEmailCc] = useState('mailplusit@mailplus.com.au, sarah.hart@mailplus.com.au');
+  const [emailCc, setEmailCc] = useState('mailplusit@mailplus.com.au, sarah.hart@mailplus.com.au, alexandra.bathman@mailplus.com.au');
   const [recipientSuggestions, setRecipientSuggestions] = useState<{
     franchiseeEmail?: string;
     franchiseeName?: string;
@@ -633,6 +645,16 @@ export default function CSRequestsDashboard() {
     const initialEffDate = req.effectiveDate || req.requestedDate?.substring(0, 10) || new Date().toISOString().substring(0, 10);
     setServiceEffectiveDate(initialEffDate);
 
+    setIsCancellingFromServiceChange(false);
+    setSelectedCancellationType(req.cancellationType || 'Customer');
+
+    if (req.requestType === 'change_of_service') {
+      setProcessCommission(Boolean(req.processCommission ?? req.isEligibleForCommission ?? false));
+    } else {
+      // For cancellation requests when saving the customer, default to checked/true
+      setProcessCommission(req.processCommission ?? req.isEligibleForCommission ?? req.isReductionTurnedCancellation ?? true);
+    }
+
     setCancelSaveStrategy('Keep Existing Services & Pricing');
     setCancelSavedDate(new Date().toISOString().substring(0, 10));
     setCancelReason(req.cancellationReason || 'Other');
@@ -657,7 +679,7 @@ export default function CSRequestsDashboard() {
     setSendNotificationEmail(true);
     const initialTo = req.contactEmail || '';
     setEmailTo(initialTo);
-    setEmailCc('mailplusit@mailplus.com.au, sarah.hart@mailplus.com.au');
+    setEmailCc('mailplusit@mailplus.com.au, sarah.hart@mailplus.com.au, alexandra.bathman@mailplus.com.au');
     setRecipientSuggestions({
       contactEmail: req.contactEmail || '',
       contactName: req.contactName || '',
@@ -876,6 +898,9 @@ export default function CSRequestsDashboard() {
           // Update cs_requests document
           await updateDoc(doc(firestore, 'cs_requests', selectedRequest.id), {
             status: 'Completed',
+            cancellationType: selectedCancellationType,
+            processCommission,
+            isEligibleForCommission: processCommission,
             updatedServices: editServices,
             originalMRR: effectiveBaselineMRR,
             newMRR: calculatedNewMRR,
@@ -896,7 +921,7 @@ export default function CSRequestsDashboard() {
           await logActivity(selectedRequest.leadId, {
             type: 'Update',
             date: processedAt,
-            notes: `Change of Service Request processed by ${userDisplayName}.\nEffective Date: ${targetEffectiveDate} (Future Scheduled Transition).\nCurrent services and MRR ($${effectiveBaselineMRR.toFixed(2)}/mo) remain active today.\nRates will automatically transition on ${targetEffectiveDate} to new MRR: $${calculatedNewMRR.toFixed(2)} (${deltaFormatted}/mo).`,
+            notes: `Change of Service Request processed by ${userDisplayName}.\nType: ${selectedCancellationType}${processCommission ? ' | Commission: Yes (Tracked)' : ''}\nEffective Date: ${targetEffectiveDate} (Future Scheduled Transition).\nCurrent services and MRR ($${effectiveBaselineMRR.toFixed(2)}/mo) remain active today.\nRates will automatically transition on ${targetEffectiveDate} to new MRR: $${calculatedNewMRR.toFixed(2)} (${deltaFormatted}/mo).`,
             author: userDisplayName,
           }, compSnap.exists() ? 'companies' : 'leads');
 
@@ -942,6 +967,9 @@ export default function CSRequestsDashboard() {
           // Update cs_requests document
           await updateDoc(doc(firestore, 'cs_requests', selectedRequest.id), {
             status: 'Completed',
+            cancellationType: selectedCancellationType,
+            processCommission,
+            isEligibleForCommission: processCommission,
             updatedServices: editServices,
             originalMRR: effectiveBaselineMRR,
             newMRR: calculatedNewMRR,
@@ -962,7 +990,7 @@ export default function CSRequestsDashboard() {
           await logActivity(selectedRequest.leadId, {
             type: 'Update',
             date: processedAt,
-            notes: `Change of Service Request completed by ${userDisplayName}.\nEffective Date: ${targetEffectiveDate} (${targetEffectiveDate < todayStr ? 'Back-Dated' : 'Today'} - Applied Immediately).\nMRR updated: $${effectiveBaselineMRR.toFixed(2)} → $${calculatedNewMRR.toFixed(2)} (${deltaFormatted}/mo).\nActive services count: ${editServices.length}`,
+            notes: `Change of Service Request completed by ${userDisplayName}.\nType: ${selectedCancellationType}${processCommission ? ' | Commission: Yes (Tracked)' : ''}\nEffective Date: ${targetEffectiveDate} (${targetEffectiveDate < todayStr ? 'Back-Dated' : 'Today'} - Applied Immediately).\nMRR updated: $${effectiveBaselineMRR.toFixed(2)} → $${calculatedNewMRR.toFixed(2)} (${deltaFormatted}/mo).\nActive services count: ${editServices.length}`,
             author: userDisplayName,
           }, compSnap.exists() ? 'companies' : 'leads');
 
@@ -1018,6 +1046,7 @@ export default function CSRequestsDashboard() {
         // Dismiss / Cancel request
         await updateDoc(doc(firestore, 'cs_requests', selectedRequest.id), {
           status: 'Cancelled',
+          cancellationType: selectedCancellationType,
           notes: serviceChangeNotes ? `${selectedRequest.notes || ''}\n[Dismissed]: ${serviceChangeNotes}` : (selectedRequest.notes || ''),
           processedBy: userDisplayName,
           processedAt,
@@ -1182,6 +1211,10 @@ export default function CSRequestsDashboard() {
         // Mark as Saved (cs_requests document)
         await updateDoc(doc(firestore, 'cs_requests', selectedRequest.id), {
           status: 'Saved',
+          cancellationType: selectedCancellationType,
+          processCommission,
+          isEligibleForCommission: processCommission,
+          isReductionTurnedCancellation: processCommission,
           saveStrategy: cancelSaveStrategy,
           savedDate: effectiveSavedDate,
           effectiveDate: retentionEffectiveDate || effectiveSavedDate,
@@ -1196,6 +1229,10 @@ export default function CSRequestsDashboard() {
         // Update cancellations collection if exists
         await syncMirroredCancellation(selectedRequest, {
           status: 'Saved',
+          cancellationType: selectedCancellationType,
+          processCommission,
+          isEligibleForCommission: processCommission,
+          isReductionTurnedCancellation: processCommission,
           saveStrategy: cancelSaveStrategy,
           savedDate: effectiveSavedDate,
           effectiveDate: retentionEffectiveDate || effectiveSavedDate,
@@ -1218,8 +1255,10 @@ export default function CSRequestsDashboard() {
         const saveUpdates: any = {
           services: editServices,
           cancellationRequested: false,
+          serviceChangeRequested: false,
           customerStatus: 'Won',
-          bucket: 'customer_success'
+          bucket: 'customer_success',
+          cancellationType: selectedCancellationType,
         };
 
         if (retentionAcceptanceMode === 'offline_upload' && uploadedDocUrl) {
@@ -1233,7 +1272,7 @@ export default function CSRequestsDashboard() {
           saveUpdates.termsAcceptedAt = processedAt;
         }
 
-        const activityNote = `Customer Saved from Cancellation (Strategy: ${cancelSaveStrategy}).${
+        const activityNote = `Customer Saved from Cancellation (Strategy: ${cancelSaveStrategy}). Type: ${selectedCancellationType}${processCommission ? ' | Commission: Yes (Tracked)' : ''}.${
           retentionAcceptanceMode === 'offline_upload'
             ? ` Acceptance verified via ${retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed Manual SCF'} from ${retentionSignerName}${retentionSignerEmail ? ` (${retentionSignerEmail})` : ''} on ${retentionAcceptedDate || effectiveSavedDate}.${acceptanceFile ? ` Document: ${acceptanceFile.name}.` : ''}`
             : ''
@@ -1320,9 +1359,12 @@ export default function CSRequestsDashboard() {
         const whyName = selectedWhyObj?.name || (selectedRequest as any).cancellationWhy || (selectedRequest as any).cancellationCategory || '';
         const reasonName = selectedReasonObj?.name || selectedRequest.cancellationReason || 'Other';
 
-        // True Service Cancellation
+        // Customer Service Cancellation
         await updateDoc(doc(firestore, 'cs_requests', selectedRequest.id), {
           status: 'Cancelled',
+          cancellationType: selectedCancellationType,
+          cancelledByFranchisee: selectedCancellationType === 'Franchisee',
+          isFranchiseeCancelled: selectedCancellationType === 'Franchisee',
           trueServiceCancellationDate: trueCancellationDate,
           cancellationTheme: themeName,
           cancellationThemeId: selectedThemeId,
@@ -1338,6 +1380,9 @@ export default function CSRequestsDashboard() {
 
         await syncMirroredCancellation(selectedRequest, {
           status: 'Cancelled',
+          cancellationType: selectedCancellationType,
+          cancelledByFranchisee: selectedCancellationType === 'Franchisee',
+          isFranchiseeCancelled: selectedCancellationType === 'Franchisee',
           trueServiceCancellationDate: trueCancellationDate,
           cancellationTheme: themeName,
           cancellationThemeId: selectedThemeId,
@@ -1363,7 +1408,11 @@ export default function CSRequestsDashboard() {
           customerStatus: 'Lost Customer',
           status: 'Lost Customer',
           cancellationRequested: false,
+          serviceChangeRequested: false,
           cancellationdate: trueCancellationDate,
+          cancellationType: selectedCancellationType,
+          cancelledByFranchisee: selectedCancellationType === 'Franchisee',
+          isFranchiseeCancelled: selectedCancellationType === 'Franchisee',
           cancellationTheme: themeName,
           cancellationThemeId: selectedThemeId,
           cancellationCategory: whyName,
@@ -1372,7 +1421,7 @@ export default function CSRequestsDashboard() {
           cancellationReasonId: selectedReasonId,
         };
 
-        const activityNotes = `True Service Cancellation processed. Stop Date: ${trueCancellationDate}.\nTheme: ${themeName} | Why: ${whyName} | Reason: ${reasonName}.${proofAttachments.length > 0 ? `\nProof Attachments: ${proofAttachments.length} document(s).` : ''}${cancelNotes ? `\nNotes: ${cancelNotes}` : ''}`;
+        const activityNotes = `Customer Cancellation processed. Type: ${selectedCancellationType} | Stop Date: ${trueCancellationDate}.\nTheme: ${themeName} | Why: ${whyName} | Reason: ${reasonName}.${proofAttachments.length > 0 ? `\nProof Attachments: ${proofAttachments.length} document(s).` : ''}${cancelNotes ? `\nNotes: ${cancelNotes}` : ''}`;
 
         if (cancelCompSnap.exists()) {
           await updateDoc(cancelCompRef, cancelUpdates);
@@ -1489,6 +1538,7 @@ export default function CSRequestsDashboard() {
         });
       }
 
+      setIsCancellingFromServiceChange(false);
       setProcessModalOpen(false);
       fetchRequests();
     } catch (e) {
@@ -1695,15 +1745,33 @@ export default function CSRequestsDashboard() {
 
                         {/* Request Type Badge */}
                         <TableCell>
-                          {isServiceChange ? (
-                            <Badge className="bg-sky-100 text-[#095c7b] border-sky-200 hover:bg-sky-200 text-[11px] font-semibold gap-1">
-                              <Wrench className="w-3 h-3" /> Change of Service
-                            </Badge>
-                          ) : (
-                            <Badge variant="destructive" className="bg-rose-100 text-rose-800 border-rose-200 hover:bg-rose-200 text-[11px] font-semibold gap-1">
-                              <UserMinus className="w-3 h-3" /> Cancellation
-                            </Badge>
-                          )}
+                          <div className="flex flex-col gap-1 items-start">
+                            {isServiceChange ? (
+                              <Badge className="bg-sky-100 text-[#095c7b] border-sky-200 hover:bg-sky-200 text-[11px] font-semibold gap-1">
+                                <Wrench className="w-3 h-3" /> Change of Service
+                              </Badge>
+                            ) : (
+                              <Badge variant="destructive" className="bg-rose-100 text-rose-800 border-rose-200 hover:bg-rose-200 text-[11px] font-semibold gap-1">
+                                <UserMinus className="w-3 h-3" /> Cancellation
+                              </Badge>
+                            )}
+                            <div className="flex flex-wrap gap-1 items-center">
+                              {req.cancellationType && (
+                                <span className={`inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold border ${
+                                  req.cancellationType === 'Franchisee' 
+                                    ? 'bg-amber-50 text-amber-800 border-amber-300' 
+                                    : 'bg-slate-50 text-slate-700 border-slate-300'
+                                }`}>
+                                  {req.cancellationType}
+                                </span>
+                              )}
+                              {(req.processCommission || req.isEligibleForCommission || req.isReductionTurnedCancellation) && (
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300" title="Commission Processed / Tracked">
+                                  <Award className="w-2.5 h-2.5 text-emerald-700" /> Comm.
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </TableCell>
 
                         {/* Details / Summary */}
@@ -1813,15 +1881,30 @@ export default function CSRequestsDashboard() {
 
       {/* ---------------- PROCESS REQUEST MODAL ---------------- */}
       {selectedRequest && (
-        <Dialog open={processModalOpen} onOpenChange={setProcessModalOpen}>
+        <Dialog open={processModalOpen} onOpenChange={(open) => {
+          setProcessModalOpen(open);
+          if (!open) {
+            setIsCancellingFromServiceChange(false);
+          }
+        }}>
           <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="text-xl font-bold text-[#095c7b] flex items-center gap-2">
                 {selectedRequest.requestType === 'change_of_service' ? (
-                  <>
-                    <Wrench className="w-5 h-5 text-sky-500" />
-                    Process Service Change: {selectedRequest.companyName}
-                  </>
+                  isCancellingFromServiceChange ? (
+                    <>
+                      <UserMinus className="w-5 h-5 text-rose-600" />
+                      Finalize Customer Cancellation: {selectedRequest.companyName}
+                      <Badge variant="outline" className="text-[10px] bg-rose-50 text-rose-800 border-rose-200 font-semibold ml-2">
+                        From Service Change
+                      </Badge>
+                    </>
+                  ) : (
+                    <>
+                      <Wrench className="w-5 h-5 text-sky-500" />
+                      Process Service Change: {selectedRequest.companyName}
+                    </>
+                  )
                 ) : (
                   <>
                     <UserMinus className="w-5 h-5 text-rose-500" />
@@ -1830,7 +1913,9 @@ export default function CSRequestsDashboard() {
                 )}
               </DialogTitle>
               <DialogDescription className="text-xs text-slate-500">
-                Review request details, update active services, and mark status.
+                {isCancellingFromServiceChange
+                  ? 'Finalize customer cancellation, select loss reason, attach proof, and notify the franchisee.'
+                  : 'Review request details, update active services, and mark status.'}
               </DialogDescription>
             </DialogHeader>
 
@@ -1906,8 +1991,68 @@ export default function CSRequestsDashboard() {
               </div>
 
               {/* ---------------- CHANGE OF SERVICE MODAL BODY ---------------- */}
-              {selectedRequest.requestType === 'change_of_service' && (
+              {selectedRequest.requestType === 'change_of_service' && !isCancellingFromServiceChange && (
                 <div className="space-y-4">
+                  
+                  {/* Cancellation Type & Commission Controls */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center p-3.5 rounded-xl border border-slate-200 bg-slate-50/80">
+                    <div>
+                      <Label className="text-xs font-bold text-slate-800 flex items-center gap-1.5 mb-1">
+                        <Filter className="w-3.5 h-3.5 text-[#095c7b]" />
+                        Cancellation Type <span className="text-slate-400 font-normal">(Default: Customer)</span>
+                      </Label>
+                      <Select value={selectedCancellationType} onValueChange={setSelectedCancellationType}>
+                        <SelectTrigger className="h-9 text-xs bg-white border-slate-300">
+                          <SelectValue placeholder="Select Type" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Customer">Customer (Customer Cancellation)</SelectItem>
+                          <SelectItem value="Franchisee">Franchisee</SelectItem>
+                          <SelectItem value="Change of Entity">Change of Entity</SelectItem>
+                          <SelectItem value="Relocation">Relocation</SelectItem>
+                          <SelectItem value="Data Wash">Data Wash</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="flex items-center justify-between p-2.5 rounded-lg border border-amber-200 bg-amber-50/70 mt-1 sm:mt-0">
+                      <div className="space-y-0.5 pr-2">
+                        <Label htmlFor="sc-commission" className="text-xs font-bold text-amber-900 cursor-pointer flex items-center gap-1.5">
+                          <Award className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                          Process for Commission
+                        </Label>
+                        <p className="text-[10.5px] text-amber-700 leading-snug">
+                          Mark if this service change is commissionable for processor.
+                        </p>
+                      </div>
+                      <Switch
+                        id="sc-commission"
+                        checked={processCommission}
+                        onCheckedChange={setProcessCommission}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Switch to Full Cancellation Banner */}
+                  <div className="p-3 rounded-xl border border-rose-200 bg-gradient-to-r from-rose-50/90 to-amber-50/40 flex items-center justify-between gap-3 shadow-2xs">
+                    <div className="flex items-center gap-2 text-rose-950 text-xs">
+                      <UserMinus className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>Customer decided to <strong>cancel services completely</strong> instead of modifying them?</span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setIsCancellingFromServiceChange(true);
+                        setProcessMode('cancel');
+                      }}
+                      className="h-7 text-xs border-rose-300 text-rose-700 hover:bg-rose-100 hover:text-rose-900 font-bold shrink-0 shadow-2xs"
+                    >
+                      <Ban className="w-3.5 h-3.5 mr-1 text-rose-600" />
+                      Follow Cancellation Process
+                    </Button>
+                  </div>
                   
                   {/* Live MRR Impact & Variance Card */}
                   <div className="p-3.5 rounded-xl border border-sky-100 bg-gradient-to-r from-sky-50/70 via-white to-emerald-50/50 shadow-sm space-y-2.5">
@@ -2278,38 +2423,81 @@ export default function CSRequestsDashboard() {
               )}
 
               {/* ---------------- CANCELLATION MODAL BODY ---------------- */}
-              {selectedRequest.requestType === 'cancellation' && (
+              {(selectedRequest.requestType === 'cancellation' || isCancellingFromServiceChange) && (
                 <div className="space-y-4">
                   
+                  {isCancellingFromServiceChange && (
+                    <div className="p-3 rounded-xl border border-rose-200 bg-rose-50/90 text-rose-950 text-xs flex items-center justify-between shadow-2xs">
+                      <div className="flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                        <span>
+                          Finalizing customer cancellation from service change request. Complete the cancellation details below.
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setIsCancellingFromServiceChange(false)}
+                        className="h-7 text-xs text-rose-700 hover:bg-rose-100 font-bold"
+                      >
+                        Cancel &amp; Return
+                      </Button>
+                    </div>
+                  )}
+
                   {/* Action Mode Toggle */}
-                  <div className="flex rounded-lg bg-slate-100 p-1">
-                    <button
-                      type="button"
-                      onClick={() => setProcessMode('save')}
-                      className={`flex-1 py-2 text-xs font-bold rounded-md transition-all ${
-                        processMode === 'save'
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Save Customer (Retention)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setProcessMode('cancel')}
-                      className={`flex-1 py-2 text-xs font-bold rounded-md transition-all ${
-                        processMode === 'cancel'
-                          ? 'bg-rose-600 text-white shadow-sm'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Finalize Cancellation
-                    </button>
-                  </div>
+                  {!isCancellingFromServiceChange && (
+                    <div className="flex rounded-lg bg-slate-100 p-1">
+                      <button
+                        type="button"
+                        onClick={() => setProcessMode('save')}
+                        className={`flex-1 py-2 text-xs font-bold rounded-md transition-all ${
+                          processMode === 'save'
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Save Customer (Retention)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setProcessMode('cancel')}
+                        className={`flex-1 py-2 text-xs font-bold rounded-md transition-all ${
+                          processMode === 'cancel'
+                            ? 'bg-rose-600 text-white shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Finalize Cancellation
+                      </button>
+                    </div>
+                  )}
 
                       {processMode === 'save' ? (
                         <div className="space-y-4 p-4 rounded-xl bg-emerald-50/50 border border-emerald-200">
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div>
+                              <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                                Cancellation Type <span className="text-slate-400 font-normal">(Default: Customer)</span>
+                              </Label>
+                              <Select 
+                                value={selectedCancellationType} 
+                                onValueChange={setSelectedCancellationType}
+                              >
+                                <SelectTrigger className="h-9 text-xs bg-white">
+                                  <SelectValue placeholder="Select Type" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="Customer">Customer (Customer Cancellation)</SelectItem>
+                                  <SelectItem value="Franchisee">Franchisee</SelectItem>
+                                  <SelectItem value="Change of Entity">Change of Entity</SelectItem>
+                                  <SelectItem value="Relocation">Relocation</SelectItem>
+                                  <SelectItem value="Data Wash">Data Wash</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </div>
+
                             <div>
                               <Label className="text-xs font-semibold text-slate-700 mb-1 block">Retention Strategy</Label>
                               <Select 
@@ -2328,6 +2516,9 @@ export default function CSRequestsDashboard() {
                                 </SelectContent>
                               </Select>
                             </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
                             <div>
                               <Label className="text-xs font-semibold text-slate-700 mb-1 block">Saved / Effective Date</Label>
                               <Input
@@ -2339,6 +2530,22 @@ export default function CSRequestsDashboard() {
                                   if (!retentionEffectiveDate) setRetentionEffectiveDate(e.target.value);
                                 }}
                                 className="h-9 text-xs bg-white"
+                              />
+                            </div>
+                            <div className="flex items-center justify-between p-2.5 rounded-lg border border-amber-200 bg-amber-50/80 mt-1 md:mt-0">
+                              <div className="space-y-0.5 pr-2">
+                                <Label htmlFor="cancel-commission" className="text-xs font-bold text-amber-900 cursor-pointer flex items-center gap-1.5">
+                                  <Award className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                                  Process for Commission
+                                </Label>
+                                <p className="text-[10.5px] text-amber-700 leading-snug">
+                                  Process retention commission for processor (default: ON).
+                                </p>
+                              </div>
+                              <Switch
+                                id="cancel-commission"
+                                checked={processCommission}
+                                onCheckedChange={setProcessCommission}
                               />
                             </div>
                           </div>
@@ -2416,33 +2623,74 @@ export default function CSRequestsDashboard() {
                             <div className="space-y-3.5 p-3.5 rounded-xl bg-white border border-emerald-300 shadow-2xs">
                               {/* Acceptance Document Type */}
                               <div>
-                                <Label className="text-xs font-semibold text-slate-700 mb-1.5 block">
+                                <Label className="text-xs font-semibold text-slate-700 mb-2 block">
                                   Acceptance Document Type
                                 </Label>
-                                <div className="flex rounded-lg bg-slate-100 p-1">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                   <button
                                     type="button"
                                     onClick={() => setRetentionAcceptanceType('email_acceptance')}
-                                    className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all flex items-center justify-center gap-1.5 ${
+                                    className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
                                       retentionAcceptanceType === 'email_acceptance'
-                                        ? 'bg-[#095c7b] text-white shadow-xs'
-                                        : 'text-slate-600 hover:text-slate-900'
+                                        ? 'bg-[#095c7b]/5 border-[#095c7b] ring-2 ring-[#095c7b]/15 shadow-2xs'
+                                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70 text-slate-700'
                                     }`}
                                   >
-                                    <Mail className="w-3.5 h-3.5" />
-                                    Email Acceptance (PDF / Screenshot / EML)
+                                    <div className={`p-2 rounded-lg shrink-0 transition-colors ${
+                                      retentionAcceptanceType === 'email_acceptance'
+                                        ? 'bg-[#095c7b] text-white shadow-2xs'
+                                        : 'bg-slate-100 text-slate-500'
+                                    }`}>
+                                      <Mail className="w-4 h-4" />
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex items-center justify-between gap-1">
+                                        <span className={`text-xs font-bold ${
+                                          retentionAcceptanceType === 'email_acceptance' ? 'text-[#095c7b]' : 'text-slate-800'
+                                        }`}>
+                                          Email Acceptance
+                                        </span>
+                                        {retentionAcceptanceType === 'email_acceptance' && (
+                                          <CheckCircle2 className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
+                                        )}
+                                      </div>
+                                      <p className="text-[10.5px] text-slate-500 truncate mt-0.5">
+                                        PDF, screenshot, .eml, or .msg
+                                      </p>
+                                    </div>
                                   </button>
+
                                   <button
                                     type="button"
                                     onClick={() => setRetentionAcceptanceType('manual_scf')}
-                                    className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all flex items-center justify-center gap-1.5 ${
+                                    className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
                                       retentionAcceptanceType === 'manual_scf'
-                                        ? 'bg-[#095c7b] text-white shadow-xs'
-                                        : 'text-slate-600 hover:text-slate-900'
+                                        ? 'bg-[#095c7b]/5 border-[#095c7b] ring-2 ring-[#095c7b]/15 shadow-2xs'
+                                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70 text-slate-700'
                                     }`}
                                   >
-                                    <FileCheck className="w-3.5 h-3.5" />
-                                    Signed Manual SCF (Physical / Scanned)
+                                    <div className={`p-2 rounded-lg shrink-0 transition-colors ${
+                                      retentionAcceptanceType === 'manual_scf'
+                                        ? 'bg-[#095c7b] text-white shadow-2xs'
+                                        : 'bg-slate-100 text-slate-500'
+                                    }`}>
+                                      <FileCheck className="w-4 h-4" />
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex items-center justify-between gap-1">
+                                        <span className={`text-xs font-bold ${
+                                          retentionAcceptanceType === 'manual_scf' ? 'text-[#095c7b]' : 'text-slate-800'
+                                        }`}>
+                                          Signed Manual SCF
+                                        </span>
+                                        {retentionAcceptanceType === 'manual_scf' && (
+                                          <CheckCircle2 className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
+                                        )}
+                                      </div>
+                                      <p className="text-[10.5px] text-slate-500 truncate mt-0.5">
+                                        Physical signed form or scan
+                                      </p>
+                                    </div>
                                   </button>
                                 </div>
                               </div>
@@ -2755,14 +3003,36 @@ export default function CSRequestsDashboard() {
                         </div>
                   ) : (
                     <div className="space-y-4 p-4 rounded-xl bg-rose-50/50 border border-rose-200">
-                      <div>
-                        <Label className="text-xs font-semibold text-slate-700 mb-1 block">True Stop Date *</Label>
-                        <Input
-                          type="date"
-                          value={trueCancellationDate}
-                          onChange={(e) => setTrueCancellationDate(e.target.value)}
-                          className="h-9 text-xs bg-white"
-                        />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                            Cancellation Type <span className="text-slate-400 font-normal">(Default: Customer)</span>
+                          </Label>
+                          <Select 
+                            value={selectedCancellationType} 
+                            onValueChange={setSelectedCancellationType}
+                          >
+                            <SelectTrigger className="h-9 text-xs bg-white">
+                              <SelectValue placeholder="Select Type" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Customer">Customer (Customer Cancellation)</SelectItem>
+                              <SelectItem value="Franchisee">Franchisee</SelectItem>
+                              <SelectItem value="Change of Entity">Change of Entity</SelectItem>
+                              <SelectItem value="Relocation">Relocation</SelectItem>
+                              <SelectItem value="Data Wash">Data Wash</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div>
+                          <Label className="text-xs font-semibold text-slate-700 mb-1 block">Cancellation Stop Date *</Label>
+                          <Input
+                            type="date"
+                            value={trueCancellationDate}
+                            onChange={(e) => setTrueCancellationDate(e.target.value)}
+                            className="h-9 text-xs bg-white"
+                          />
+                        </div>
                       </div>
 
                       <div>
@@ -2942,7 +3212,7 @@ export default function CSRequestsDashboard() {
                         type="text"
                         value={emailCc}
                         onChange={(e) => setEmailCc(e.target.value)}
-                        placeholder="e.g. mailplusit@mailplus.com.au, sarah.hart@mailplus.com.au"
+                        placeholder="e.g. mailplusit@mailplus.com.au, sarah.hart@mailplus.com.au, alexandra.bathman@mailplus.com.au"
                         className="h-8 text-xs bg-white border-slate-200"
                       />
                       {/* Quick Add suggestions for CC */}
@@ -2960,6 +3230,13 @@ export default function CSRequestsDashboard() {
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-medium bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors shadow-2xs"
                         >
                           + sarah.hart@mailplus.com.au
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddEmail('cc', 'alexandra.bathman@mailplus.com.au')}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-medium bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors shadow-2xs"
+                        >
+                          + alexandra.bathman@mailplus.com.au
                         </button>
                         {userProfile?.email && (
                           <button
@@ -2985,20 +3262,37 @@ export default function CSRequestsDashboard() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setProcessModalOpen(false)}
+                onClick={() => {
+                  setProcessModalOpen(false);
+                  setIsCancellingFromServiceChange(false);
+                }}
                 disabled={submitting}
               >
                 Close
               </Button>
 
-              {selectedRequest.requestType === 'change_of_service' ? (
-                <div className="flex gap-2">
+              {selectedRequest.requestType === 'change_of_service' && !isCancellingFromServiceChange ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setIsCancellingFromServiceChange(true);
+                      setProcessMode('cancel');
+                    }}
+                    disabled={submitting}
+                    className="text-rose-700 border-rose-300 hover:bg-rose-50 font-bold"
+                  >
+                    <UserMinus className="w-3.5 h-3.5 mr-1 text-rose-600" />
+                    Cancel Customer
+                  </Button>
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => handleProcessServiceChange('Cancelled')}
                     disabled={submitting}
-                    className="text-rose-600 border-rose-200 hover:bg-rose-50"
+                    className="text-slate-600 border-slate-200 hover:bg-slate-100"
                   >
                     Dismiss Request
                   </Button>
@@ -3009,6 +3303,27 @@ export default function CSRequestsDashboard() {
                     className="bg-[#095c7b] hover:bg-[#07475f] text-white font-bold"
                   >
                     {submitting ? <Loader /> : 'Apply Service Changes'}
+                  </Button>
+                </div>
+              ) : selectedRequest.requestType === 'change_of_service' && isCancellingFromServiceChange ? (
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsCancellingFromServiceChange(false)}
+                    disabled={submitting}
+                  >
+                    Back to Service Change
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleProcessCancellation}
+                    disabled={submitting}
+                    className="bg-rose-600 hover:bg-rose-700 text-white font-bold"
+                  >
+                    {submitting ? <Loader /> : 'Confirm Cancellation'}
                   </Button>
                 </div>
               ) : (

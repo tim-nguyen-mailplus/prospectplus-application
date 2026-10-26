@@ -1966,9 +1966,11 @@ export interface CancellationRequest {
   serviceDeleted?: boolean;
   cancelledByFranchisee?: boolean;
   isFranchiseeCancelled?: boolean;
-  cancellationType?: 'GREY' | 'GREEN' | 'YELLOW' | 'RED';
+  cancellationType?: 'GREY' | 'GREEN' | 'YELLOW' | 'RED' | string;
   isReductionTurnedCancellation?: boolean;
   reductionTurnedCancellationNotes?: string;
+  processCommission?: boolean;
+  isEligibleForCommission?: boolean;
   franchisee?: string;
 }
 
@@ -1994,6 +1996,7 @@ export interface CSRequest {
   effectiveDate?: string;
   
   // Cancellation details
+  cancellationType?: string;
   cancellationTheme?: string;
   cancellationThemeId?: string;
   cancellationWhyId?: string;
@@ -2003,6 +2006,11 @@ export interface CSRequest {
   trueServiceCancellationDate?: string;
   savedDate?: string;
   saveStrategy?: string;
+  
+  // Commission processing flags
+  processCommission?: boolean;
+  isEligibleForCommission?: boolean;
+  isReductionTurnedCancellation?: boolean;
   
   // Request metadata
   attachments?: Array<{

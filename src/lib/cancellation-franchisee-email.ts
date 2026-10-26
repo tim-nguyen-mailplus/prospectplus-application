@@ -164,7 +164,7 @@ export async function sendFranchiseeCancellationOutcomeEmail(
       return { success: false, reason: `No recipient email specified or found for lead ${leadId}` };
     }
 
-    const defaultCc = 'mailplusit@mailplus.com.au, sarah.hart@mailplus.com.au';
+    const defaultCc = 'mailplusit@mailplus.com.au, sarah.hart@mailplus.com.au, alexandra.bathman@mailplus.com.au';
     const rawCc = customCc !== undefined ? customCc.trim() : defaultCc;
     const cleanCcList = rawCc ? rawCc.split(',').map(e => e.trim()).filter(Boolean) : [];
     const cc = cleanCcList.join(', ');

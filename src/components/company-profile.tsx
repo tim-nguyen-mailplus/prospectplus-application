@@ -57,6 +57,7 @@ import { EmailVerificationBadge } from '@/components/ui/email-verification-badge
 import { verifyEmailsClient } from '@/lib/verify-email-client'
 import { LocalMileStatusBadge } from './localmile-status-badge'
 import { ReactivateLocalMileDialog } from './reactivate-localmile-dialog'
+import { TransferLocalMileDialog } from './transfer-localmile-dialog'
 import type { LocalMileCompanyStatusResponse } from '@/services/localmile-company-service'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -139,6 +140,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const [localMileStatus, setLocalMileStatus] = useState<LocalMileCompanyStatusResponse | null>(null);
   const [loadingLocalMileStatus, setLoadingLocalMileStatus] = useState(false);
   const [isReactivateLocalMileOpen, setIsReactivateLocalMileOpen] = useState(false);
+  const [isTransferLocalMileOpen, setIsTransferLocalMileOpen] = useState(false);
   const [shipMateJobs, setShipMateJobs] = useState<any[]>([]);
   const [loadingShipMateJobs, setLoadingShipMateJobs] = useState<boolean>(true);
   const [selectedShipMateJob, setSelectedShipMateJob] = useState<any | null>(null);
@@ -1707,6 +1709,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                             loading={loadingLocalMileStatus}
                             onRefresh={fetchLocalMileStatus}
                             onReactivateClick={() => setIsReactivateLocalMileOpen(true)}
+                            onTransferClick={() => setIsTransferLocalMileOpen(true)}
                         />
                         {localMileStatus?.canReactivate && (
                             <Button
@@ -2910,6 +2913,14 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         onOpenChange={setIsReactivateLocalMileOpen}
         lead={company}
         localMileStatus={localMileStatus}
+        onSuccess={async () => {
+            await fetchLocalMileStatus();
+        }}
+    />
+    <TransferLocalMileDialog
+        isOpen={isTransferLocalMileOpen}
+        onOpenChange={setIsTransferLocalMileOpen}
+        lead={company}
         onSuccess={async () => {
             await fetchLocalMileStatus();
         }}

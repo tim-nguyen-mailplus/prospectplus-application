@@ -18,6 +18,7 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  ArrowRightLeft,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { LocalMileCompanyStatusResponse } from '@/services/localmile-company-service';
@@ -28,6 +29,7 @@ interface LocalMileStatusBadgeProps {
   onRefresh?: () => void;
   onReactivateClick?: () => void;
   onDeactivateClick?: () => void;
+  onTransferClick?: () => void;
   className?: string;
 }
 
@@ -37,6 +39,7 @@ export function LocalMileStatusBadge({
   onRefresh,
   onReactivateClick,
   onDeactivateClick,
+  onTransferClick,
   className,
 }: LocalMileStatusBadgeProps) {
   if (loading || status === null) {
@@ -84,6 +87,47 @@ export function LocalMileStatusBadge({
   }
 
   if (!status.exists) {
+    if (onTransferClick) {
+      return (
+        <Popover>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              className={cn(
+                'inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full border border-slate-300 bg-slate-50 text-slate-600 hover:bg-slate-100 transition-all cursor-pointer shadow-2xs',
+                className
+              )}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+              <span>LocalMile: Not Registered</span>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent className="w-72 p-3 shadow-lg" align="start">
+            <div className="space-y-2 text-xs">
+              <div className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-slate-500" />
+                LocalMile Account
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                This company is not currently registered in the LocalMile database.
+              </p>
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={onTransferClick}
+                  className="w-full border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 font-semibold text-xs h-8 flex items-center justify-center gap-1.5 shadow-2xs"
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                  Transfer from Prior Account (Relocation)
+                </Button>
+              </div>
+            </div>
+          </PopoverContent>
+        </Popover>
+      );
+    }
+
     return (
       <Badge
         variant="outline"
@@ -260,6 +304,21 @@ export function LocalMileStatusBadge({
               >
                 <XCircle className="h-3.5 w-3.5 text-rose-600" />
                 Deactivate LocalMile Account
+              </Button>
+            </div>
+          )}
+
+          {/* Transfer from Prior Account (Relocation) */}
+          {onTransferClick && (
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={onTransferClick}
+                className="w-full border-sky-200 text-sky-800 hover:bg-sky-50 dark:border-sky-800 dark:text-sky-300 font-semibold text-xs h-8 flex items-center justify-center gap-1.5 shadow-2xs"
+              >
+                <ArrowRightLeft className="h-3.5 w-3.5 text-[#095c7b]" />
+                Transfer from Prior Account (Relocation)
               </Button>
             </div>
           )}

@@ -42,7 +42,8 @@ import {
   Paperclip,
   FileText,
   Check,
-  Plus
+  Plus,
+  CheckCircle2
 } from 'lucide-react';
 import { PieChart, Pie, Cell, Tooltip, Legend, BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer } from 'recharts';
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
@@ -1440,33 +1441,74 @@ export default function CancellationDashboard() {
                   <div className="mt-3 pt-3 border-t border-slate-200/90 space-y-4">
                     {/* Document Type Selector */}
                     <div>
-                      <Label className="text-xs font-semibold text-slate-700 mb-1.5 block">
+                      <Label className="text-xs font-semibold text-slate-700 mb-2 block">
                         Acceptance Document Type <span className="text-rose-500">*</span>
                       </Label>
-                      <div className="flex gap-2 p-1 bg-slate-100 rounded-lg">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <button
                           type="button"
                           onClick={() => setRetentionAcceptanceType('email_acceptance')}
-                          className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all flex items-center justify-center gap-1.5 ${
+                          className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
                             retentionAcceptanceType === 'email_acceptance'
-                              ? 'bg-[#095c7b] text-white shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900'
+                              ? 'bg-[#095c7b]/5 border-[#095c7b] ring-2 ring-[#095c7b]/15 shadow-2xs'
+                              : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70 text-slate-700'
                           }`}
                         >
-                          <Mail className="w-3.5 h-3.5" />
-                          Email Acceptance (PDF / Screenshot / EML)
+                          <div className={`p-2 rounded-lg shrink-0 transition-colors ${
+                            retentionAcceptanceType === 'email_acceptance'
+                              ? 'bg-[#095c7b] text-white shadow-2xs'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}>
+                            <Mail className="w-4 h-4" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className={`text-xs font-bold ${
+                                retentionAcceptanceType === 'email_acceptance' ? 'text-[#095c7b]' : 'text-slate-800'
+                              }`}>
+                                Email Acceptance
+                              </span>
+                              {retentionAcceptanceType === 'email_acceptance' && (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
+                              )}
+                            </div>
+                            <p className="text-[10.5px] text-slate-500 truncate mt-0.5">
+                              PDF, screenshot, .eml, or .msg
+                            </p>
+                          </div>
                         </button>
+
                         <button
                           type="button"
                           onClick={() => setRetentionAcceptanceType('manual_scf')}
-                          className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all flex items-center justify-center gap-1.5 ${
+                          className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
                             retentionAcceptanceType === 'manual_scf'
-                              ? 'bg-[#095c7b] text-white shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900'
+                              ? 'bg-[#095c7b]/5 border-[#095c7b] ring-2 ring-[#095c7b]/15 shadow-2xs'
+                              : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70 text-slate-700'
                           }`}
                         >
-                          <FileCheck className="w-3.5 h-3.5" />
-                          Signed Manual SCF (Physical / Scanned)
+                          <div className={`p-2 rounded-lg shrink-0 transition-colors ${
+                            retentionAcceptanceType === 'manual_scf'
+                              ? 'bg-[#095c7b] text-white shadow-2xs'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}>
+                            <FileCheck className="w-4 h-4" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className={`text-xs font-bold ${
+                                retentionAcceptanceType === 'manual_scf' ? 'text-[#095c7b]' : 'text-slate-800'
+                              }`}>
+                                Signed Manual SCF
+                              </span>
+                              {retentionAcceptanceType === 'manual_scf' && (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
+                              )}
+                            </div>
+                            <p className="text-[10.5px] text-slate-500 truncate mt-0.5">
+                              Physical signed form or scan
+                            </p>
+                          </div>
                         </button>
                       </div>
                     </div>

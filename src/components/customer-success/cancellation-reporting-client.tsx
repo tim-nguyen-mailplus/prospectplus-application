@@ -723,10 +723,13 @@ export default function CancellationReportingClient() {
         return false;
       }
 
-      // 2 Cancellation Types Filter (True Cancellation vs Change of Entity / Relocation / Datawash + sub-types)
+      // Cancellation Types Filter (Customer Cancellation vs Franchisee vs Change of Entity / Relocation / Datawash + sub-types)
       if (cancellationTypeFilter !== 'all') {
         const dual = getDualCancellationType(req);
-        if (cancellationTypeFilter === 'TRUE_CANCELLATION' && dual.type !== 'TRUE_CANCELLATION') {
+        if ((cancellationTypeFilter === 'CUSTOMER_CANCELLATION' || cancellationTypeFilter === 'TRUE_CANCELLATION') && dual.type !== 'CUSTOMER_CANCELLATION' && dual.type !== 'TRUE_CANCELLATION') {
+          return false;
+        }
+        if (cancellationTypeFilter === 'FRANCHISEE' && dual.type !== 'FRANCHISEE') {
           return false;
         }
         if (cancellationTypeFilter === 'NON_TRUE_CANCELLATION' && dual.type !== 'NON_TRUE_CANCELLATION') {
@@ -839,9 +842,11 @@ export default function CancellationReportingClient() {
     const cancelledRequests = filteredRequests.filter(r => r.status === 'Cancelled');
 
     // 1. Dual Classification Tallies (2 Types as defined by user)
-    // True Cancellation are cancellations which are NOT Change of Entity, Relocation or Datawash.
-    let dualTrueCount = 0;
-    let dualTrueMRRLost = 0;
+    // Customer Cancellation are cancellations initiated by the customer (not Franchisee or Change of Entity, Relocation, Datawash).
+    let dualCustomerCount = 0;
+    let dualCustomerMRRLost = 0;
+    let dualFranchiseeCount = 0;
+    let dualFranchiseeMRRLost = 0;
     let dualNonTrueCount = 0;
     let dualNonTrueMRRLost = 0;
     let subEntityCount = 0;
@@ -851,9 +856,12 @@ export default function CancellationReportingClient() {
     filteredRequests.forEach(r => {
       const dual = getDualCancellationType(r);
       const mrr = getLostMRR(r);
-      if (dual.type === 'TRUE_CANCELLATION') {
-        dualTrueCount++;
-        if (r.status === 'Cancelled') dualTrueMRRLost += mrr;
+      if (dual.type === 'CUSTOMER_CANCELLATION' || dual.type === 'TRUE_CANCELLATION') {
+        dualCustomerCount++;
+        if (r.status === 'Cancelled') dualCustomerMRRLost += mrr;
+      } else if (dual.type === 'FRANCHISEE') {
+        dualFranchiseeCount++;
+        if (r.status === 'Cancelled') dualFranchiseeMRRLost += mrr;
       } else {
         dualNonTrueCount++;
         if (r.status === 'Cancelled') dualNonTrueMRRLost += mrr;
@@ -865,10 +873,16 @@ export default function CancellationReportingClient() {
 
     const dualTypePieData = [
       { 
-        name: 'True Cancellation', 
-        value: dualTrueCount, 
-        mrr: Math.round(dualTrueMRRLost), 
+        name: 'Customer Cancellation', 
+        value: dualCustomerCount, 
+        mrr: Math.round(dualCustomerMRRLost), 
         color: '#ef4444' 
+      },
+      { 
+        name: 'Franchisee', 
+        value: dualFranchiseeCount, 
+        mrr: Math.round(dualFranchiseeMRRLost), 
+        color: '#eab308' 
       },
       { 
         name: 'Change of Entity / Relocation / Datawash', 
@@ -991,7 +1005,7 @@ export default function CancellationReportingClient() {
 
       franchiseeMap[fran].total += 1;
       const dual = getDualCancellationType(r);
-      if (dual.type === 'TRUE_CANCELLATION') franchiseeMap[fran].trueCount += 1;
+      if (dual.type === 'CUSTOMER_CANCELLATION' || dual.type === 'TRUE_CANCELLATION') franchiseeMap[fran].trueCount += 1;
       else franchiseeMap[fran].nonTrueCount += 1;
 
       if (r.status === 'Saved') {
@@ -1058,7 +1072,7 @@ export default function CancellationReportingClient() {
 
       weekMap[weekKey].total += 1;
       const dual = getDualCancellationType(r);
-      if (dual.type === 'TRUE_CANCELLATION') weekMap[weekKey].trueCount += 1;
+      if (dual.type === 'CUSTOMER_CANCELLATION' || dual.type === 'TRUE_CANCELLATION') weekMap[weekKey].trueCount += 1;
       else weekMap[weekKey].nonTrueCount += 1;
 
       if (r.status === 'Saved') {
@@ -1087,12 +1101,16 @@ export default function CancellationReportingClient() {
       pendingCount: pendingRequests.length,
       savedCount: savedRequests.length,
       cancelledCount: cancelledRequests.length,
-      dualTrueCount,
+      dualCustomerCount,
+      dualFranchiseeCount,
+      dualTrueCount: dualCustomerCount,
       dualNonTrueCount,
       subEntityCount,
       subRelocationCount,
       subDatawashCount,
-      dualTrueMRRLost: Math.round(dualTrueMRRLost),
+      dualCustomerMRRLost: Math.round(dualCustomerMRRLost),
+      dualFranchiseeMRRLost: Math.round(dualFranchiseeMRRLost),
+      dualTrueMRRLost: Math.round(dualCustomerMRRLost),
       dualNonTrueMRRLost: Math.round(dualNonTrueMRRLost),
       saveRate,
       totalMRRSaved: Math.round(totalMRRSaved),
@@ -1194,7 +1212,7 @@ export default function CancellationReportingClient() {
         `"${(r.contactPhone || '').replace(/"/g, '""')}"`,
         `"${r.status}"`,
         `"${dual.label}"`,
-        `"${dual.subCategory || 'True Cancellation'}"`,
+        `"${dual.subCategory || 'Customer Cancellation'}"`,
         `"${safeFormatDate(r.requestedDate || r.createdAt, 'dd MMM yyyy')}"`,
         `"${safeFormatDate(r.processedAt || r.serviceCancelledOnDate || r.savedDate, 'dd MMM yyyy', 'Pending')}"`,
         `"${safeFormatDate(r.effectiveDate || r.trueServiceCancellationDate || r.cancellationDate || r.savedDate, 'dd MMM yyyy')}"`,
@@ -1252,7 +1270,7 @@ export default function CancellationReportingClient() {
                 Cancellation & Retention Reporting
               </h1>
               <p className="text-slate-600 text-xs lg:text-sm mt-0.5">
-                Graphical analytics for Cancellation Themes, Categories, Types (True vs Entity/Relocation/Datawash), Saves distribution, and customer tables.
+                Graphical analytics for Cancellation Themes, Categories, Types (Customer vs Franchisee vs Entity/Relocation/Datawash), Saves distribution, and customer tables.
               </p>
             </div>
           </div>
@@ -1442,7 +1460,8 @@ export default function CancellationReportingClient() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Type: All Cancellation Types</SelectItem>
-                <SelectItem value="TRUE_CANCELLATION">🔴 True Cancellation Only</SelectItem>
+                <SelectItem value="CUSTOMER_CANCELLATION">🔴 Customer Cancellation Only</SelectItem>
+                <SelectItem value="FRANCHISEE">🟡 Franchisee Only</SelectItem>
                 <SelectItem value="NON_TRUE_CANCELLATION">⚪ Entity / Relocation / Datawash</SelectItem>
                 <SelectItem value="SUB_ENTITY">— Change of Entity Only</SelectItem>
                 <SelectItem value="SUB_RELOCATION">— Relocation Only</SelectItem>
@@ -1825,7 +1844,8 @@ export default function CancellationReportingClient() {
               {cancellationTypeFilter !== 'all' && (
                 <Badge variant="secondary" className="bg-rose-50 text-rose-800 border border-rose-200 text-[11px] gap-1 px-2 py-0.5 font-bold">
                   Type: {
-                    cancellationTypeFilter === 'TRUE_CANCELLATION' ? '🔴 True Churn Only' :
+                    (cancellationTypeFilter === 'CUSTOMER_CANCELLATION' || cancellationTypeFilter === 'TRUE_CANCELLATION') ? '🔴 Customer Cancellation' :
+                    cancellationTypeFilter === 'FRANCHISEE' ? '🟡 Franchisee' :
                     cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? '⚪ Entity / Reloc / Wash' :
                     cancellationTypeFilter === 'SUB_ENTITY' ? 'Entity Change' :
                     cancellationTypeFilter === 'SUB_RELOCATION' ? 'Relocation' :
@@ -1907,16 +1927,16 @@ export default function CancellationReportingClient() {
 
       {/* KPI Banner Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-        {/* TRUE CANCELLATION */}
+        {/* CUSTOMER CANCELLATION */}
         <Card className="bg-white border-rose-300 border-l-6 border-l-rose-600 shadow-xs hover:shadow-md transition-shadow">
           <CardContent className="p-3.5 flex items-center justify-between">
             <div>
               <Badge className="bg-rose-100 text-rose-800 border-rose-300 font-bold text-[10px] mb-1">
-                🔴 True Cancellation
+                🔴 Customer Cancellation
               </Badge>
-              <h3 className="text-2xl font-extrabold text-rose-700">{metrics.dualTrueCount}</h3>
+              <h3 className="text-2xl font-extrabold text-rose-700">{metrics.dualCustomerCount ?? metrics.dualTrueCount}</h3>
               <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                Lost MRR: <span className="font-bold text-rose-600">${metrics.dualTrueMRRLost.toLocaleString()}</span>
+                Lost MRR: <span className="font-bold text-rose-600">${(metrics.dualCustomerMRRLost ?? metrics.dualTrueMRRLost).toLocaleString()}</span>
               </p>
             </div>
             <div className="p-2.5 bg-rose-50 text-rose-600 rounded-xl">
@@ -2009,14 +2029,14 @@ export default function CancellationReportingClient() {
                 <div>
                   <CardTitle className="text-sm font-bold text-[#095c7b] flex items-center gap-2">
                     <PieChartIcon className="h-4 w-4 text-[#095c7b]" />
-                    Cancellation Types (2 Classifications)
+                    Cancellation Types Classification
                   </CardTitle>
                   <CardDescription className="text-xs text-slate-500 mt-0.5">
-                    True Cancellation vs Change of Entity, Relocation or Datawash
+                    Customer Cancellation vs Franchisee vs Change of Entity, Relocation or Datawash
                   </CardDescription>
                 </div>
                 <Badge variant="outline" className="text-[11px] bg-slate-50 font-semibold">
-                  {metrics.dualTrueCount + metrics.dualNonTrueCount} Total
+                  {metrics.dualCustomerCount + metrics.dualFranchiseeCount + metrics.dualNonTrueCount} Total
                 </Badge>
               </div>
             </CardHeader>
@@ -2051,11 +2071,16 @@ export default function CancellationReportingClient() {
               </div>
 
               {/* Sub-breakdown Stats */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-slate-100 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-3 border-t border-slate-100 text-xs">
                 <div className="bg-rose-50 p-2 rounded-lg border border-rose-100 text-center">
-                  <div className="text-[10px] text-rose-700 font-semibold">🔴 True Churn</div>
-                  <div className="font-extrabold text-rose-800 text-sm">{metrics.dualTrueCount}</div>
-                  <div className="text-[10px] text-slate-500">${metrics.dualTrueMRRLost.toLocaleString()}</div>
+                  <div className="text-[10px] text-rose-700 font-semibold">🔴 Customer</div>
+                  <div className="font-extrabold text-rose-800 text-sm">{metrics.dualCustomerCount}</div>
+                  <div className="text-[10px] text-slate-500">${metrics.dualCustomerMRRLost.toLocaleString()}</div>
+                </div>
+                <div className="bg-amber-50 p-2 rounded-lg border border-amber-100 text-center">
+                  <div className="text-[10px] text-amber-700 font-semibold">🟡 Franchisee</div>
+                  <div className="font-extrabold text-amber-800 text-sm">{metrics.dualFranchiseeCount}</div>
+                  <div className="text-[10px] text-slate-500">${metrics.dualFranchiseeMRRLost.toLocaleString()}</div>
                 </div>
                 <div className="bg-slate-50 p-2 rounded-lg border border-slate-200 text-center">
                   <div className="text-[10px] text-slate-600 font-semibold">Entity Change</div>
@@ -2705,7 +2730,7 @@ export default function CancellationReportingClient() {
                 <Building className="h-5 w-5 text-[#095c7b]" /> Franchisee Cancellation & Retention Tally
               </CardTitle>
               <CardDescription className="text-xs">
-                Tally of cancellations per Franchisee broken down by True Churn, Entity Change / Relocation / Datawash, Saves, and Financial impact.
+                Tally of cancellations per Franchisee broken down by Customer Churn, Entity Change / Relocation / Datawash, Saves, and Financial impact.
               </CardDescription>
             </CardHeader>
             <CardContent className="p-0 overflow-x-auto">
@@ -2714,7 +2739,7 @@ export default function CancellationReportingClient() {
                   <TableRow>
                     <TableHead className="font-bold text-[#095c7b] text-xs">Franchisee</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-center">Total Requests</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">🔴 True Churn</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">🔴 Customer Churn</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-center">⚪ Entity / Reloc / Wash</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-center">Saves Count</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-right">Retained Revenue ($)</TableHead>
@@ -2778,7 +2803,7 @@ export default function CancellationReportingClient() {
                   <TableRow>
                     <TableHead className="font-bold text-[#095c7b] text-xs">Week Range</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-center">Total Requests</TableHead>
-                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">🔴 True Churn</TableHead>
+                    <TableHead className="font-bold text-[#095c7b] text-xs text-center">🔴 Customer Churn</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-center">⚪ Entity / Reloc / Wash</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-center">Saves</TableHead>
                     <TableHead className="font-bold text-[#095c7b] text-xs text-center">Save Rate %</TableHead>
@@ -2856,7 +2881,7 @@ export default function CancellationReportingClient() {
                   <Sparkles className="h-10 w-10 text-[#095c7b]/40 mx-auto" />
                   <h4 className="font-bold text-slate-700">Click "Generate Weekly AI Summary"</h4>
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    The AI engine will analyze all {filteredRequests.length} currently filtered cancellation items, classify True Churn vs Change of Entity / Relocation / Data Wash, and provide executive insights.
+                    The AI engine will analyze all {filteredRequests.length} currently filtered cancellation items, classify Customer Churn vs Franchisee vs Change of Entity / Relocation / Data Wash, and provide executive insights.
                   </p>
                 </div>
               ) : aiSummaryLoading ? (

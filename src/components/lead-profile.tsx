@@ -66,6 +66,7 @@ import {
   FileText,
   Loader2,
   ArrowRight,
+  ArrowRightLeft,
   Share2,
   Shield,
   Wrench,
@@ -207,6 +208,7 @@ import { LocalMileAccessDialog } from './localmile-access-dialog'
 import { LocalMileStatusBadge } from './localmile-status-badge'
 import { ReactivateLocalMileDialog } from './reactivate-localmile-dialog'
 import { DeactivateLocalMileDialog } from './deactivate-localmile-dialog'
+import { TransferLocalMileDialog } from './transfer-localmile-dialog'
 import type { LocalMileCompanyStatusResponse } from '@/services/localmile-company-service'
 import { ShipMateAccessDialog } from './shipmate-access-dialog'
 import { EditPostalAddressDialog } from './edit-postal-address-dialog'
@@ -1893,6 +1895,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [loadingLocalMileStatus, setLoadingLocalMileStatus] = useState(false);
   const [isReactivateLocalMileOpen, setIsReactivateLocalMileOpen] = useState(false);
   const [isDeactivateLocalMileOpen, setIsDeactivateLocalMileOpen] = useState(false);
+  const [isTransferLocalMileOpen, setIsTransferLocalMileOpen] = useState(false);
   const isCancelledInLocalMile = Boolean(
     localMileStatus?.isCompanyCancelled ||
     localMileStatus?.companyStatus === 'cancelled' ||
@@ -6021,6 +6024,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                     onRefresh={fetchLocalMileStatus}
                                     onReactivateClick={() => setIsReactivateLocalMileOpen(true)}
                                     onDeactivateClick={() => setIsDeactivateLocalMileOpen(true)}
+                                    onTransferClick={() => setIsTransferLocalMileOpen(true)}
                                 />
                             )}
                             {hasJobs ? (
@@ -9761,6 +9765,14 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                         Stop Free Trial
                                     </Button>
                                 )}
+                                <Button
+                                    className="w-full justify-start bg-background hover:bg-sky-50 text-sky-800 border-sky-200 hover:border-sky-300 font-medium"
+                                    variant="outline"
+                                    onClick={() => setIsTransferLocalMileOpen(true)}
+                                >
+                                    <ArrowRightLeft className="mr-2 h-4 w-4 text-[#095c7b]" />
+                                    Transfer from Prior Account (Relocation)
+                                </Button>
                             </>
                         );
                     })()}
@@ -10345,6 +10357,15 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         onOpenChange={setIsDeactivateLocalMileOpen}
         lead={lead}
         localMileStatus={localMileStatus}
+        onSuccess={async () => {
+            await fetchLocalMileStatus();
+            await refreshLeadData();
+        }}
+    />
+    <TransferLocalMileDialog
+        isOpen={isTransferLocalMileOpen}
+        onOpenChange={setIsTransferLocalMileOpen}
+        lead={lead}
         onSuccess={async () => {
             await fetchLocalMileStatus();
             await refreshLeadData();

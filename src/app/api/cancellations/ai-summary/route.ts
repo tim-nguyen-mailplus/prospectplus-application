@@ -65,10 +65,10 @@ Analyze the following dataset of customer cancellation and retention records for
 - Total Records: ${items.length}
 - Saved Customers: ${savesCount} (Total Saved MRR: $${totalMRRSaved.toFixed(2)}, Annualized Saved: $${(totalMRRSaved * 12).toFixed(2)})
 - Commission-Tracked Saved Reductions: ${reductionSavesCount}
-- Lost MRR (True Churn): $${totalMRRLost.toFixed(2)} (Annualized Lost: $${(totalMRRLost * 12).toFixed(2)})
+- Lost MRR (Customer Churn): $${totalMRRLost.toFixed(2)} (Annualized Lost: $${(totalMRRLost * 12).toFixed(2)})
 - Classification Split:
-  * 🔴 RED - True Cancellations: ${trueRedCount}
-  * 🟡 YELLOW - End of Month / Franchisee Cancelled: ${franchiseeYellowCount}
+  * 🔴 RED - Customer Cancellations: ${trueRedCount}
+  * 🟡 YELLOW - Franchisee Cancelled: ${franchiseeYellowCount}
   * ⚪ GREY - Data Wash: ${dataWashGreyCount}
   * 🟢 GREEN - Still a Customer (Ownership / Relocation SCF Signed): ${stillCustomerGreenCount}
 
@@ -81,7 +81,7 @@ ${formattedList}
 Structure your response in markdown format with clear headings and bullet points:
 
 1. 📊 **Executive Overview**: High-level summary of cancellation activity, financial impact, and save success rate for ${periodName}.
-2. 🔴🟡⚪🟢 **Classification Breakdown (Red vs Yellow vs Grey vs Green)**: Detail the ratio of True Cancellations (Red) vs Franchisee EOM Cancellations (Yellow) vs Data Wash (Grey) vs Retained Customers (Green). Highlight why separating Franchisee EOM from True Churn is key.
+2. 🔴🟡⚪🟢 **Classification Breakdown (Red vs Yellow vs Grey vs Green)**: Detail the ratio of Customer Cancellations (Red) vs Franchisee Cancellations (Yellow) vs Data Wash (Grey) vs Retained Customers (Green). Highlight why separating Franchisee Cancellations from Customer Churn is key.
 3. 🎯 **Top Cancellation Themes & Churn Drivers**: Highlight the primary reasons customers are attempting to cancel (e.g. Price, Competitor, Operations, Onboarding).
 4. 💡 **Saves of the Week & Retention Strategies**: Showcase key saves, the strategies used, and specifically call out any saved service reductions tracked for commissions (e.g. Sarah saving customers through revised pricing).
 5. 🏬 **Franchisee Tally & Regional Trends**: Summarize top franchisee churn hotspots vs franchisee-driven EOM cleanups.
