@@ -246,7 +246,7 @@ export function CampaignAnalytics() {
   filteredDeliveries.forEach(d => {
     if (d.clickEvents && d.clickEvents.length > 0) {
       d.clickEvents.forEach(evt => {
-        const btn = evt.button || 'General Link';
+        const btn = evt.button || 'Action Button';
         if (!buttonStatsMap[btn]) {
           buttonStatsMap[btn] = { count: 0, uniqueRecipients: new Set(), lastClickedAt: evt.timestamp };
         }
@@ -271,14 +271,14 @@ export function CampaignAnalytics() {
       }
       buttonStatsMap[btn].count += d.clickedAt?.length || 1;
       buttonStatsMap[btn].uniqueRecipients.add(d.leadEmail || d.id);
-    }
-  });
-
-  // Always monitor standard template buttons like "Review & Confirm Your Details"
-  const defaultActionButtons = ['Review & Confirm Your Details'];
-  defaultActionButtons.forEach(btn => {
-    if (!buttonStatsMap[btn]) {
-      buttonStatsMap[btn] = { count: 0, uniqueRecipients: new Set(), lastClickedAt: '' };
+    } else if (d.clickedAt && d.clickedAt.length > 0) {
+      // Historical records tracked prior to button name tagging
+      const btn = 'Action Button / Link';
+      if (!buttonStatsMap[btn]) {
+        buttonStatsMap[btn] = { count: 0, uniqueRecipients: new Set(), lastClickedAt: d.lastClickedAt || d.clickedAt[d.clickedAt.length - 1] || d.sentAt };
+      }
+      buttonStatsMap[btn].count += d.clickedAt.length;
+      buttonStatsMap[btn].uniqueRecipients.add(d.leadEmail || d.id);
     }
   });
 
@@ -305,8 +305,8 @@ export function CampaignAnalytics() {
       if (type === 'open') {
         endpoint = `/api/campaigns/track/open?id=${target.id}`;
       } else if (type === 'button_click' || type === 'click') {
-        const btn = buttonName || 'Review & Confirm Your Details';
-        endpoint = `/api/campaigns/track/click?id=${target.id}&url=https://mailplus.com.au/franchisee/update-details&btn=${encodeURIComponent(btn)}`;
+        const btn = buttonName || Object.keys(buttonStatsMap)[0] || 'Action Button';
+        endpoint = `/api/campaigns/track/click?id=${target.id}&url=https://mailplus.com.au&btn=${encodeURIComponent(btn)}`;
       } else if (type === 'unsubscribe') {
         endpoint = `/api/campaigns/track/unsubscribe?id=${target.id}`;
       }
@@ -319,7 +319,7 @@ export function CampaignAnalytics() {
           description: `Contact '${target.leadName || target.leadEmail}' has triggered the unsubscribe link. Check suppression lists!`
         });
       } else if (type === 'button_click') {
-        const btn = buttonName || 'Review & Confirm Your Details';
+        const btn = buttonName || Object.keys(buttonStatsMap)[0] || 'Action Button';
         toast({
           title: 'Simulated Action Button Click',
           description: `Button "[${btn}]" click recorded for ${target.leadName || target.leadEmail}. Opens & CTR updated!`
@@ -373,9 +373,11 @@ export function CampaignAnalytics() {
       const isBounced = d.status === 'bounced';
       const openStatusStr = isOpened ? 'Opened' : isBounced ? 'Bounced' : "Didn't Open";
       const lastOpened = isOpened ? (d.lastOpenedAt || d.openedAt![d.openedAt!.length - 1]) : '';
-      const buttonList = (d.clickedButtons && d.clickedButtons.length > 0
+      const buttonList = (d.clickEvents && d.clickEvents.length > 0
+        ? d.clickEvents.map(e => e.button || 'Action Button')
+        : d.clickedButtons && d.clickedButtons.length > 0
         ? d.clickedButtons
-        : d.lastClickedButton ? [d.lastClickedButton] : []
+        : d.lastClickedButton ? [d.lastClickedButton] : (d.clickedAt && d.clickedAt.length > 0 ? ['Action Button / Link'] : [])
       ).join(', ');
 
       return [
@@ -451,13 +453,13 @@ export function CampaignAnalytics() {
 
           <Button
             size="sm"
-            onClick={() => handleTriggerSimulate('button_click', 'Review & Confirm Your Details')}
+            onClick={() => handleTriggerSimulate('button_click', Object.keys(buttonStatsMap)[0] || 'Action Button')}
             disabled={simulating !== null || deliveries.length === 0}
             className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 text-xs h-8 shadow-xs font-semibold"
-            title="Simulate recipient clicking the '[Review & Confirm Your Details]' button inside the email template"
+            title="Simulate recipient clicking an action button inside the email template"
           >
             {simulating === 'button_click' ? <Loader2 className="h-3 w-3 animate-spin" /> : <MousePointerClick className="h-3.5 w-3.5 text-emerald-300" />}
-            ⚡ Simulate "[Review & Confirm Your Details]" Click
+            ⚡ Simulate Button Click
           </Button>
           
           <Button
@@ -631,7 +633,7 @@ export function CampaignAnalytics() {
       )}
 
       {/* Tracked Action Buttons & Click Engagement Card */}
-      {!loading && filteredDeliveries.length > 0 && (
+      {!loading && filteredDeliveries.length > 0 && Object.keys(buttonStatsMap).length > 0 && (
         <Card className="bg-card border-t-2 border-t-[#095c7b] shadow-xs">
           <CardHeader className="py-3.5 px-6 border-b flex flex-row items-center justify-between">
             <div>
@@ -936,7 +938,7 @@ export function CampaignAnalytics() {
                                 <div className="flex flex-col items-center gap-1 w-full max-w-[210px]">
                                   {(d.clickedButtons && d.clickedButtons.length > 0
                                     ? d.clickedButtons
-                                    : d.lastClickedButton ? [d.lastClickedButton] : ['Review & Confirm Your Details']
+                                    : d.lastClickedButton ? [d.lastClickedButton] : ['Action Button / Link']
                                   ).map((btn, idx) => {
                                     const clickTime = d.lastClickedAt || (d.clickedAt && d.clickedAt[idx]) || d.clickedAt?.[d.clickedAt.length - 1];
                                     const displayBtn = btn.startsWith('[') ? btn : `[${btn}]`;
@@ -1130,7 +1132,7 @@ export function CampaignAnalytics() {
                     ) : selectedAuditDelivery.clickedAt && selectedAuditDelivery.clickedAt.length > 0 ? (
                       <div className="space-y-1.5 mt-1.5">
                         {selectedAuditDelivery.clickedAt.map((time, idx) => {
-                          const btn = selectedAuditDelivery.clickedButtons?.[idx] || selectedAuditDelivery.lastClickedButton || 'Review & Confirm Your Details';
+                          const btn = selectedAuditDelivery.clickedButtons?.[idx] || selectedAuditDelivery.lastClickedButton || 'Action Button / Link';
                           return (
                             <div key={idx} className="bg-blue-50/70 p-2 rounded border border-blue-200">
                               <div className="flex items-center justify-between">
