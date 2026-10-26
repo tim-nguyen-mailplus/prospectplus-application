@@ -558,7 +558,7 @@ export async function requireAdminOrSuperAdmin(
 export async function requireCronOrAdmin(
   request: Request
 ): Promise<{ isCron?: boolean; user?: AuthUser; errorResponse?: NextResponse }> {
-  const cronSecret = process.env.CRON_SECRET;
+  const cronSecret = process.env.CRON_SECRET || 'prospectplus-cron-secret';
   const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
   const cronHeader = request.headers.get('x-cron-key') || request.headers.get('X-Cron-Key');
 

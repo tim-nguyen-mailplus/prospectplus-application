@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { firestore } from '@/lib/firebase';
@@ -18,7 +19,8 @@ import {
 import { 
   Loader2, Mail, MailOpen, MousePointerClick, ShieldAlert, 
   UserMinus, RefreshCw, Sparkles, CheckCircle2, Download, EyeOff,
-  Clock, History, ExternalLink, ArrowRight, CheckCircle, Send
+  Clock, History, ExternalLink, ArrowRight, CheckCircle, Send,
+  Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight
 } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, BarChart, Bar } from 'recharts';
 import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
@@ -79,6 +81,9 @@ export function CampaignAnalytics() {
   const [simulating, setSimulating] = useState<string | null>(null);
   const [selectedAuditDelivery, setSelectedAuditDelivery] = useState<DeliveryLog | null>(null);
   const [resendCampaignId, setResendCampaignId] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
 
   // Helper to format ISO dates to exact Australian timestamp (DD/MM/YYYY, HH:mm:ss)
   const formatExactDateTime = (isoString?: string) => {
@@ -94,6 +99,41 @@ export function CampaignAnalytics() {
       second: '2-digit',
       hour12: false
     });
+  };
+
+  // Helper for compact 2-line date and time rendering
+  const formatDateTimeParts = (isoString?: string) => {
+    if (!isoString) return { date: '', time: '' };
+    const date = new Date(isoString);
+    if (isNaN(date.getTime())) return { date: '', time: '' };
+    return {
+      date: date.toLocaleDateString('en-AU', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric'
+      }),
+      time: date.toLocaleTimeString('en-AU', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+      })
+    };
+  };
+
+  // Helper to sanitize button text (decode HTML entities and trim brackets)
+  const cleanButtonLabel = (btn?: string) => {
+    if (!btn) return 'Action Button';
+    let cleaned = btn
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"');
+    cleaned = cleaned.trim();
+    if (cleaned.startsWith('[') && cleaned.endsWith(']')) {
+      cleaned = cleaned.slice(1, -1).trim();
+    }
+    return cleaned || 'Action Button';
   };
 
   const { toast } = useToast();
@@ -193,16 +233,36 @@ export function CampaignAnalytics() {
   const bounceRate = totalSent > 0 ? ((totalBounced / totalSent) * 100).toFixed(1) : '0.0';
   const unsubscribeRate = totalDelivered > 0 ? ((totalUnsubscribed / totalDelivered) * 100).toFixed(1) : '0.0';
 
-  // Filtered deliveries for table view based on status filter
+  // Filtered deliveries for table view based on status filter and search term
   const displayedDeliveries = filteredDeliveries.filter(d => {
+    if (searchTerm.trim()) {
+      const q = searchTerm.toLowerCase().trim();
+      const matchesSearch = 
+        (d.leadName && d.leadName.toLowerCase().includes(q)) ||
+        (d.leadEmail && d.leadEmail.toLowerCase().includes(q)) ||
+        (d.companyName && d.companyName.toLowerCase().includes(q));
+      if (!matchesSearch) return false;
+    }
+
     if (statusFilter === 'all') return true;
     if (statusFilter === 'opened') return d.openedAt && d.openedAt.length > 0;
     if (statusFilter === 'unopened') return d.status !== 'bounced' && (!d.openedAt || d.openedAt.length === 0);
-    if (statusFilter === 'clicked') return d.clickedAt && d.clickedAt.length > 0;
+    if (statusFilter === 'clicked') return (d.clickedAt && d.clickedAt.length > 0) || (d.clickEvents && d.clickEvents.length > 0) || !!d.lastClickedAt;
     if (statusFilter === 'bounced') return d.status === 'bounced';
     if (statusFilter === 'unsubscribed') return !!d.unsubscribedAt;
     return true;
   });
+
+  // Reset pagination on filter or search changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [statusFilter, selectedCampaignId, selectedCompany, searchTerm, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(displayedDeliveries.length / pageSize));
+  const paginatedDeliveries = displayedDeliveries.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
 
   // Chart Data Generation (engagement over time)
   const getTimelineData = () => {
@@ -717,16 +777,43 @@ export function CampaignAnalytics() {
       )}
 
       {/* Recipient Deliveries Logs Table */}
-      <Card className="bg-card">
-        <CardHeader className="py-4 px-6 border-b flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div>
-            <CardTitle className="text-sm font-semibold text-slate-800">Recipient Delivery Logs</CardTitle>
-            <CardDescription className="text-xs">
-              Individual engagement and button tracking for all campaign dispatches
-            </CardDescription>
+      <Card className="bg-card shadow-sm border overflow-hidden">
+        <CardHeader className="py-3.5 px-4 sm:px-6 border-b space-y-3">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-sm font-semibold text-slate-800">Recipient Delivery Logs</CardTitle>
+              <CardDescription className="text-xs">
+                Individual engagement and button tracking for all campaign dispatches
+              </CardDescription>
+            </div>
+            
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedCampaignId !== 'all' && (
+                <Button
+                  size="sm"
+                  onClick={() => setResendCampaignId(selectedCampaignId)}
+                  disabled={totalUnopened === 0}
+                  className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 text-xs h-8 shadow-xs"
+                  title={totalUnopened === 0 ? "All delivered emails have already been opened!" : `Resend campaign email to ${totalUnopened} unopened recipient(s)`}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Resend to Unopened ({totalUnopened})
+                </Button>
+              )}
+
+              <Button
+                size="sm"
+                onClick={exportToCSV}
+                disabled={displayedDeliveries.length === 0}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs h-8"
+                title="Export current delivery list to CSV"
+              >
+                <Download className="h-3.5 w-3.5" /> Export to CSV
+              </Button>
+            </div>
           </div>
-          
-          <div className="flex flex-wrap items-center gap-2.5">
+
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-1">
             {/* Status Filter Tabs */}
             <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs">
               <button
@@ -789,28 +876,17 @@ export function CampaignAnalytics() {
               )}
             </div>
 
-            {selectedCampaignId !== 'all' && (
-              <Button
-                size="sm"
-                onClick={() => setResendCampaignId(selectedCampaignId)}
-                disabled={totalUnopened === 0}
-                className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 text-xs h-8 shadow-xs"
-                title={totalUnopened === 0 ? "All delivered emails have already been opened!" : `Resend campaign email to ${totalUnopened} unopened recipient(s)`}
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Resend to Unopened ({totalUnopened})
-              </Button>
-            )}
-
-            <Button
-              size="sm"
-              onClick={exportToCSV}
-              disabled={displayedDeliveries.length === 0}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs h-8"
-              title="Export current delivery list to CSV"
-            >
-              <Download className="h-3.5 w-3.5" /> Export to CSV
-            </Button>
+            {/* Quick Search */}
+            <div className="relative w-full lg:w-64">
+              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+              <Input
+                type="text"
+                placeholder="Search recipient, email, client..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="h-8 pl-8 pr-3 text-xs w-full bg-white border-slate-200"
+              />
+            </div>
           </div>
         </CardHeader>
         <CardContent className="p-0">
@@ -822,171 +898,212 @@ export function CampaignAnalytics() {
             <div className="flex h-40 items-center justify-center text-muted-foreground p-6 text-sm italic">
               {deliveries.length === 0 
                 ? "No delivery records compiled. Please execute an active campaign scheduler to display outputs."
+                : searchTerm
+                ? `No delivery records found matching "${searchTerm}".`
                 : statusFilter !== 'all'
                 ? `No delivery records found with status "${statusFilter}". Try selecting "All".`
                 : "No delivery records found matching the selected campaign filter."}
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            <div className="w-full overflow-x-auto">
+              <table className="w-full text-left border-collapse table-auto lg:table-fixed text-xs">
                 <thead>
-                  <tr className="bg-slate-50 border-b text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    <th className="p-4">Recipient Detail</th>
-                    <th className="p-4">Associated Client</th>
-                    <th className="p-4">Dispatched At</th>
-                    <th className="p-4 text-center">Status</th>
-                    <th className="p-4 text-center">Open Status</th>
-                    <th className="p-4 text-center">Clicks &amp; Action Buttons</th>
-                    <th className="p-4 text-center">Opted-Out</th>
-                    <th className="p-4 text-center">Audit</th>
+                  <tr className="bg-slate-50/90 border-b text-[10px] font-bold uppercase tracking-wider text-slate-500 select-none">
+                    <th className="py-2.5 px-3 lg:w-[21%] min-w-[150px]">Recipient</th>
+                    <th className="py-2.5 px-2 lg:w-[13%] min-w-[90px]">Client</th>
+                    <th className="py-2.5 px-2 lg:w-[11%] min-w-[80px]">Dispatched</th>
+                    <th className="py-2.5 px-2 text-center lg:w-[8%] min-w-[70px]">Status</th>
+                    <th className="py-2.5 px-2 text-center lg:w-[13%] min-w-[95px]">Open Status</th>
+                    <th className="py-2.5 px-2 text-center lg:w-[18%] min-w-[130px]">Clicks &amp; Actions</th>
+                    <th className="py-2.5 px-2 text-center lg:w-[8%] min-w-[65px]">Opt-Out</th>
+                    <th className="py-2.5 px-2 text-center lg:w-[8%] min-w-[60px]">Audit</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y text-xs">
-                  {displayedDeliveries.map(d => {
+                  {paginatedDeliveries.map(d => {
                     const hasOpened = d.openedAt && d.openedAt.length > 0;
                     const hasClicked = (d.clickedAt && d.clickedAt.length > 0) || (d.clickEvents && d.clickEvents.length > 0) || !!d.lastClickedAt;
 
                     return (
-                      <tr key={d.id} className="hover:bg-slate-50/50">
-                        <td className="p-4">
-                          <div className="flex flex-col">
+                      <tr key={d.id} className="hover:bg-slate-50/70 transition-colors">
+                        {/* 1. Recipient Detail */}
+                        <td className="py-2.5 px-3 align-middle">
+                          <div className="flex flex-col min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-semibold text-slate-800">{d.leadName || d.companyName || 'Recipient'}</span>
+                              <span 
+                                className="font-semibold text-slate-900 truncate max-w-[160px] block" 
+                                title={d.leadName || d.companyName || 'Recipient'}
+                              >
+                                {d.leadName || d.companyName || 'Recipient'}
+                              </span>
                               {((d.waveNumber && d.waveNumber > 1) || d.isResend) && (
-                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
-                                  Wave {d.waveNumber || 2} (Resend)
+                                <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[8.5px] font-bold bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                                  W{d.waveNumber || 2}
                                 </span>
                               )}
                             </div>
-                            <span className="text-[10px] text-muted-foreground">{d.leadEmail}</span>
+                            <span 
+                              className="text-[11px] text-muted-foreground truncate max-w-[170px] block" 
+                              title={d.leadEmail}
+                            >
+                              {d.leadEmail}
+                            </span>
                           </div>
                         </td>
-                        <td className="p-4 text-slate-700 font-medium">{d.companyName || '-'}</td>
-                        <td className="p-4 text-muted-foreground whitespace-nowrap font-mono text-[11px]">
-                          {formatExactDateTime(d.sentAt)}
+
+                        {/* 2. Client */}
+                        <td className="py-2.5 px-2 align-middle">
+                          {d.companyName ? (
+                            <span 
+                              className="text-slate-700 font-medium truncate max-w-[120px] block" 
+                              title={d.companyName}
+                            >
+                              {d.companyName}
+                            </span>
+                          ) : (
+                            <span className="text-slate-300">-</span>
+                          )}
                         </td>
-                        <td className="p-4 text-center">
-                          <span className={`inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
-                            d.status === 'delivered' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
+
+                        {/* 3. Dispatched */}
+                        <td className="py-2.5 px-2 align-middle font-mono">
+                          {(() => {
+                            const { date, time } = formatDateTimeParts(d.sentAt);
+                            return (
+                              <div className="flex flex-col text-[11px] leading-tight" title={formatExactDateTime(d.sentAt)}>
+                                <span className="text-slate-700 font-medium">{date}</span>
+                                <span className="text-slate-400 text-[10px]">{time}</span>
+                              </div>
+                            );
+                          })()}
+                        </td>
+
+                        {/* 4. Status */}
+                        <td className="py-2.5 px-2 text-center align-middle whitespace-nowrap">
+                          <span className={`inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
+                            d.status === 'opened' || (d.openedAt && d.openedAt.length > 0)
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : d.status === 'delivered'
+                              ? 'bg-teal-50 text-teal-700 border border-teal-200'
+                              : d.status === 'bounced'
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : 'bg-slate-100 text-slate-700 border border-slate-200'
                           }`}>
                             {d.status}
                           </span>
                         </td>
-                        <td className="p-4 text-center">
+
+                        {/* 5. Open Status */}
+                        <td className="py-2.5 px-2 text-center align-middle">
                           {hasOpened ? (
-                            <div className="flex flex-col items-center gap-1">
-                              <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 px-2.5 py-0.5 rounded-full font-semibold border border-emerald-200 text-[10px]">
-                                <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                                {d.openedAt?.length || 1} Open{d.openedAt?.length === 1 ? '' : 's'}
+                            <div className="flex flex-col items-center gap-0.5">
+                              <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full font-bold border border-emerald-200 text-[9.5px]">
+                                <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
+                                {d.openedAt?.length || 1} Open{(d.openedAt?.length || 1) === 1 ? '' : 's'}
                               </span>
                               {d.openedAt && d.openedAt.length > 0 && (
-                                <div className="flex flex-col items-center text-[10px] font-mono text-slate-700 mt-0.5">
-                                  <span className="inline-flex items-center gap-1 font-semibold" title={`Opened at ${formatExactDateTime(d.openedAt[d.openedAt.length - 1])}`}>
-                                    <Clock className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
-                                    {formatExactDateTime(d.openedAt[d.openedAt.length - 1])}
+                                <div className="flex flex-col items-center text-[9.5px] font-mono text-slate-600 leading-tight mt-0.5">
+                                  <span 
+                                    className="inline-flex items-center gap-0.5" 
+                                    title={`Latest open: ${formatExactDateTime(d.openedAt[d.openedAt.length - 1])}`}
+                                  >
+                                    <Clock className="h-2 w-2 text-emerald-600 shrink-0" />
+                                    {formatDateTimeParts(d.openedAt[d.openedAt.length - 1]).time}
                                   </span>
                                   {d.openedAt.length > 1 && (
-                                    <span className="text-[9px] text-muted-foreground" title="First opened">
-                                      1st: {formatExactDateTime(d.openedAt[0])}
+                                    <span 
+                                      className="text-[8.5px] text-slate-400" 
+                                      title={`1st open: ${formatExactDateTime(d.openedAt[0])}`}
+                                    >
+                                      1st: {formatDateTimeParts(d.openedAt[0]).time}
                                     </span>
                                   )}
                                 </div>
                               )}
                             </div>
                           ) : d.status === 'bounced' ? (
-                            <span className="text-red-500 font-semibold text-[10px]">Bounced</span>
+                            <span className="inline-flex items-center gap-1 text-rose-600 font-semibold text-[9.5px] bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
+                              Bounced
+                            </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full text-[10px] font-medium border border-slate-200">
-                              <EyeOff className="h-3 w-3 text-slate-400" /> Didn't Open
+                            <span className="inline-flex items-center gap-1 bg-slate-50 text-slate-500 px-2 py-0.5 rounded-full text-[9.5px] font-medium border border-slate-200">
+                              <EyeOff className="h-2.5 w-2.5 text-slate-400" /> Unopened
                             </span>
                           )}
                         </td>
-                        <td className="p-4 text-center">
+
+                        {/* 6. Clicks & Actions */}
+                        <td className="py-2.5 px-2 text-center align-middle">
                           {hasClicked ? (
-                            <div className="flex flex-col items-center gap-1.5">
-                              <span className="inline-flex items-center gap-1 bg-blue-50 text-blue-700 px-2.5 py-0.5 rounded-full font-bold border border-blue-200 text-[10px]">
-                                <MousePointerClick className="h-3 w-3 text-blue-600" />
+                            <div className="flex flex-col items-center gap-1">
+                              <span className="inline-flex items-center gap-1 bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-bold border border-blue-200 text-[9.5px]">
+                                <MousePointerClick className="h-2.5 w-2.5 text-blue-600 shrink-0" />
                                 {(d.clickEvents?.length || d.clickedAt?.length || 1)} Click{(d.clickEvents?.length || d.clickedAt?.length || 1) === 1 ? '' : 's'}
                               </span>
+                              {(() => {
+                                const events = d.clickEvents || [];
+                                const buttons = d.clickedButtons || (d.lastClickedButton ? [d.lastClickedButton] : []);
+                                const firstEvent = events[0];
+                                const rawLabel = firstEvent?.button || buttons[0] || 'Action Link';
+                                const displayLabel = cleanButtonLabel(rawLabel);
+                                const clickTime = firstEvent?.timestamp || d.lastClickedAt || d.clickedAt?.[0];
+                                const extraCount = Math.max(0, (events.length || buttons.length || (d.clickedAt?.length ?? 1)) - 1);
 
-                              {/* Button & Timestamp Details */}
-                              {d.clickEvents && d.clickEvents.length > 0 ? (
-                                <div className="flex flex-col items-center gap-1 w-full max-w-[210px]">
-                                  {d.clickEvents.map((evt, idx) => {
-                                    const rawLabel = evt.button || 'Action Button';
-                                    const displayBtn = rawLabel.startsWith('[') ? rawLabel : `[${rawLabel}]`;
-                                    return (
-                                      <div key={idx} className="flex flex-col items-center bg-blue-50/50 p-1.5 rounded border border-blue-100 w-full">
-                                        <span
-                                          className="inline-flex items-center gap-1 text-[#095c7b] font-bold text-[10px] truncate max-w-full"
-                                          title={`Clicked: ${rawLabel} (${evt.url})`}
-                                        >
-                                          <span className="w-1.5 h-1.5 rounded-full bg-[#095c7b] shrink-0" />
-                                          <span className="truncate">{displayBtn}</span>
+                                return (
+                                  <div className="flex flex-col items-center w-full max-w-[140px]">
+                                    <div 
+                                      className="bg-blue-50/60 px-1.5 py-0.5 rounded border border-blue-100 w-full text-center"
+                                      title={`Clicked: ${displayLabel} ${firstEvent?.url ? `(${firstEvent.url})` : ''}`}
+                                    >
+                                      <span className="text-[#095c7b] font-semibold text-[9.5px] truncate max-w-full block">
+                                        {displayLabel}
+                                      </span>
+                                      {clickTime && (
+                                        <span className="text-[8.5px] font-mono text-slate-500 leading-tight block">
+                                          {formatDateTimeParts(clickTime).time}
                                         </span>
-                                        {evt.timestamp && (
-                                          <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-slate-700 font-mono mt-0.5">
-                                            <Clock className="h-2.5 w-2.5 text-blue-600 shrink-0" />
-                                            {formatExactDateTime(evt.timestamp)}
-                                          </span>
-                                        )}
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              ) : (
-                                <div className="flex flex-col items-center gap-1 w-full max-w-[210px]">
-                                  {(d.clickedButtons && d.clickedButtons.length > 0
-                                    ? d.clickedButtons
-                                    : d.lastClickedButton ? [d.lastClickedButton] : ['Action Button / Link']
-                                  ).map((btn, idx) => {
-                                    const clickTime = d.lastClickedAt || (d.clickedAt && d.clickedAt[idx]) || d.clickedAt?.[d.clickedAt.length - 1];
-                                    const displayBtn = btn.startsWith('[') ? btn : `[${btn}]`;
-                                    return (
-                                      <div key={idx} className="flex flex-col items-center bg-blue-50/50 p-1.5 rounded border border-blue-100 w-full">
-                                        <span
-                                          className="inline-flex items-center gap-1 text-[#095c7b] font-bold text-[10px] truncate max-w-full"
-                                          title={`Button: ${btn}`}
-                                        >
-                                          <span className="w-1.5 h-1.5 rounded-full bg-[#095c7b] shrink-0" />
-                                          <span className="truncate">{displayBtn}</span>
-                                        </span>
-                                        {clickTime && (
-                                          <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-slate-700 font-mono mt-0.5">
-                                            <Clock className="h-2.5 w-2.5 text-blue-600 shrink-0" />
-                                            {formatExactDateTime(clickTime)}
-                                          </span>
-                                        )}
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              )}
+                                      )}
+                                    </div>
+                                    {extraCount > 0 && (
+                                      <span className="text-[8.5px] text-blue-600 font-medium mt-0.5">
+                                        +{extraCount} more
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           ) : (
                             <span className="text-slate-300">-</span>
                           )}
                         </td>
-                        <td className="p-4 text-center">
+
+                        {/* 7. Opt-Out */}
+                        <td className="py-2.5 px-2 text-center align-middle">
                           {d.unsubscribedAt ? (
-                            <div className="flex flex-col items-center">
-                              <span className="inline-flex items-center gap-0.5 bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-semibold border border-amber-100 uppercase text-[9px]">
-                                <ShieldAlert className="h-3 w-3" /> Unsubscribed
+                            <div 
+                              className="flex flex-col items-center gap-0.5" 
+                              title={`Unsubscribed at ${formatExactDateTime(d.unsubscribedAt)}`}
+                            >
+                              <span className="inline-flex items-center gap-0.5 bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded font-bold border border-amber-200 uppercase text-[8.5px]">
+                                <ShieldAlert className="h-2.5 w-2.5 text-amber-600 shrink-0" /> Opt-Out
                               </span>
-                              <span className="text-[9px] text-muted-foreground font-mono mt-0.5">
-                                {formatExactDateTime(d.unsubscribedAt)}
+                              <span className="text-[9px] text-slate-400 font-mono leading-tight">
+                                {formatDateTimeParts(d.unsubscribedAt).date}
                               </span>
                             </div>
                           ) : (
-                            <span className="text-slate-300">No</span>
+                            <span className="text-slate-300">-</span>
                           )}
                         </td>
-                        <td className="p-4 text-center">
+
+                        {/* 8. Audit */}
+                        <td className="py-2.5 px-2 text-center align-middle">
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => setSelectedAuditDelivery(d)}
-                            className="h-7 px-2.5 text-[10px] font-semibold gap-1 text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/10 border-slate-200"
+                            className="h-6 px-2 text-[10px] font-medium gap-1 text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/10 border-slate-200 shadow-none transition-colors"
                             title="View complete engagement audit trail"
                           >
                             <History className="h-3 w-3 text-slate-500" />
@@ -1001,6 +1118,83 @@ export function CampaignAnalytics() {
             </div>
           )}
         </CardContent>
+
+        {/* Pagination Controls */}
+        {!loading && displayedDeliveries.length > 0 && (
+          <div className="py-3 px-4 border-t flex flex-col sm:flex-row items-center justify-between gap-3 bg-slate-50/40 text-xs text-slate-600">
+            <div className="text-[11px] text-muted-foreground">
+              Showing <span className="font-semibold text-slate-800">{(currentPage - 1) * pageSize + 1}</span> to{' '}
+              <span className="font-semibold text-slate-800">
+                {Math.min(currentPage * pageSize, displayedDeliveries.length).toLocaleString()}
+              </span>{' '}
+              of <span className="font-semibold text-slate-800">{displayedDeliveries.length.toLocaleString()}</span> records
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <span className="text-muted-foreground">Per page:</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => setPageSize(Number(e.target.value))}
+                  className="h-7 px-2 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#095c7b]"
+                >
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                  <option value={200}>200</option>
+                </select>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setCurrentPage(1)}
+                  disabled={currentPage === 1}
+                  className="h-7 w-7 p-0 text-slate-600 disabled:opacity-40"
+                  title="First page"
+                >
+                  <ChevronsLeft className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                  disabled={currentPage === 1}
+                  className="h-7 w-7 p-0 text-slate-600 disabled:opacity-40"
+                  title="Previous page"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </Button>
+
+                <span className="px-2 text-[11px] font-medium text-slate-700 whitespace-nowrap">
+                  Page {currentPage} of {totalPages}
+                </span>
+
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                  disabled={currentPage === totalPages}
+                  className="h-7 w-7 p-0 text-slate-600 disabled:opacity-40"
+                  title="Next page"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setCurrentPage(totalPages)}
+                  disabled={currentPage === totalPages}
+                  className="h-7 w-7 p-0 text-slate-600 disabled:opacity-40"
+                  title="Last page"
+                >
+                  <ChevronsRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </Card>
 
       {/* Recipient Engagement Audit Dialog */}

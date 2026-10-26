@@ -30,7 +30,7 @@ export default function RealTimeAnalyticsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 p-6 max-w-7xl mx-auto min-h-screen">
+    <div className="flex flex-col gap-6 p-4 sm:p-6 w-full max-w-[1600px] mx-auto min-h-screen">
       {/* Header Panel */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-4 shrink-0">
         <div>

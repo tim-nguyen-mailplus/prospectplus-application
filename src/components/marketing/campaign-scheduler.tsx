@@ -690,6 +690,50 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     }
   };
 
+  const [processingScheduled, setProcessingScheduled] = useState(false);
+
+  const handleRunScheduledQueue = async () => {
+    if (!confirm('Do you want to process and dispatch all queued campaigns that are currently due?')) return;
+    setProcessingScheduled(true);
+    toast({
+      title: 'Scheduler Running',
+      description: 'Checking and dispatching queued campaigns...'
+    });
+
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (user) {
+        const idToken = await user.getIdToken();
+        headers['Authorization'] = `Bearer ${idToken}`;
+      }
+      const res = await fetch('/api/cron/process-scheduled-campaigns', {
+        method: 'POST',
+        headers
+      });
+      const data = await res.json();
+      if (data.processedCount > 0) {
+        toast({
+          title: 'Scheduled Queue Processed',
+          description: `Dispatched ${data.processedCount} scheduled campaign(s).`
+        });
+        fetchCampaignsAndTemplates();
+      } else {
+        toast({
+          title: 'Queue Up to Date',
+          description: data.message || 'No scheduled campaigns are currently due for dispatch.'
+        });
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Scheduler Error',
+        description: err.message || 'Failed to trigger scheduled campaigns.'
+      });
+    } finally {
+      setProcessingScheduled(false);
+    }
+  };
+
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!confirm('Are you sure you want to delete this campaign?')) return;
@@ -831,7 +875,20 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           selectedFranchisees: filterSelectedFranchisees.length > 0 ? filterSelectedFranchisees : undefined,
           state: filterFranchiseeState === 'all' ? undefined : filterFranchiseeState
         };
-        campaignData.status = schedulingType === 'scheduled' ? 'queued' : 'sending';
+
+        // Avoid setting status to 'sending' when simply editing an existing campaign
+        if (editingCampaign?.id) {
+          if (editingCampaign.status === 'sent') {
+            campaignData.status = 'sent';
+          } else if (schedulingType === 'scheduled') {
+            campaignData.status = 'queued';
+          } else {
+            // Keep existing status if draft/queued, don't set to 'sending' unless actually dispatching
+            campaignData.status = editingCampaign.status === 'sending' ? 'queued' : (editingCampaign.status || 'queued');
+          }
+        } else {
+          campaignData.status = schedulingType === 'scheduled' ? 'queued' : 'sending';
+        }
       }
 
       if (campaignType === 'email') {
@@ -897,8 +954,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
       setIsOpen(false);
 
-      // If instant and not container, trigger backend send immediately
-      if (campaignType !== 'container' && schedulingType === 'instant' && !editingCampaign) {
+      // If instant and not container, trigger backend send immediately when creating new campaign
+      if (campaignType !== 'container' && schedulingType === 'instant' && !editingCampaign && campaignData.status === 'sending') {
         const endpoint = campaignType === 'sms' ? '/api/campaigns/send-sms' : '/api/campaigns/send';
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (user) {
@@ -916,7 +973,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
         if (result.success) {
           toast({
             title: 'Dispatched Successfully',
-            description: `Sent to ${result.metrics.sent} lead contacts. Bounces: ${result.metrics.bounced}.`
+            description: `Sent to ${result.metrics?.sent ?? 0} lead contacts. Bounces: ${result.metrics?.bounced ?? 0}.`
           });
         } else {
           toast({
@@ -982,6 +1039,23 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
         </div>
 
         <div className="flex items-center gap-2">
+          {campaigns.some(c => c.status === 'queued' && (!c.scheduledAt || new Date(c.scheduledAt) <= new Date())) && (
+            <Button
+              variant="outline"
+              onClick={handleRunScheduledQueue}
+              disabled={processingScheduled}
+              className="border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 gap-2 font-medium"
+              title="Dispatch campaigns in queue whose scheduled time has arrived"
+            >
+              {processingScheduled ? (
+                <Loader2 className="h-4 w-4 animate-spin text-amber-600" />
+              ) : (
+                <Clock className="h-4 w-4 text-amber-600" />
+              )}
+              Process Due Queue ({campaigns.filter(c => c.status === 'queued' && (!c.scheduledAt || new Date(c.scheduledAt) <= new Date())).length})
+            </Button>
+          )}
+
           <Button 
             variant="outline" 
             onClick={() => setIsTestDialogOpen(true)}
