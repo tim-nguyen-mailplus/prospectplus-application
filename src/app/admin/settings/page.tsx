@@ -34,10 +34,20 @@ export default function AdminSettingsPage() {
   const [franchisee2FAEnabled, setFranchisee2FAEnabled] = useState(false);
   const [loading2FASettings, setLoading2FASettings] = useState(true);
   const [saving2FASettings, setSaving2FASettings] = useState(false);
-  const [stats, setStats] = useState<{ totalFranchisees: number; withMobile: number; missingMobile: number }>({
+  const [stats, setStats] = useState<{
+    totalFranchisees: number;
+    withMobile: number;
+    missingMobile: number;
+    confirmed?: number;
+    pendingConfirmation?: number;
+    missingInfo?: number;
+  }>({
     totalFranchisees: 0,
     withMobile: 0,
     missingMobile: 0,
+    confirmed: 0,
+    pendingConfirmation: 0,
+    missingInfo: 0,
   });
   const [auditInfo, setAuditInfo] = useState<{ updatedAt?: string; updatedBy?: string } | null>(null);
 
@@ -180,7 +190,7 @@ export default function AdminSettingsPage() {
         </div>
 
         <CardContent className="p-5">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* KPI Metric 1: Total Franchisee Accounts */}
             <div className="flex items-center gap-3 p-3.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
               <Users className="h-5 w-5 text-[#095c7b] shrink-0" />
@@ -190,22 +200,31 @@ export default function AdminSettingsPage() {
               </div>
             </div>
 
-            {/* KPI Metric 2: Ready for SMS 2FA */}
-            <div className="flex items-center gap-3 p-3.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
-              <Smartphone className="h-5 w-5 text-emerald-600 shrink-0" />
+            {/* KPI Metric 2: 2FA Details Confirmed */}
+            <div className="flex items-center gap-3 p-3.5 rounded-lg bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800">
+              <ShieldCheck className="h-5 w-5 text-emerald-600 shrink-0" />
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Mobile Registered</p>
-                <p className="text-lg font-bold text-emerald-600">{stats.withMobile} accounts</p>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">2FA Details Confirmed</p>
+                <p className="text-lg font-bold text-emerald-700 dark:text-emerald-300">{stats.confirmed || 0} accounts</p>
               </div>
             </div>
 
-            {/* KPI Metric 3: Missing Mobile */}
-            <div className={`flex items-center gap-3 p-3.5 rounded-lg border ${stats.missingMobile > 0 ? 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800' : 'bg-slate-50 dark:bg-slate-900 border-slate-200/80 dark:border-slate-800'}`}>
-              <AlertTriangle className={`h-5 w-5 shrink-0 ${stats.missingMobile > 0 ? 'text-amber-600' : 'text-slate-400'}`} />
+            {/* KPI Metric 3: Pending Confirmation */}
+            <div className="flex items-center gap-3 p-3.5 rounded-lg bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800">
+              <Smartphone className="h-5 w-5 text-amber-600 shrink-0" />
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Missing Mobile Number</p>
-                <p className={`text-lg font-bold ${stats.missingMobile > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-foreground'}`}>
-                  {stats.missingMobile} accounts
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">Pending Confirmation</p>
+                <p className="text-lg font-bold text-amber-700 dark:text-amber-300">{stats.pendingConfirmation || 0} accounts</p>
+              </div>
+            </div>
+
+            {/* KPI Metric 4: Missing Mobile or Backup Email */}
+            <div className={`flex items-center gap-3 p-3.5 rounded-lg border ${(stats.missingInfo || 0) > 0 ? 'bg-rose-50/60 dark:bg-rose-950/20 border-rose-200 dark:border-rose-800' : 'bg-slate-50 dark:bg-slate-900 border-slate-200/80 dark:border-slate-800'}`}>
+              <AlertTriangle className={`h-5 w-5 shrink-0 ${(stats.missingInfo || 0) > 0 ? 'text-rose-600' : 'text-slate-400'}`} />
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Missing Mobile/Email</p>
+                <p className={`text-lg font-bold ${(stats.missingInfo || 0) > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-foreground'}`}>
+                  {stats.missingInfo || 0} accounts
                 </p>
               </div>
             </div>

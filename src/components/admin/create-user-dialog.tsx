@@ -65,7 +65,7 @@ const formSchema = z.object({
   isOwnershipTransfer: z.boolean().optional().default(false),
   oldOwnerPersonalEmail: z.string().optional(),
   sendWelcomeEmail: z.boolean().default(true),
-  twoFactorOption: z.enum(['disabled', 'sms', 'totp']).default('disabled'),
+  twoFactorOption: z.enum(['disabled', 'flexible', 'sms', 'totp']).default('disabled'),
 });
 
 interface CreateUserDialogProps {
@@ -591,10 +591,24 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                     </FormControl>
                     <SelectContent>
                       <SelectItem value="disabled">Disabled (No 2FA Required)</SelectItem>
-                      <SelectItem value="sms" disabled={!form.watch('mobileNumber')?.trim()}>
-                        SMS Verification {!form.watch('mobileNumber')?.trim() ? '(Requires Mobile Number)' : '(MailPlus SMS Gateway)'}
-                      </SelectItem>
-                      <SelectItem value="totp">Google Authenticator (TOTP App Code)</SelectItem>
+                      {form.watch('role') === 'Franchisee' ? (
+                        <>
+                          <SelectItem value="flexible">
+                            Enabled (User Selects Google Authenticator or SMS on Login)
+                          </SelectItem>
+                          <SelectItem value="totp">Google Authenticator Only (TOTP App Code)</SelectItem>
+                          <SelectItem value="sms" disabled={!form.watch('mobileNumber')?.trim()}>
+                            SMS Verification Only {!form.watch('mobileNumber')?.trim() ? '(Requires Mobile Number)' : '(MailPlus SMS Gateway)'}
+                          </SelectItem>
+                        </>
+                      ) : (
+                        <>
+                          <SelectItem value="sms" disabled={!form.watch('mobileNumber')?.trim()}>
+                            SMS Verification {!form.watch('mobileNumber')?.trim() ? '(Requires Mobile Number)' : '(MailPlus SMS Gateway)'}
+                          </SelectItem>
+                          <SelectItem value="totp">Google Authenticator (TOTP App Code)</SelectItem>
+                        </>
+                      )}
                     </SelectContent>
                   </Select>
 
@@ -602,6 +616,18 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                     <p className="text-[11px] text-amber-600 dark:text-amber-400">
                       * Only Super Administrators can configure 2FA requirements.
                     </p>
+                  )}
+
+                  {field.value === 'flexible' && (
+                    <div className="text-xs space-y-1 bg-emerald-50/70 dark:bg-emerald-950/40 p-2.5 rounded border border-emerald-200/70 dark:border-emerald-800/40">
+                      <div className="font-medium text-emerald-900 dark:text-emerald-300 flex items-center gap-1">
+                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                        Dual-Method 2FA Enabled
+                      </div>
+                      <p className="text-[11px] text-emerald-800/90 dark:text-emerald-300/90">
+                        This franchisee will be required to authenticate with 2FA when logging in. They will be able to select between <strong>Google Authenticator</strong> and <strong>SMS Text Message</strong>.
+                      </p>
+                    </div>
                   )}
 
                   {field.value === 'sms' && !form.watch('mobileNumber') && (

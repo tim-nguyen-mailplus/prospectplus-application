@@ -15,6 +15,9 @@ export async function GET() {
     let totalFranchisees = 0;
     let withMobile = 0;
     let missingMobile = 0;
+    let confirmed = 0;
+    let pendingConfirmation = 0;
+    let missingInfo = 0;
 
     usersSnap.forEach((d) => {
       const u = d.data() || {};
@@ -27,10 +30,21 @@ export async function GET() {
       if (isFran && !u.disabled) {
         totalFranchisees++;
         const mob = (u.mobileNumber || u.phoneNumber || '').toString().trim();
+        const personalEmail = (u.personalEmail || '').toString().trim();
+        const isConfirmed = Boolean(u.contactDetailsConfirmed || u.mobileVerified);
+
         if (mob) {
           withMobile++;
         } else {
           missingMobile++;
+        }
+
+        if (isConfirmed) {
+          confirmed++;
+        } else if (mob && personalEmail) {
+          pendingConfirmation++;
+        } else {
+          missingInfo++;
         }
       }
     });
@@ -45,6 +59,9 @@ export async function GET() {
         totalFranchisees,
         withMobile,
         missingMobile,
+        confirmed,
+        pendingConfirmation,
+        missingInfo,
       },
     });
   } catch (error: any) {

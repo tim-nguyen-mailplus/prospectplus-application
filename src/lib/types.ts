@@ -612,6 +612,10 @@ export interface UserProfile {
   twoFactorVerifiedAt?: any
   emailVerified?: boolean
   emailVerifiedAt?: any
+  contactDetailsConfirmed?: boolean
+  contactDetailsConfirmedAt?: string
+  mobileVerified?: boolean
+  mobileVerifiedAt?: string
   linkedSalesRep?: string
   linkedBDR?: string
   franchisee?: string

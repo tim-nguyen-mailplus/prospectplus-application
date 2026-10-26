@@ -65,23 +65,20 @@ export async function POST(request: Request) {
       console.warn('[2FA Send] Error checking security settings:', secErr);
     }
 
-    // If user is a franchisee and the Admin 2FA switch is OFF, bypass 2FA
-    if (isFranchisee && !franchisee2FAEnabled) {
-      return NextResponse.json({
-        success: true,
-        requires2FA: false,
-        isFranchisee: true,
-        message: 'Franchisee 2FA is currently disabled by administrator.',
-      });
-    }
+    // Determine whether 2FA is required for this user:
+    // 1. Franchisee when global franchisee2FAEnabled is ON, OR
+    // 2. Any individual user (including individual Franchisee) explicitly set with requires2FA = true
+    const userExplicitlyRequires2FA = Boolean(userData.requires2FA);
+    const requires2FA = (isFranchisee && franchisee2FAEnabled) || userExplicitlyRequires2FA;
 
-    // If user is not a franchisee and has not been individually flagged for 2FA, bypass 2FA
-    if (!isFranchisee && !userData.requires2FA) {
+    if (!requires2FA) {
       return NextResponse.json({
         success: true,
         requires2FA: false,
-        isFranchisee: false,
-        message: '2FA is not required for this user account.',
+        isFranchisee,
+        message: isFranchisee
+          ? 'Franchisee 2FA is not currently enabled for this user.'
+          : '2FA is not required for this user account.',
       });
     }
 

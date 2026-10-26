@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Loader } from '../ui/loader';
 import { getAllUsers, updateUser, getAllFranchisees, deleteUserCompletely, unlinkUserFromFranchiseeCompletely } from '@/services/firebase';
-import { Lock, Mail, MailCheck, UserX, UserCheck, Edit, Search, ArrowUpDown, LogOut, CheckSquare, X, BellRing, Clock, ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, Trash2, Unlink, Key, RefreshCw, Plus, Building2, Store, Smartphone, Filter, User, RotateCcw, ChevronsUpDown, Check, Phone } from 'lucide-react';
+import { Lock, Mail, MailCheck, UserX, UserCheck, Edit, Search, ArrowUpDown, LogOut, CheckSquare, X, BellRing, Clock, ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, Trash2, Unlink, Key, RefreshCw, Plus, Building2, Store, Smartphone, Filter, User, RotateCcw, ChevronsUpDown, Check, Phone, Copy, ExternalLink, Send } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { CreateUserDialog } from './create-user-dialog';
@@ -29,6 +29,7 @@ import { Label } from '../ui/label';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../ui/select';
 import { Input } from '../ui/input';
 import { Checkbox } from '../ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
@@ -82,7 +83,7 @@ export function UserManagementTable() {
   const [newAccountName, setNewAccountName] = useState('');
   const [newPhoneNumber, setNewPhoneNumber] = useState('');
   const [newMobileNumber, setNewMobileNumber] = useState('');
-  const [newTwoFactorOption, setNewTwoFactorOption] = useState<'disabled' | 'sms' | 'totp'>('disabled');
+  const [newTwoFactorOption, setNewTwoFactorOption] = useState<'disabled' | 'flexible' | 'sms' | 'totp'>('disabled');
   const [isResetting2FA, setIsResetting2FA] = useState<string | null>(null);
   const [newAircallPhoneNumber, setNewAircallPhoneNumber] = useState('');
   const [newDialpadPhoneNumber, setNewDialpadPhoneNumber] = useState('');
@@ -122,6 +123,11 @@ export function UserManagementTable() {
   const [emailFilter, setEmailFilter] = useState('');
   const [emailVerifiedFilter, setEmailVerifiedFilter] = useState<'all' | 'verified' | 'unverified'>('all');
   const [twoFactorFilter, setTwoFactorFilter] = useState<'all' | 'enabled' | 'disabled' | 'totp' | 'sms'>('all');
+  const [franchisee2FAFilter, setFranchisee2FAFilter] = useState<'all' | 'confirmed' | 'unconfirmed' | 'pending' | 'missing'>('all');
+  const [isGenerating2FALink, setIsGenerating2FALink] = useState<string | null>(null);
+  const [isSending2FALink, setIsSending2FALink] = useState<string | null>(null);
+  const [isBulkSending2FALinks, setIsBulkSending2FALinks] = useState(false);
+  const [newContactDetailsConfirmed, setNewContactDetailsConfirmed] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [sortConfig, setSortConfig] = useState<{ key: keyof UserProfile; direction: 'ascending' | 'descending' } | null>({ key: 'displayName', direction: 'ascending' });
 
@@ -229,8 +235,15 @@ export function UserManagementTable() {
       setNewFranchiseeId(userToEdit.franchiseeId || userToEdit.franchiseeInternalId || linkedFran?.franchiseeId || '');
       setNewPhoneNumber(userToEdit.phoneNumber || '');
       setNewMobileNumber(userToEdit.mobileNumber || userToEdit.phoneNumber || '');
+      const isTargetFranchisee = Boolean(isFranchiseeUser);
       if (!userToEdit.requires2FA) {
         setNewTwoFactorOption('disabled');
+      } else if (isTargetFranchisee) {
+        if (userToEdit.twoFactorMethod === 'totp' && userToEdit.totpConfirmed && !userToEdit.mobileNumber) {
+          setNewTwoFactorOption('totp');
+        } else {
+          setNewTwoFactorOption('flexible');
+        }
       } else {
         setNewTwoFactorOption(userToEdit.twoFactorMethod === 'totp' ? 'totp' : 'sms');
       }
@@ -248,6 +261,7 @@ export function UserManagementTable() {
       setNewBsb(userToEdit.bankDetails?.bsb || '');
       setNewAccountNumber(userToEdit.bankDetails?.accountNumber || '');
       setNewAccountName(userToEdit.bankDetails?.accountName || '');
+      setNewContactDetailsConfirmed(Boolean(userToEdit.contactDetailsConfirmed || userToEdit.mobileVerified));
     }
   }, [userToEdit]);
 
@@ -400,6 +414,111 @@ export function UserManagementTable() {
       toast({ variant: 'destructive', title: 'Update Failed', description: err.message || 'Could not update phone system.' });
     } finally {
       setIsBulkSettingTelephony(false);
+    }
+  };
+
+  const isFranchiseeUser = useCallback((u: UserProfile) => {
+    const roleStr = (u.defaultRole || u.role || u.activeRole || '').toString().toLowerCase();
+    const assigned = Array.isArray(u.assignedRoles)
+      ? u.assignedRoles.map(r => String(r).toLowerCase())
+      : [];
+    return roleStr === 'franchisee' || assigned.includes('franchisee');
+  }, []);
+
+  const handleCopy2FALink = async (targetUser: UserProfile) => {
+    setIsGenerating2FALink(targetUser.uid);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/admin/franchisees/generate-link', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ uid: targetUser.uid }),
+      });
+      const data = await res.json();
+      if (data.success && data.link) {
+        await navigator.clipboard.writeText(data.link);
+        toast({
+          title: '2FA Confirmation Link Copied',
+          description: `Direct update link for ${targetUser.displayName || targetUser.email} copied to clipboard.`,
+        });
+      } else {
+        throw new Error(data.message || 'Failed to generate link.');
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error Generating Link',
+        description: err.message || 'Could not copy link.',
+      });
+    } finally {
+      setIsGenerating2FALink(null);
+    }
+  };
+
+  const handleSend2FALink = async (targetUser: UserProfile) => {
+    setIsSending2FALink(targetUser.uid);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/admin/franchisees/send-contact-update-links', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ targetUid: targetUser.uid }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast({
+          title: '2FA Update Email Sent',
+          description: `Dispatched confirmation link email to ${targetUser.email}.`,
+        });
+      } else {
+        throw new Error(data.message || 'Failed to send update link.');
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Send Failed',
+        description: err.message || 'Could not send 2FA update link.',
+      });
+    } finally {
+      setIsSending2FALink(null);
+    }
+  };
+
+  const handleBulkSend2FALinks = async () => {
+    const selectedFrans = users.filter(u => selectedUserIds.includes(u.uid) && isFranchiseeUser(u));
+    if (selectedFrans.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'No Franchisees Selected',
+        description: 'Please select at least one user with the Franchisee role.',
+      });
+      return;
+    }
+    setIsBulkSending2FALinks(true);
+    try {
+      const headers = await getAuthHeaders();
+      let sentCount = 0;
+      for (const f of selectedFrans) {
+        const res = await fetch('/api/admin/franchisees/send-contact-update-links', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ targetUid: f.uid }),
+        });
+        const data = await res.json();
+        if (data.success) sentCount++;
+      }
+      toast({
+        title: 'Bulk 2FA Links Dispatched',
+        description: `Successfully emailed 2FA confirmation links to ${sentCount} franchisee(s).`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Bulk Send Failed',
+        description: err.message || 'Could not dispatch all update links.',
+      });
+    } finally {
+      setIsBulkSending2FALinks(false);
     }
   };
 
@@ -572,7 +691,11 @@ export function UserManagementTable() {
         phoneNumber: newMobileNumber, 
         mobileNumber: newMobileNumber, 
         requires2FA: newTwoFactorOption !== 'disabled',
-        twoFactorMethod: newTwoFactorOption === 'totp' ? 'totp' : 'sms',
+        twoFactorMethod: newTwoFactorOption === 'totp' 
+          ? 'totp' 
+          : newTwoFactorOption === 'sms' 
+            ? 'sms' 
+            : (userToEdit.twoFactorMethod || (newMobileNumber?.trim() ? 'sms' : 'totp')),
         aircallPhoneNumber: effectiveAssignedRoles.includes('Franchisee') ? '' : newAircallPhoneNumber,
         dialpadPhoneNumber: effectiveAssignedRoles.includes('Franchisee') ? '' : newDialpadPhoneNumber,
         dialpadUserId: effectiveAssignedRoles.includes('Franchisee') ? '' : newDialpadUserId,
@@ -591,6 +714,12 @@ export function UserManagementTable() {
         updateData.franchisee = '';
       } else if (effectiveAssignedRoles.includes('Franchisee') && !isUnlinkingFranchisee) {
         updateData.personalEmail = newPersonalEmail;
+        updateData.contactDetailsConfirmed = newContactDetailsConfirmed;
+        if (newContactDetailsConfirmed && !userToEdit.contactDetailsConfirmed) {
+          updateData.contactDetailsConfirmedAt = new Date().toISOString();
+        } else if (!newContactDetailsConfirmed) {
+          updateData.contactDetailsConfirmed = false;
+        }
         updateData.abn = newAbn;
         updateData.addressDetails = {
           street: newStreet,
@@ -875,6 +1004,22 @@ export function UserManagementTable() {
       });
     }
 
+    if (franchisee2FAFilter !== 'all') {
+      result = result.filter(u => {
+        const isFran = isFranchiseeUser(u);
+        if (!isFran) return false;
+        const hasMobile = Boolean((u.mobileNumber || u.phoneNumber || '').toString().trim());
+        const hasPersonalEmail = Boolean((u.personalEmail || '').toString().trim());
+        const isConfirmed = Boolean(u.contactDetailsConfirmed || u.mobileVerified);
+
+        if (franchisee2FAFilter === 'confirmed') return isConfirmed;
+        if (franchisee2FAFilter === 'unconfirmed') return !isConfirmed;
+        if (franchisee2FAFilter === 'pending') return !isConfirmed && hasMobile && hasPersonalEmail;
+        if (franchisee2FAFilter === 'missing') return !isConfirmed && (!hasMobile || !hasPersonalEmail);
+        return true;
+      });
+    }
+
     if (searchTerm) {
       const lowerSearch = searchTerm.toLowerCase();
       result = result.filter(u => 
@@ -888,6 +1033,11 @@ export function UserManagementTable() {
 
     if (sortConfig) {
       result.sort((a, b) => {
+        if (sortConfig.key === 'contactDetailsConfirmed') {
+          const aVal = Boolean(a.contactDetailsConfirmed || a.mobileVerified) ? 1 : 0;
+          const bVal = Boolean(b.contactDetailsConfirmed || b.mobileVerified) ? 1 : 0;
+          return sortConfig.direction === 'ascending' ? aVal - bVal : bVal - aVal;
+        }
         const aValue = (a[sortConfig.key] || '').toString().toLowerCase();
         const bValue = (b[sortConfig.key] || '').toString().toLowerCase();
         if (aValue < bValue) return sortConfig.direction === 'ascending' ? -1 : 1;
@@ -897,7 +1047,7 @@ export function UserManagementTable() {
     }
 
     return result;
-  }, [statusFilteredUsers, selectedRoles, nameFilter, emailFilter, emailVerifiedFilter, twoFactorFilter, searchTerm, sortConfig, verificationMap]);
+  }, [statusFilteredUsers, selectedRoles, nameFilter, emailFilter, emailVerifiedFilter, twoFactorFilter, franchisee2FAFilter, searchTerm, sortConfig, verificationMap, isFranchiseeUser]);
 
   const isAnyFilterActive = useMemo(() => {
     return (
@@ -906,9 +1056,10 @@ export function UserManagementTable() {
       selectedRoles.length > 0 ||
       emailVerifiedFilter !== 'all' ||
       twoFactorFilter !== 'all' ||
+      franchisee2FAFilter !== 'all' ||
       Boolean(searchTerm.trim())
     );
-  }, [nameFilter, emailFilter, selectedRoles, emailVerifiedFilter, twoFactorFilter, searchTerm]);
+  }, [nameFilter, emailFilter, selectedRoles, emailVerifiedFilter, twoFactorFilter, franchisee2FAFilter, searchTerm]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -917,9 +1068,10 @@ export function UserManagementTable() {
     if (selectedRoles.length > 0) count++;
     if (emailVerifiedFilter !== 'all') count++;
     if (twoFactorFilter !== 'all') count++;
+    if (franchisee2FAFilter !== 'all') count++;
     if (searchTerm.trim()) count++;
     return count;
-  }, [nameFilter, emailFilter, selectedRoles, emailVerifiedFilter, twoFactorFilter, searchTerm]);
+  }, [nameFilter, emailFilter, selectedRoles, emailVerifiedFilter, twoFactorFilter, franchisee2FAFilter, searchTerm]);
 
   const handleToggleRole = (role: string) => {
     setSelectedRoles(prev => 
@@ -934,6 +1086,7 @@ export function UserManagementTable() {
     setSelectedRoles([]);
     setEmailVerifiedFilter('all');
     setTwoFactorFilter('all');
+    setFranchisee2FAFilter('all');
     setSearchTerm('');
     setSelectedUserIds([]);
   };
@@ -1084,6 +1237,17 @@ export function UserManagementTable() {
                   {isBulkVerifying ? <Loader className="mr-2 h-4 w-4" /> : <ShieldCheck className="mr-2 h-4 w-4 text-emerald-600" />}
                   Mark Verified
                 </Button>
+                <Button 
+                  variant="outline" 
+                  size="sm" 
+                  onClick={handleBulkSend2FALinks} 
+                  disabled={isBulkSending2FALinks}
+                  className="text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/10 dark:text-[#38bdf8]"
+                  title="Dispatch 2FA confirmation links to selected franchisees"
+                >
+                  {isBulkSending2FALinks ? <Loader className="mr-2 h-4 w-4" /> : <Smartphone className="mr-2 h-4 w-4" />}
+                  Send 2FA Links
+                </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="outline" size="sm" disabled={isBulkSettingTelephony}>
@@ -1146,7 +1310,7 @@ export function UserManagementTable() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5">
             {/* User Name Filter */}
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground font-medium">User Name</Label>
@@ -1383,6 +1547,49 @@ export function UserManagementTable() {
                 </SelectContent>
               </Select>
             </div>
+
+            {/* Franchisee 2FA Confirmation Filter */}
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground font-medium">Franchisee 2FA Status</Label>
+              <Select
+                value={franchisee2FAFilter}
+                onValueChange={(val: 'all' | 'confirmed' | 'unconfirmed' | 'pending' | 'missing') => {
+                  setFranchisee2FAFilter(val);
+                  setSelectedUserIds([]);
+                }}
+              >
+                <SelectTrigger className="h-9 text-xs sm:text-sm bg-background">
+                  <SelectValue placeholder="All Franchisees" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Franchisees</SelectItem>
+                  <SelectItem value="confirmed">
+                    <span className="flex items-center gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                      Confirmed Only
+                    </span>
+                  </SelectItem>
+                  <SelectItem value="unconfirmed">
+                    <span className="flex items-center gap-1.5">
+                      <Clock className="h-3.5 w-3.5 text-amber-600" />
+                      All Unconfirmed
+                    </span>
+                  </SelectItem>
+                  <SelectItem value="pending">
+                    <span className="flex items-center gap-1.5">
+                      <Clock className="h-3.5 w-3.5 text-amber-500" />
+                      Pending Confirmation
+                    </span>
+                  </SelectItem>
+                  <SelectItem value="missing">
+                    <span className="flex items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
+                      Missing Mobile/Email
+                    </span>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
           {/* Active Filter Chips */}
@@ -1427,6 +1634,16 @@ export function UserManagementTable() {
                     {twoFactorFilter === 'enabled' ? 'Enabled' : twoFactorFilter === 'totp' ? 'Google Auth' : twoFactorFilter === 'sms' ? 'SMS' : 'Disabled'}
                   </span>
                   <button type="button" onClick={() => { setTwoFactorFilter('all'); setSelectedUserIds([]); }} className="hover:text-destructive">
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {franchisee2FAFilter !== 'all' && (
+                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-muted/40">
+                  Franchisee 2FA: <span className="font-medium text-foreground">
+                    {franchisee2FAFilter === 'confirmed' ? 'Confirmed' : franchisee2FAFilter === 'unconfirmed' ? 'Unconfirmed' : franchisee2FAFilter === 'pending' ? 'Pending' : 'Missing Info'}
+                  </span>
+                  <button type="button" onClick={() => { setFranchisee2FAFilter('all'); setSelectedUserIds([]); }} className="hover:text-destructive">
                     <X className="h-3 w-3" />
                   </button>
                 </Badge>
@@ -1532,6 +1749,11 @@ export function UserManagementTable() {
                 <TableHead>Franchise</TableHead>
                 <TableHead>Phone System</TableHead>
                 <TableHead>2FA</TableHead>
+                <TableHead>
+                  <Button variant="ghost" onClick={() => requestSort('contactDetailsConfirmed')} className="group -ml-4 whitespace-nowrap">
+                    2FA Contact Confirmed{getSortIndicator('contactDetailsConfirmed')}
+                  </Button>
+                </TableHead>
                 <TableHead>Email Verified</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
@@ -1613,6 +1835,10 @@ export function UserManagementTable() {
                     <TableCell>
                       {!user.requires2FA ? (
                         <span className="text-muted-foreground text-xs font-normal">Off</span>
+                      ) : isFranchiseeUser(user) ? (
+                        <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[11px] font-medium">
+                          <ShieldCheck className="mr-1 h-3 w-3 text-emerald-600 dark:text-emerald-400" /> Auth / SMS
+                        </Badge>
                       ) : user.twoFactorMethod === 'totp' ? (
                         <Badge className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300 whitespace-nowrap text-[11px] font-medium">
                           <Key className="mr-1 h-3 w-3 text-purple-600 dark:text-purple-400" /> Google Auth
@@ -1622,6 +1848,107 @@ export function UserManagementTable() {
                           <Smartphone className="mr-1 h-3 w-3 text-blue-600 dark:text-blue-400" /> SMS 2FA
                         </Badge>
                       )}
+                    </TableCell>
+                    <TableCell>
+                      {(() => {
+                        if (!isFranchiseeUser(user)) {
+                          return <span className="text-muted-foreground text-xs">-</span>;
+                        }
+
+                        const hasMobile = Boolean((user.mobileNumber || user.phoneNumber || '').toString().trim());
+                        const hasPersonalEmail = Boolean((user.personalEmail || '').toString().trim());
+                        const isConfirmed = Boolean(user.contactDetailsConfirmed || user.mobileVerified);
+
+                        if (isConfirmed) {
+                          return (
+                            <div className="flex flex-col gap-0.5">
+                              <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
+                                <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                                Confirmed
+                              </Badge>
+                              <span className="text-[10px] text-muted-foreground">
+                                {user.contactDetailsConfirmedAt
+                                  ? new Date(user.contactDetailsConfirmedAt).toLocaleDateString('en-AU')
+                                  : 'Verified'}
+                              </span>
+                            </div>
+                          );
+                        }
+
+                        if (hasMobile && hasPersonalEmail) {
+                          return (
+                            <div className="flex flex-col gap-1">
+                              <Badge className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
+                                <Clock className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                                Pending Confirmation
+                              </Badge>
+                              <div className="flex items-center gap-1.5 pt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopy2FALink(user)}
+                                  disabled={isGenerating2FALink === user.uid}
+                                  className="text-[10px] text-[#095c7b] dark:text-[#38bdf8] hover:underline font-semibold flex items-center gap-0.5"
+                                  title="Copy direct verification link"
+                                >
+                                  {isGenerating2FALink === user.uid ? <Loader className="h-2.5 w-2.5" /> : 'Copy Link'}
+                                </button>
+                                <span className="text-[9px] text-muted-foreground">•</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSend2FALink(user)}
+                                  disabled={isSending2FALink === user.uid}
+                                  className="text-[10px] text-slate-600 dark:text-slate-400 hover:underline font-medium flex items-center gap-0.5"
+                                  title="Send verification email to work address"
+                                >
+                                  {isSending2FALink === user.uid ? <Loader className="h-2.5 w-2.5" /> : 'Email Link'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div className="flex flex-col gap-1">
+                            {!hasMobile && !hasPersonalEmail ? (
+                              <Badge className="bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950 dark:text-rose-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
+                                <AlertTriangle className="h-3 w-3 text-rose-600 dark:text-rose-400" />
+                                Missing Mobile &amp; Email
+                              </Badge>
+                            ) : !hasMobile ? (
+                              <Badge className="bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950 dark:text-rose-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
+                                <AlertTriangle className="h-3 w-3 text-rose-600 dark:text-rose-400" />
+                                Missing Mobile
+                              </Badge>
+                            ) : (
+                              <Badge className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
+                                <AlertTriangle className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                                Missing Backup Email
+                              </Badge>
+                            )}
+                            <div className="flex items-center gap-1.5 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleCopy2FALink(user)}
+                                disabled={isGenerating2FALink === user.uid}
+                                className="text-[10px] text-[#095c7b] dark:text-[#38bdf8] hover:underline font-semibold flex items-center gap-0.5"
+                                title="Copy direct verification link"
+                              >
+                                {isGenerating2FALink === user.uid ? <Loader className="h-2.5 w-2.5" /> : 'Copy Link'}
+                              </button>
+                              <span className="text-[9px] text-muted-foreground">•</span>
+                              <button
+                                type="button"
+                                onClick={() => handleSend2FALink(user)}
+                                disabled={isSending2FALink === user.uid}
+                                className="text-[10px] text-slate-600 dark:text-slate-400 hover:underline font-medium flex items-center gap-0.5"
+                                title="Send verification email to work address"
+                              >
+                                {isSending2FALink === user.uid ? <Loader className="h-2.5 w-2.5" /> : 'Email Link'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </TableCell>
                     <TableCell>
                       {verificationMap[user.uid]?.emailVerified || user.emailVerified ? (
@@ -1662,6 +1989,30 @@ export function UserManagementTable() {
                               title="Manually Mark Email Verified"
                             >
                               {isManualVerifying === user.uid ? <Loader className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
+                            </Button>
+                          </>
+                        )}
+                        {isFranchiseeUser(user) && (
+                          <>
+                            <Button 
+                              variant="outline" 
+                              size="icon" 
+                              className="h-8 w-8 text-[#095c7b] hover:text-[#07465e] hover:bg-blue-50 dark:hover:bg-blue-950/30" 
+                              onClick={() => handleCopy2FALink(user)} 
+                              disabled={isGenerating2FALink === user.uid}
+                              title="Copy Direct 2FA Confirmation Link"
+                            >
+                              {isGenerating2FALink === user.uid ? <Loader className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                            </Button>
+                            <Button 
+                              variant="outline" 
+                              size="icon" 
+                              className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/30" 
+                              onClick={() => handleSend2FALink(user)} 
+                              disabled={isSending2FALink === user.uid}
+                              title="Email 2FA Confirmation Link"
+                            >
+                              {isSending2FALink === user.uid ? <Loader className="h-4 w-4" /> : <Send className="h-4 w-4" />}
                             </Button>
                           </>
                         )}
@@ -1727,7 +2078,7 @@ export function UserManagementTable() {
                 })
               ) : (
                 <TableRow>
-                  <TableCell colSpan={11} className="h-32 text-center text-muted-foreground">
+                  <TableCell colSpan={12} className="h-32 text-center text-muted-foreground">
                     <div className="flex flex-col items-center justify-center gap-2 py-6">
                       <p className="font-medium text-foreground">No users found</p>
                       <p className="text-xs text-muted-foreground max-w-md">
@@ -2071,13 +2422,37 @@ export function UserManagementTable() {
                             <p className="text-[11px] text-muted-foreground">Link one or multiple franchise entities to this single user account. The user will be able to switch between them from the header bar after logging in.</p>
                         </div>
                         <div className="space-y-2">
-                            <Label className="text-xs font-semibold">Personal Email Address</Label>
+                            <Label className="text-xs font-semibold">Personal Backup Email Address</Label>
                             <Input 
                                 type="email" 
                                 value={newPersonalEmail} 
                                 onChange={(e) => setNewPersonalEmail(e.target.value)} 
                                 placeholder="e.g. personal.email@gmail.com" 
                             />
+                            <p className="text-[11px] text-muted-foreground">External emergency contact used for 2FA recovery.</p>
+                        </div>
+                        <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <div className="space-y-0.5">
+                              <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                                2FA Contact Details Confirmed
+                              </Label>
+                              <p className="text-[11px] text-muted-foreground">
+                                Franchisee mobile verified via SMS passcode and personal backup email confirmed.
+                              </p>
+                            </div>
+                            <Switch
+                              checked={newContactDetailsConfirmed}
+                              onCheckedChange={setNewContactDetailsConfirmed}
+                              className="data-[state=checked]:bg-emerald-600"
+                            />
+                          </div>
+                          {userToEdit?.contactDetailsConfirmedAt && (
+                            <p className="text-[10px] text-slate-500 font-mono">
+                              Confirmed on: {new Date(userToEdit.contactDetailsConfirmedAt).toLocaleString('en-AU')}
+                            </p>
+                          )}
                         </div>
                         <div className="pt-2 border-t space-y-3">
                             <Label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">BUSINESS & BANK DETAILS</Label>
@@ -2194,68 +2569,103 @@ export function UserManagementTable() {
 
                  {/* 2FA Security Section */}
                  <div className="rounded-lg border p-4 bg-slate-50/50 dark:bg-slate-900/50 space-y-3">
-                   <div className="space-y-1">
-                     <Label className="text-sm font-semibold flex items-center gap-1.5 text-foreground">
-                       <ShieldCheck className="h-4 w-4 text-[#095c7b]" />
-                       Two-Factor Authentication (2FA)
-                     </Label>
-                     <p className="text-xs text-muted-foreground">
-                       Choose the required 2FA verification method for this user on login.
-                     </p>
-                   </div>
+                   {(() => {
+                     const isTargetFranchisee = (userToEdit ? isFranchiseeUser(userToEdit) : false) || newAssignedRoles.includes('Franchisee') || newDefaultRole === 'Franchisee';
+                     return (
+                       <>
+                         <div className="space-y-1">
+                           <Label className="text-sm font-semibold flex items-center gap-1.5 text-foreground">
+                             <ShieldCheck className="h-4 w-4 text-[#095c7b]" />
+                             Two-Factor Authentication (2FA)
+                           </Label>
+                           <p className="text-xs text-muted-foreground">
+                             {isTargetFranchisee 
+                               ? "Configure 2FA for this franchisee account. On login, they can choose between Google Authenticator or SMS."
+                               : "Choose the required 2FA verification method for this user on login."}
+                           </p>
+                         </div>
 
-                   <Select 
-                     value={newTwoFactorOption} 
-                     onValueChange={(val: 'disabled' | 'sms' | 'totp') => {
-                       if (val === 'sms' && !newMobileNumber?.trim()) {
-                         toast({
-                           variant: 'destructive',
-                           title: 'Mobile Number Required',
-                           description: 'A mobile number must be entered for this user before enabling SMS 2FA.',
-                         });
-                         return;
-                       }
-                       setNewTwoFactorOption(val);
-                     }}
-                     disabled={!isSuperAdmin}
-                   >
-                     <SelectTrigger className="bg-background">
-                       <SelectValue placeholder="Select 2FA Method" />
-                     </SelectTrigger>
-                     <SelectContent>
-                       <SelectItem value="disabled">Disabled (No 2FA Required)</SelectItem>
-                       <SelectItem value="sms" disabled={!newMobileNumber?.trim()}>
-                         SMS Verification {!newMobileNumber?.trim() ? '(Requires Mobile Number)' : '(MailPlus SMS Gateway)'}
-                       </SelectItem>
-                       <SelectItem value="totp">Google Authenticator (TOTP App Code)</SelectItem>
-                     </SelectContent>
-                   </Select>
+                         <Select 
+                           value={newTwoFactorOption} 
+                           onValueChange={(val: 'disabled' | 'flexible' | 'sms' | 'totp') => {
+                             if (val === 'sms' && !newMobileNumber?.trim()) {
+                               toast({
+                                 variant: 'destructive',
+                                 title: 'Mobile Number Required',
+                                 description: 'A mobile number must be entered for this user before enabling SMS 2FA.',
+                               });
+                               return;
+                             }
+                             setNewTwoFactorOption(val);
+                           }}
+                           disabled={!isSuperAdmin}
+                         >
+                           <SelectTrigger className="bg-background">
+                             <SelectValue placeholder="Select 2FA Method" />
+                           </SelectTrigger>
+                           <SelectContent>
+                             <SelectItem value="disabled">Disabled (No 2FA Required)</SelectItem>
+                             {isTargetFranchisee ? (
+                               <>
+                                 <SelectItem value="flexible">
+                                   Enabled (User Selects Google Authenticator or SMS on Login)
+                                 </SelectItem>
+                                 <SelectItem value="totp">Google Authenticator Only (TOTP App Code)</SelectItem>
+                                 <SelectItem value="sms" disabled={!newMobileNumber?.trim()}>
+                                   SMS Verification Only {!newMobileNumber?.trim() ? '(Requires Mobile Number)' : '(MailPlus SMS Gateway)'}
+                                 </SelectItem>
+                               </>
+                             ) : (
+                               <>
+                                 <SelectItem value="sms" disabled={!newMobileNumber?.trim()}>
+                                   SMS Verification {!newMobileNumber?.trim() ? '(Requires Mobile Number)' : '(MailPlus SMS Gateway)'}
+                                 </SelectItem>
+                                 <SelectItem value="totp">Google Authenticator (TOTP App Code)</SelectItem>
+                               </>
+                             )}
+                           </SelectContent>
+                         </Select>
 
-                   {!isSuperAdmin && (
-                     <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                       * Only Super Administrators can configure 2FA requirements.
-                     </p>
-                   )}
+                         {!isSuperAdmin && (
+                           <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                             * Only Super Administrators can configure 2FA requirements.
+                           </p>
+                         )}
 
-                   {newTwoFactorOption === 'sms' && !newMobileNumber && (
-                     <p className="text-xs text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
-                       <AlertTriangle className="h-3.5 w-3.5" /> A valid Mobile Number above is required for SMS code delivery.
-                     </p>
-                   )}
+                         {newTwoFactorOption === 'flexible' && (
+                           <div className="text-xs space-y-1 bg-emerald-50/70 dark:bg-emerald-950/40 p-2.5 rounded border border-emerald-200/70 dark:border-emerald-800/40">
+                             <div className="font-medium text-emerald-900 dark:text-emerald-300 flex items-center gap-1">
+                               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                               Dual-Method 2FA Enabled
+                             </div>
+                             <p className="text-[11px] text-emerald-800/90 dark:text-emerald-300/90">
+                               This franchisee will be required to authenticate with 2FA when logging in. They will be able to select between <strong>Google Authenticator</strong> and <strong>SMS Text Message</strong>.
+                             </p>
+                           </div>
+                         )}
 
-                   {newTwoFactorOption === 'totp' && (
-                     <div className="text-xs space-y-1 bg-purple-50/60 dark:bg-purple-950/40 p-2.5 rounded border border-purple-200/60 dark:border-purple-800/40">
-                       <div className="font-medium text-purple-900 dark:text-purple-300 flex items-center gap-1">
-                         <Key className="h-3.5 w-3.5 text-purple-600" />
-                         {userToEdit?.totpConfirmed ? 'Google Authenticator Configured' : 'Setup Required on Next Login'}
-                       </div>
-                       <p className="text-[11px] text-purple-800/80 dark:text-purple-300/80">
-                         {userToEdit?.totpConfirmed 
-                           ? 'User verifies rotating 6-digit codes generated in their Google Authenticator app.'
-                           : 'User will be prompted with a QR code on their next login to connect their app.'}
-                       </p>
-                     </div>
-                   )}
+                         {newTwoFactorOption === 'sms' && !newMobileNumber && (
+                           <p className="text-xs text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
+                             <AlertTriangle className="h-3.5 w-3.5" /> A valid Mobile Number above is required for SMS code delivery.
+                           </p>
+                         )}
+
+                         {newTwoFactorOption === 'totp' && (
+                           <div className="text-xs space-y-1 bg-purple-50/60 dark:bg-purple-950/40 p-2.5 rounded border border-purple-200/60 dark:border-purple-800/40">
+                             <div className="font-medium text-purple-900 dark:text-purple-300 flex items-center gap-1">
+                               <Key className="h-3.5 w-3.5 text-purple-600" />
+                               {userToEdit?.totpConfirmed ? 'Google Authenticator Configured' : 'Setup Required on Next Login'}
+                             </div>
+                             <p className="text-[11px] text-purple-800/80 dark:text-purple-300/80">
+                               {userToEdit?.totpConfirmed 
+                                 ? 'User verifies rotating 6-digit codes generated in their Google Authenticator app.'
+                                 : 'User will be prompted with a QR code on their next login to connect their app.'}
+                             </p>
+                           </div>
+                         )}
+                       </>
+                     );
+                   })()}
 
                    {userToEdit?.requires2FA && isSuperAdmin && (
                      <div className="pt-2 border-t flex items-center justify-between">

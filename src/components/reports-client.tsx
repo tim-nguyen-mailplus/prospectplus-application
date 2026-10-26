@@ -434,7 +434,7 @@ export default function ReportsClientPage({
   const [dailyViewMode, setDailyViewMode] = useState<'chart' | 'table'>('chart');
   const [dailyMetricMode, setDailyMetricMode] = useState<'unique' | 'actions'>('unique');
   const [burnRateTimeframe, setBurnRateTimeframe] = useState<'daily' | 'weekly' | 'monthly'>('daily');
-  const [teamPerformanceTimeframe, setTeamPerformanceTimeframe] = useState<'yesterday' | 'today' | 'last-week' | 'this-week' | 'monthly'>('today');
+  const [teamPerformanceTimeframe, setTeamPerformanceTimeframe] = useState<'filtered' | 'yesterday' | 'today' | 'last-week' | 'this-week' | 'monthly'>(isDialerPerformanceOnly ? 'today' : 'filtered');
   const [staticData, setStaticData] = useState<{ leads: Lead[], dialers: string[], notes: VisitNote[] } | null>(null);
   const staticDataRef = useRef(staticData);
   useEffect(() => {
@@ -565,6 +565,9 @@ export default function ReportsClientPage({
 
   const applyFilters = () => {
     setAppliedFilters(filters);
+    if (!isDialerPerformanceOnly) {
+      setTeamPerformanceTimeframe('filtered');
+    }
   };
 
   const fetchData = useCallback(async () => {
@@ -1539,12 +1542,26 @@ export default function ReportsClientPage({
         }
     });
 
-    // Outbound Dialer Team Performance Details Timeframe Filtering (Yesterday, Today, Last Week, This Week, Monthly)
-    const perfNow = appliedFilters.activityDate?.to || appliedFilters.activityDate?.from || new Date();
+    // Outbound Dialer Team Performance Details Timeframe Filtering (Filtered Range, Yesterday, Today, Last Week, This Week, Monthly)
     let perfFromDate: Date;
     let perfToDate: Date;
-    if (teamPerformanceTimeframe === 'yesterday') {
-      let yesterdayTarget = subDays(perfNow, 1);
+    if (teamPerformanceTimeframe === 'filtered') {
+      if (appliedFilters.activityDate?.from) {
+        perfFromDate = startOfDay(appliedFilters.activityDate.from);
+        perfToDate = appliedFilters.activityDate.to ? endOfDay(appliedFilters.activityDate.to) : endOfDay(appliedFilters.activityDate.from);
+      } else if (appliedFilters.dialerAssignmentDate?.from) {
+        perfFromDate = startOfDay(appliedFilters.dialerAssignmentDate.from);
+        perfToDate = appliedFilters.dialerAssignmentDate.to ? endOfDay(appliedFilters.dialerAssignmentDate.to) : endOfDay(appliedFilters.dialerAssignmentDate.from);
+      } else if (appliedFilters.leadCreatedDate?.from) {
+        perfFromDate = startOfDay(appliedFilters.leadCreatedDate.from);
+        perfToDate = appliedFilters.leadCreatedDate.to ? endOfDay(appliedFilters.leadCreatedDate.to) : endOfDay(appliedFilters.leadCreatedDate.from);
+      } else {
+        perfFromDate = startOfDay(new Date(2026, 6, 1));
+        perfToDate = endOfDay(new Date());
+      }
+    } else if (teamPerformanceTimeframe === 'yesterday') {
+      const refDate = new Date();
+      let yesterdayTarget = subDays(refDate, 1);
       if (yesterdayTarget.getDay() === 0) {
         yesterdayTarget = subDays(yesterdayTarget, 2);
       } else if (yesterdayTarget.getDay() === 6) {
@@ -1553,28 +1570,32 @@ export default function ReportsClientPage({
       perfFromDate = startOfDay(yesterdayTarget);
       perfToDate = endOfDay(yesterdayTarget);
     } else if (teamPerformanceTimeframe === 'today') {
-      perfFromDate = startOfDay(perfNow);
-      perfToDate = endOfDay(perfNow);
+      const refDate = new Date();
+      perfFromDate = startOfDay(refDate);
+      perfToDate = endOfDay(refDate);
     } else if (teamPerformanceTimeframe === 'last-week') {
-      const lastWeekTarget = subWeeks(perfNow, 1);
+      const refDate = new Date();
+      const lastWeekTarget = subWeeks(refDate, 1);
       perfFromDate = startOfWeek(lastWeekTarget, { weekStartsOn: 1 });
       perfToDate = endOfWeek(lastWeekTarget, { weekStartsOn: 1 });
     } else if (teamPerformanceTimeframe === 'this-week') {
-      perfFromDate = startOfWeek(perfNow, { weekStartsOn: 1 });
-      perfToDate = endOfWeek(perfNow, { weekStartsOn: 1 });
+      const refDate = new Date();
+      perfFromDate = startOfWeek(refDate, { weekStartsOn: 1 });
+      perfToDate = endOfWeek(refDate, { weekStartsOn: 1 });
     } else { // 'monthly'
-      perfFromDate = startOfMonth(perfNow);
-      perfToDate = endOfMonth(perfNow);
+      const refDate = new Date();
+      perfFromDate = startOfMonth(refDate);
+      perfToDate = endOfMonth(refDate);
     }
 
     const perfFilteredCalls = allCalls.filter(call => {
-      const lead = allLeads.find(l => l.id === call.leadId);
+      const lead = leadsMap.get(call.leadId);
       if (!lead) return false;
       if (userProfile?.activeRole === 'Franchisee' && userProfile.franchisee) {
         if (lead.franchisee !== userProfile.franchisee) return false;
       }
       if (userProfile?.activeRole === 'user' || userProfile?.activeRole?.toLowerCase() === 'user') {
-        const isUserMatch = isAssignedToCurrentDialer(lead.dialerAssigned) || isAssignedToCurrentDialer(call.dialerAssigned);
+        const isUserMatch = isAssignedToCurrentDialer(lead.dialerAssigned) || isAssignedToCurrentDialer(call.dialerAssigned) || isAssignedToCurrentDialer((call as any).author);
         if (!isUserMatch) return false;
       } else if (isUserOnlyRole) {
         const isUserMatch = currentUserIdentifiers.some(id => 
@@ -1596,7 +1617,7 @@ export default function ReportsClientPage({
 
     const perfFilteredAppointments = allAppointments.filter(appointment => {
       if (appointment.leadName === 'Unknown Lead') return false;
-      const lead = allLeads.find(l => l.id === appointment.leadId);
+      const lead = leadsMap.get(appointment.leadId);
       if (!lead) return false;
       const dialerMatch = appliedFilters.dialerAssigned.length === 0 || 
         appliedFilters.dialerAssigned.some(d => isDialerNameMatch(appointment.dialerAssigned, d) || isDialerNameMatch((appointment as any).author, d) || isDialerNameMatch((appointment as any).assignedTo, d) || isDialerNameMatch(lead.dialerAssigned, d));
@@ -1612,7 +1633,7 @@ export default function ReportsClientPage({
     allDialers.forEach(d => perfActionedLeadIdsMap.set(d, new Set<string>()));
     perfFilteredCalls.forEach(c => {
       let author = (c.author || c.dialerAssigned || '').trim();
-      let matchedDialer = allDialers.find(d => d.toLowerCase() === author.toLowerCase()) || c.dialerAssigned;
+      let matchedDialer = allDialers.find(d => isDialerNameMatch(d, author)) || c.dialerAssigned;
       if (matchedDialer && c.leadId) {
         perfActionedLeadIdsMap.get(matchedDialer)?.add(c.leadId);
       }
@@ -1621,7 +1642,7 @@ export default function ReportsClientPage({
       const actDate = parseDateString(act.date);
       if (actDate && actDate >= perfFromDate && actDate <= perfToDate && act.leadId) {
         let author = (act.author || (act as any).user || '').trim();
-        let matchedDialer = allDialers.find(d => d.toLowerCase() === author.toLowerCase());
+        let matchedDialer = allDialers.find(d => isDialerNameMatch(d, author));
         if (matchedDialer) {
           perfActionedLeadIdsMap.get(matchedDialer)?.add(act.leadId);
         }
@@ -1693,6 +1714,16 @@ export default function ReportsClientPage({
 
     const topLevelApptLeads = baseFilteredLeads.filter(l => l.status === 'Appointment Booked' || (l as any).customerStatus === 'Appointment Booked');
 
+    const perfCallDialerByLeadIdMap = new Map<string, string>();
+    perfFilteredCalls.forEach(c => {
+      if (c.leadId && c.author && !perfCallDialerByLeadIdMap.has(c.leadId)) {
+        const matched = allDialers.find(d => isDialerNameMatch(c.author, d));
+        if (matched) {
+          perfCallDialerByLeadIdMap.set(c.leadId, matched);
+        }
+      }
+    });
+
     const getDialerForLead = (l: any) => {
       if (l.dialerAssigned) {
         const matched = allDialers.find(d => isDialerNameMatch(l.dialerAssigned, d));
@@ -1707,11 +1738,7 @@ export default function ReportsClientPage({
           }
         }
       }
-      const call = perfFilteredCalls.find(c => c.leadId === l.id && c.author && allDialers.some(d => isDialerNameMatch(c.author, d)));
-      if (call && call.author) {
-        return allDialers.find(d => isDialerNameMatch(call.author, d)) || call.author;
-      }
-      return null;
+      return perfCallDialerByLeadIdMap.get(l.id) || null;
     };
 
     const isDateInTimeframe = (dateVal?: any) => {
@@ -1908,7 +1935,7 @@ export default function ReportsClientPage({
     const totalLeadsProcessed = totalActivePipeline;
     const totalAvgAttempts = totalActivePipeline > 0 ? totalTeamCalls / totalActivePipeline : 0;
     const totalConnectedCalls = allDialers.reduce((acc, dialer) => {
-      const dialerCallsList = perfFilteredCalls.filter(c => c.author === dialer || (c.dialerAssigned === dialer && (!c.author || c.author === 'System' || c.author === 'Unknown')));
+      const dialerCallsList = perfFilteredCalls.filter(c => isDialerNameMatch(c.author, dialer) || (isDialerNameMatch(c.dialerAssigned, dialer) && (!c.author || c.author === 'System' || c.author === 'Unknown')));
       return acc + dialerCallsList.filter(c => connectedOutcomes.includes((c as any).outcome)).length;
     }, 0);
     const totalConnectRate = totalTeamCalls > 0 ? (totalConnectedCalls / totalTeamCalls) * 100 : 0;
@@ -2027,13 +2054,13 @@ export default function ReportsClientPage({
     }
 
     const burnFilteredCalls = allCalls.filter(call => {
-      const lead = allLeads.find(l => l.id === call.leadId);
+      const lead = leadsMap.get(call.leadId);
       if (!lead) return false;
       if (userProfile?.activeRole === 'Franchisee' && userProfile.franchisee) {
         if (lead.franchisee !== userProfile.franchisee) return false;
       }
       if (userProfile?.activeRole === 'user' || userProfile?.activeRole?.toLowerCase() === 'user') {
-        const isUserMatch = isAssignedToCurrentDialer(lead.dialerAssigned) || isAssignedToCurrentDialer(call.dialerAssigned);
+        const isUserMatch = isAssignedToCurrentDialer(lead.dialerAssigned) || isAssignedToCurrentDialer(call.dialerAssigned) || isAssignedToCurrentDialer((call as any).author);
         if (!isUserMatch) return false;
       } else if (isUserOnlyRole) {
         const isUserMatch = currentUserIdentifiers.some(id => 
@@ -2461,7 +2488,7 @@ export default function ReportsClientPage({
     };
 
     const engagementLeadsList = Array.from(uniqueLeadIdsCalled).map(leadId => {
-        const lead = allLeads.find(l => l.id === leadId);
+        const lead = leadsMap.get(leadId);
         const leadCalls = filteredCalls.filter(c => c.leadId === leadId);
         const uniqueCallIds = new Set(leadCalls.map(c => c.callId || c.id));
         return {
@@ -3671,6 +3698,18 @@ export default function ReportsClientPage({
                             <div className="inline-flex items-center bg-[#eee8df] dark:bg-slate-800 p-1 rounded-full border border-[#e2d8ca] dark:border-slate-700 shadow-inner">
                                 <button
                                     type="button"
+                                    onClick={() => setTeamPerformanceTimeframe('filtered')}
+                                    className={cn(
+                                        "px-4 py-1 text-xs font-semibold rounded-full transition-all duration-150",
+                                        teamPerformanceTimeframe === 'filtered'
+                                            ? "bg-[#aa6c38] text-white shadow-sm"
+                                            : "text-[#23423b] dark:text-slate-300 hover:text-black hover:bg-black/5"
+                                    )}
+                                >
+                                    Filtered Range
+                                </button>
+                                <button
+                                    type="button"
                                     onClick={() => setTeamPerformanceTimeframe('yesterday')}
                                     className={cn(
                                         "px-4 py-1 text-xs font-semibold rounded-full transition-all duration-150",
@@ -3767,7 +3806,8 @@ export default function ReportsClientPage({
                                 <Badge variant="outline" className="bg-[#23423b]/5 dark:bg-emerald-950/20 text-[#23423b] dark:text-emerald-300 border-[#23423b]/20 dark:border-emerald-800/40 text-xs px-2.5 py-1 flex items-center gap-1.5 font-semibold shadow-xs">
                                     <CalendarIcon className="h-3.5 w-3.5 text-[#aa6c38]" />
                                     <span>
-                                        {teamPerformanceTimeframe === 'yesterday' ? 'Yesterday' 
+                                        {teamPerformanceTimeframe === 'filtered' ? 'Filtered Range'
+                                          : teamPerformanceTimeframe === 'yesterday' ? 'Yesterday' 
                                           : teamPerformanceTimeframe === 'today' ? 'Today' 
                                           : teamPerformanceTimeframe === 'last-week' ? 'Last Week' 
                                           : teamPerformanceTimeframe === 'this-week' ? 'This Week' 
@@ -3869,11 +3909,11 @@ export default function ReportsClientPage({
                                     <TableCell 
                                         className="text-right font-semibold text-foreground cursor-pointer hover:underline"
                                         onClick={() => {
-                                            const dialerCallsList = dialer.perfCallsList || filteredCalls.filter(c => c.author === dialer.name || (c.dialerAssigned === dialer.name && (!c.author || c.author === 'System' || c.author === 'Unknown')));
+                                            const dialerCallsList = dialer.perfCallsList || filteredCalls.filter(c => isDialerNameMatch(c.author, dialer.name) || (isDialerNameMatch(c.dialerAssigned, dialer.name) && (!c.author || c.author === 'System' || c.author === 'Unknown')));
                                             const calledLeadIds = new Set(dialerCallsList.map(c => c.leadId));
                                             setTrialDrilldown({ 
                                                 title: `${dialer.name} - Calls Made Leads`, 
-                                                leads: stats.baseFilteredLeads.filter(l => calledLeadIds.has(l.id)) 
+                                                leads: allLeads.filter(l => calledLeadIds.has(l.id)) 
                                             });
                                         }}
                                     >
@@ -4033,7 +4073,7 @@ export default function ReportsClientPage({
                                         const allCallLeadIds = new Set(targetCalls.map((c: any) => c.leadId));
                                         setTrialDrilldown({ 
                                             title: "All Calls Made Leads", 
-                                            leads: stats.baseFilteredLeads.filter(l => allCallLeadIds.has(l.id)) 
+                                            leads: allLeads.filter(l => allCallLeadIds.has(l.id)) 
                                         });
                                     }}
                                 >

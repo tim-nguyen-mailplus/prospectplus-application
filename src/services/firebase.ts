@@ -4142,6 +4142,7 @@ async function getSiblingLeads(parentLeadId: string): Promise<Lead[]> {
             };
         }
         return {
+            ...data,
             id: doc.id,
             isFromCompaniesCollection: true,
             isParentLead: data.isParentLead,
@@ -4157,8 +4158,9 @@ async function getSiblingLeads(parentLeadId: string): Promise<Lead[]> {
             abn: data.abn,
             parentLeadId: data.parentLeadId || data.parentCompanyId,
             parentCompanyId: data.parentCompanyId || data.parentLeadId,
-            multiSiteLocations: data.multiSiteLocations
-        } as Lead;
+            multiSiteLocations: data.multiSiteLocations,
+            profile: data.profile || `A lead for ${data.companyName || 'Unknown Company'}.`
+        } as unknown as Lead;
     });
     
     return [...leads, ...companies];

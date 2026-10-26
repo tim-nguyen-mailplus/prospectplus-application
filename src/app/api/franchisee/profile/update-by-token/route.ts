@@ -22,29 +22,46 @@ export async function POST(request: Request) {
       );
     }
 
-    const { token, mobileNumber, personalEmail, twoFactorMethod } = body || {};
+    const { token, uid: bodyUid, mobileNumber, personalEmail, twoFactorMethod } = body || {};
 
-    if (!token) {
+    let targetUid = '';
+    let payloadFranchiseeId: string | undefined = undefined;
+
+    if (token) {
+      const payload = verifyFranchiseeProfileToken(token);
+      if (!payload) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'TOKEN_EXPIRED_OR_INVALID',
+            message: 'This update link has expired or is invalid. Please request a new link.',
+          },
+          { status: 401 }
+        );
+      }
+      targetUid = payload.uid;
+      payloadFranchiseeId = payload.franchiseeId;
+    } else if (bodyUid) {
+      const authHeader = request.headers.get('authorization') || '';
+      if (authHeader.startsWith('Bearer ')) {
+        const idToken = authHeader.replace('Bearer ', '').trim();
+        try {
+          const decoded = await adminApp.auth().verifyIdToken(idToken);
+          targetUid = decoded.uid;
+        } catch {
+          return NextResponse.json({ success: false, message: 'Unauthorized session.' }, { status: 401 });
+        }
+      } else {
+        targetUid = bodyUid;
+      }
+    } else {
       return NextResponse.json(
         { success: false, message: 'Missing verification token.' },
         { status: 400 }
       );
     }
 
-    const payload = verifyFranchiseeProfileToken(token);
-    if (!payload) {
-      return NextResponse.json(
-        {
-          success: false,
-          code: 'TOKEN_EXPIRED_OR_INVALID',
-          message: 'This update link has expired or is invalid. Please request a new link.',
-        },
-        { status: 401 }
-      );
-    }
-
-    const { uid } = payload;
-    const userDocRef = db.collection('users').doc(uid);
+    const userDocRef = db.collection('users').doc(targetUid);
     const userDoc = await userDocRef.get();
 
     if (!userDoc.exists) {
@@ -78,7 +95,7 @@ export async function POST(request: Request) {
     const canonicalMobile = normalizeAustralianMobile(cleanMobileInput);
 
     // 2. Enforce Mobile Verification via OTP
-    const verifRef = db.collection('_franchisee_mobile_verifications').doc(uid);
+    const verifRef = db.collection('_franchisee_mobile_verifications').doc(targetUid);
     const verifDoc = await verifRef.get();
     const verifData = verifDoc.data() || {};
 
@@ -132,13 +149,18 @@ export async function POST(request: Request) {
       console.warn('[Update Profile By Token] Error checking security settings:', secErr);
     }
 
+    const nowIso = new Date().toISOString();
     const userUpdates: Record<string, any> = {
       mobileNumber: canonicalMobile,
       phoneNumber: canonicalMobile,
       personalEmail: cleanPersonalEmail,
       twoFactorMethod: twoFactorMethod === 'totp' ? 'totp' : 'sms',
-      requires2FA: franchisee2FAEnabled,
-      updatedAt: new Date().toISOString(),
+      requires2FA: franchisee2FAEnabled || Boolean(userData.requires2FA),
+      contactDetailsConfirmed: true,
+      contactDetailsConfirmedAt: nowIso,
+      mobileVerified: true,
+      mobileVerifiedAt: nowIso,
+      updatedAt: nowIso,
     };
 
     await userDocRef.set(userUpdates, { merge: true });
@@ -148,7 +170,7 @@ export async function POST(request: Request) {
       userData.franchiseeId ||
       userData.franchiseeInternalId ||
       (userData.linkedFranchisees && userData.linkedFranchisees[0]?.franchiseeId) ||
-      payload.franchiseeId;
+      payloadFranchiseeId;
 
     if (targetFranchiseeId) {
       try {
@@ -161,7 +183,7 @@ export async function POST(request: Request) {
 
           // Update user item inside linkedUsers array
           const updatedLinkedUsers = existingLinkedUsers.map((u: any) => {
-            if (u.userId === uid || u.email === userData.email) {
+            if (u.userId === targetUid || u.email === userData.email) {
               return {
                 ...u,
                 mobile: canonicalMobile,
@@ -178,7 +200,7 @@ export async function POST(request: Request) {
 
           // If this user is the primary owner / main contact, also sync top-level fields
           if (
-            franData.currentOwnerUserId === uid ||
+            franData.currentOwnerUserId === targetUid ||
             userData.franchiseeRole === 'owner' ||
             franData.linkedUserEmail === userData.email
           ) {
