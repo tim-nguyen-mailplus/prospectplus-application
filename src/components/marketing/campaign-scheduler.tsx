@@ -642,7 +642,9 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     if (!c.id) return;
     const confirmMsg = c.status === 'sent'
       ? `This campaign was already sent previously. Do you want to re-dispatch "${c.name}" now?`
-      : `Are you sure you want to dispatch "${c.name}" now?`;
+      : c.status === 'sending'
+        ? `"${c.name}" is currently marked as sending. Do you want to force re-dispatch now?`
+        : `Are you sure you want to dispatch "${c.name}" now?`;
     if (!confirm(confirmMsg)) return;
 
     setDispatchingId(c.id);
@@ -671,8 +673,13 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           title: 'Dispatched Successfully',
           description: `Dispatched to ${result.metrics?.sent ?? 0} recipient(s).`
         });
-        fetchCampaignsAndTemplates();
       } else {
+        // Revert stuck sending status in Firestore
+        await updateDoc(doc(firestore, 'marketing_campaigns', c.id), {
+          status: 'failed',
+          lastError: result.message || 'Dispatch failed'
+        }).catch(() => {});
+
         toast({
           variant: 'destructive',
           title: 'Dispatch Failed',
@@ -680,6 +687,12 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
         });
       }
     } catch (err: any) {
+      if (c.id) {
+        await updateDoc(doc(firestore, 'marketing_campaigns', c.id), {
+          status: 'failed',
+          lastError: err.message || 'Dispatch network error'
+        }).catch(() => {});
+      }
       toast({
         variant: 'destructive',
         title: 'Dispatch Error',
@@ -687,6 +700,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       });
     } finally {
       setDispatchingId(null);
+      fetchCampaignsAndTemplates();
     }
   };
 
@@ -876,15 +890,15 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           state: filterFranchiseeState === 'all' ? undefined : filterFranchiseeState
         };
 
-        // Avoid setting status to 'sending' when simply editing an existing campaign
+        // If editing an existing campaign:
         if (editingCampaign?.id) {
           if (editingCampaign.status === 'sent') {
             campaignData.status = 'sent';
           } else if (schedulingType === 'scheduled') {
             campaignData.status = 'queued';
           } else {
-            // Keep existing status if draft/queued, don't set to 'sending' unless actually dispatching
-            campaignData.status = editingCampaign.status === 'sending' ? 'queued' : (editingCampaign.status || 'queued');
+            // Instant delivery on an unsent campaign -> set status to 'sending' and trigger immediate dispatch!
+            campaignData.status = 'sending';
           }
         } else {
           campaignData.status = schedulingType === 'scheduled' ? 'queued' : 'sending';
@@ -902,9 +916,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
         campaignData.smsMessage = smsMessage;
       }
 
-      if (scheduledAt) {
-        campaignData.scheduledAt = scheduledAt;
-      }
+      // If scheduled, persist the ISO string; if instant, set to null to clear any previous schedule
+      campaignData.scheduledAt = (campaignType !== 'container' && schedulingType === 'scheduled') ? scheduledAt : null;
 
       // Clean undefined properties from campaignData and its sub-objects to prevent Firestore write errors
       const cleanUndefined = (obj: any): any => {
@@ -928,7 +941,9 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
         docId = editingCampaign.id;
         toast({
           title: 'Campaign Updated',
-          description: 'Campaign configuration and linked assets updated successfully.'
+          description: schedulingType === 'instant' && campaignData.status === 'sending'
+            ? 'Dispatching campaign immediately...'
+            : 'Campaign configuration and linked assets updated successfully.'
         });
       } else {
         cleanedCampaignData.createdAt = now;
@@ -948,14 +963,15 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
             ? 'Container campaign created successfully.' 
             : schedulingType === 'scheduled' 
               ? `Queued to send on ${new Date(scheduledAt!).toLocaleString()}` 
-              : 'Compiling templates and dispatching via Microsoft Outlook Network...'
+              : `Compiling recipients and dispatching ${campaignType === 'sms' ? 'SMS' : 'Email'} campaign...`
         });
       }
 
       setIsOpen(false);
 
-      // If instant and not container, trigger backend send immediately when creating new campaign
-      if (campaignType !== 'container' && schedulingType === 'instant' && !editingCampaign && campaignData.status === 'sending') {
+      // If instant and not container, trigger backend send immediately (both for new campaigns and edited unsent campaigns)
+      const shouldDispatchInstant = campaignType !== 'container' && schedulingType === 'instant' && campaignData.status === 'sending';
+      if (shouldDispatchInstant) {
         const endpoint = campaignType === 'sms' ? '/api/campaigns/send-sms' : '/api/campaigns/send';
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (user) {
@@ -963,23 +979,43 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           headers['Authorization'] = `Bearer ${idToken}`;
         }
 
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ campaignId: docId })
-        });
-        const result = await response.json();
-        
-        if (result.success) {
-          toast({
-            title: 'Dispatched Successfully',
-            description: `Sent to ${result.metrics?.sent ?? 0} lead contacts. Bounces: ${result.metrics?.bounced ?? 0}.`
+        try {
+          const response = await fetch(endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ campaignId: docId })
           });
-        } else {
+          const result = await response.json();
+          
+          if (result.success) {
+            toast({
+              title: 'Dispatched Successfully',
+              description: `Sent to ${result.metrics?.sent ?? 0} recipient(s). Bounces: ${result.metrics?.bounced ?? 0}.`
+            });
+          } else {
+            // Revert stuck 'sending' status to 'failed' in Firestore
+            await updateDoc(doc(firestore, 'marketing_campaigns', docId), {
+              status: 'failed',
+              lastError: result.message || 'Dispatch API failed.'
+            }).catch(() => {});
+
+            toast({
+              variant: 'destructive',
+              title: 'Send API Failed',
+              description: result.message || 'System was unable to complete campaign dispatch.'
+            });
+          }
+        } catch (sendErr: any) {
+          // Revert stuck 'sending' status to 'failed' in Firestore
+          await updateDoc(doc(firestore, 'marketing_campaigns', docId), {
+            status: 'failed',
+            lastError: sendErr.message || 'Network error triggering dispatch.'
+          }).catch(() => {});
+
           toast({
             variant: 'destructive',
-            title: 'Send API Failed',
-            description: result.message || 'System was unable to complete Outlook SMTP routing.'
+            title: 'Send Error',
+            description: sendErr.message || 'Failed to trigger dispatch.'
           });
         }
       }
@@ -1792,12 +1828,12 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                               <Button
                                 size="icon"
                                 variant="ghost"
-                                disabled={dispatchingId === c.id || c.status === 'sending'}
+                                disabled={dispatchingId === c.id}
                                 className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
                                 onClick={(e) => handleDispatchCampaign(c, e)}
-                                title={c.status === 'sent' ? 'Re-dispatch Campaign' : 'Dispatch Campaign Now'}
+                                title={c.status === 'sent' ? 'Re-dispatch Campaign' : c.status === 'sending' ? 'Currently marked sending - Click to force re-dispatch' : 'Dispatch Campaign Now'}
                               >
-                                {dispatchingId === c.id || c.status === 'sending' ? (
+                                {dispatchingId === c.id ? (
                                   <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
                                 ) : (
                                   <Send className="h-4 w-4" />

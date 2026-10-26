@@ -20,7 +20,8 @@ import {
   Loader2, Mail, MailOpen, MousePointerClick, ShieldAlert, 
   UserMinus, RefreshCw, Sparkles, CheckCircle2, Download, EyeOff,
   Clock, History, ExternalLink, ArrowRight, CheckCircle, Send,
-  Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight
+  Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
+  Copy, Check, Users, Eye, X
 } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, BarChart, Bar } from 'recharts';
 import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
@@ -29,6 +30,30 @@ interface ClickEvent {
   url: string;
   button?: string;
   timestamp: string;
+}
+
+export interface ButtonRecipientClick {
+  deliveryId: string;
+  leadId?: string;
+  leadName?: string;
+  leadEmail: string;
+  companyName?: string;
+  waveNumber?: number;
+  isResend?: boolean;
+  clickCount: number;
+  timestamps: string[];
+  urls: string[];
+  lastClickedAt: string;
+  delivery: DeliveryLog;
+}
+
+export interface ButtonStatDetail {
+  rawName: string;
+  cleanName: string;
+  count: number;
+  uniqueRecipients: Set<string>;
+  lastClickedAt: string;
+  recipients: ButtonRecipientClick[];
 }
 
 interface DeliveryLog {
@@ -80,6 +105,11 @@ export function CampaignAnalytics() {
   const [loading, setLoading] = useState(true);
   const [simulating, setSimulating] = useState<string | null>(null);
   const [selectedAuditDelivery, setSelectedAuditDelivery] = useState<DeliveryLog | null>(null);
+  const [returnToButtonModal, setReturnToButtonModal] = useState<string | null>(null);
+  const [selectedButtonModal, setSelectedButtonModal] = useState<string | null>(null);
+  const [selectedButtonFilter, setSelectedButtonFilter] = useState<string | null>(null);
+  const [buttonSearchQuery, setButtonSearchQuery] = useState('');
+  const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
   const [resendCampaignId, setResendCampaignId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -128,12 +158,27 @@ export function CampaignAnalytics() {
       .replace(/&amp;/g, '&')
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"');
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&apos;/g, "'")
+      .replace(/&nbsp;/g, ' ');
     cleaned = cleaned.trim();
     if (cleaned.startsWith('[') && cleaned.endsWith(']')) {
       cleaned = cleaned.slice(1, -1).trim();
     }
     return cleaned || 'Action Button';
+  };
+
+  // Helper to copy recipient email to clipboard with inline feedback
+  const handleCopyEmail = (email: string) => {
+    if (!email) return;
+    navigator.clipboard.writeText(email);
+    setCopiedEmail(email);
+    setTimeout(() => setCopiedEmail(null), 2000);
+    toast({
+      title: 'Email Copied',
+      description: `Copied ${email} to clipboard.`
+    });
   };
 
   const { toast } = useToast();
@@ -233,7 +278,7 @@ export function CampaignAnalytics() {
   const bounceRate = totalSent > 0 ? ((totalBounced / totalSent) * 100).toFixed(1) : '0.0';
   const unsubscribeRate = totalDelivered > 0 ? ((totalUnsubscribed / totalDelivered) * 100).toFixed(1) : '0.0';
 
-  // Filtered deliveries for table view based on status filter and search term
+  // Filtered deliveries for table view based on status filter, button filter, and search term
   const displayedDeliveries = filteredDeliveries.filter(d => {
     if (searchTerm.trim()) {
       const q = searchTerm.toLowerCase().trim();
@@ -242,6 +287,20 @@ export function CampaignAnalytics() {
         (d.leadEmail && d.leadEmail.toLowerCase().includes(q)) ||
         (d.companyName && d.companyName.toLowerCase().includes(q));
       if (!matchesSearch) return false;
+    }
+
+    if (selectedButtonFilter) {
+      const targetClean = cleanButtonLabel(selectedButtonFilter).toLowerCase();
+      const hasClickedBtn = 
+        (d.clickEvents && d.clickEvents.some(e => {
+          const b = e.button || 'Action Button';
+          return b === selectedButtonFilter || cleanButtonLabel(b).toLowerCase() === targetClean;
+        })) ||
+        (d.clickedButtons && d.clickedButtons.some(b => b === selectedButtonFilter || cleanButtonLabel(b).toLowerCase() === targetClean)) ||
+        (d.lastClickedButton && (d.lastClickedButton === selectedButtonFilter || cleanButtonLabel(d.lastClickedButton).toLowerCase() === targetClean)) ||
+        (selectedButtonFilter === 'Action Button / Link' && d.clickedAt && d.clickedAt.length > 0);
+
+      if (!hasClickedBtn) return false;
     }
 
     if (statusFilter === 'all') return true;
@@ -256,7 +315,7 @@ export function CampaignAnalytics() {
   // Reset pagination on filter or search changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [statusFilter, selectedCampaignId, selectedCompany, searchTerm, pageSize]);
+  }, [statusFilter, selectedCampaignId, selectedCompany, searchTerm, pageSize, selectedButtonFilter]);
 
   const totalPages = Math.max(1, Math.ceil(displayedDeliveries.length / pageSize));
   const paginatedDeliveries = displayedDeliveries.slice(
@@ -300,47 +359,160 @@ export function CampaignAnalytics() {
     ];
   };
 
-  // Extract button-specific statistics across filtered deliveries
-  const buttonStatsMap: Record<string, { count: number; uniqueRecipients: Set<string>; lastClickedAt: string }> = {};
+  // Extract button-specific statistics and recipient click details across filtered deliveries
+  const buttonStatsMap: Record<string, ButtonStatDetail> = {};
+
+  const getOrCreateStat = (btn: string, initialTimestamp?: string): ButtonStatDetail => {
+    if (!buttonStatsMap[btn]) {
+      buttonStatsMap[btn] = {
+        rawName: btn,
+        cleanName: cleanButtonLabel(btn),
+        count: 0,
+        uniqueRecipients: new Set<string>(),
+        lastClickedAt: initialTimestamp || '',
+        recipients: []
+      };
+    }
+    return buttonStatsMap[btn];
+  };
+
+  const recordRecipientClick = (
+    stat: ButtonStatDetail,
+    d: DeliveryLog,
+    timestamp: string,
+    url?: string,
+    clicksToAdd: number = 1
+  ) => {
+    stat.count += clicksToAdd;
+    const recipientKey = d.leadEmail || d.id;
+    stat.uniqueRecipients.add(recipientKey);
+
+    if (timestamp && (!stat.lastClickedAt || new Date(timestamp) > new Date(stat.lastClickedAt))) {
+      stat.lastClickedAt = timestamp;
+    }
+
+    let rec = stat.recipients.find(r => (d.leadEmail && r.leadEmail === d.leadEmail) || r.deliveryId === d.id);
+    if (!rec) {
+      rec = {
+        deliveryId: d.id,
+        leadId: d.leadId,
+        leadName: d.leadName,
+        leadEmail: d.leadEmail,
+        companyName: d.companyName,
+        waveNumber: d.waveNumber,
+        isResend: d.isResend,
+        clickCount: 0,
+        timestamps: [],
+        urls: [],
+        lastClickedAt: timestamp || d.sentAt,
+        delivery: d
+      };
+      stat.recipients.push(rec);
+    }
+
+    rec.clickCount += clicksToAdd;
+    if (timestamp) {
+      rec.timestamps.push(timestamp);
+      if (!rec.lastClickedAt || new Date(timestamp) > new Date(rec.lastClickedAt)) {
+        rec.lastClickedAt = timestamp;
+      }
+    }
+    if (url && !rec.urls.includes(url)) {
+      rec.urls.push(url);
+    }
+  };
 
   filteredDeliveries.forEach(d => {
     if (d.clickEvents && d.clickEvents.length > 0) {
       d.clickEvents.forEach(evt => {
         const btn = evt.button || 'Action Button';
-        if (!buttonStatsMap[btn]) {
-          buttonStatsMap[btn] = { count: 0, uniqueRecipients: new Set(), lastClickedAt: evt.timestamp };
-        }
-        buttonStatsMap[btn].count += 1;
-        buttonStatsMap[btn].uniqueRecipients.add(d.leadEmail || d.id);
-        if (new Date(evt.timestamp) > new Date(buttonStatsMap[btn].lastClickedAt)) {
-          buttonStatsMap[btn].lastClickedAt = evt.timestamp;
-        }
+        const stat = getOrCreateStat(btn, evt.timestamp);
+        recordRecipientClick(stat, d, evt.timestamp, evt.url, 1);
       });
     } else if (d.clickedButtons && d.clickedButtons.length > 0) {
-      d.clickedButtons.forEach(btn => {
-        if (!buttonStatsMap[btn]) {
-          buttonStatsMap[btn] = { count: 0, uniqueRecipients: new Set(), lastClickedAt: d.lastClickedAt || d.sentAt };
-        }
-        buttonStatsMap[btn].count += 1;
-        buttonStatsMap[btn].uniqueRecipients.add(d.leadEmail || d.id);
+      d.clickedButtons.forEach((btn, idx) => {
+        const time = d.clickedAt?.[idx] || d.lastClickedAt || d.sentAt;
+        const stat = getOrCreateStat(btn, time);
+        recordRecipientClick(stat, d, time, d.lastClickedUrl, 1);
       });
     } else if (d.lastClickedButton) {
       const btn = d.lastClickedButton;
-      if (!buttonStatsMap[btn]) {
-        buttonStatsMap[btn] = { count: 0, uniqueRecipients: new Set(), lastClickedAt: d.lastClickedAt || d.sentAt };
-      }
-      buttonStatsMap[btn].count += d.clickedAt?.length || 1;
-      buttonStatsMap[btn].uniqueRecipients.add(d.leadEmail || d.id);
+      const clicks = d.clickedAt?.length || 1;
+      const time = d.lastClickedAt || d.clickedAt?.[0] || d.sentAt;
+      const stat = getOrCreateStat(btn, time);
+      recordRecipientClick(stat, d, time, d.lastClickedUrl, clicks);
     } else if (d.clickedAt && d.clickedAt.length > 0) {
       // Historical records tracked prior to button name tagging
       const btn = 'Action Button / Link';
-      if (!buttonStatsMap[btn]) {
-        buttonStatsMap[btn] = { count: 0, uniqueRecipients: new Set(), lastClickedAt: d.lastClickedAt || d.clickedAt[d.clickedAt.length - 1] || d.sentAt };
-      }
-      buttonStatsMap[btn].count += d.clickedAt.length;
-      buttonStatsMap[btn].uniqueRecipients.add(d.leadEmail || d.id);
+      const time = d.lastClickedAt || d.clickedAt[d.clickedAt.length - 1] || d.sentAt;
+      const stat = getOrCreateStat(btn, time);
+      d.clickedAt.forEach(t => {
+        recordRecipientClick(stat, d, t, d.lastClickedUrl, 1);
+      });
     }
   });
+
+  // Sort each button's recipients by latest clicked timestamp descending
+  Object.values(buttonStatsMap).forEach(stat => {
+    stat.recipients.sort((a, b) => new Date(b.lastClickedAt).getTime() - new Date(a.lastClickedAt).getTime());
+  });
+
+  // Export specific button's clickers to CSV
+  const exportButtonClickersToCSV = (stat: ButtonStatDetail) => {
+    if (!stat || stat.recipients.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Export Blocked',
+        description: 'No recipients have clicked this button.'
+      });
+      return;
+    }
+
+    const headers = [
+      'Recipient Name',
+      'Recipient Email',
+      'Company',
+      'Button Name',
+      'Total Clicks',
+      'Last Clicked At',
+      'Click Timestamps',
+      'Target URLs'
+    ];
+
+    const rows = stat.recipients.map(r => [
+      `"${r.leadName ? r.leadName.replace(/"/g, '""') : ''}"`,
+      `"${r.leadEmail ? r.leadEmail.replace(/"/g, '""') : ''}"`,
+      `"${r.companyName ? r.companyName.replace(/"/g, '""') : ''}"`,
+      `"${cleanButtonLabel(stat.rawName).replace(/"/g, '""')}"`,
+      r.clickCount,
+      `"${formatExactDateTime(r.lastClickedAt)}"`,
+      `"${r.timestamps.map(t => formatExactDateTime(t)).join('; ')}"`,
+      `"${r.urls.join('; ')}"`
+    ]);
+
+    const csvContent = [headers.join(','), ...rows.map(row => row.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    const safeName = cleanButtonLabel(stat.rawName).toLowerCase().replace(/[^a-z0-9]/g, '_');
+    link.setAttribute('download', `clickers_${safeName}_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    toast({
+      title: 'Export Complete',
+      description: `Exported ${stat.recipients.length} clicker record(s) to CSV.`
+    });
+  };
+
+  // Open audit modal from button clickers modal with seamless return path
+  const handleOpenAuditFromButtonModal = (delivery: DeliveryLog, currentBtnName: string) => {
+    setReturnToButtonModal(currentBtnName);
+    setSelectedButtonModal(null);
+    setSelectedAuditDelivery(delivery);
+  };
 
   // Sandboxed Interaction Simulator
   const handleTriggerSimulate = async (type: 'open' | 'click' | 'button_click' | 'unsubscribe', buttonName?: string) => {
@@ -702,12 +874,24 @@ export function CampaignAnalytics() {
                 Email Template Action Buttons &amp; Click Analytics
               </CardTitle>
               <CardDescription className="text-xs">
-                Real-time engagement tracking for interactive buttons embedded in your email templates
+                Real-time engagement tracking for interactive buttons embedded in your email templates. Click any button to view which recipients clicked it.
               </CardDescription>
             </div>
-            <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
-              {Object.keys(buttonStatsMap).length} Button{Object.keys(buttonStatsMap).length === 1 ? '' : 's'} Tracked
-            </span>
+            <div className="flex items-center gap-2">
+              {selectedButtonFilter && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setSelectedButtonFilter(null)}
+                  className="h-6 text-[10px] text-slate-500 hover:text-slate-800 px-2 gap-1"
+                >
+                  <X className="h-3 w-3" /> Clear Table Filter
+                </Button>
+              )}
+              <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
+                {Object.keys(buttonStatsMap).length} Button{Object.keys(buttonStatsMap).length === 1 ? '' : 's'} Tracked
+              </span>
+            </div>
           </CardHeader>
           <CardContent className="p-4 sm:p-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -715,21 +899,38 @@ export function CampaignAnalytics() {
                 const uniqueClicks = stats.uniqueRecipients.size;
                 const btnCtr = totalDelivered > 0 ? ((uniqueClicks / totalDelivered) * 100).toFixed(1) : '0.0';
                 const hasClicks = stats.count > 0;
+                const isFilterActive = selectedButtonFilter === btnName;
+                const cleanName = cleanButtonLabel(btnName);
 
                 return (
                   <div
                     key={btnName}
-                    className={`p-3.5 rounded-lg border transition-all ${
-                      hasClicks
-                        ? 'border-blue-200 bg-blue-50/30 shadow-xs'
-                        : 'border-slate-200 bg-slate-50/50'
+                    onClick={() => {
+                      setSelectedButtonModal(btnName);
+                      setButtonSearchQuery('');
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedButtonModal(btnName);
+                        setButtonSearchQuery('');
+                      }
+                    }}
+                    className={`p-3.5 rounded-lg border transition-all cursor-pointer group relative ${
+                      isFilterActive
+                        ? 'border-[#095c7b] bg-blue-50/70 shadow-sm ring-2 ring-[#095c7b]/30'
+                        : hasClicks
+                        ? 'border-blue-200 bg-blue-50/30 hover:bg-blue-50/70 hover:border-[#095c7b]/60 hover:shadow-xs'
+                        : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/70'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2 mb-2">
                       <div className="min-w-0 flex-1">
                         <span className="inline-flex items-center gap-1.5 font-bold text-xs text-slate-800 truncate block">
                           <span className="w-2 h-2 rounded-full bg-[#095c7b] shrink-0" />
-                          [{btnName}]
+                          [{cleanName}]
                         </span>
                         <span className="text-[10px] text-muted-foreground block mt-0.5">
                           {hasClicks && stats.lastClickedAt 
@@ -755,17 +956,33 @@ export function CampaignAnalytics() {
                       </div>
                     </div>
 
-                    {!hasClicks && (
-                      <div className="mt-2.5 pt-2 border-t border-dashed border-slate-200 flex justify-end">
+                    {/* Interactive Bottom Footer */}
+                    {!hasClicks ? (
+                      <div className="mt-2.5 pt-2 border-t border-dashed border-slate-200 flex items-center justify-between">
+                        <span className="text-[10px] text-muted-foreground italic">No clicks recorded</span>
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => handleTriggerSimulate('button_click', btnName)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleTriggerSimulate('button_click', btnName);
+                          }}
                           disabled={simulating !== null}
                           className="h-6 text-[10px] text-[#095c7b] hover:bg-[#095c7b]/10 gap-1 px-2"
                         >
                           <MousePointerClick className="h-3 w-3" /> Test Click
                         </Button>
+                      </div>
+                    ) : (
+                      <div className="mt-2.5 pt-2 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
+                        <span className="text-[#095c7b] font-medium inline-flex items-center gap-1 group-hover:underline">
+                          <Users className="h-3 w-3" />
+                          View {uniqueClicks} recipient{uniqueClicks === 1 ? '' : 's'}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5 text-[#095c7b] text-[10.5px] font-semibold group-hover:translate-x-0.5 transition-transform">
+                          <span>Inspect</span>
+                          <ArrowRight className="h-3 w-3" />
+                        </span>
                       </div>
                     )}
                   </div>
@@ -777,7 +994,7 @@ export function CampaignAnalytics() {
       )}
 
       {/* Recipient Deliveries Logs Table */}
-      <Card className="bg-card shadow-sm border overflow-hidden">
+      <Card id="recipient-delivery-logs" className="bg-card shadow-sm border overflow-hidden">
         <CardHeader className="py-3.5 px-4 sm:px-6 border-b space-y-3">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
@@ -812,6 +1029,43 @@ export function CampaignAnalytics() {
               </Button>
             </div>
           </div>
+
+          {/* Active Button Filter Notice */}
+          {selectedButtonFilter && (
+            <div className="flex items-center justify-between bg-blue-50/90 border border-blue-200 px-3.5 py-2 rounded-lg text-xs text-blue-950 shadow-2xs">
+              <div className="flex items-center gap-2">
+                <MousePointerClick className="h-4 w-4 text-[#095c7b] shrink-0" />
+                <span>
+                  Filtered to recipients who clicked{' '}
+                  <strong className="font-semibold text-[#095c7b]">
+                    [{cleanButtonLabel(selectedButtonFilter)}]
+                  </strong>{' '}
+                  ({displayedDeliveries.length} recipient{displayedDeliveries.length === 1 ? '' : 's'})
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setSelectedButtonModal(selectedButtonFilter);
+                    setButtonSearchQuery('');
+                  }}
+                  className="h-6 text-[11px] text-[#095c7b] hover:bg-[#095c7b]/10 gap-1 px-2 font-medium"
+                >
+                  <Users className="h-3 w-3" /> View Clickers Modal
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setSelectedButtonFilter(null)}
+                  className="h-6 text-[11px] text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 px-2 gap-1"
+                >
+                  <X className="h-3 w-3" /> Clear Filter
+                </Button>
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-1">
             {/* Status Filter Tabs */}
@@ -1370,11 +1624,306 @@ export function CampaignAnalytics() {
             </div>
           )}
 
-          <DialogFooter>
-            <Button size="sm" variant="outline" onClick={() => setSelectedAuditDelivery(null)}>
+          <DialogFooter className="flex items-center justify-between">
+            {returnToButtonModal ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const btn = returnToButtonModal;
+                  setSelectedAuditDelivery(null);
+                  setReturnToButtonModal(null);
+                  setSelectedButtonModal(btn);
+                }}
+                className="gap-1.5 text-xs text-[#095c7b] border-slate-200"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Back to Button Clickers
+              </Button>
+            ) : <div />}
+            <Button 
+              size="sm" 
+              variant="outline" 
+              onClick={() => {
+                setSelectedAuditDelivery(null);
+                setReturnToButtonModal(null);
+              }}
+            >
               Close Audit
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Button Clickers Inspection Dialog */}
+      <Dialog open={!!selectedButtonModal} onOpenChange={(open) => !open && setSelectedButtonModal(null)}>
+        <DialogContent className="sm:max-w-[740px] max-h-[90vh] flex flex-col p-0 overflow-hidden">
+          {selectedButtonModal && buttonStatsMap[selectedButtonModal] && (() => {
+            const currentStat = buttonStatsMap[selectedButtonModal];
+            const cleanName = cleanButtonLabel(currentStat.rawName);
+            const filteredRecipients = currentStat.recipients.filter(r => {
+              if (!buttonSearchQuery.trim()) return true;
+              const q = buttonSearchQuery.toLowerCase().trim();
+              return (
+                (r.leadName && r.leadName.toLowerCase().includes(q)) ||
+                (r.leadEmail && r.leadEmail.toLowerCase().includes(q)) ||
+                (r.companyName && r.companyName.toLowerCase().includes(q))
+              );
+            });
+
+            return (
+              <>
+                <DialogHeader className="p-5 pb-3 border-b shrink-0 bg-slate-50/50">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <div className="w-9 h-9 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0 mt-0.5">
+                        <MousePointerClick className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2 flex-wrap">
+                          <span>[{cleanName}]</span>
+                          <span className="text-xs font-semibold px-2 py-0.5 bg-blue-100 text-blue-800 rounded-full border border-blue-200">
+                            {currentStat.uniqueRecipients.size} Recipient{currentStat.uniqueRecipients.size === 1 ? '' : 's'} Clicked
+                          </span>
+                        </DialogTitle>
+                        <DialogDescription className="text-xs text-slate-500 mt-0.5">
+                          Recipients who clicked this interactive button in outbound emails
+                        </DialogDescription>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Summary Metric Chips */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 text-xs">
+                    <div className="p-2.5 rounded-md bg-white border border-slate-200">
+                      <span className="text-[10px] text-muted-foreground uppercase font-bold block">Total Clicks</span>
+                      <span className="text-base font-bold text-slate-900">{currentStat.count}</span>
+                    </div>
+                    <div className="p-2.5 rounded-md bg-white border border-slate-200">
+                      <span className="text-[10px] text-muted-foreground uppercase font-bold block">Unique Clickers</span>
+                      <span className="text-base font-bold text-slate-900">{currentStat.uniqueRecipients.size}</span>
+                    </div>
+                    <div className="p-2.5 rounded-md bg-white border border-slate-200">
+                      <span className="text-[10px] text-muted-foreground uppercase font-bold block">Click-Through Rate</span>
+                      <span className="text-base font-bold text-emerald-600">
+                        {totalDelivered > 0 ? ((currentStat.uniqueRecipients.size / totalDelivered) * 100).toFixed(1) : '0.0'}%
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-md bg-white border border-slate-200">
+                      <span className="text-[10px] text-muted-foreground uppercase font-bold block">Last Clicked</span>
+                      <span className="text-xs font-semibold text-slate-700 font-mono block truncate" title={formatExactDateTime(currentStat.lastClickedAt)}>
+                        {currentStat.lastClickedAt 
+                          ? new Date(currentStat.lastClickedAt).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) 
+                          : 'Never'}
+                      </span>
+                    </div>
+                  </div>
+                </DialogHeader>
+
+                {/* Search & Export Toolbar */}
+                <div className="p-3.5 border-b bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                    <Input
+                      type="text"
+                      placeholder="Search clickers by name, email, company..."
+                      value={buttonSearchQuery}
+                      onChange={(e) => setButtonSearchQuery(e.target.value)}
+                      className="h-8 pl-8 pr-3 text-xs w-full bg-slate-50 border-slate-200"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => exportButtonClickersToCSV(currentStat)}
+                      disabled={currentStat.recipients.length === 0}
+                      className="h-8 text-xs gap-1.5 text-slate-700 hover:text-[#095c7b] border-slate-200 shadow-2xs"
+                      title="Export this button's recipient clickers to CSV"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Export CSV
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Recipient List Body */}
+                <div className="flex-1 overflow-y-auto min-h-[220px] max-h-[380px] p-0">
+                  {currentStat.recipients.length === 0 ? (
+                    <div className="py-12 text-center text-muted-foreground text-xs italic px-4">
+                      No recipients have clicked this button yet.
+                      <div className="mt-3">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            handleTriggerSimulate('button_click', currentStat.rawName);
+                          }}
+                          disabled={simulating !== null}
+                          className="h-7 text-xs gap-1 text-[#095c7b]"
+                        >
+                          <MousePointerClick className="h-3 w-3" /> Test Click Simulation
+                        </Button>
+                      </div>
+                    </div>
+                  ) : filteredRecipients.length === 0 ? (
+                    <div className="py-12 text-center text-muted-foreground text-xs italic px-4">
+                      No clickers found matching "{buttonSearchQuery}".
+                    </div>
+                  ) : (
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="bg-slate-50/90 sticky top-0 z-10 border-b text-[10px] uppercase font-bold text-slate-500">
+                        <tr>
+                          <th className="py-2.5 px-3">Recipient</th>
+                          <th className="py-2.5 px-3">Company / Client</th>
+                          <th className="py-2.5 px-2 text-center">Clicks</th>
+                          <th className="py-2.5 px-3">Last Clicked</th>
+                          <th className="py-2.5 px-2 text-center">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredRecipients.map((rec) => {
+                          const isCopied = copiedEmail === rec.leadEmail;
+                          const hasMultipleClicks = rec.clickCount > 1;
+
+                          return (
+                            <tr key={rec.deliveryId} className="hover:bg-slate-50/80 transition-colors">
+                              {/* Recipient */}
+                              <td className="py-2.5 px-3 align-middle">
+                                <div className="flex flex-col min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-semibold text-slate-900 truncate max-w-[180px] block">
+                                      {rec.leadName || rec.companyName || 'Contact'}
+                                    </span>
+                                    {((rec.waveNumber && rec.waveNumber > 1) || rec.isResend) && (
+                                      <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[8.5px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                        W{rec.waveNumber || 2}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1.5 mt-0.5">
+                                    <span className="text-[11px] text-muted-foreground truncate max-w-[190px] block" title={rec.leadEmail}>
+                                      {rec.leadEmail}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopyEmail(rec.leadEmail)}
+                                      className="text-slate-400 hover:text-slate-700 transition-colors p-0.5 rounded hover:bg-slate-100"
+                                      title="Copy email address"
+                                    >
+                                      {isCopied ? (
+                                        <Check className="h-3 w-3 text-emerald-600" />
+                                      ) : (
+                                        <Copy className="h-3 w-3" />
+                                      )}
+                                    </button>
+                                  </div>
+                                </div>
+                              </td>
+
+                              {/* Company */}
+                              <td className="py-2.5 px-3 align-middle">
+                                <span className="text-slate-700 font-medium truncate max-w-[140px] block" title={rec.companyName || ''}>
+                                  {rec.companyName || '-'}
+                                </span>
+                              </td>
+
+                              {/* Clicks */}
+                              <td className="py-2.5 px-2 text-center align-middle whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1 bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-bold border border-blue-200 text-[10px]">
+                                  <MousePointerClick className="h-2.5 w-2.5 text-blue-600 shrink-0" />
+                                  {rec.clickCount} click{rec.clickCount === 1 ? '' : 's'}
+                                </span>
+                              </td>
+
+                              {/* Last Clicked */}
+                              <td className="py-2.5 px-3 align-middle font-mono text-[11px] text-slate-700">
+                                <div className="flex flex-col leading-tight" title={formatExactDateTime(rec.lastClickedAt)}>
+                                  <span className="font-medium text-slate-800">{formatDateTimeParts(rec.lastClickedAt).date}</span>
+                                  <span className="text-[10px] text-slate-400">{formatDateTimeParts(rec.lastClickedAt).time}</span>
+                                </div>
+                                {hasMultipleClicks && (
+                                  <span className="text-[9px] text-blue-600 font-sans block mt-0.5 font-medium">
+                                    {rec.timestamps.length} registered click timestamps
+                                  </span>
+                                )}
+                              </td>
+
+                              {/* Actions */}
+                              <td className="py-2.5 px-2 text-center align-middle whitespace-nowrap">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => handleOpenAuditFromButtonModal(rec.delivery, currentStat.rawName)}
+                                    className="h-6 px-2 text-[10px] text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/10 border-slate-200 gap-1 shadow-none"
+                                    title="View complete engagement audit trail"
+                                  >
+                                    <History className="h-3 w-3 text-slate-500" />
+                                    Audit
+                                  </Button>
+                                  {rec.leadId && (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      asChild
+                                      className="h-6 w-6 p-0 text-slate-400 hover:text-[#095c7b]"
+                                      title="Open Lead Profile"
+                                    >
+                                      <a href={`/leads/${rec.leadId}`} target="_blank" rel="noopener noreferrer">
+                                        <ExternalLink className="h-3 w-3" />
+                                      </a>
+                                    </Button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+
+                {/* Dialog Footer with Filter Table & Close */}
+                <DialogFooter className="p-3 px-5 border-t bg-slate-50/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setSelectedButtonFilter(currentStat.rawName);
+                        setSelectedButtonModal(null);
+                        const el = document.getElementById('recipient-delivery-logs');
+                        if (el) {
+                          el.scrollIntoView({ behavior: 'smooth' });
+                        }
+                        toast({
+                          title: 'Delivery Logs Filtered',
+                          description: `Showing recipients who clicked [${cleanName}].`
+                        });
+                      }}
+                      disabled={currentStat.recipients.length === 0}
+                      className="text-xs h-8 gap-1.5 text-slate-700 hover:text-slate-900 border-slate-300 bg-white"
+                    >
+                      <Eye className="h-3.5 w-3.5 text-[#095c7b]" />
+                      Filter Delivery Table Below
+                    </Button>
+                  </div>
+
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setSelectedButtonModal(null)}
+                    className="text-xs h-8 px-4"
+                  >
+                    Close
+                  </Button>
+                </DialogFooter>
+              </>
+            );
+          })()}
         </DialogContent>
       </Dialog>
 
