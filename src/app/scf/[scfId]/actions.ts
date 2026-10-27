@@ -154,16 +154,23 @@ export async function acceptScfAction(leadId: string, scfId: string) {
 
       // Status update in Firestore
       const currentStatus = leadData?.status || leadData?.customerStatus || '';
-      const isCompanyOrSignedCustomer = 
-        leadData?.leadType === 'Company' ||
-        ['Signed', 'Customer', 'Won', 'Signed Customer'].includes(currentStatus);
+      const isCompanyDoc = collectionName === 'companies' || leadData?.leadType === 'Company' || Boolean(leadData?.internalid && /^\d+$/.test(String(leadId)));
+      const isAlreadySigned = ['Signed', 'Customer', 'Won', 'Signed Customer'].includes(currentStatus);
+      const isLostCustomer = ['Lost', 'Lost Customer'].includes(currentStatus) || currentStatus.toLowerCase().includes('lost');
 
       const statusUpdates: any = {
         scfAcceptedAt: nowStr,
         updatedAt: nowStr
       };
 
-      if (!isCompanyOrSignedCustomer) {
+      if (isCompanyDoc) {
+        if (isLostCustomer || currentStatus === 'Quote Accepted' || currentStatus === 'Quote Sent' || !isAlreadySigned) {
+          // Re-signed lost/inactive customer or company in quotes status: immediately restore to Signed
+          statusUpdates.status = 'Signed';
+          statusUpdates.customerStatus = 'Signed';
+        }
+        // If already Signed/Won/Customer, preserve status and do not overwrite with Quote Accepted
+      } else if (!isAlreadySigned) {
         statusUpdates.status = 'Quote Accepted';
         statusUpdates.customerStatus = 'Quote Accepted';
       }
@@ -223,6 +230,30 @@ export async function acceptScfAction(leadId: string, scfId: string) {
       }
 
       await leadRef.update(statusUpdates);
+
+      // Log activity note on the lead or company
+      try {
+        let activityNote = 'Quote / SCF accepted online by customer.';
+        if (isCompanyDoc) {
+          if (isLostCustomer || currentStatus === 'Quote Accepted' || currentStatus === 'Quote Sent') {
+            activityNote = `Customer successfully re-signed and reactivated via accepted Quote / SCF. Status set to Signed (effective: ${effectiveDateStr}).`;
+          } else {
+            activityNote = `Quote / SCF accepted online by customer. Services updated (effective: ${effectiveDateStr}).`;
+          }
+        } else {
+          activityNote = 'Quote / SCF accepted online by customer. Status updated to Quote Accepted.';
+        }
+
+        await leadRef.collection('activity').add({
+          type: 'StatusChange',
+          notes: activityNote,
+          author: 'Customer (Online Acceptance)',
+          createdAt: nowStr,
+          date: nowStr
+        });
+      } catch (actErr) {
+        console.warn('[SCF Accept] Could not log activity note:', actErr);
+      }
 
       // Propagate Quote Accepted status to all child leads if this is part of the LPO process
       const isLpoProcessLead = Boolean(
@@ -728,9 +759,9 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
 
     // Update Lead / Company Document
     const currentStatus = leadData?.status || leadData?.customerStatus || '';
-    const isCompanyOrSignedCustomer = 
-      leadData?.leadType === 'Company' ||
-      ['Signed', 'Customer', 'Won', 'Signed Customer'].includes(currentStatus);
+    const isCompanyDoc = collectionName === 'companies' || leadData?.leadType === 'Company' || Boolean(leadData?.internalid && /^\d+$/.test(String(leadId)));
+    const isAlreadySigned = ['Signed', 'Customer', 'Won', 'Signed Customer'].includes(currentStatus);
+    const isLostCustomer = ['Lost', 'Lost Customer'].includes(currentStatus) || currentStatus.toLowerCase().includes('lost');
 
     const leadUpdates: any = {
       scfAcceptedAt: acceptedAtIso,
@@ -753,7 +784,13 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
       leadUpdates.status = 'Won';
       leadUpdates.cancellationRequested = false;
       leadUpdates.bucket = 'customer_success';
-    } else if (!isCompanyOrSignedCustomer) {
+    } else if (isCompanyDoc) {
+      if (isLostCustomer || currentStatus === 'Quote Accepted' || currentStatus === 'Quote Sent' || !isAlreadySigned) {
+        leadUpdates.status = 'Signed';
+        leadUpdates.customerStatus = 'Signed';
+      }
+      // If already Signed/Customer/Won, leave active status intact
+    } else if (!isAlreadySigned) {
       leadUpdates.status = 'Quote Accepted';
       leadUpdates.customerStatus = 'Quote Accepted';
     }
@@ -862,7 +899,11 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
       if (isRetention) {
         activityNotes = `Customer Retained from Cancellation (Strategy: ${retentionStrategy || 'Customer Saved'}). Acceptance verified via ${typeLabel} (${pdfName || 'Document'}) by ${uploaderName || 'Staff'}. Confirmed by: ${signerName || 'Customer'}${signerEmail ? ` (${signerEmail})` : ''} on ${acceptedDateFormatted}.${effectiveDate ? ` Effective: ${effectiveDate}.` : ''}${notes ? ` Notes: ${notes}` : ''}`;
       } else {
-        activityNotes = `Manual signed SCF uploaded (${pdfName || 'Document'}) by ${uploaderName || 'User'}. Terms & Conditions accepted on ${acceptedDateFormatted}.`;
+        if (isCompanyDoc && (isLostCustomer || currentStatus === 'Quote Accepted' || currentStatus === 'Quote Sent')) {
+          activityNotes = `Manual signed SCF uploaded (${pdfName || 'Document'}) by ${uploaderName || 'User'}. Customer successfully re-signed and reactivated (Status: Signed).`;
+        } else {
+          activityNotes = `Manual signed SCF uploaded (${pdfName || 'Document'}) by ${uploaderName || 'User'}. Terms & Conditions accepted on ${acceptedDateFormatted}.`;
+        }
       }
       await leadRef.collection('activity').add({
         type: 'Update',

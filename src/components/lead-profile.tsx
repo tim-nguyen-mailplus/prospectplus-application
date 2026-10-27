@@ -452,6 +452,68 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     const [isSavingLossReason, setIsSavingLossReason] = useState(false);
     const [isEnrichingLead, setIsEnrichingLead] = useState(false);
 
+    // Pricing Notes State
+    const [pricingNotesInput, setPricingNotesInput] = useState<string>(initialLead?.pricingNotes || '');
+    const [isEditingPricingNotes, setIsEditingPricingNotes] = useState<boolean>(false);
+    const [isSavingPricingNotes, setIsSavingPricingNotes] = useState<boolean>(false);
+
+    useEffect(() => {
+        if (lead?.pricingNotes !== undefined) {
+            setPricingNotesInput(lead.pricingNotes || '');
+        }
+    }, [lead?.pricingNotes]);
+
+    const handleSavePricingNotes = async () => {
+        if (!lead?.id) return;
+        setIsSavingPricingNotes(true);
+        try {
+            const trimmedNotes = pricingNotesInput.trim();
+            const targetCollection = isCompanyProfile ? 'companies' : 'leads';
+
+            const docRef = doc(firestore, targetCollection, lead.id);
+            await setDoc(docRef, { pricingNotes: trimmedNotes }, { merge: true });
+
+            try {
+                const counterpartCollection = isCompanyProfile ? 'leads' : 'companies';
+                const counterpartRef = doc(firestore, counterpartCollection, lead.id);
+                const counterpartSnap = await getDoc(counterpartRef);
+                if (counterpartSnap.exists()) {
+                    await updateDoc(counterpartRef, { pricingNotes: trimmedNotes });
+                }
+            } catch (e) {
+                console.warn('Counterpart collection sync warning:', e);
+            }
+
+            await logActivity(
+                lead.id,
+                {
+                    type: 'Update',
+                    notes: trimmedNotes 
+                        ? `Pricing notes updated: "${trimmedNotes.length > 60 ? trimmedNotes.slice(0, 60) + '...' : trimmedNotes}"` 
+                        : 'Pricing notes cleared.',
+                    author: userProfile?.displayName || userProfile?.email || 'User',
+                },
+                targetCollection
+            );
+
+            setLead(prev => ({ ...prev, pricingNotes: trimmedNotes }));
+            setIsEditingPricingNotes(false);
+            toast({
+                title: 'Pricing Notes Saved',
+                description: 'Pricing notes have been saved successfully.',
+            });
+        } catch (error: any) {
+            console.error('Error saving pricing notes:', error);
+            toast({
+                variant: 'destructive',
+                title: 'Error Saving Pricing Notes',
+                description: error.message || 'Could not save pricing notes.',
+            });
+        } finally {
+            setIsSavingPricingNotes(false);
+        }
+    };
+
     useEffect(() => {
         const fetchThemes = async () => {
             try {
@@ -5142,10 +5204,70 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       setUploadingScfId(null);
     }
   };
+  const [isReactivatingAsSigned, setIsReactivatingAsSigned] = useState(false);
+
+  const handleCompleteReSignAsSigned = async () => {
+    if (!lead?.id) return;
+    try {
+      setIsReactivatingAsSigned(true);
+      const colName = isCompanyProfile ? 'companies' : 'leads';
+      const docRef = doc(firestore, colName, lead.id);
+      const nowStr = new Date().toISOString();
+
+      await updateDoc(docRef, {
+        status: 'Signed',
+        customerStatus: 'Signed',
+        updatedAt: nowStr
+      });
+
+      await logActivity(
+        lead.id,
+        {
+          type: 'Update',
+          notes: 'Customer re-signed status confirmed as Signed following Quote / SCF acceptance.',
+          author: userProfile?.displayName || userProfile?.email || 'User'
+        },
+        colName
+      );
+
+      toast({
+        title: 'Customer Status Updated',
+        description: 'Customer has been successfully confirmed as Signed.'
+      });
+
+      refreshLeadData();
+    } catch (err: any) {
+      console.error('Error marking customer as Signed:', err);
+      toast({
+        variant: 'destructive',
+        title: 'Update Failed',
+        description: err?.message || 'Failed to update customer status.'
+      });
+    } finally {
+      setIsReactivatingAsSigned(false);
+    }
+  };
+
   const renderActionButtons = () => {
     if (isCompanyProfile) {
+      const isQuoteAcceptedCompany = (lead.status as string) === 'Quote Accepted' || (lead.customerStatus as string) === 'Quote Accepted';
       return (
         <div className="flex flex-wrap items-center gap-2">
+            {isQuoteAcceptedCompany && (
+              <Button
+                variant="default"
+                onClick={handleCompleteReSignAsSigned}
+                disabled={isReactivatingAsSigned}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm"
+              >
+                {isReactivatingAsSigned ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="mr-2 h-4 w-4" />
+                )}
+                Complete Re-sign (Mark as Signed)
+              </Button>
+            )}
             {localMileStatus?.canReactivate && (
               <Button
                 variant="outline"
@@ -8425,6 +8547,97 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     </CardContent>
                 </Card>
 
+                {/* Pricing Notes */}
+                <Card className="border border-border/80 shadow-xs">
+                    <CardHeader className="pb-3 border-b flex flex-row items-center justify-between space-y-0">
+                        <div className="space-y-1">
+                            <CardTitle className="flex items-center gap-2 text-base font-bold">
+                                <FileText className="w-5 h-5 text-primary" />
+                                Pricing Notes
+                            </CardTitle>
+                            <CardDescription className="text-xs">
+                                Special pricing agreements, custom courier rate exceptions, volume tiers, fee waivers, or agreed terms.
+                            </CardDescription>
+                        </div>
+                        {!isEditingPricingNotes && (
+                            <Button 
+                                variant="outline" 
+                                size="sm" 
+                                onClick={() => {
+                                    setPricingNotesInput(lead.pricingNotes || '');
+                                    setIsEditingPricingNotes(true);
+                                }}
+                                className="text-xs h-8 border-[#095c7b] text-[#095c7b] hover:bg-[#095c7b]/5 font-semibold"
+                            >
+                                <Pencil className="w-3.5 h-3.5 mr-1.5" />
+                                {lead.pricingNotes ? 'Edit Notes' : 'Add Notes'}
+                            </Button>
+                        )}
+                    </CardHeader>
+                    <CardContent className="pt-6">
+                        {isEditingPricingNotes ? (
+                            <div className="space-y-4">
+                                <Textarea
+                                    value={pricingNotesInput}
+                                    onChange={(e) => setPricingNotesInput(e.target.value)}
+                                    placeholder="Enter pricing notes, discount agreements, custom parcel margins, billing conditions, or rate exceptions..."
+                                    rows={4}
+                                    className="text-sm font-sans resize-y min-h-[110px]"
+                                />
+                                <div className="flex items-center justify-between pt-1">
+                                    <span className="text-xs text-muted-foreground">
+                                        {pricingNotesInput.length} character{pricingNotesInput.length === 1 ? '' : 's'}
+                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => {
+                                                setPricingNotesInput(lead.pricingNotes || '');
+                                                setIsEditingPricingNotes(false);
+                                            }}
+                                            disabled={isSavingPricingNotes}
+                                            className="text-xs h-8"
+                                        >
+                                            Cancel
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            className="text-xs h-8 bg-[#095c7b] hover:bg-[#084c66] text-white font-semibold"
+                                            onClick={handleSavePricingNotes}
+                                            disabled={isSavingPricingNotes}
+                                        >
+                                            {isSavingPricingNotes ? (
+                                                <>
+                                                    <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                                                    Saving...
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Check className="w-3.5 h-3.5 mr-1.5" />
+                                                    Save Pricing Notes
+                                                </>
+                                            )}
+                                        </Button>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : lead.pricingNotes ? (
+                            <div className="rounded-lg border bg-muted/30 p-4">
+                                <p className="text-sm whitespace-pre-wrap text-slate-800 dark:text-slate-200 leading-relaxed font-sans">
+                                    {lead.pricingNotes}
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="text-center py-6 text-sm text-slate-400 italic">
+                                No pricing notes recorded for this {isCompanyProfile ? 'company' : 'lead'}. Click &quot;Add Notes&quot; to add.
+                            </div>
+                        )}
+                    </CardContent>
+                </Card>
+
                 {/* Scheduled Future Services (Accepted) */}
                 {(lead as any).scheduledServiceChange && (lead as any).scheduledServiceChange.services && (
                     <Card className="border-2 border-amber-200 bg-amber-50/20 dark:bg-amber-950/10">
@@ -9620,6 +9833,21 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 <CardContent className="space-y-2">
                     {(isCompanyProfile || isSignedCustomer(lead)) && (
                         <>
+                            {(isCompanyProfile && ((lead.status as string) === 'Quote Accepted' || (lead.customerStatus as string) === 'Quote Accepted')) && (
+                                <Button 
+                                    className="w-full justify-start font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm" 
+                                    variant="default" 
+                                    disabled={isReactivatingAsSigned}
+                                    onClick={handleCompleteReSignAsSigned}
+                                >
+                                    {isReactivatingAsSigned ? (
+                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                    ) : (
+                                        <CheckCircle2 className="mr-2 h-4 w-4" />
+                                    )}
+                                    Complete Re-sign (Mark as Signed)
+                                </Button>
+                            )}
                             {!isLpoNetworkBucket && (() => {
                                 const roleLower = (userProfile?.activeRole || userProfile?.role || '').toLowerCase().trim();
                                 const assignedRolesLower = (userProfile?.assignedRoles || []).map(r => String(r).toLowerCase().trim());

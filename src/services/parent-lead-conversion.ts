@@ -62,6 +62,7 @@ export async function convertParentLeadToSignedCustomer(parentLeadId: string, ch
             additionalBagRate: parentData.additionalBagRate,
             servicesAndRates: parentData.servicesAndRates,
             services: parentData.services || [],
+            pricingNotes: parentData.pricingNotes || parentData.pricing_notes || '',
             address: parentData.address || {
                 street: parentData.street || parentData.address1 || '',
                 city: parentData.city || '',

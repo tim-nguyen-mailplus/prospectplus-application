@@ -408,6 +408,7 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
           lpoPlusProvisionedAt: data.lpoPlusProvisionedAt,
           lpoPlusPasswordResetAt: data.lpoPlusPasswordResetAt,
           defaultPassword: data.defaultPassword,
+          pricingNotes: data.pricingNotes || data.pricing_notes || '',
         };
 
         if (includeSubCollections) {
@@ -503,6 +504,7 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
 
         const transformedCompany: Lead = {
           id: docSnapshot.id,
+          isCompany: true,
           internalid: data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.salesRecordInternalId || '')),
           internalId: data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.salesRecordInternalId || '')),
           entityId: data['customerEntityId'] || data['entityId'] || '',
@@ -626,6 +628,7 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
           lpoPlusProvisionedAt: data.lpoPlusProvisionedAt,
           lpoPlusPasswordResetAt: data.lpoPlusPasswordResetAt,
           defaultPassword: data.defaultPassword,
+          pricingNotes: data.pricingNotes || data.pricing_notes || '',
         };
         
         if (includeSubCollections) {
@@ -842,6 +845,7 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
           serviceCancelledOnDate: data.serviceCancelledOnDate,
           serviceCancelledBy: data.serviceCancelledBy,
           territoryAudit: data.territoryAudit,
+          pricingNotes: data.pricingNotes || data.pricing_notes || '',
         } as Lead;
       });
 
@@ -1021,6 +1025,7 @@ function subscribeLeadsFromFirebase(
           serviceCancelledOnDate: data.serviceCancelledOnDate,
           serviceCancelledBy: data.serviceCancelledBy,
           territoryAudit: data.territoryAudit,
+          pricingNotes: data.pricingNotes || data.pricing_notes || '',
         } as Lead;
       });
     callback(leads);
@@ -1059,6 +1064,7 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
 
                 return {
                     id: doc.id,
+                    isCompany: true,
                     internalid: data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.salesRecordInternalId || '')),
                     internalId: data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.salesRecordInternalId || '')),
                     entityId: data['customerEntityId'] || data['entityId'] || '',
@@ -2355,6 +2361,7 @@ async function updateLeadDetails(leadId: string, oldLead: Lead | MapLead, newLea
         { key: 'customerStatus', label: 'Customer Status' },
         { key: 'dialerAssigned', label: 'Dialer Assigned' },
         { key: 'salesRepAssigned', label: 'Sales Rep Assigned' },
+        { key: 'pricingNotes', label: 'Pricing Notes' },
     ];
 
     for (const item of fieldsToTrack) {

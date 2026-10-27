@@ -778,6 +778,7 @@ export interface LeadTerritoryAudit {
 
 export interface Lead {
   id: string
+  isCompany?: boolean;
   territoryAudit?: LeadTerritoryAudit;
   customerEntityId?: string
   internalid?: string
@@ -869,6 +870,7 @@ export interface Lead {
   packageRate?: number;
   additionalBagRate?: number;
   servicesAndRates?: any;
+  pricingNotes?: string;
   demoCompleted?: 'Yes';
   hasInvoiceTemplate?: boolean;
   invoiceTemplateUpdatedAt?: string;
