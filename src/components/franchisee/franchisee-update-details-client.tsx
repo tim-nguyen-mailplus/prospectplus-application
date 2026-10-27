@@ -678,7 +678,6 @@ export default function FranchiseeUpdateDetailsClient() {
                       inputMode="numeric"
                       pattern="[0-9]*"
                       maxLength={6}
-                      placeholder="123456"
                       value={otpCode}
                       onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
                       className="font-mono text-center tracking-widest text-base font-bold h-10 bg-white border-blue-300 flex-1 max-w-[160px]"

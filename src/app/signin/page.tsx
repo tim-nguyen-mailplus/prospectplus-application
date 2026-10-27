@@ -643,7 +643,6 @@ function SignInContent() {
                       inputMode="numeric"
                       pattern="[0-9]*"
                       maxLength={6}
-                      placeholder="000000"
                       autoComplete="one-time-code"
                       autoFocus
                       value={mfaOtpCode}
@@ -758,7 +757,6 @@ function SignInContent() {
                       inputMode="numeric"
                       pattern="[0-9]*"
                       maxLength={6}
-                      placeholder="000000"
                       autoComplete="one-time-code"
                       autoFocus
                       value={mfaOtpCode}
@@ -834,7 +832,6 @@ function SignInContent() {
                       inputMode="numeric"
                       pattern="[0-9]*"
                       maxLength={6}
-                      placeholder="000000"
                       autoComplete="one-time-code"
                       autoFocus
                       value={mfaOtpCode}
