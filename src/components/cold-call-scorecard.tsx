@@ -35,7 +35,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { scoreColdCall, ScorecardAnalysis } from '@/ai/flows/score-cold-call';
 import { addScorecard } from '@/services/firebase';
-import type { Lead, Scorecard } from '@/lib/types';
+import type { Lead } from '@/lib/types';
 import { Loader } from './ui/loader';
 import { Star, FileQuestion } from 'lucide-react';
 import {

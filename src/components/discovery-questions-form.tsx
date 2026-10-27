@@ -27,7 +27,23 @@ import type { Lead, DiscoveryData } from '@/lib/types';
 import { calculateScoreAndRouting } from '@/lib/discovery-scoring';
 import { useAuth } from '@/hooks/use-auth';
 
-const discoverySignalGroups = {
+interface SignalItem {
+  id: string;
+  label: string;
+  description: string;
+}
+
+interface ConditionalSignalItem extends SignalItem {
+  dependsOn: string[];
+}
+
+interface DiscoveryGroup {
+  question: string;
+  signals: SignalItem[];
+  conditional?: ConditionalSignalItem;
+}
+
+const discoverySignalGroups: Record<string, DiscoveryGroup> = {
     postOffice: {
         question: "Who currently runs items back & forth to the Post Office?",
         signals: [
@@ -65,7 +81,7 @@ const discoverySignalGroups = {
             { id: 'ho_decisions', label: 'Decisions made at Head Office', description: 'Financial or shipping decisions are not made at this location.' },
         ]
     }
-}
+};
 
 const lostPropertyOptions = [
     { label: 'Staff organise returns manually', description: 'Team packs items, arranges postage or courier' },
@@ -79,7 +95,12 @@ const FormSchema = z.object({
   inconvenience: z.enum(['Very inconvenient', 'Somewhat inconvenient', 'Not a big issue']).optional(),
   occurrence: z.enum(['Daily', 'Weekly', 'Ad-hoc']).optional(),
   taskOwner: z.enum(['Shared admin responsibility', 'Dedicated staff role', 'Ad-hoc / whoever is free']).optional(),
-  lostPropertyProcess: z.string().optional(),
+  lostPropertyProcess: z.enum([
+    'Staff organise returns manually',
+    'Guests contact us to arrange shipping',
+    'Rarely happens / informal process',
+    'Already use a return platform',
+  ]).optional(),
 });
 
 interface DiscoveryQuestionsDialogProps {
@@ -118,7 +139,7 @@ export function DiscoveryQuestionsDialog({ lead, onSave, isOpen, onOpenChange }:
   });
 
   const watchedSignals = form.watch('discoverySignals') || [];
-  const showDropOffHassle = watchedSignals.some(s => discoverySignalGroups.postOffice.conditional.dependsOn.includes(s));
+  const showDropOffHassle = watchedSignals.some(s => discoverySignalGroups.postOffice.conditional?.dependsOn.includes(s));
   const isFieldSales = userProfile?.activeRole === 'Field Sales';
 
   async function onSubmit(data: z.infer<typeof FormSchema>) {

@@ -1,5 +1,6 @@
 
 import type { Metadata } from 'next'
+import { Inter, Fraunces } from 'next/font/google'
 import Script from "next/script";
 import './globals.css'
 import { AppLayout } from './app-layout'
@@ -15,6 +16,17 @@ import { OnboardingProvider } from '@/components/onboarding/onboarding-provider'
 import { DialingSessionProvider } from '@/hooks/use-dialing-session'
 import { PerformanceProvider } from '@/hooks/use-performance'
 
+const inter = Inter({
+  subsets: ['latin'],
+  display: 'swap',
+  variable: '--font-inter',
+})
+
+const fraunces = Fraunces({
+  subsets: ['latin'],
+  display: 'swap',
+  variable: '--font-fraunces',
+})
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://prospectplus.com.au'),
@@ -71,20 +83,8 @@ export default function RootLayout({
             gtag('config', 'G-ECGD82STP1');
           `}
         </Script>
-
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossOrigin="anonymous"
-        />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-          rel="stylesheet"
-        />
-        <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,100..900;1,9..144,100..900&display=swap" rel="stylesheet" />
       </head>
-      <body className="font-body antialiased">
+      <body className={`${inter.variable} ${fraunces.variable} font-body antialiased`}>
         <AuthProvider>
           <LoadingProvider>
             <SidebarProvider>

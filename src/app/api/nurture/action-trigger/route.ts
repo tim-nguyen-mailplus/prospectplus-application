@@ -70,7 +70,7 @@ export async function GET(request: Request) {
 
     // 4. Prepare Lead updates
     const updates: Record<string, any> = {};
-    let activityNote = `Nurture Campaign '${journeyData.name}' stopped via email action button.`;
+    let activityNote = `Nurture Campaign '${journeyData?.name || 'Campaign'}' stopped via email action button.`;
 
     if (targetBucket) {
       updates.bucket = targetBucket;

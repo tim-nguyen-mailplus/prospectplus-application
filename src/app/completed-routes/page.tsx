@@ -58,7 +58,7 @@ export default function CompletedRoutesPage() {
           if (route.leads.length === 0) return null;
 
           let lastCheckInTime = 0;
-          const allLeadsVisited = route.leads.every(lead => {
+          const allLeadsVisited = route.leads.every((lead: { id: string }) => {
             const visitTimes = checkInsByLead[lead.id];
             if (!visitTimes) return false;
 

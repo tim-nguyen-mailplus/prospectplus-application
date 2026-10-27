@@ -36,6 +36,11 @@ const nextConfig = {
     config.watchOptions = {
       ignored: ['**/flutter_app/**', '**/node_modules/**'],
     };
+    config.resolve = config.resolve || {};
+    config.resolve.alias = {
+      ...config.resolve.alias,
+      html2canvas: 'html2canvas-pro',
+    };
     return config;
   },
 };

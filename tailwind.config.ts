@@ -12,8 +12,10 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        body: ['Object Sans', 'sans-serif'],
-        headline: ['Object Sans', 'sans-serif'],
+        body: ['var(--font-inter)', 'Inter', 'system-ui', 'sans-serif'],
+        sans: ['var(--font-inter)', 'Inter', 'system-ui', 'sans-serif'],
+        headline: ['var(--font-fraunces)', 'Fraunces', 'serif'],
+        serif: ['var(--font-fraunces)', 'Fraunces', 'serif'],
         code: ['monospace'],
       },
       colors: {

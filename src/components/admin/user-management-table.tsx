@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Loader } from '../ui/loader';
 import { getAllUsers, updateUser, getAllFranchisees, deleteUserCompletely, unlinkUserFromFranchiseeCompletely } from '@/services/firebase';
-import { Lock, Mail, MailCheck, UserX, UserCheck, Edit, Search, ArrowUpDown, LogOut, CheckSquare, X, BellRing, Clock, ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, Trash2, Unlink, Key, RefreshCw, Plus, Building2, Store, Smartphone, Filter, User, RotateCcw, ChevronsUpDown, Check, Phone, Copy, ExternalLink, Send } from 'lucide-react';
+import { Lock, Mail, MailCheck, UserX, UserCheck, Edit, Search, ArrowUpDown, LogOut, CheckSquare, X, BellRing, Clock, ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, Trash2, Unlink, Key, RefreshCw, Plus, Building2, Store, Smartphone, Filter, User, RotateCcw, ChevronsUpDown, Check, Phone, Copy, ExternalLink, Send, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { CreateUserDialog } from './create-user-dialog';
@@ -59,6 +59,13 @@ export function UserManagementTable() {
   const [isToggling, setIsToggling] = useState(false);
   const [isSendingReset, setIsSendingReset] = useState<string | null>(null);
   const [isCreateUserOpen, setIsCreateUserOpen] = useState(false);
+
+  // Direct Password Reset & Credentials Email State
+  const [userToResetPassword, setUserToResetPassword] = useState<UserProfile | null>(null);
+  const [resetPasswordInput, setResetPasswordInput] = useState('');
+  const [isDirectResetting, setIsDirectResetting] = useState(false);
+  const [showPasswordText, setShowPasswordText] = useState(true);
+  const [selectedEmailType, setSelectedEmailType] = useState<'welcome' | 'password_reset' | 'none'>('password_reset');
   
   const [userToEdit, setUserToEdit] = useState<UserProfile | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -629,6 +636,58 @@ export function UserManagementTable() {
         toast({ variant: 'destructive', title: 'Error', description: error.message || `Could not send reset email.` });
     } finally {
         setIsSendingReset(null);
+    }
+  };
+
+  const generateRandomPassword = () => {
+    const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*";
+    let pass = "";
+    for (let i = 0; i < 12; i++) {
+      pass += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return pass;
+  };
+
+  const handleDirectPasswordReset = async () => {
+    if (!userToResetPassword || !resetPasswordInput.trim()) return;
+    if (resetPasswordInput.trim().length < 6) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid Password',
+        description: 'Password must be at least 6 characters long.',
+      });
+      return;
+    }
+    setIsDirectResetting(true);
+    try {
+      const headers = await getAuthHeaders();
+      const response = await fetch('/api/admin/users/reset-password-direct', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          email: userToResetPassword.email,
+          newPassword: resetPasswordInput.trim(),
+          emailType: selectedEmailType,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to reset password.');
+      }
+      toast({
+        title: 'Password Reset Successful',
+        description: data.message || `Password for ${userToResetPassword.email} updated successfully.`,
+      });
+      setUserToResetPassword(null);
+      setResetPasswordInput('');
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Password Reset Failed',
+        description: error.message || 'Could not reset user password.',
+      });
+    } finally {
+      setIsDirectResetting(false);
     }
   };
 
@@ -2045,6 +2104,21 @@ export function UserManagementTable() {
                             {isSendingReset === user.email ? <Loader className="h-4 w-4" /> : <Mail className="h-4 w-4" />}
                         </Button>
                         <Button 
+                          variant="outline" 
+                          size="icon" 
+                          className="h-8 w-8 text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30" 
+                          onClick={() => {
+                            setUserToResetPassword(user);
+                            const defaultPass = generateRandomPassword();
+                            setResetPasswordInput(defaultPass);
+                            setShowPasswordText(true);
+                            setSelectedEmailType('password_reset');
+                          }}
+                          title="Reset Password & Send Branded Credentials Email"
+                        >
+                            <Key className="h-4 w-4" />
+                        </Button>
+                        <Button 
                           variant={user.disabled ? "secondary" : "outline"} 
                           size="icon" 
                           className="h-8 w-8" 
@@ -2726,6 +2800,99 @@ export function UserManagementTable() {
                     {isUpdating ? <Loader /> : 'Save Changes'}
                 </Button>
             </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Direct Password Reset & Branded Credentials Email Dialog */}
+      <Dialog open={!!userToResetPassword} onOpenChange={(open) => !open && setUserToResetPassword(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-primary">
+              <Key className="h-5 w-5 text-amber-600" /> Reset Password &amp; Send Credentials
+            </DialogTitle>
+            <DialogDescription>
+              Directly reset the Firebase Auth password for{' '}
+              <strong className="text-foreground">{userToResetPassword?.displayName || userToResetPassword?.email}</strong> ({userToResetPassword?.email}).
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <Label htmlFor="new-password-input">New Password</Label>
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <Input
+                    id="new-password-input"
+                    type={showPasswordText ? "text" : "password"}
+                    placeholder="Enter new password (min 6 chars)"
+                    value={resetPasswordInput}
+                    onChange={(e) => setResetPasswordInput(e.target.value)}
+                    className="pr-10 font-mono"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent text-muted-foreground"
+                    onClick={() => setShowPasswordText(!showPasswordText)}
+                  >
+                    {showPasswordText ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </Button>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    const generated = generateRandomPassword();
+                    setResetPasswordInput(generated);
+                    setShowPasswordText(true);
+                  }}
+                  title="Generate Random Password"
+                >
+                  <RefreshCw className="h-4 w-4 mr-1" /> Generate
+                </Button>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2">
+              <Label>Notification Email Type</Label>
+              <Select value={selectedEmailType} onValueChange={(val: 'welcome' | 'password_reset' | 'none') => setSelectedEmailType(val)}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select notification email type" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="password_reset">
+                    🔒 Password Reset Notice Email (Recommended)
+                  </SelectItem>
+                  <SelectItem value="welcome">
+                    🎉 Welcome to Prospect+ Email
+                  </SelectItem>
+                  <SelectItem value="none">
+                    🚫 Do Not Send Email
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground pt-1">
+                {selectedEmailType === 'password_reset' && 'Sends the branded "Password Reset Notice" email informing the user that their password was updated with their new login details.'}
+                {selectedEmailType === 'welcome' && 'Sends the standard "Welcome to Prospect+" account creation email with login credentials.'}
+                {selectedEmailType === 'none' && 'Resets password in Firebase Auth without sending an email notification.'}
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setUserToResetPassword(null)} disabled={isDirectResetting}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleDirectPasswordReset}
+              disabled={isDirectResetting || !resetPasswordInput.trim()}
+              className="bg-primary hover:bg-primary/90"
+            >
+              {isDirectResetting ? <Loader className="h-4 w-4 mr-2" /> : <Key className="h-4 w-4 mr-2" />}
+              Reset Password &amp; Send Email
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>

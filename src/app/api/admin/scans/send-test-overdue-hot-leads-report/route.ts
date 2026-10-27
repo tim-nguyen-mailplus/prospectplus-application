@@ -213,7 +213,7 @@ export async function POST(request: Request) {
           .map((a: any) => parseLeadDate(a.date || a.createdAt))
           .filter((d: Date | null): d is Date => d !== null && !isNaN(d.getTime()));
         if (actDates.length > 0) {
-          actDates.sort((a, b) => b.getTime() - a.getTime());
+          actDates.sort((a: Date, b: Date) => b.getTime() - a.getTime());
           lastAction = actDates[0];
         }
       }

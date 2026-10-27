@@ -152,7 +152,7 @@ export default function ScfClient({
       }
 
       const { jsPDF } = await import('jspdf');
-      const html2canvas = (await import('html2canvas')).default;
+      const html2canvas = (await import('html2canvas-pro')).default;
 
       const page1El = page1Ref.current;
       const page2El = page2Ref.current;

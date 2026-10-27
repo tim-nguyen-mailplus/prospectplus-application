@@ -253,7 +253,7 @@ export function SofDialog({ lead, isOpen, onOpenChange, onLeadUpdated }: SofDial
     setIsDownloading(true)
     try {
       const { jsPDF } = await import("jspdf")
-      const html2canvas = (await import("html2canvas")).default
+      const html2canvas = (await import("html2canvas-pro")).default
       
       const element = printAreaRef.current
       if (!element) return

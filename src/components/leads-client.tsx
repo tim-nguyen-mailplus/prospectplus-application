@@ -25,13 +25,19 @@ import { encryptLeadId } from '@/lib/localmile-security'
 import { useEffect, useState, useMemo, useCallback, Fragment } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useAuth } from '@/hooks/use-auth'
-import { DialerInsightsDialog, DialerInsightsData } from '@/components/dialer-insights-dialog'
+import dynamic from 'next/dynamic'
+import type { DialerInsightsData } from '@/components/dialer-insights-dialog'
 import { usePerformance } from '@/hooks/use-performance';
 import { useDialingSession } from '@/hooks/use-dialing-session'
 import { updateLeadDialerRep, logActivity, bulkUpdateLeadDialerRep, getAllUsers, getAllFranchisees, getLastNote, getLastActivity, deleteLead, bulkMoveLeadsToBucket, mergeLeads, mergeMultipleLeads, addLeadsToMarketingList } from '@/services/firebase'
-import { EnrichmentDialerReviewDialog } from '@/components/leads/enrichment-dialer-review-dialog'
-import { BatchEnrichmentDialog } from '@/components/leads/batch-enrichment-dialog'
-import { AdminEnrichmentBatchesDialog } from '@/components/leads/admin-enrichment-batches-dialog'
+
+const DialerInsightsDialog = dynamic(() => import('@/components/dialer-insights-dialog').then(mod => mod.DialerInsightsDialog), { ssr: false })
+const EnrichmentDialerReviewDialog = dynamic(() => import('@/components/leads/enrichment-dialer-review-dialog').then(mod => mod.EnrichmentDialerReviewDialog), { ssr: false })
+const BatchEnrichmentDialog = dynamic(() => import('@/components/leads/batch-enrichment-dialog').then(mod => mod.BatchEnrichmentDialog), { ssr: false })
+const AdminEnrichmentBatchesDialog = dynamic(() => import('@/components/leads/admin-enrichment-batches-dialog').then(mod => mod.AdminEnrichmentBatchesDialog), { ssr: false })
+const MapModal = dynamic(() => import('@/components/map-modal').then(mod => mod.MapModal), { ssr: false })
+const VisualIframeEditor = dynamic(() => import('@/components/ui/visual-iframe-editor').then(mod => mod.VisualIframeEditor), { ssr: false })
+
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Button } from '@/components/ui/button'
 import { MoreHorizontal, UserX, UserCheck, MapPin, SlidersHorizontal, X, PhoneCall, UserPlus, Users, Filter, UserCog, Download, ArrowUpDown, History, PlayCircle, RefreshCw, XCircle, Trash2, Move, Calendar as CalendarIcon, AlertTriangle, GitMerge, Mail, Send, Loader2, ListFilter, PlusCircle, Check, ChevronsUpDown, Sparkles, ShieldCheck, Zap, CheckCircle2, Maximize2, Truck } from 'lucide-react'
@@ -45,7 +51,6 @@ import { collection, getDocs, doc, getDoc, query, where, collectionGroup } from 
 import { evaluateDuplicateScore } from '@/lib/duplicate-detector'
 import { isMultiSiteBucket } from '@/lib/constants'
 import { useToast } from '@/hooks/use-toast'
-import { MapModal } from '@/components/map-modal'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -53,7 +58,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup, SelectLabel } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { CallAttemptBadge } from './call-attempt-badge'
-import { VisualIframeEditor } from '@/components/ui/visual-iframe-editor'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { CustomBulkSelectControl } from '@/components/ui/custom-bulk-select-control'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from '@/components/ui/dialog'
