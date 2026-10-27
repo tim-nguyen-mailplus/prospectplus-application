@@ -105,15 +105,12 @@ function VerifyEmailHandler() {
       {/* Brand Header Banner Card */}
       <Card className="w-full max-w-md shadow-xl border-border overflow-hidden bg-card">
         {/* Navy Header */}
-        <div className="bg-[#095c7b] py-6 px-6 text-center border-b border-[#074760]">
+        <div className="bg-[#095c7b] py-6 px-6 text-center border-b border-[#074760] flex items-center justify-center">
           <img
-            src="https://lh3.googleusercontent.com/d/1hhLMkl8NmyhkhDT9jDg9AYIhbIRsjQQD"
+            src="/mailplus_logo.png"
             alt="MailPlus Logo"
-            className="h-10 mx-auto object-contain brightness-0 invert"
+            className="h-8 sm:h-9 w-auto object-contain"
           />
-          <p className="text-white/80 text-xs font-medium mt-2 tracking-wide uppercase">
-            Prospect+ Security & Verification
-          </p>
         </div>
 
         <CardContent className="pt-8 pb-6 px-6">

@@ -122,8 +122,30 @@ export async function POST(request: Request) {
       return NextResponse.json(genericSuccessResponse);
     }
 
+    // Determine Base URL (prospectplus.com.au in production, or NEXT_PUBLIC_APP_URL / request origin)
+    const hostHeader = request.headers.get('host') || '';
+    const protocol = hostHeader.includes('localhost') ? 'http' : 'https';
+    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || (hostHeader ? `${protocol}://${hostHeader}` : 'https://prospectplus.com.au');
+
     // Generate secure password reset link using Firebase Admin SDK
-    const resetLink = await auth.generatePasswordResetLink(cleanEmail);
+    const actionCodeSettings = {
+      url: `${baseUrl}/signin`,
+      handleCodeInApp: true,
+    };
+    const rawLink = await auth.generatePasswordResetLink(cleanEmail, actionCodeSettings);
+
+    // Format clean custom landing link on prospectplus.com.au to use custom branded UI
+    let resetLink = rawLink;
+    try {
+      const urlObj = new URL(rawLink);
+      const oobCode = urlObj.searchParams.get('oobCode');
+      const apiKey = urlObj.searchParams.get('apiKey') || '';
+      if (oobCode) {
+        resetLink = `${baseUrl}/reset-password?oobCode=${encodeURIComponent(oobCode)}${apiKey ? `&apiKey=${encodeURIComponent(apiKey)}` : ''}`;
+      }
+    } catch (urlErr) {
+      console.warn('[Forgot Password API] Error parsing raw link:', urlErr);
+    }
 
     // Fetch display name from Firestore if available
     let recipientName = authUser.displayName || cleanEmail;

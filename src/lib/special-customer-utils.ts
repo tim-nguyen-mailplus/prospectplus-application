@@ -1,0 +1,130 @@
+import { Lead, SpecialCustomerType, SpecialBillingRole } from './types';
+
+export type { SpecialCustomerType, SpecialBillingRole };
+
+export const SPECIAL_CUSTOMER_TYPES: SpecialCustomerType[] = ['Secure Cash', 'NeoPost'];
+
+export const SPECIAL_BILLING_ROLES: SpecialBillingRole[] = ['Parent Company', 'End Customer'];
+
+/**
+ * Returns the standard prefix for a given Special Customer type.
+ */
+export function getSpecialCustomerPrefix(type?: SpecialCustomerType | string | null): string {
+  if (!type) return '';
+  const normalized = String(type).trim().toLowerCase();
+  if (normalized === 'secure cash' || normalized === 'securecash' || normalized === 'sc') {
+    return 'SC - ';
+  }
+  if (normalized === 'neopost' || normalized === 'neo post' || normalized === 'np') {
+    return 'NeoPost - ';
+  }
+  return `${type} - `;
+}
+
+/**
+ * Strips common partner prefixes (e.g. "SC - ", "NeoPost - ", "[SC] ") to get the pure business name.
+ */
+export function cleanSpecialCustomerName(name?: string | null): string {
+  if (!name) return '';
+  let cleaned = name.trim();
+  cleaned = cleaned.replace(/^\[?(?:sc|secure\s*cash|neopost|neo\s*post|np)\]?\s*[-:–—/]\s*/i, '');
+  cleaned = cleaned.replace(/^\[?(?:sc|secure\s*cash|neopost|neo\s*post|np)\]?\s+/i, '');
+  return cleaned.trim();
+}
+
+/**
+ * Formats the business name based on its billing role.
+ * - Parent Company: adds prefix (e.g. "SC - Acme Dental")
+ * - End Customer: returns the clean name (e.g. "Acme Dental")
+ */
+export function formatSpecialCustomerName(
+  rawName: string,
+  type: SpecialCustomerType,
+  role: SpecialBillingRole
+): string {
+  const cleanName = cleanSpecialCustomerName(rawName);
+  if (role === 'Parent Company') {
+    const prefix = getSpecialCustomerPrefix(type);
+    return `${prefix}${cleanName}`;
+  }
+  return cleanName;
+}
+
+/**
+ * Detects if a lead or company is a special customer either through explicit fields or legacy prefixes.
+ */
+export function isSpecialCustomer(leadOrCompany?: Partial<Lead> | any): boolean {
+  if (!leadOrCompany) return false;
+  if (leadOrCompany.specialCustomerType) return true;
+
+  const aType = String(leadOrCompany.accountType || '').toLowerCase().trim();
+  if (aType === 'secure cash' || aType === 'neopost' || aType === 'securecash') return true;
+
+  const name = String(leadOrCompany.companyName || leadOrCompany.name || '').trim();
+  if (/^\[?(?:sc|secure\s*cash|neopost|neo\s*post|np)\]?\s*[-:–—]/i.test(name)) return true;
+
+  return false;
+}
+
+/**
+ * Resolves the special customer type and billing role, falling back to heuristics if explicit fields are missing.
+ */
+export function resolveSpecialCustomerInfo(leadOrCompany?: Partial<Lead> | any): {
+  isSpecial: boolean;
+  type?: SpecialCustomerType;
+  role?: SpecialBillingRole;
+  cleanName: string;
+  hasPrefix: boolean;
+} {
+  const rawName = String(leadOrCompany?.companyName || leadOrCompany?.name || '').trim();
+  const cleanName = cleanSpecialCustomerName(rawName);
+  const hasPrefix = Boolean(rawName && rawName.toLowerCase() !== cleanName.toLowerCase());
+
+  if (leadOrCompany?.specialCustomerType) {
+    return {
+      isSpecial: true,
+      type: leadOrCompany.specialCustomerType,
+      role: leadOrCompany.specialBillingRole || (hasPrefix ? 'Parent Company' : 'End Customer'),
+      cleanName,
+      hasPrefix,
+    };
+  }
+
+  // Heuristic fallbacks
+  const aType = String(leadOrCompany?.accountType || '').toLowerCase().trim();
+  const bucket = String(leadOrCompany?.bucket || '').toLowerCase().trim();
+  const source = String(leadOrCompany?.source || leadOrCompany?.leadSource || '').toLowerCase().trim();
+
+  let resolvedType: SpecialCustomerType | undefined;
+  if (
+    aType === 'secure cash' ||
+    bucket === 'secure_cash' ||
+    source.includes('secure cash') ||
+    /^\[?(?:sc|secure\s*cash)\]?\s*[-:–—]/i.test(rawName)
+  ) {
+    resolvedType = 'Secure Cash';
+  } else if (
+    aType === 'neopost' ||
+    bucket === 'neopost' ||
+    source.includes('neopost') ||
+    /^\[?(?:neopost|neo\s*post|np)\]?\s*[-:–—]/i.test(rawName)
+  ) {
+    resolvedType = 'NeoPost';
+  }
+
+  if (resolvedType) {
+    return {
+      isSpecial: true,
+      type: resolvedType,
+      role: hasPrefix ? 'Parent Company' : 'End Customer',
+      cleanName,
+      hasPrefix,
+    };
+  }
+
+  return {
+    isSpecial: false,
+    cleanName: rawName,
+    hasPrefix: false,
+  };
+}

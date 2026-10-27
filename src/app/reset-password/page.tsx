@@ -126,17 +126,15 @@ function ResetPasswordForm() {
   }
 
   return (
-    <div className="flex min-h-svh items-center justify-center bg-slate-50 p-4 sm:p-6">
-      <Card className="w-full max-w-md shadow-xl border-slate-200 overflow-hidden">
+    <div className="min-h-screen bg-gradient-to-b from-[#f4f7f8] to-[#e8eef1] flex flex-col justify-center items-center p-4">
+      <Card className="w-full max-w-md shadow-xl border-border overflow-hidden bg-card">
         {/* Brand Banner */}
-        <div className="bg-[#095c7b] py-6 px-6 text-center border-b border-[#074b64]">
-          <div className="text-[#EAF044] font-black text-2xl tracking-tight flex items-center justify-center gap-1.5">
-            <span>PROSPECT</span>
-            <span className="bg-[#EAF044] text-[#095c7b] text-xs px-1.5 py-0.5 rounded font-extrabold uppercase tracking-widest">
-              PLUS
-            </span>
-          </div>
-          <p className="text-sky-100/80 text-xs mt-1 font-medium">MailPlus Business Logistics CRM</p>
+        <div className="bg-[#095c7b] py-6 px-6 text-center border-b border-[#074760] flex items-center justify-center">
+          <img
+            src="/mailplus_logo.png"
+            alt="MailPlus"
+            className="h-8 sm:h-9 w-auto object-contain"
+          />
         </div>
 
         {/* State 1: Invalid Code Error */}
@@ -196,7 +194,7 @@ function ResetPasswordForm() {
             <CardContent className="space-y-4 pt-2">
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-1.5">
-                  <Label htmlFor="new-password text-xs font-semibold text-slate-700">New Password</Label>
+                  <Label htmlFor="new-password" className="text-xs font-semibold text-slate-700">New Password</Label>
                   <div className="relative">
                     <Input
                       id="new-password"
@@ -219,7 +217,7 @@ function ResetPasswordForm() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="confirm-password text-xs font-semibold text-slate-700">Confirm Password</Label>
+                  <Label htmlFor="confirm-password" className="text-xs font-semibold text-slate-700">Confirm Password</Label>
                   <Input
                     id="confirm-password"
                     type={showPassword ? "text" : "password"}

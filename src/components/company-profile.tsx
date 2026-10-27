@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { CopyButton } from '@/components/ui/copy-button'
 import { DialerInsightsDialog, DialerInsightsData } from '@/components/dialer-insights-dialog'
+import { SpecialCustomerBanner } from '@/components/special-customer-banner'
 
 import {
   ArrowLeft,
@@ -1640,6 +1641,15 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
           Back to Signed Customers
         </Button>
       </div>
+
+      <SpecialCustomerBanner
+        leadOrCompany={company}
+        collectionType="companies"
+        onUpdated={async () => {
+          const updated = await getCompanyFromFirebase(company.id, true);
+          if (updated) setCompany(updated);
+        }}
+      />
 
       <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>

@@ -29,7 +29,8 @@ import { useRouter } from 'next/navigation';
 import { MULTISITE_ACCOUNT_MANAGER_UID, isMultisiteCampaign } from '@/lib/constants';
 import { firestore } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
-import { PlusCircle, Camera } from 'lucide-react';
+import { PlusCircle, Camera, ShieldCheck } from 'lucide-react';
+import { SpecialCustomerType, SPECIAL_CUSTOMER_TYPES } from '@/lib/special-customer-utils';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -85,6 +86,9 @@ export function QuickAddLeadDialog({ isOpen, onOpenChange }: QuickAddLeadDialogP
   const router = useRouter();
 
   const [bucket, setBucket] = useState<string>('outbound');
+  const [isSpecialCustomer, setIsSpecialCustomer] = useState(false);
+  const [specialCustomerType, setSpecialCustomerType] = useState<SpecialCustomerType>('Secure Cash');
+  const [createTwinAccounts, setCreateTwinAccounts] = useState(true);
 
   const [showCamera, setShowCamera] = useState(false);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
@@ -110,6 +114,9 @@ export function QuickAddLeadDialog({ isOpen, onOpenChange }: QuickAddLeadDialogP
         setSelectedPlace(null);
         setSearchQuery('');
         setPredictions([]);
+        setIsSpecialCustomer(false);
+        setSpecialCustomerType('Secure Cash');
+        setCreateTwinAccounts(true);
         resetCameraState();
     }
   }, [isOpen]);
@@ -372,6 +379,41 @@ export function QuickAddLeadDialog({ isOpen, onOpenChange }: QuickAddLeadDialogP
         const targetBucket = isMultisite ? 'multisite' : (isFranchiseeRole ? (bucket || 'outbound') : (userProfile.activeRole === 'Outbound Admin' ? 'outbound' : bucket));
         const isOutboundFranchisee = isFranchiseeRole && targetBucket === 'outbound';
 
+        // Check for Twin Special Customer creation mode
+        if (isSpecialCustomer && createTwinAccounts) {
+          const pairRes = await fetch('/api/leads/create-special-customer-pair', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              creationMode: 'twin',
+              specialCustomerType,
+              companyName,
+              websiteUrl,
+              customerPhone,
+              customerServiceEmail,
+              address,
+              franchiseeInternalId,
+              franchiseeName,
+              salesRepAssigned: isMultisite ? targetAmName : undefined,
+              accountManagerAssigned: isMultisite ? targetAmName : undefined,
+              dialerAssigned: isOutboundFranchisee ? 'Franchisee Generated' : ((userProfile.activeRole === 'Outbound Admin' || userProfile.activeRole === 'admin') ? '' : userProfile.displayName),
+              requestorName: userProfile.displayName || userProfile.email,
+            }),
+          });
+          const pairData = await pairRes.json();
+          if (pairData.success) {
+            toast({
+              title: 'Special Customer Leads Created',
+              description: `Created both "${pairData.parentCompanyName}" and "${pairData.customerCompanyName}" in NetSuite.`,
+            });
+            onOpenChange(false);
+            router.push(`/leads/${pairData.primaryLeadId}`);
+            return;
+          } else {
+            throw new Error(pairData.error || 'Failed to create twin special customer leads in NetSuite.');
+          }
+        }
+
         const result = await createNewLead({
             companyName,
             websiteUrl,
@@ -525,6 +567,76 @@ export function QuickAddLeadDialog({ isOpen, onOpenChange }: QuickAddLeadDialogP
                                 <SelectItem value="customer_success">Customer Success</SelectItem>
                             </SelectContent>
                         </Select>
+                    </div>
+
+                    {/* Special Customer Program (Secure Cash / NeoPost) */}
+                    <div className="rounded-lg border p-3 bg-muted/20 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                          <Label htmlFor="special-customer-toggle" className="text-xs font-semibold cursor-pointer">
+                            Special Customer (Secure Cash / NeoPost)
+                          </Label>
+                        </div>
+                        <input
+                          id="special-customer-toggle"
+                          type="checkbox"
+                          checked={isSpecialCustomer}
+                          onChange={(e) => setIsSpecialCustomer(e.target.checked)}
+                          className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                        />
+                      </div>
+
+                      {isSpecialCustomer && (
+                        <div className="space-y-3 pt-1 border-t text-xs">
+                          <div className="space-y-1">
+                            <Label className="text-xs text-muted-foreground">Special Program</Label>
+                            <Select value={specialCustomerType} onValueChange={(val: any) => setSpecialCustomerType(val)}>
+                              <SelectTrigger className="h-8 text-xs">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {SPECIAL_CUSTOMER_TYPES.map(t => (
+                                  <SelectItem key={t} value={t} className="text-xs">{t}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label className="text-xs text-muted-foreground">Account Creation Mode</Label>
+                            <div className="space-y-1.5 pt-0.5">
+                              <label className="flex items-center gap-2 cursor-pointer font-medium text-foreground">
+                                <input
+                                  type="radio"
+                                  name="twin-toggle"
+                                  checked={createTwinAccounts}
+                                  onChange={() => setCreateTwinAccounts(true)}
+                                  className="text-emerald-600"
+                                />
+                                <span>Create Both Accounts (Parent & End Customer)</span>
+                              </label>
+                              <label className="flex items-center gap-2 cursor-pointer text-muted-foreground">
+                                <input
+                                  type="radio"
+                                  name="twin-toggle"
+                                  checked={!createTwinAccounts}
+                                  onChange={() => setCreateTwinAccounts(false)}
+                                  className="text-emerald-600"
+                                />
+                                <span>Single Account Only</span>
+                              </label>
+                            </div>
+                            {selectedPlace && createTwinAccounts && (
+                              <div className="text-[11px] text-muted-foreground bg-muted p-2 rounded mt-1.5 font-mono">
+                                Will create in NetSuite:<br />
+                                1. <strong>{specialCustomerType === 'Secure Cash' ? 'SC - ' : 'NeoPost - '}{selectedPlace.name}</strong> (Parent Billed)<br />
+                                2. <strong>{selectedPlace.name}</strong> (End Customer Billed)
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                 </div>
                  <DialogFooter>

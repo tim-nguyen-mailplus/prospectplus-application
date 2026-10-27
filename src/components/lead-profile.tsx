@@ -6,6 +6,7 @@ import { DialerInsightsDialog, DialerInsightsData } from '@/components/dialer-in
 import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer'
 
 import { usePathname, useRouter } from 'next/navigation'
+import { SpecialCustomerBanner } from '@/components/special-customer-banner'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts'
 import Link from 'next/link'
 import {
@@ -5799,6 +5800,13 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         </AlertDialogContent>
     </AlertDialog>
     <div className="flex flex-col gap-6">
+      <SpecialCustomerBanner
+        leadOrCompany={lead}
+        collectionType="leads"
+        onUpdated={() => {
+          refreshLeadData();
+        }}
+      />
       {(() => {
         const isAlphanumericId = !/^\d+$/.test(lead.id);
         const isSyncFailed = lead.netSuiteSyncStatus === 'failed';

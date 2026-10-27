@@ -1,5 +1,8 @@
 export type LeadBucket = 'outbound' | 'field_sales' | 'inbound' | 'account_manager' | 'customer_success' | 'nurture' | 'marketing' | 'lpo_plus' | 'lpo_network' | 'in_review' | 'multisite' | 'secure_cash' | 'neopost' | '' | 'blank' | 'unassigned' | (string & {});
 
+export type SpecialCustomerType = 'Secure Cash' | 'NeoPost' | (string & {});
+export type SpecialBillingRole = 'Parent Company' | 'End Customer';
+
 export interface BucketHistory {
   id: string;
   oldBucket: string;
@@ -878,6 +881,12 @@ export interface Lead {
   serviceType?: string;
   selectedServiceOption?: string;
   accountType?: 'BAU' | 'J2' | 'Corporate / Multisite' | 'Corporate' | 'Multisite' | 'Standard' | 'Secure Cash' | 'NeoPost' | string;
+  specialCustomerType?: SpecialCustomerType;
+  specialBillingRole?: SpecialBillingRole;
+  linkedSpecialAccountId?: string;
+  linkedSpecialAccountCollection?: 'leads' | 'companies';
+  linkedSpecialAccountName?: string;
+  specialCustomerGroupId?: string;
   rate?: number;
   lastProspected?: string;
   dateLeadEntered?: string;
