@@ -62,7 +62,7 @@ export async function acceptScfAction(leadId: string, scfId: string) {
       const leadData = leadSnap.data();
       
       // Guard against calling NetSuite APIs for leads that are not synced yet with NetSuite
-      const isSyncedWithNetSuite = leadData?.syncedWithNetSuite === true && Boolean(leadData?.internalid || leadData?.netsuiteId);
+      const isSyncedWithNetSuite = (leadData?.syncedWithNetSuite === true || collectionName === 'companies' || /^\d+$/.test(String(leadId))) && Boolean(leadData?.internalid || leadData?.netsuiteId || /^\d+$/.test(String(leadId)));
 
       if (isSyncedWithNetSuite) {
         const commRegId = leadData?.commRegId || "";
@@ -391,7 +391,7 @@ export async function acceptScfAction(leadId: string, scfId: string) {
       const companyName = leadData?.companyName || 'Lead';
       const subject = `SCF Accepted - ${companyName} (${franchiseeTerritoryName})`;
       const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
-      const leadLink = `${baseUrl}/leads/${leadId}`;
+      const leadLink = collectionName === 'companies' ? `${baseUrl}/companies/${leadId}` : `${baseUrl}/leads/${leadId}`;
 
       const servicesRowsHtml = servicesList.length > 0
         ? servicesList.map(s => {
@@ -488,7 +488,7 @@ export async function acceptScfAction(leadId: string, scfId: string) {
             <table align="center" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 25px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
               <tr>
                 <td align="center" bgcolor="#095c7b" style="border-radius: 6px;">
-                  <a href="${leadLink}" target="_blank" style="display: inline-block; padding: 12px 24px; font-size: 14px; font-weight: bold; color: #ffffff; text-decoration: none; font-family: 'Inter', system-ui, -apple-system, sans-serif;">View Lead in Prospect+</a>
+                  <a href="${leadLink}" target="_blank" style="display: inline-block; padding: 12px 24px; font-size: 14px; font-weight: bold; color: #ffffff; text-decoration: none; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${collectionName === 'companies' ? 'View Customer in Prospect+' : 'View Lead in Prospect+'}</a>
                 </td>
               </tr>
             </table>
@@ -867,7 +867,7 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
     }
 
     // Call NetSuite sync if lead is synced with NetSuite
-    const isSyncedWithNetSuite = leadData?.syncedWithNetSuite === true && Boolean(leadData?.internalid || leadData?.netsuiteId);
+    const isSyncedWithNetSuite = (leadData?.syncedWithNetSuite === true || collectionName === 'companies' || /^\d+$/.test(String(leadId))) && Boolean(leadData?.internalid || leadData?.netsuiteId || /^\d+$/.test(String(leadId)));
     if (isSyncedWithNetSuite) {
       const commRegId = leadData?.commRegId || "";
       if (commRegId) {
