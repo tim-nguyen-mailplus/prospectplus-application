@@ -154,7 +154,7 @@ export async function acceptScfAction(leadId: string, scfId: string) {
 
       // Status update in Firestore
       const currentStatus = leadData?.status || leadData?.customerStatus || '';
-      const isCompanyDoc = collectionName === 'companies' || leadData?.leadType === 'Company' || Boolean(leadData?.internalid && /^\d+$/.test(String(leadId)));
+      const isCompanyDoc = collectionName === 'companies';
       const isAlreadySigned = ['Signed', 'Customer', 'Won', 'Signed Customer'].includes(currentStatus);
       const isLostCustomer = ['Lost', 'Lost Customer'].includes(currentStatus) || currentStatus.toLowerCase().includes('lost');
 
@@ -759,7 +759,7 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
 
     // Update Lead / Company Document
     const currentStatus = leadData?.status || leadData?.customerStatus || '';
-    const isCompanyDoc = collectionName === 'companies' || leadData?.leadType === 'Company' || Boolean(leadData?.internalid && /^\d+$/.test(String(leadId)));
+    const isCompanyDoc = collectionName === 'companies';
     const isAlreadySigned = ['Signed', 'Customer', 'Won', 'Signed Customer'].includes(currentStatus);
     const isLostCustomer = ['Lost', 'Lost Customer'].includes(currentStatus) || currentStatus.toLowerCase().includes('lost');
 

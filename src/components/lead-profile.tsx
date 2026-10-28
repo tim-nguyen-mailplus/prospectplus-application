@@ -8569,64 +8569,190 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     </Card>
                     )}
                 </div>
-                <Card>
-                    <CardHeader className="pb-3 border-b flex flex-row items-center justify-between space-y-0">
-                        <CardTitle className="flex items-center gap-2">
-                            <Briefcase className="w-5 h-5 text-muted-foreground" />
-                            Selected Services
-                        </CardTitle>
-                        {(userProfile?.activeRole === 'admin' || userProfile?.activeRole?.toLowerCase() === 'admin') && (
-                            <Button 
-                                variant="outline" 
-                                size="sm" 
-                                onClick={() => setIsManageServicesOpen(true)}
-                                className="text-xs h-8 border-[#095c7b] text-[#095c7b] hover:bg-[#095c7b]/5 font-semibold"
-                            >
-                                Configure Services
-                            </Button>
-                        )}
-                    </CardHeader>
-                    <CardContent className="pt-6">
-                        {!lead.services || lead.services.length === 0 ? (
-                            <div className="text-center py-6 text-sm text-slate-400 italic">
-                                {(userProfile?.activeRole === 'admin' || userProfile?.activeRole?.toLowerCase() === 'admin')
-                                    ? 'No services configured for this lead. Click "Configure Services" to add.'
-                                    : 'No services configured for this lead.'}
-                            </div>
-                        ) : (
-                            <div className="rounded-md border">
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead>Service Name</TableHead>
-                                            <TableHead>Frequency</TableHead>
-                                            <TableHead>Rate</TableHead>
-                                            <TableHead>Start Date</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {lead.services.map((svc, idx) => (
-                                            <TableRow key={idx} className={idx % 2 === 0 ? "bg-slate-50/80" : "bg-white"}>
-                                                <TableCell className="font-medium">{svc.name}</TableCell>
-                                                <TableCell>
-                                                    {Array.isArray(svc.frequency) 
+                {(() => {
+                    const hasLiveServices = Array.isArray(lead.services) && lead.services.length > 0;
+                    const scheduledChange = (lead as any).scheduledServiceChange;
+                    const hasScheduledServices = scheduledChange && Array.isArray(scheduledChange.services) && scheduledChange.services.length > 0;
+                    
+                    const acceptedScf = (scfLinks || []).find(s => 
+                        (s.status === 'Accepted' || s.status === 'Signed' || !!s.acceptedAt) && 
+                        Array.isArray(s.services) && s.services.length > 0
+                    );
+                    
+                    const pendingScf = (scfLinks || []).find(s => 
+                        s.status === 'Pending' && 
+                        Array.isArray(s.services) && s.services.length > 0
+                    );
+
+                    let displayServices: any[] = [];
+                    let displayType: 'live' | 'scheduled' | 'accepted_scf' | 'pending_scf' | 'none' = 'none';
+                    let effectiveDate: string | undefined = undefined;
+                    let targetScfId: string | undefined = undefined;
+
+                    if (hasLiveServices && lead.services) {
+                        displayServices = lead.services;
+                        displayType = 'live';
+                    } else if (hasScheduledServices) {
+                        displayServices = scheduledChange.services;
+                        displayType = 'scheduled';
+                        effectiveDate = scheduledChange.effectiveDate;
+                        targetScfId = scheduledChange.scfId;
+                    } else if (acceptedScf) {
+                        displayServices = acceptedScf.services;
+                        displayType = 'accepted_scf';
+                        effectiveDate = acceptedScf.effectiveDate || acceptedScf.startDate || acceptedScf.acceptedAt;
+                        targetScfId = acceptedScf.id;
+                    } else if (pendingScf) {
+                        displayServices = pendingScf.services;
+                        displayType = 'pending_scf';
+                        effectiveDate = pendingScf.startDate;
+                        targetScfId = pendingScf.id;
+                    }
+
+                    return (
+                        <Card>
+                            <CardHeader className="pb-3 border-b flex flex-row items-center justify-between space-y-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Briefcase className="w-5 h-5 text-muted-foreground" />
+                                    <CardTitle className="text-base font-bold">Selected Services</CardTitle>
+                                    {displayType === 'live' && (
+                                        <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 font-semibold text-[11px] flex items-center gap-1">
+                                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                            Live Active
+                                        </Badge>
+                                    )}
+                                    {displayType === 'scheduled' && (
+                                        <Badge variant="outline" className="bg-amber-100 text-amber-800 border-amber-300 font-bold text-[11px] flex items-center gap-1">
+                                            <Clock className="w-3.5 h-3.5 text-amber-600" />
+                                            Commences {safeFormatDate(effectiveDate, 'MMM d, yyyy')}
+                                        </Badge>
+                                    )}
+                                    {displayType === 'accepted_scf' && (
+                                        <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-300 font-bold text-[11px] flex items-center gap-1">
+                                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                            Quote Accepted
+                                        </Badge>
+                                    )}
+                                    {displayType === 'pending_scf' && (
+                                        <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 font-semibold text-[11px] flex items-center gap-1">
+                                            <Clock className="w-3.5 h-3.5 text-blue-600" />
+                                            Quote Pending
+                                        </Badge>
+                                    )}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    {targetScfId && (
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            asChild
+                                            className="text-xs h-8 bg-white hover:bg-slate-50 text-[#095c7b] border-[#095c7b]/30 font-medium"
+                                        >
+                                            <a href={`/scf/${targetScfId}`} target="_blank" rel="noopener noreferrer">
+                                                {displayType === 'pending_scf' ? 'View Quote Form' : 'View SCF Agreement'} <ExternalLink className="h-3 w-3 ml-1" />
+                                            </a>
+                                        </Button>
+                                    )}
+                                    {(userProfile?.activeRole === 'admin' || userProfile?.activeRole?.toLowerCase() === 'admin') && (
+                                        <Button 
+                                            variant="outline" 
+                                            size="sm" 
+                                            onClick={() => setIsManageServicesOpen(true)}
+                                            className="text-xs h-8 border-[#095c7b] text-[#095c7b] hover:bg-[#095c7b]/5 font-semibold"
+                                        >
+                                            Configure Services
+                                        </Button>
+                                    )}
+                                </div>
+                            </CardHeader>
+                            <CardContent className="pt-6">
+                                {displayType === 'scheduled' && (
+                                    <div className="mb-4 p-3.5 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+                                        <div className="flex items-center gap-2">
+                                            <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                                            <span>These services have been <strong>accepted by the customer</strong> and are scheduled to commence on <strong>{safeFormatDate(effectiveDate, 'MMM d, yyyy')}</strong>.</span>
+                                        </div>
+                                        {!isCompanyProfile && (
+                                            <span className="font-semibold text-amber-800 bg-amber-200/70 px-2 py-0.5 rounded text-[11px] shrink-0">
+                                                Proceed via Sale Deals &gt; Signup
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
+                                {displayType === 'accepted_scf' && (
+                                    <div className="mb-4 p-3.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-emerald-900 dark:text-emerald-200">
+                                        <div className="flex items-center gap-2">
+                                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                            <span>These quote services were <strong>accepted online by the customer</strong>{acceptedScf?.acceptedAt ? ` on ${safeFormatDate(acceptedScf.acceptedAt, 'MMM d, yyyy')}` : ''}.</span>
+                                        </div>
+                                        {!isCompanyProfile && (
+                                            <span className="font-semibold text-emerald-800 bg-emerald-200/70 px-2 py-0.5 rounded text-[11px] shrink-0">
+                                                Ready for Sale Deals &gt; Signup
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
+                                {displayType === 'pending_scf' && (
+                                    <div className="mb-4 p-3 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-lg flex items-center gap-2 text-xs text-blue-900 dark:text-blue-200">
+                                        <AlertCircle className="w-4 h-4 text-blue-600 shrink-0" />
+                                        <span>These services were quoted to the customer and are awaiting customer review &amp; acceptance via the SCF link.</span>
+                                    </div>
+                                )}
+                                {displayType === 'live' && hasScheduledServices && (
+                                    <div className="mb-4 p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200">
+                                        <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                                        <span>A future service schedule change is accepted and scheduled to commence on <strong>{safeFormatDate(scheduledChange.effectiveDate, 'MMM d, yyyy')}</strong> (see details below).</span>
+                                    </div>
+                                )}
+
+                                {displayServices.length === 0 ? (
+                                    <div className="text-center py-6 text-sm text-slate-400 italic">
+                                        {(userProfile?.activeRole === 'admin' || userProfile?.activeRole?.toLowerCase() === 'admin')
+                                            ? 'No services configured for this lead. Click "Configure Services" to add.'
+                                            : 'No services configured for this lead.'}
+                                    </div>
+                                ) : (
+                                    <div className="rounded-md border">
+                                        <Table>
+                                            <TableHeader>
+                                                <TableRow>
+                                                    <TableHead>Service Name</TableHead>
+                                                    <TableHead>Frequency</TableHead>
+                                                    <TableHead>Rate</TableHead>
+                                                    <TableHead>Start Date</TableHead>
+                                                </TableRow>
+                                            </TableHeader>
+                                            <TableBody>
+                                                {displayServices.map((svc: any, idx: number) => {
+                                                    const name = svc.name || svc.service || 'Unnamed Service';
+                                                    const freq = Array.isArray(svc.frequency) 
                                                         ? (svc.frequency.length === 5 ? 'Daily' : svc.frequency.join(', '))
-                                                        : svc.frequency}
-                                                </TableCell>
-                                                <TableCell>
-                                                    {svc.rate ? `$${Number(svc.rate).toFixed(2)}` : '-'}
-                                                </TableCell>
-                                                <TableCell>
-                                                    {svc.startDate ? safeFormatDate(svc.startDate, 'MMM d, yyyy') : (svc.trialStartDate && svc.trialEndDate ? `Trial: ${safeFormatDate(svc.trialStartDate, 'MMM d')} - ${safeFormatDate(svc.trialEndDate, 'MMM d, yyyy')}` : '-')}
-                                                </TableCell>
-                                            </TableRow>
-                                        ))}
-                                    </TableBody>
-                                </Table>
-                            </div>
-                        )}
-                    </CardContent>
-                </Card>
+                                                        : (svc.frequency || svc.freq || 'Daily');
+                                                    const rate = (svc.rate !== undefined && svc.rate !== null && svc.rate !== '')
+                                                        ? `$${Number(svc.rate).toFixed(2)}`
+                                                        : (svc.price ? `$${Number(svc.price).toFixed(2)}` : '-');
+                                                    const startDateStr = svc.startDate 
+                                                        ? safeFormatDate(svc.startDate, 'MMM d, yyyy') 
+                                                        : (svc.trialStartDate && svc.trialEndDate 
+                                                            ? `Trial: ${safeFormatDate(svc.trialStartDate, 'MMM d')} - ${safeFormatDate(svc.trialEndDate, 'MMM d, yyyy')}` 
+                                                            : (effectiveDate ? safeFormatDate(effectiveDate, 'MMM d, yyyy') : '-'));
+                                                    return (
+                                                        <TableRow key={idx} className={idx % 2 === 0 ? "bg-slate-50/80" : "bg-white"}>
+                                                            <TableCell className="font-medium">{name}</TableCell>
+                                                            <TableCell>{freq}</TableCell>
+                                                            <TableCell className="font-semibold text-slate-900 dark:text-slate-100">{rate}</TableCell>
+                                                            <TableCell className="text-muted-foreground">{startDateStr}</TableCell>
+                                                        </TableRow>
+                                                    );
+                                                })}
+                                            </TableBody>
+                                        </Table>
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+                    );
+                })()}
 
                 {/* Pricing Notes */}
                 <Card className="border border-border/80 shadow-xs">
@@ -8719,8 +8845,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     </CardContent>
                 </Card>
 
-                {/* Scheduled Future Services (Accepted) */}
-                {(lead as any).scheduledServiceChange && (lead as any).scheduledServiceChange.services && (
+                {/* Scheduled Future Services (Accepted) - Only shown as a standalone card when lead already has live active services */}
+                {Boolean(Array.isArray(lead.services) && lead.services.length > 0 && (lead as any).scheduledServiceChange?.services?.length) && (
                     <Card className="border-2 border-amber-200 bg-amber-50/20 dark:bg-amber-950/10">
                         <CardHeader className="pb-3 border-b flex flex-row items-center justify-between space-y-0">
                             <div>
@@ -8773,6 +8899,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
                 {/* Pending Resell Quote Services (Awaiting Acceptance) */}
                 {(() => {
+                    const hasLive = Array.isArray(lead.services) && lead.services.length > 0;
+                    const hasScheduled = Boolean((lead as any).scheduledServiceChange?.services?.length);
+                    // If the lead has neither live services nor scheduled services, the pending quote is already rendered in the primary Selected Services card above
+                    if (!hasLive && !hasScheduled) return null;
+
                     const pendingScf = scfLinks.find(s => s.status === 'Pending');
                     if (!pendingScf || !Array.isArray(pendingScf.services) || pendingScf.services.length === 0) return null;
                     return (
