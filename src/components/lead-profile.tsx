@@ -9731,7 +9731,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         </Badge>
                       )}
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4">
                       <DetailItem
                         icon={ShieldAlert}
                         label="Account Admin Fee Not Applicable"
@@ -9772,6 +9772,15 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             ? `${String(lead.serviceFuelSurchargeValue).replace('%', '')}% (Custom Rate)`
                             : 'MailPlus Monthly Default'
                         }
+                        actionIcon={canManageInvoicingRules ? Edit : undefined}
+                        onActionClick={canManageInvoicingRules ? () => setIsEditLeadDialogOpen(true) : undefined}
+                        actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                      />
+                      <DetailItem
+                        icon={Hash}
+                        label="MAAP Bank Account No."
+                        value={lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo || '-'}
+                        copyable={Boolean(lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo)}
                         actionIcon={canManageInvoicingRules ? Edit : undefined}
                         onActionClick={canManageInvoicingRules ? () => setIsEditLeadDialogOpen(true) : undefined}
                         actionClassName="text-primary hover:text-primary/80 h-6 w-6"

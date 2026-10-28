@@ -21,6 +21,13 @@ import {
   DialogFooter,
   DialogClose,
 } from '@/components/ui/dialog';
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from '@/components/ui/sheet';
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -62,6 +69,7 @@ function SignInContent() {
   const [resetEmail, setResetEmail] = useState('');
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
   const [isSendingReset, setIsSendingReset] = useState(false);
+  const [isExploreOpen, setIsExploreOpen] = useState(false);
 
   // 2FA Verification State
   const [is2FAModalOpen, setIs2FAModalOpen] = useState(false);
@@ -508,12 +516,24 @@ function SignInContent() {
       {/* RIGHT COLUMN: AUTHENTICATION FORM & 2FA */}
       <div className="flex-1 flex flex-col justify-between p-6 sm:p-10 lg:p-14 overflow-y-auto">
         
-        {/* Mobile Header */}
-        <div className="lg:hidden flex items-center justify-between pb-6 border-b border-slate-200 dark:border-slate-800 mb-6">
-          <div className="logo-text text-2xl !text-[#095c7b] whitespace-nowrap">
-            <span className="!text-[#095c7b]">prospect<span className="logo-plus !text-amber-500">.plus</span></span>
+        {/* Mobile Header Banner */}
+        <div className="lg:hidden -mx-6 sm:-mx-10 -mt-6 sm:-mt-10 px-6 py-4 bg-gradient-to-r from-[#052837] via-[#095C7B] to-[#042633] text-white flex items-center justify-between border-b border-white/10 mb-6 shadow-sm">
+          <div className="flex items-center gap-2">
+            <div className="logo-text text-2xl text-white tracking-tight whitespace-nowrap">
+              <span>prospect<span className="logo-plus">.plus</span></span>
+            </div>
+            <span className="px-2 py-0.5 text-[9px] font-semibold tracking-wider uppercase bg-white/10 rounded-full text-white/90 border border-white/20">
+              CRM
+            </span>
           </div>
-          <span className="text-xs font-medium text-slate-500">MailPlus Pty. Ltd CRM</span>
+          <button
+            type="button"
+            onClick={() => setIsExploreOpen(true)}
+            className="flex items-center gap-1.5 text-xs text-[#EAF044] font-semibold bg-white/10 hover:bg-white/15 px-2.5 py-1 rounded-full border border-white/20 transition-colors"
+          >
+            <Sparkles className="h-3 w-3" />
+            <span>Explore</span>
+          </button>
         </div>
 
         {/* Main Content Area */}
@@ -1009,6 +1029,34 @@ function SignInContent() {
       ) : (
         /* STANDARD SIGN IN CARD */
         <div className="space-y-6 animate-in fade-in duration-300">
+          {/* Option 2: Mobile Platform Tour Trigger Banner */}
+          <div className="lg:hidden">
+            <button
+              type="button"
+              onClick={() => setIsExploreOpen(true)}
+              className="w-full group flex items-center justify-between p-3.5 rounded-xl bg-gradient-to-r from-[#052837] via-[#095C7B] to-[#042633] text-white shadow-sm hover:shadow-md transition-all border border-white/10 active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="h-7 w-7 rounded-lg bg-white/15 flex items-center justify-center text-[#EAF044]">
+                  <Sparkles className="h-4 w-4" />
+                </div>
+                <div className="text-left">
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <span>Explore ProspectPlus Platform</span>
+                    <span className="px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider bg-[#EAF044] text-[#052837] rounded">
+                      Features
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-white/75 mt-0.5">Tap to view franchisee tools & value pillars</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 text-xs font-semibold text-[#EAF044] group-hover:translate-x-0.5 transition-transform">
+                <span>View</span>
+                <ChevronRight className="h-4 w-4" />
+              </div>
+            </button>
+          </div>
+
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-300 text-xs font-semibold">
               <ShieldCheck className="h-3.5 w-3.5 text-[#095c7b]" /> Single Sign-On & 2FA Protected
@@ -1129,6 +1177,133 @@ function SignInContent() {
       </div>
     </div>
   </div>
+
+    {/* Option 2: Mobile Slide-Up Platform Tour Drawer */}
+    <Sheet open={isExploreOpen} onOpenChange={setIsExploreOpen}>
+      <SheetContent 
+        side="bottom" 
+        className="h-[88vh] max-h-[90vh] rounded-t-3xl bg-gradient-to-br from-[#052837] via-[#095C7B] to-[#042633] text-white border-t border-white/20 p-0 overflow-hidden flex flex-col z-[100]"
+      >
+        {/* Radix UI Accessibility Requirement: Screen Reader Accessible Title & Description */}
+        <SheetHeader className="sr-only">
+          <SheetTitle>ProspectPlus Platform &amp; Features</SheetTitle>
+          <SheetDescription>Explore MailPlus internal CRM and franchisee tools.</SheetDescription>
+        </SheetHeader>
+
+        {/* Top Drag Bar & Header */}
+        <div className="pt-3 pb-3 px-6 flex flex-col items-center border-b border-white/10 shrink-0">
+          <div className="w-12 h-1.5 rounded-full bg-white/25 mb-3" />
+          <div className="w-full flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="logo-text text-xl text-white tracking-tight whitespace-nowrap">
+                <span>prospect<span className="logo-plus">.plus</span></span>
+              </div>
+              <span className="px-2 py-0.5 text-[9px] font-semibold tracking-wider uppercase bg-white/10 rounded-full text-white/90 border border-white/20">
+                CRM
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-white/80 bg-white/10 px-2.5 py-1 rounded-full border border-white/15">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Role-based access</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Scrollable Content Body */}
+        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
+          {/* Eyebrow & Headline */}
+          <div>
+            <div className="inline-flex items-center px-3 py-0.5 rounded-full bg-white/10 border border-[#EAF044]/40 text-[#EAF044] text-[10px] font-bold uppercase tracking-wider mb-2.5">
+              MAILPLUS PTY LTD · INTERNAL PLATFORM
+            </div>
+            <h2 className="text-2xl font-extrabold tracking-tight text-white leading-tight mb-2">
+              Find, win and keep customers in your area.
+            </h2>
+            <p className="text-xs text-white/80 leading-relaxed">
+              One place for MailPlus franchisees and Head Office to manage leads, sales and customers.
+            </p>
+          </div>
+
+          {/* 4 Feature Cards */}
+          <div className="space-y-3">
+            {/* Card 1: For Franchisees */}
+            <div className="flex items-start gap-3.5 p-3.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/15">
+              <div className="h-8 w-8 rounded-lg bg-white/10 flex items-center justify-center shrink-0 text-white/90">
+                <MapPin className="h-4 w-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-semibold text-white">For Franchisees</h4>
+                <p className="text-[11px] text-white/75 mt-0.5 leading-relaxed">
+                  Your sales activity, all in one place. View leads you add, leads from social media and the website, and leads generated by Head Office, with new leads added every month. Track how our Account Managers and Outbound team are actioning your leads.
+                </p>
+              </div>
+            </div>
+
+            {/* Card 2: For Head Office */}
+            <div className="flex items-start gap-3.5 p-3.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/15">
+              <div className="h-8 w-8 rounded-lg bg-white/10 flex items-center justify-center shrink-0 text-white/90">
+                <FileText className="h-4 w-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-semibold text-white">For Head Office</h4>
+                <p className="text-[11px] text-white/75 mt-0.5 leading-relaxed">
+                  Manage sales, marketing, customer profiles, scan reports, retention and service changes through one connected platform.
+                </p>
+              </div>
+            </div>
+
+            {/* Card 3: Dashboards and Reports */}
+            <div className="flex items-start gap-3.5 p-3.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/15">
+              <div className="h-8 w-8 rounded-lg bg-white/10 flex items-center justify-center shrink-0 text-white/90">
+                <BarChart2 className="h-4 w-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-semibold text-white">Dashboards and Reports</h4>
+                <p className="text-[11px] text-white/75 mt-0.5 leading-relaxed">
+                  Clear, live views of leads, sales and customer activity.
+                </p>
+              </div>
+            </div>
+
+            {/* Card 4: Franchisee Invoicing */}
+            <div className="flex items-start gap-3.5 p-3.5 rounded-xl bg-white/10 backdrop-blur-md border border-dashed border-white/25">
+              <div className="h-8 w-8 rounded-lg bg-white/10 flex items-center justify-center shrink-0 text-white/90">
+                <Receipt className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <h4 className="text-xs font-semibold text-white">Franchisee Invoicing</h4>
+                  <span className="px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider bg-[#EAF044] text-[#052837] rounded-full">
+                    COMING SOON
+                  </span>
+                </div>
+                <p className="text-[11px] text-white/75 mt-0.5 leading-relaxed">
+                  Create and manage customer invoices in ProspectPlus. For now, keep invoicing in NetSuite.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Drawer Footer */}
+          <div className="pt-4 border-t border-white/15 text-[11px] text-white/60 flex items-center justify-between">
+            <span>&copy; {new Date().getFullYear()} MailPlus Pty. Ltd.</span>
+            <span className="flex items-center gap-1.5 font-medium text-white/80">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+              System Online · Encrypted Session
+            </span>
+          </div>
+
+          {/* Close Button */}
+          <Button
+            type="button"
+            onClick={() => setIsExploreOpen(false)}
+            className="w-full h-11 bg-white hover:bg-slate-100 text-[#052837] font-bold rounded-xl shadow-md transition-all mt-4"
+          >
+            Return to Sign In
+          </Button>
+        </div>
+      </SheetContent>
+    </Sheet>
 
     {/* Password Reset Modal */}
     <Dialog open={isResetDialogOpen} onOpenChange={setIsResetDialogOpen}>

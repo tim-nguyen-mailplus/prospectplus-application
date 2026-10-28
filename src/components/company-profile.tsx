@@ -154,6 +154,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const [customerInvoiceTermsDraft, setCustomerInvoiceTermsDraft] = useState('');
   const [fuelSurchargeDraft, setFuelSurchargeDraft] = useState('');
   const [fuelSurchargeValueDraft, setFuelSurchargeValueDraft] = useState('');
+  const [maapBankAcctNoDraft, setMaapBankAcctNoDraft] = useState('');
   const [savingInvoicingRules, setSavingInvoicingRules] = useState(false);
 
   const handleOpenEditInvoicingRules = () => {
@@ -165,6 +166,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         ? String(company.serviceFuelSurchargeValue)
         : ''
     );
+    setMaapBankAcctNoDraft(company.maapBankAcctNo || (company as any)?.maap_bank_acct_no || (company as any)?.maapBankAccountNo || '');
     setIsEditInvoicingRulesOpen(true);
   };
 
@@ -176,6 +178,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         customerInvoiceTerms: customerInvoiceTermsDraft,
         serviceFuelSurcharge: fuelSurchargeDraft,
         serviceFuelSurchargeValue: fuelSurchargeValueDraft ? (parseFloat(fuelSurchargeValueDraft) || fuelSurchargeValueDraft) : null,
+        maapBankAcctNo: maapBankAcctNoDraft.trim(),
       };
 
       await updateDoc(doc(firestore, 'companies', company.id), updates);
@@ -193,6 +196,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         customerInvoiceTerms: customerInvoiceTermsDraft,
         serviceFuelSurcharge: fuelSurchargeDraft,
         serviceFuelSurchargeValue: fuelSurchargeValueDraft ? (parseFloat(fuelSurchargeValueDraft) || fuelSurchargeValueDraft) : undefined,
+        maapBankAcctNo: maapBankAcctNoDraft.trim(),
       }));
 
       toast({
@@ -2754,7 +2758,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                       </Badge>
                     )}
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-6">
                     <DetailItem
                       icon={ShieldAlert}
                       label="Account Admin Fee Not Applicable"
@@ -2792,6 +2796,14 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                           ? `${String(company.serviceFuelSurchargeValue).replace('%', '')}% (Custom Rate)`
                           : 'MailPlus Monthly Default'
                       }
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
+                    <DetailItem
+                      icon={Hash}
+                      label="MAAP Bank Account No."
+                      value={company.maapBankAcctNo || (company as any)?.maap_bank_acct_no || (company as any)?.maapBankAccountNo || '-'}
+                      copyable={Boolean(company.maapBankAcctNo || (company as any)?.maap_bank_acct_no || (company as any)?.maapBankAccountNo)}
                       actionIcon={canManageInvoicingRules ? Edit : undefined}
                       onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                     />
@@ -2883,6 +2895,19 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     />
                     <p className="text-[10px] text-slate-500 mt-1">
                       Fixed percentage override. If left blank, uses the official monthly rate from mailplus.com.au/surcharges.
+                    </p>
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-semibold text-slate-700">MAAP Bank Account No.</Label>
+                    <Input
+                      value={maapBankAcctNoDraft}
+                      onChange={e => setMaapBankAcctNoDraft(e.target.value)}
+                      placeholder="Enter MAAP Bank Account No."
+                      className="h-8 text-xs mt-1 bg-white border-slate-300"
+                    />
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      Customer direct deposit MAAP bank account number displayed on invoices.
                     </p>
                   </div>
                 </div>

@@ -47,6 +47,7 @@ const formSchema = z.object({
   customerInvoiceTerms: z.string().optional(),
   serviceFuelSurcharge: z.string().optional(),
   serviceFuelSurchargeValue: z.string().optional(),
+  maapBankAcctNo: z.string().optional(),
 })
 
 interface EditLeadFormProps {
@@ -86,6 +87,7 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
       customerInvoiceTerms: lead.customerInvoiceTerms ?? lead.invoiceTerms ?? '',
       serviceFuelSurcharge: lead.serviceFuelSurcharge ?? '',
       serviceFuelSurchargeValue: lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null ? String(lead.serviceFuelSurchargeValue) : '',
+      maapBankAcctNo: lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo || '',
     },
   })
 
@@ -121,6 +123,7 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
         delete (values as any).customerInvoiceTerms;
         delete (values as any).serviceFuelSurcharge;
         delete (values as any).serviceFuelSurchargeValue;
+        delete (values as any).maapBankAcctNo;
       } else {
         if ((values.accountAdminFeeNotApplicable ?? '') !== (lead.accountAdminFeeNotApplicable ?? '')) {
           changes.push(`Account Admin Fee Not Applicable ("${lead.accountAdminFeeNotApplicable || 'None'}" → "${values.accountAdminFeeNotApplicable || 'None'}")`);
@@ -135,6 +138,10 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
         const oldFuelVal = lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null ? String(lead.serviceFuelSurchargeValue) : '';
         if ((values.serviceFuelSurchargeValue ?? '') !== oldFuelVal) {
           changes.push(`Fuel Surcharge Value ("${oldFuelVal || 'None'}" → "${values.serviceFuelSurchargeValue || 'None'}")`);
+        }
+        const oldMaapVal = lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo || '';
+        if ((values.maapBankAcctNo ?? '') !== oldMaapVal) {
+          changes.push(`MAAP Bank Account No. ("${oldMaapVal || 'None'}" → "${values.maapBankAcctNo || 'None'}")`);
         }
       }
 
@@ -456,6 +463,31 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
                     </FormControl>
                     <p className="text-[11px] text-slate-500">
                       Fixed percentage override. If left blank, uses the official monthly rate from mailplus.com.au/surcharges.
+                    </p>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="maapBankAcctNo"
+                render={({ field }) => (
+                  <FormItem>
+                    <div className="flex items-center justify-between">
+                      <FormLabel className="text-xs font-semibold">MAAP Bank Account No.</FormLabel>
+                      {!canManageInvoicingRules && <Lock className="h-3 w-3 text-slate-400" />}
+                    </div>
+                    <FormControl>
+                      <Input
+                        disabled={!canManageInvoicingRules}
+                        placeholder="Enter MAAP Bank Account No."
+                        {...field}
+                        className="text-xs"
+                      />
+                    </FormControl>
+                    <p className="text-[11px] text-slate-500">
+                      Customer direct deposit MAAP bank account number displayed on invoices.
                     </p>
                     <FormMessage />
                   </FormItem>

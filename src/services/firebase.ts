@@ -416,6 +416,7 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
           linkedSpecialAccountName: data.linkedSpecialAccountName,
           specialCustomerGroupId: data.specialCustomerGroupId,
           accountAdminFee: data.accountAdminFee,
+          accountAdminFeeNotApplicable: data.accountAdminFeeNotApplicable,
           customerInvoiceTerms: data.customerInvoiceTerms,
           invoiceTerms: data.invoiceTerms,
           maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
@@ -648,6 +649,7 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
           linkedSpecialAccountName: data.linkedSpecialAccountName,
           specialCustomerGroupId: data.specialCustomerGroupId,
           accountAdminFee: data.accountAdminFee,
+          accountAdminFeeNotApplicable: data.accountAdminFeeNotApplicable,
           customerInvoiceTerms: data.customerInvoiceTerms,
           invoiceTerms: data.invoiceTerms,
           maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
@@ -877,6 +879,7 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
           linkedSpecialAccountName: data.linkedSpecialAccountName,
           specialCustomerGroupId: data.specialCustomerGroupId,
           accountAdminFee: data.accountAdminFee,
+          accountAdminFeeNotApplicable: data.accountAdminFeeNotApplicable,
           customerInvoiceTerms: data.customerInvoiceTerms,
           invoiceTerms: data.invoiceTerms,
           maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
@@ -1069,6 +1072,7 @@ function subscribeLeadsFromFirebase(
           linkedSpecialAccountName: data.linkedSpecialAccountName,
           specialCustomerGroupId: data.specialCustomerGroupId,
           accountAdminFee: data.accountAdminFee,
+          accountAdminFeeNotApplicable: data.accountAdminFeeNotApplicable,
           customerInvoiceTerms: data.customerInvoiceTerms,
           invoiceTerms: data.invoiceTerms,
           maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
@@ -1186,6 +1190,7 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                     linkedSpecialAccountName: data.linkedSpecialAccountName,
                     specialCustomerGroupId: data.specialCustomerGroupId,
                     accountAdminFee: data.accountAdminFee,
+                    accountAdminFeeNotApplicable: data.accountAdminFeeNotApplicable,
                     customerInvoiceTerms: data.customerInvoiceTerms,
                     invoiceTerms: data.invoiceTerms,
                     maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
@@ -2431,6 +2436,7 @@ async function updateLeadDetails(leadId: string, oldLead: Lead | MapLead, newLea
         { key: 'invoiceTerms', label: 'Invoice Terms' },
         { key: 'serviceFuelSurcharge', label: 'Service Fuel Surcharge' },
         { key: 'serviceFuelSurchargeValue', label: 'Service Fuel Surcharge Value' },
+        { key: 'maapBankAcctNo', label: 'MAAP Bank Account No.' },
     ];
 
     for (const item of fieldsToTrack) {
