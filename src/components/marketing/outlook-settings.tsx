@@ -4,11 +4,32 @@ import { useState, useEffect } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { firestore } from '@/lib/firebase';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { Loader2, ShieldCheck, Mail, ShieldAlert, Key, Globe, HelpCircle, HardDrive, Image as ImageIcon } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import {
+  Loader2,
+  ShieldCheck,
+  Mail,
+  ShieldAlert,
+  Key,
+  Globe,
+  HelpCircle,
+  HardDrive,
+  Image as ImageIcon,
+  Inbox,
+  RefreshCw,
+  CheckCircle2,
+  AlertTriangle,
+  Copy,
+  Check,
+  Clock,
+  Sparkles,
+  ExternalLink,
+} from 'lucide-react';
 
 interface IntegrationConfig {
   type: 'graph' | 'smtp';
@@ -49,11 +70,66 @@ export function OutlookSettings() {
   const [saving, setSaving] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
+  // Inbound Subscription Diagnostics
+  const [subDiag, setSubDiag] = useState<any>(null);
+  const [loadingSub, setLoadingSub] = useState(false);
+  const [subActionLoading, setSubActionLoading] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
   const { toast } = useToast();
 
   useEffect(() => {
     fetchActiveConfig();
+    fetchSubscriptionDiagnostics();
   }, []);
+
+  const fetchSubscriptionDiagnostics = async () => {
+    setLoadingSub(true);
+    try {
+      const res = await fetch('/api/integrations/microsoft/subscriptions');
+      const data = await res.json();
+      if (data.success) {
+        setSubDiag(data.diagnostics);
+      }
+    } catch (err) {
+      console.error('Error fetching subscription diagnostics:', err);
+    } finally {
+      setLoadingSub(false);
+    }
+  };
+
+  const handleCreateOrRenewSubscription = async (action: 'create' | 'renew') => {
+    setSubActionLoading(true);
+    try {
+      const res = await fetch('/api/integrations/microsoft/subscriptions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast({
+          title: action === 'create' ? 'Inbound Sync Enabled' : 'Subscription Renewed',
+          description: data.message,
+        });
+        await fetchSubscriptionDiagnostics();
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Action Failed',
+          description: data.error || 'Failed to update subscription.',
+        });
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: err.message || 'Network error updating subscription.',
+      });
+    } finally {
+      setSubActionLoading(false);
+    }
+  };
 
   const fetchActiveConfig = async () => {
     setLoading(true);
@@ -171,6 +247,7 @@ export function OutlookSettings() {
         title: 'Configuration Saved',
         description: 'Outlook transmission settings updated successfully.'
       });
+      await fetchSubscriptionDiagnostics();
     } catch (error) {
       console.error('Save settings failed:', error);
       toast({
@@ -183,8 +260,18 @@ export function OutlookSettings() {
     }
   };
 
+  const webhookUrl = `${typeof window !== 'undefined' ? window.location.origin : 'https://prospectplus.com.au'}/api/integrations/microsoft/webhook`;
+
+  const copyWebhookUrl = () => {
+    navigator.clipboard.writeText(webhookUrl);
+    setCopiedUrl(true);
+    setTimeout(() => setCopiedUrl(false), 2000);
+    toast({ title: 'Copied', description: 'Webhook URL copied to clipboard.' });
+  };
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
       {/* Settings Form Left */}
       <Card className="lg:col-span-2 bg-card">
         <CardHeader className="border-b px-6 py-4">
@@ -423,5 +510,178 @@ export function OutlookSettings() {
         </CardFooter>
       </Card>
     </div>
-  );
+
+    {/* Inbound Email Sync & Subscriptions Card */}
+    <Card className="bg-card border border-slate-200 shadow-sm">
+      <CardHeader className="border-b px-6 py-4 flex flex-row items-center justify-between">
+        <div>
+          <CardTitle className="text-sm font-semibold text-slate-800 flex items-center gap-2">
+            <Inbox className="h-4 w-4 text-[#095c7b]" /> Inbound Email Sync & Webhook Subscriptions (Microsoft Graph)
+          </CardTitle>
+          <CardDescription className="text-xs mt-1">
+            Automatically captures customer replies to your outbound emails or quotes, attaches them to the Lead record under the Emails tab, and triggers AI intent analysis.
+          </CardDescription>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={fetchSubscriptionDiagnostics}
+          disabled={loadingSub}
+          className="h-8 px-2.5 text-xs text-slate-600 gap-1.5"
+        >
+          <RefreshCw className={cn('h-3.5 w-3.5', loadingSub && 'animate-spin')} />
+          Refresh Status
+        </Button>
+      </CardHeader>
+      <CardContent className="p-6 space-y-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Left: Entra ID Permissions Check */}
+          <div className="space-y-4 border rounded-lg p-4 bg-slate-50/50">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+              <Key className="h-3.5 w-3.5 text-blue-600" /> Azure Entra ID Application Permissions
+            </h4>
+            <p className="text-xs text-muted-foreground">
+              Inbound sync requires Application permissions in Microsoft Entra ID with tenant admin consent.
+            </p>
+
+            <div className="space-y-2.5">
+              {/* Mail.Send Check */}
+              <div className="flex items-center justify-between p-2.5 bg-white border rounded-md">
+                <div className="space-y-0.5">
+                  <span className="text-xs font-semibold text-slate-800 block">Mail.Send</span>
+                  <span className="text-[11px] text-muted-foreground block">Outbound Quotes & Campaigns Dispatch</span>
+                </div>
+                {subDiag?.hasMailSend ? (
+                  <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 text-xs font-semibold gap-1">
+                    <CheckCircle2 className="h-3 w-3" /> Granted
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-300 text-xs font-semibold gap-1">
+                    <AlertTriangle className="h-3 w-3" /> Missing
+                  </Badge>
+                )}
+              </div>
+
+              {/* Mail.Read Check */}
+              <div className="flex items-center justify-between p-2.5 bg-white border rounded-md">
+                <div className="space-y-0.5">
+                  <span className="text-xs font-semibold text-slate-800 block">Mail.Read</span>
+                  <span className="text-[11px] text-muted-foreground block">Inbound Lead Reply Processing & Webhooks</span>
+                </div>
+                {subDiag?.hasMailRead ? (
+                  <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 text-xs font-semibold gap-1">
+                    <CheckCircle2 className="h-3 w-3" /> Granted
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 text-xs font-semibold gap-1">
+                    <AlertTriangle className="h-3 w-3" /> Required for Inbound
+                  </Badge>
+                )}
+              </div>
+            </div>
+
+            {!subDiag?.hasMailRead && (
+              <div className="bg-amber-50 border border-amber-200 rounded-md p-3 text-xs text-amber-900 space-y-1.5 animate-in fade-in">
+                <p className="font-semibold flex items-center gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                  Action Required in Azure Portal:
+                </p>
+                <ol className="list-decimal pl-4 space-y-1 text-[11px] leading-relaxed text-amber-800">
+                  <li>Go to <span className="font-mono font-medium">portal.azure.com</span> &rarr; <strong>Microsoft Entra ID</strong> &rarr; <strong>App Registrations</strong>.</li>
+                  <li>Select App ID: <span className="font-mono bg-amber-100/70 px-1 py-0.5 rounded">{clientId || subDiag?.clientId || 'Configured App ID'}</span></li>
+                  <li>Open <strong>API permissions</strong> &rarr; <strong>Add a permission</strong> &rarr; <strong>Microsoft Graph</strong>.</li>
+                  <li>Select <strong>Application permissions</strong> &rarr; check <strong>Mail.Read</strong> &rarr; <strong>Add permissions</strong>.</li>
+                  <li>Click <strong>&quot;Grant admin consent for MailPlus&quot;</strong>.</li>
+                </ol>
+              </div>
+            )}
+          </div>
+
+          {/* Right: Webhook Subscription Status */}
+          <div className="space-y-4 border rounded-lg p-4 bg-slate-50/50 flex flex-col justify-between">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-[#095c7b]" /> Webhook Subscription Status
+                </h4>
+                {subDiag?.activeSubscription?.status === 'active' ? (
+                  <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 text-xs font-semibold gap-1">
+                    <CheckCircle2 className="h-3 w-3" /> Active
+                  </Badge>
+                ) : subDiag?.activeSubscription?.status === 'expired' ? (
+                  <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-300 text-xs font-semibold gap-1">
+                    <AlertTriangle className="h-3 w-3" /> Expired
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 text-xs font-semibold">
+                    Not Configured
+                  </Badge>
+                )}
+              </div>
+
+              <div className="space-y-2 text-xs bg-white border rounded-md p-3">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Monitored Mailbox:</span>
+                  <span className="font-medium text-slate-800">{senderEmail || 'N/A'}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Monitored Resource:</span>
+                  <span className="font-mono text-[11px] text-slate-700">Inbox / Messages</span>
+                </div>
+                {subDiag?.activeSubscription?.expirationDateTime && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Subscription Expires:</span>
+                    <span className="font-medium text-slate-800">
+                      {new Date(subDiag.activeSubscription.expirationDateTime).toLocaleString('en-AU', { timeZone: 'Australia/Sydney' })}
+                      {subDiag.activeSubscription.minutesRemaining !== undefined && (
+                        <span className="text-[11px] text-muted-foreground ml-1">
+                          ({Math.round(subDiag.activeSubscription.minutesRemaining / 60)}h remaining)
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-slate-600">Inbound Webhook Endpoint</label>
+                <div className="flex gap-2">
+                  <Input readOnly value={webhookUrl} className="font-mono text-[11px] bg-slate-50 h-8" />
+                  <Button variant="outline" size="sm" onClick={copyWebhookUrl} className="h-8 px-2.5">
+                    {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-2 flex gap-3">
+              {subDiag?.activeSubscription?.status === 'active' ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleCreateOrRenewSubscription('renew')}
+                  disabled={subActionLoading || loadingSub || !subDiag?.hasMailRead}
+                  className="w-full text-xs font-semibold border-primary text-primary hover:bg-primary/5"
+                >
+                  {subActionLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <RefreshCw className="h-3.5 w-3.5 mr-1.5" />}
+                  Renew Webhook Subscription
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  onClick={() => handleCreateOrRenewSubscription('create')}
+                  disabled={subActionLoading || loadingSub || !subDiag?.hasMailRead}
+                  className="w-full text-xs font-semibold bg-[#095c7b] hover:bg-[#074c65] text-white"
+                >
+                  {subActionLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <Inbox className="h-3.5 w-3.5 mr-1.5" />}
+                  Enable Inbound Webhook Subscription
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  </div>
+);
 }

@@ -3198,14 +3198,35 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                             {sortedActivities.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No activity found.</p>}
                         </TabsContent>
                         <TabsContent value="emails" className="space-y-4 pt-4">
-                            {sortedEmails.map(email => (
-                                <div key={email.id} className="text-sm border-b pb-2 flex justify-between items-start gap-4">
-                                    <div>
-                                        <p className="font-medium">{email.subject}</p>
-                                        <p className="text-xs text-muted-foreground">{safeFormatDate(email.sentAt || (email as any).date, 'PPpp')} to {email.recipient}</p>
+                            {sortedEmails.map(email => {
+                                const isReceived = email.status === 'received';
+                                return (
+                                    <div key={email.id} className="text-sm border-b pb-2 flex justify-between items-start gap-4">
+                                        <div className="space-y-1">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                                <p className="font-medium text-slate-800 dark:text-slate-100">{email.subject}</p>
+                                                {isReceived ? (
+                                                    <Badge variant="outline" className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border-emerald-300">
+                                                        Inbound Reply
+                                                    </Badge>
+                                                ) : (
+                                                    <Badge variant="outline" className="text-[10px] font-semibold text-blue-700 bg-blue-50 border-blue-200">
+                                                        Outbound
+                                                    </Badge>
+                                                )}
+                                                {(email as any).intent && (
+                                                    <Badge variant="secondary" className="text-[10px] font-medium bg-slate-100 text-slate-700">
+                                                        {(email as any).intent}
+                                                    </Badge>
+                                                )}
+                                            </div>
+                                            <p className="text-xs text-muted-foreground">
+                                                {safeFormatDate(email.sentAt || (email as any).date, 'PPpp')} {isReceived ? `from ${email.sender || 'Lead'}` : `to ${email.recipient}`}
+                                            </p>
+                                        </div>
                                     </div>
-                                </div>
-                            ))}
+                                );
+                            })}
                             {sortedEmails.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No emails sent yet.</p>}
                         </TabsContent>
                     </Tabs>

@@ -9647,18 +9647,39 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 <Card>
                     <CardHeader className="pb-3 border-b"><CardTitle className="flex items-center gap-2"><Mail className="w-5 h-5 text-muted-foreground" />Emails</CardTitle></CardHeader>
                     <CardContent className="pt-6 space-y-4">
-                        {sortedEmails.map(email => (
-                            <div key={email.id} className="text-sm border-b pb-2 flex flex-col sm:flex-row justify-between items-start gap-4">
-                                <div>
-                                    <p className="font-medium">{email.subject}</p>
-                                    <p className="text-xs text-muted-foreground">{safeFormatDate(email.sentAt, 'PPpp')} to {email.recipient}</p>
+                        {sortedEmails.map(email => {
+                            const isReceived = email.status === 'received';
+                            return (
+                                <div key={email.id} className="text-sm border-b pb-2 flex flex-col sm:flex-row justify-between items-start gap-4">
+                                    <div className="space-y-1">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <p className="font-medium text-slate-800 dark:text-slate-100">{email.subject}</p>
+                                            {isReceived ? (
+                                                <Badge variant="outline" className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border-emerald-300">
+                                                    Inbound Reply
+                                                </Badge>
+                                            ) : (
+                                                <Badge variant="outline" className="text-[10px] font-semibold text-blue-700 bg-blue-50 border-blue-200">
+                                                    Outbound
+                                                </Badge>
+                                            )}
+                                            {(email as any).intent && (
+                                                <Badge variant="secondary" className="text-[10px] font-medium bg-slate-100 text-slate-700">
+                                                    {(email as any).intent}
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        <p className="text-xs text-muted-foreground">
+                                            {safeFormatDate(email.sentAt, 'PPpp')} {isReceived ? `from ${email.sender || 'Lead'}` : `to ${email.recipient}`}
+                                        </p>
+                                    </div>
+                                    <div className="flex gap-2 shrink-0">
+                                        <Button variant="outline" size="sm" onClick={() => setPreviewEmail(email)}>Preview</Button>
+                                        <Button variant="outline" size="sm" onClick={() => setForwardEmail(email)}>Forward</Button>
+                                    </div>
                                 </div>
-                                <div className="flex gap-2">
-                                    <Button variant="outline" size="sm" onClick={() => setPreviewEmail(email)}>Preview</Button>
-                                    <Button variant="outline" size="sm" onClick={() => setForwardEmail(email)}>Forward</Button>
-                                </div>
-                            </div>
-                        ))}
+                            );
+                        })}
                         {sortedEmails.length === 0 && <p className="text-sm text-muted-foreground text-center">No emails sent yet.</p>}
                     </CardContent>
                 </Card>

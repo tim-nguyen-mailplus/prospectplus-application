@@ -4,6 +4,35 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { getQuickDateRange } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+interface MetadataCache {
+  partnerLocationMap: Record<string, { id: string, name: string }>;
+  companyLookupMap: Map<string, { id: string, name: string, franchisee?: string, dateEntered?: string | null, createdAt?: string | null }>;
+  companyByNameMap: Map<string, { id: string, name: string, franchisee?: string, dateEntered?: string | null, createdAt?: string | null }>;
+  timestamp: number;
+}
+
+let metadataCache: MetadataCache | null = null;
+const METADATA_CACHE_DURATION_MS = 10 * 60 * 1000; // 10 minutes
+
+interface PackagesCache {
+  packages: PackageRecord[];
+  dateLimitIso: string;
+  timestamp: number;
+}
+
+let packagesCache: PackagesCache | null = null;
+const PACKAGES_CACHE_DURATION_MS = 5 * 60 * 1000; // 5 minutes
+
+interface ResponseCacheEntry {
+  data: any;
+  timestamp: number;
+}
+
+const responseCache = new Map<string, ResponseCacheEntry>();
+const RESPONSE_CACHE_DURATION_MS = 2 * 60 * 1000; // 2 minutes
+
 
 interface ScanRecord {
   id: number;
@@ -242,6 +271,7 @@ export async function GET(request: Request) {
     const filterDateRange = searchParams.get('filterDateRange') || 'this_month';
     const customStartDate = searchParams.get('customStartDate') || '';
     const customEndDate = searchParams.get('customEndDate') || '';
+    const refreshParam = searchParams.get('refresh') === 'true';
 
     // Multi-select lists (comma-separated strings)
     const selectedSpeed = searchParams.get('selectedSpeed') ? searchParams.get('selectedSpeed')!.split(',').filter(Boolean) : [];
@@ -249,8 +279,24 @@ export async function GET(request: Request) {
     const selectedCourier = searchParams.get('selectedCourier') ? searchParams.get('selectedCourier')!.split(',').filter(Boolean) : [];
     const selectedFranchise = searchParams.get('selectedFranchise') ? searchParams.get('selectedFranchise')!.split(',').filter(Boolean) : [];
 
-    const db = getFirestore(adminApp);
     const now = new Date();
+    const nowTime = now.getTime();
+
+    // Cache key for identical requests
+    const cacheKey = `${filterBarcode}|${filterConnoteNumber}|${filterCustomer}|${filterUnlinked}|${filterDateRange}|${customStartDate}|${customEndDate}|${selectedSpeed.join(',')}|${selectedScanType.join(',')}|${selectedCourier.join(',')}|${selectedFranchise.join(',')}`;
+
+    if (!refreshParam) {
+      const cached = responseCache.get(cacheKey);
+      if (cached && (nowTime - cached.timestamp < RESPONSE_CACHE_DURATION_MS)) {
+        return NextResponse.json(cached.data);
+      }
+    } else {
+      // Clear response cache on explicit refresh
+      responseCache.clear();
+      packagesCache = null;
+    }
+
+    const db = getFirestore(adminApp);
 
     // Determine query date range
     let dateLimit = new Date(now.getFullYear(), now.getMonth() - 1, 1); // default to start of previous month
@@ -269,65 +315,82 @@ export async function GET(request: Request) {
       queryDateLimit.setDate(queryDateLimit.getDate() - 3);
     }
 
-    // Pre-fetch partner locations, companies, and leads concurrently
-    const partnerLocationMap: Record<string, { id: string, name: string }> = {};
-    const companyLookupMap = new Map<string, { id: string, name: string, franchisee?: string, dateEntered?: string | null, createdAt?: string | null }>();
-    const companyByNameMap = new Map<string, { id: string, name: string, franchisee?: string, dateEntered?: string | null, createdAt?: string | null }>();
+    // Pre-fetch partner locations, companies, and leads with in-memory caching
+    let partnerLocationMap: Record<string, { id: string, name: string }>;
+    let companyLookupMap: Map<string, { id: string, name: string, franchisee?: string, dateEntered?: string | null, createdAt?: string | null }>;
+    let companyByNameMap: Map<string, { id: string, name: string, franchisee?: string, dateEntered?: string | null, createdAt?: string | null }>;
 
-    const [pLocSnap, compSnap, leadSnap] = await Promise.all([
-      db.collection('partner_locations').get(),
-      db.collection('companies').select('internalid', 'companyName', 'franchisee', 'dateLeadEntered', 'createdAt', 'customerSince').get(),
-      db.collection('leads').select('internalid', 'companyName', 'franchisee', 'dateLeadEntered', 'createdAt', 'customerSince').get()
-    ]);
+    if (!refreshParam && metadataCache && (nowTime - metadataCache.timestamp < METADATA_CACHE_DURATION_MS)) {
+      partnerLocationMap = metadataCache.partnerLocationMap;
+      companyLookupMap = metadataCache.companyLookupMap;
+      companyByNameMap = metadataCache.companyByNameMap;
+    } else {
+      partnerLocationMap = {};
+      companyLookupMap = new Map();
+      companyByNameMap = new Map();
 
-    pLocSnap.docs.forEach((doc: any) => {
-      const data = doc.data();
-      if (data.internalId || doc.id) {
-        const key = String(data.internalId || doc.id);
-        partnerLocationMap[key] = { id: doc.id, name: data.name || 'Unknown Location' };
-      }
-    });
+      const [pLocSnap, compSnap, leadSnap] = await Promise.all([
+        db.collection('partner_locations').get(),
+        db.collection('companies').select('internalid', 'companyName', 'franchisee', 'dateLeadEntered', 'createdAt', 'customerSince').get(),
+        db.collection('leads').select('internalid', 'companyName', 'franchisee', 'dateLeadEntered', 'createdAt', 'customerSince').get()
+      ]);
 
-    compSnap.docs.forEach((doc: any) => {
-      const data = doc.data();
-      const info = {
-        id: doc.id,
-        name: data.companyName || 'Unknown Company',
-        franchisee: data.franchisee || 'Unassigned',
-        dateEntered: data.dateLeadEntered || data.customerSince || null,
-        createdAt: data.createdAt || null
-      };
-      if (data.internalid !== undefined && data.internalid !== null && data.internalid !== '') {
-        companyLookupMap.set(String(data.internalid), info);
-      }
-      companyLookupMap.set(doc.id, info);
-      if (data.companyName) {
-        companyByNameMap.set(data.companyName.toLowerCase().trim(), info);
-      }
-    });
-
-    leadSnap.docs.forEach((doc: any) => {
-      const data = doc.data();
-      const info = {
-        id: doc.id,
-        name: data.companyName || 'Unknown Company',
-        franchisee: data.franchisee || 'Unassigned',
-        dateEntered: data.dateLeadEntered || data.customerSince || null,
-        createdAt: data.createdAt || null
-      };
-      if (data.internalid !== undefined && data.internalid !== null && data.internalid !== '') {
-        const key = String(data.internalid);
-        if (!companyLookupMap.has(key)) {
-          companyLookupMap.set(key, info);
+      pLocSnap.docs.forEach((doc: any) => {
+        const data = doc.data();
+        if (data.internalId || doc.id) {
+          const key = String(data.internalId || doc.id);
+          partnerLocationMap[key] = { id: doc.id, name: data.name || 'Unknown Location' };
         }
-      }
-      if (!companyLookupMap.has(doc.id)) {
+      });
+
+      compSnap.docs.forEach((doc: any) => {
+        const data = doc.data();
+        const info = {
+          id: doc.id,
+          name: data.companyName || 'Unknown Company',
+          franchisee: data.franchisee || 'Unassigned',
+          dateEntered: data.dateLeadEntered || data.customerSince || null,
+          createdAt: data.createdAt || null
+        };
+        if (data.internalid !== undefined && data.internalid !== null && data.internalid !== '') {
+          companyLookupMap.set(String(data.internalid), info);
+        }
         companyLookupMap.set(doc.id, info);
-      }
-      if (data.companyName && !companyByNameMap.has(data.companyName.toLowerCase().trim())) {
-        companyByNameMap.set(data.companyName.toLowerCase().trim(), info);
-      }
-    });
+        if (data.companyName) {
+          companyByNameMap.set(data.companyName.toLowerCase().trim(), info);
+        }
+      });
+
+      leadSnap.docs.forEach((doc: any) => {
+        const data = doc.data();
+        const info = {
+          id: doc.id,
+          name: data.companyName || 'Unknown Company',
+          franchisee: data.franchisee || 'Unassigned',
+          dateEntered: data.dateLeadEntered || data.customerSince || null,
+          createdAt: data.createdAt || null
+        };
+        if (data.internalid !== undefined && data.internalid !== null && data.internalid !== '') {
+          const key = String(data.internalid);
+          if (!companyLookupMap.has(key)) {
+            companyLookupMap.set(key, info);
+          }
+        }
+        if (!companyLookupMap.has(doc.id)) {
+          companyLookupMap.set(doc.id, info);
+        }
+        if (data.companyName && !companyByNameMap.has(data.companyName.toLowerCase().trim())) {
+          companyByNameMap.set(data.companyName.toLowerCase().trim(), info);
+        }
+      });
+
+      metadataCache = {
+        partnerLocationMap,
+        companyLookupMap,
+        companyByNameMap,
+        timestamp: Date.now()
+      };
+    }
 
     const courierCount: Record<string, number> = {};
     const speedCount: Record<string, number> = {};
@@ -376,16 +439,32 @@ export async function GET(request: Request) {
       return companyLookupMap.get(key) || null;
     };
 
-    // Stream query
-    const query = db.collection('packages')
-      .where('latest_scan_at', '>=', queryDateLimit.toISOString())
-      .select('code', 'order_number', 'sync_date', 'scans', 'real_time_status', 'latest_scan_at', 'customer_name', 'franchisee_name');
+    // Check if packages are already cached and cover the required dateLimit
+    let packages: PackageRecord[];
+    const requiredLimitIso = queryDateLimit.toISOString();
 
-    const packagesStream = query.stream();
+    if (!refreshParam && packagesCache && (nowTime - packagesCache.timestamp < PACKAGES_CACHE_DURATION_MS) && packagesCache.dateLimitIso <= requiredLimitIso) {
+      packages = packagesCache.packages;
+    } else {
+      const query = db.collection('packages')
+        .where('latest_scan_at', '>=', requiredLimitIso)
+        .select('code', 'order_number', 'sync_date', 'scans', 'real_time_status', 'latest_scan_at', 'customer_name', 'franchisee_name');
 
-    for await (const doc of packagesStream) {
-      const pkg = (doc as any).data() as PackageRecord;
+      const fetchedPackages: PackageRecord[] = [];
+      const packagesStream = query.stream();
+      for await (const doc of packagesStream) {
+        fetchedPackages.push((doc as any).data() as PackageRecord);
+      }
 
+      packagesCache = {
+        packages: fetchedPackages,
+        dateLimitIso: requiredLimitIso,
+        timestamp: Date.now()
+      };
+      packages = fetchedPackages;
+    }
+
+    for (const pkg of packages) {
       // Extract unique items for filtering options
       pkg.scans?.forEach(scan => {
         if (scan.scan_type) uniqueScanTypesSet.add(scan.scan_type);
@@ -699,7 +778,7 @@ export async function GET(request: Request) {
     const droppedCustomers: any[] = [];
     const atRiskCustomers: any[] = [];
 
-    // Verify candidate new customers against historical package data and account registration date
+    // Verify candidate new customers against account registration date and historical package data
     const candidateNewCustomers = Object.values(customerUsage).filter(cu =>
       cu.name !== 'Unlinked' &&
       cu.currentPeriodScans > 0 &&
@@ -711,31 +790,41 @@ export async function GET(request: Request) {
     const verifiedNewCustomers = new Set<string>();
 
     if (candidateNewCustomers.length > 0) {
-      const BATCH_SIZE = 25;
-      for (let i = 0; i < candidateNewCustomers.length; i += BATCH_SIZE) {
-        const batch = candidateNewCustomers.slice(i, i + BATCH_SIZE);
-        await Promise.all(batch.map(async (cu) => {
-          const compInfo = (cu.companyId ? companyLookupMap.get(cu.companyId) : null) || companyByNameMap.get(cu.name.toLowerCase().trim());
-          
-          let hasPriorScan = false;
-          
-          // Check 1: Query Firestore packages collection for any prior package before currentStart
-          try {
-            const snap = await db.collection('packages')
-              .where('customer_name', '==', cu.name)
-              .where('latest_scan_at', '<', currentStart.toISOString())
-              .limit(1)
-              .get();
-            if (!snap.empty) {
-              hasPriorScan = true;
+      // Step A: Immediately rule out established accounts using in-memory CRM company metadata (0ms)
+      const unconfirmedCandidates: typeof candidateNewCustomers = [];
+
+      for (const cu of candidateNewCustomers) {
+        const compInfo = (cu.companyId ? companyLookupMap.get(cu.companyId) : null) || companyByNameMap.get(cu.name.toLowerCase().trim());
+        let isKnownExisting = false;
+
+        if (compInfo) {
+          const dateVal = compInfo.dateEntered || compInfo.createdAt;
+          if (dateVal) {
+            const dObj = parseDateString(dateVal);
+            if (!isNaN(dObj.getTime()) && dObj.getTime() < (currentStart.getTime() - (14 * 24 * 60 * 60 * 1000))) {
+              isKnownExisting = true;
             }
-          } catch (err) {
-            // Fallback query if composite index is not defined
+          }
+        }
+
+        if (!isKnownExisting) {
+          unconfirmedCandidates.push(cu);
+        }
+      }
+
+      // Step B: For unconfirmed candidates, query historical scans with safe single-field query & bounded batch
+      if (unconfirmedCandidates.length > 0) {
+        const BATCH_SIZE = 15;
+        for (let i = 0; i < unconfirmedCandidates.length; i += BATCH_SIZE) {
+          const batch = unconfirmedCandidates.slice(i, i + BATCH_SIZE);
+          await Promise.all(batch.map(async (cu) => {
+            let hasPriorScan = false;
             try {
               const snap = await db.collection('packages')
                 .where('customer_name', '==', cu.name)
                 .limit(10)
                 .get();
+
               for (const doc of snap.docs) {
                 const d = doc.data();
                 const scanTime = d.latest_scan_at ? new Date(d.latest_scan_at) : (d.sync_date ? parseDateString(d.sync_date) : null);
@@ -744,26 +833,15 @@ export async function GET(request: Request) {
                   break;
                 }
               }
-            } catch (fallbackErr) {
-              // Ignore
+            } catch (err) {
+              // Ignore query error to avoid crashing the whole report
             }
-          }
 
-          // Check 2: If company record exists with registration/entry date well before currentStart (e.g. > 14 days before currentStart)
-          if (!hasPriorScan && compInfo) {
-            const dateVal = compInfo.dateEntered || compInfo.createdAt;
-            if (dateVal) {
-              const dObj = parseDateString(dateVal);
-              if (!isNaN(dObj.getTime()) && dObj.getTime() < (currentStart.getTime() - (14 * 24 * 60 * 60 * 1000))) {
-                hasPriorScan = true;
-              }
+            if (!hasPriorScan) {
+              verifiedNewCustomers.add(cu.name);
             }
-          }
-
-          if (!hasPriorScan) {
-            verifiedNewCustomers.add(cu.name);
-          }
-        }));
+          }));
+        }
       }
     }
 
@@ -955,6 +1033,13 @@ export async function GET(request: Request) {
         uniqueFranchisees: franchisees
       }
     };
+
+    // Cache response for 2 minutes to make repeat queries instantaneous
+    if (responseCache.size >= 50) {
+      const oldestKey = responseCache.keys().next().value;
+      if (oldestKey) responseCache.delete(oldestKey);
+    }
+    responseCache.set(cacheKey, { data: responseData, timestamp: Date.now() });
 
     return NextResponse.json(responseData);
   } catch (error) {

@@ -279,6 +279,8 @@ export function ScansReportingClient({
       uniqueFranchisees: {label: string, value: string}[];
     }
   } | null>(null)
+  const [fetchError, setFetchError] = useState<string | null>(null)
+  const [isRefreshing, setIsRefreshing] = useState(false)
 
   // Pending Filters State (UI Inputs)
   const [filterBarcode, setFilterBarcode] = useState('')
@@ -391,6 +393,7 @@ export function ScansReportingClient({
   useEffect(() => {
     async function fetchData() {
       setLoading(true)
+      setFetchError(null)
       try {
         const params = new URLSearchParams()
         if (appliedFilters.filterBarcode) params.set('filterBarcode', appliedFilters.filterBarcode)
@@ -405,9 +408,13 @@ export function ScansReportingClient({
         if (appliedFilters.selectedScanType.length > 0) params.set('selectedScanType', appliedFilters.selectedScanType.join(','))
         if (appliedFilters.selectedCourier.length > 0) params.set('selectedCourier', appliedFilters.selectedCourier.join(','))
         if (appliedFilters.selectedFranchise.length > 0) params.set('selectedFranchise', appliedFilters.selectedFranchise.join(','))
+        if (isRefreshing) params.set('refresh', 'true')
 
         const res = await fetch(`/api/scans/report?${params.toString()}`)
-        if (!res.ok) throw new Error('Failed to fetch scans report data')
+        if (!res.ok) {
+          const errData = await res.json().catch(() => null)
+          throw new Error(errData?.error || `Server responded with status ${res.status}`)
+        }
         const data = await res.json()
         setReportData(data)
 
@@ -431,13 +438,15 @@ export function ScansReportingClient({
         }
       } catch (error) {
         console.error("Error fetching report data:", error)
+        setFetchError(error instanceof Error ? error.message : 'Failed to fetch scans report data')
       } finally {
         setLoading(false)
+        setIsRefreshing(false)
       }
     }
 
     fetchData()
-  }, [appliedFilters])
+  }, [appliedFilters, isRefreshing])
 
   const metrics = reportData?.metrics
   const uniqueScanTypes = filterOptions.uniqueScanTypes.length > 0 ? filterOptions.uniqueScanTypes : (reportData?.filtersOptions?.uniqueScanTypes || [])
@@ -445,13 +454,52 @@ export function ScansReportingClient({
   const uniqueSpeeds = filterOptions.uniqueSpeeds.length > 0 ? filterOptions.uniqueSpeeds : (reportData?.filtersOptions?.uniqueSpeeds || [])
   const uniqueFranchisees = filterOptions.uniqueFranchisees.length > 0 ? filterOptions.uniqueFranchisees : (reportData?.filtersOptions?.uniqueFranchisees || [])
 
-  if (loading || !metrics) {
+  if (loading && !reportData) {
     return (
       <PercentageLoader 
         label="Aggregating Scan Reports" 
         sublabel="Analyzing and aggregating package scan events..." 
         minHeight="min-h-[220px]" 
       />
+    )
+  }
+
+  if (fetchError && !metrics) {
+    return (
+      <div className="flex flex-col items-center justify-center p-12 min-h-[350px] text-center border border-red-200 rounded-xl bg-red-50/50 my-6">
+        <div className="p-3 bg-red-100 rounded-full text-red-600 mb-4">
+          <AlertTriangle className="h-8 w-8" />
+        </div>
+        <h3 className="text-lg font-semibold text-slate-900 mb-1">Failed to Load Scan Report</h3>
+        <p className="text-sm text-slate-600 max-w-md mb-6">{fetchError}</p>
+        <div className="flex items-center gap-3">
+          <Button 
+            onClick={() => {
+              setFetchError(null)
+              setIsRefreshing(true)
+            }}
+            className="bg-[#095c7b] hover:bg-[#074b64] text-white"
+          >
+            <RotateCcw className="h-4 w-4 mr-2" />
+            Retry
+          </Button>
+          <Button 
+            variant="outline" 
+            onClick={handleResetFilters}
+          >
+            Reset Filters
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
+  if (!metrics) {
+    return (
+      <div className="flex flex-col items-center justify-center p-8 min-h-[250px] text-center">
+        <p className="text-slate-600">No scan metrics available.</p>
+        <Button onClick={handleResetFilters} variant="outline" className="mt-4">Reset Filters</Button>
+      </div>
     )
   }
 
@@ -463,6 +511,19 @@ export function ScansReportingClient({
             <h1 className="text-3xl font-bold tracking-tight text-slate-900">Scan Reporting</h1>
             <p className="text-muted-foreground mt-1">Analytics and insights across all package scan events.</p>
           </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setFetchError(null)
+              setIsRefreshing(true)
+            }}
+            disabled={loading}
+            className="gap-2"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh Data
+          </Button>
         </div>
       )}
 

@@ -130,9 +130,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!lines || !Array.isArray(lines) || lines.length === 0) {
+    // Helper to identify fuel surcharge line items
+    const isFuelSurchargeItem = (item: any) => {
+      const id = String(item?.itemId || '').toLowerCase().trim();
+      const code = String(item?.itemCode || item?.code || '').toLowerCase().trim();
+      const name = String(item?.itemName || item?.service || item?.displayName || '').toLowerCase().trim();
+      return (
+        id === 'fuel_surcharge' ||
+        id.includes('fuel_surcharge') ||
+        code === 'fuel_surcharge' ||
+        code.includes('fuel_surcharge') ||
+        name.includes('fuel surcharge')
+      );
+    };
+
+    // Filter out any fuel surcharge line item so it is NOT passed to NetSuite API
+    const nonFuelLines = (Array.isArray(lines) ? lines : []).filter((l: any) => !isFuelSurchargeItem(l));
+
+    if (nonFuelLines.length === 0) {
       return NextResponse.json(
-        { success: false, error: 'At least one service or extra line item is required. Invoices cannot be created with only an administration fee.' },
+        { success: false, error: 'At least one service or extra line item is required. Invoices cannot be created with only an administration fee or fuel surcharge.' },
         { status: 400 }
       );
     }
@@ -155,7 +172,7 @@ export async function POST(req: NextRequest) {
       console.warn('[API /api/invoices/create] Warning: Could not fetch services collection:', sErr);
     }
 
-    const resolvedLines = lines.map((l: any) => {
+    const resolvedLines = nonFuelLines.map((l: any) => {
       const candidateCode = String(l.itemCode || l.code || l.itemName || l.service || '').trim();
       const candidateName = String(l.itemName || l.service || l.displayName || '').trim();
       const candidateId = String(l.itemId || '').trim();
@@ -198,6 +215,7 @@ export async function POST(req: NextRequest) {
     console.log('🚀 [API /api/invoices/create] Resolved Line Items for NetSuite:', resolvedLines);
 
     // 4. Dispatch to NetSuite API Proxy (customerId matches companyId)
+    // NOTE: NetSuite API does NOT accept the fuel surcharge line item; it is strictly excluded from netSuitePayload.lines
     const targetCustomerId = String(companyId || customerId).trim();
 
     const netSuitePayload: CreateCustomerInvoicePayload = {
@@ -210,14 +228,16 @@ export async function POST(req: NextRequest) {
       periodEndDate: String(periodEndDate).trim(),
       ...(invoiceDate || tranDate ? { invoiceDate: String(invoiceDate || tranDate).trim(), tranDate: String(tranDate || invoiceDate).trim() } : {}),
       ...(invoiceType ? { invoiceType: String(invoiceType).trim() } : {}),
-      lines: resolvedLines.map((l: any) => ({
-        qty: l.qty,
-        amount: l.amount,
-        itemId: l.itemId,
-        itemName: l.itemName,
-        rate: l.rate,
-        itemDetails: l.itemDetails
-      })),
+      lines: resolvedLines
+        .filter((l: any) => !isFuelSurchargeItem(l))
+        .map((l: any) => ({
+          qty: l.qty,
+          amount: l.amount,
+          itemId: l.itemId,
+          itemName: l.itemName,
+          rate: l.rate,
+          itemDetails: l.itemDetails
+        })),
       adminFeeRows: Array.isArray(adminFeeRows) ? adminFeeRows : []
     };
 
@@ -274,8 +294,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Calculate total invoice amount
-    const linesTotal = lines.reduce((acc: number, l: any) => {
+    // Calculate total invoice amount (excluding fuel surcharge line item, which is added explicitly below if included)
+    const linesTotal = nonFuelLines.reduce((acc: number, l: any) => {
       const amt = typeof l.amount === 'number' ? l.amount : parseFloat(String(l.amount || '0'));
       return acc + (isNaN(amt) ? 0 : amt);
     }, 0);
@@ -298,7 +318,7 @@ export async function POST(req: NextRequest) {
 
     // Calculate GST based on line item setup (10% if gstApplicable is 'Yes', 0% if 'No')
     let linesGst = 0;
-    lines.forEach((l: any) => {
+    nonFuelLines.forEach((l: any) => {
       const a = typeof l.amount === 'number' ? l.amount : parseFloat(String(l.amount || '0'));
       const amt = isNaN(a) ? 0 : a;
       const isGst = (l.gstApplicable === 'No' || l.gstApplicable === 'no' || l.gstApplicable === false) ? false : true;
@@ -313,8 +333,8 @@ export async function POST(req: NextRequest) {
     const subtotalExGstNumber = Number((linesTotal + adminFeesTotal + (includeFuelSurcharge ? safeFuelSurchargeAmount : 0)).toFixed(2));
     const invoiceTotalNumber = Number((subtotalExGstNumber + gstTotalNumber).toFixed(2));
 
-    // Normalize items for Firestore
-    const normalizedItems = lines.map((l: any) => {
+    // Normalize items for Firestore (standard service and extra line items)
+    const normalizedItems = nonFuelLines.map((l: any) => {
       const q = typeof l.qty === 'number' ? l.qty : parseFloat(String(l.qty || '1'));
       const r = typeof l.rate === 'number' ? l.rate : parseFloat(String(l.rate || '0'));
       const a = typeof l.amount === 'number' ? l.amount : parseFloat(String(l.amount || '0'));
@@ -514,7 +534,7 @@ export async function POST(req: NextRequest) {
       const companyData = companyDocSnap.exists ? companyDocSnap.data() || {} : {};
       const currentServices: any[] = Array.isArray(companyData.services) ? [...companyData.services] : [];
 
-      lines.forEach((l: any) => {
+      nonFuelLines.forEach((l: any) => {
         const name = String(l.itemName || l.service || '').trim();
         const freqRaw = l.frequency;
         const rateNum = typeof l.rate === 'number' ? l.rate : parseFloat(String(l.rate || '0'));

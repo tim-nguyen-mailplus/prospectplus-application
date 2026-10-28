@@ -846,6 +846,15 @@ export function CreateInvoiceWorkbench({
               const code = String(data.code || doc.id).trim();
               const netsuiteItemId = String(data.netsuiteItemId || data.id || doc.id).trim();
               const netsuiteItemName = String(data.netsuiteItemName || data.name || code).trim();
+
+              // Fuel Surcharge is an invoice-level setting, never a catalog service item
+              if (
+                netsuiteItemName.toLowerCase().includes('fuel surcharge') ||
+                code.toLowerCase().includes('fuel surcharge') ||
+                netsuiteItemId === 'fuel_surcharge'
+              ) {
+                return null;
+              }
               const basePrice = data.basePrice != null && !isNaN(Number(data.basePrice)) 
                 ? Number(data.basePrice) 
                 : (data.defaultRate != null && !isNaN(Number(data.defaultRate)) ? Number(data.defaultRate) : null);
@@ -1001,6 +1010,10 @@ export function CreateInvoiceWorkbench({
 
     if (existingServices.length > 0) {
       existingServices.forEach((s: ServiceSelection, idx: number) => {
+        const sName = String(s.name || (s as any).code || (s as any).service || '').trim().toLowerCase();
+        if (sName.includes('fuel surcharge') || sName === 'fuel_surcharge') {
+          return;
+        }
         const cat = resolveServiceCatalogItem(s.name || (s as any).code || (s as any).service, catalogItems);
         let freq = '';
         if (Array.isArray(s.frequency) && s.frequency.length > 0) {
@@ -1120,7 +1133,19 @@ export function CreateInvoiceWorkbench({
     if (tmpl.location) setLocation(tmpl.location);
     if (tmpl.department) setDepartment(tmpl.department);
 
-    const mappedLines: InvoiceLineDraft[] = (tmpl.lines || []).map((l, idx) => {
+    const mappedLines: InvoiceLineDraft[] = (tmpl.lines || [])
+      .filter(l => {
+        const name = String(l.itemName || l.displayName || (l as any).service || '').trim().toLowerCase();
+        const code = String(l.itemCode || '').trim().toLowerCase();
+        const id = String(l.itemId || '').trim().toLowerCase();
+        return (
+          id !== 'fuel_surcharge' &&
+          !id.includes('fuel_surcharge') &&
+          !code.includes('fuel_surcharge') &&
+          !name.includes('fuel surcharge')
+        );
+      })
+      .map((l, idx) => {
       let qty = l.qty || 0;
       let amount = l.amount || 0;
       let calc: ServiceFrequencyCalculation | undefined;
@@ -1967,8 +1992,21 @@ export function CreateInvoiceWorkbench({
       setErrorMessage('Please enter valid Start and End billing period dates.');
       return;
     }
-    if (lines.length === 0) {
-      setErrorMessage('Invoices cannot be created with only an administration fee. Please add at least one service or extra line item.');
+    const isFuelItem = (l: any) => {
+      const id = String(l?.itemId || '').toLowerCase().trim();
+      const name = String(l?.itemName || l?.displayName || l?.service || '').toLowerCase().trim();
+      const code = String(l?.itemCode || l?.code || '').toLowerCase().trim();
+      return (
+        id === 'fuel_surcharge' ||
+        id.includes('fuel_surcharge') ||
+        code.includes('fuel_surcharge') ||
+        name.includes('fuel surcharge')
+      );
+    };
+
+    const nonFuelLinesCount = lines.filter(l => !isFuelItem(l)).length;
+    if (nonFuelLinesCount === 0) {
+      setErrorMessage('Invoices cannot be created with only an administration fee or fuel surcharge. Please add at least one service or extra line item.');
       return;
     }
 
@@ -2028,17 +2066,19 @@ export function CreateInvoiceWorkbench({
               abn: billingAbn
             },
             companyAbn: billingAbn,
-            lines: parentLines.map(l => ({
-              qty: String(l.qty || 0),
-              amount: Number(l.amount || 0).toFixed(2),
-              itemId: String(l.itemId || '').trim(),
-              itemName: String(l.itemName || '').trim(),
-              itemCode: String(l.itemCode || '').trim(),
-              rate: Number(l.rate || 0).toFixed(2),
-              itemDetails: l.itemDetails || '',
-              frequency: l.frequency || '',
-              gstApplicable: l.gstApplicable ?? 'Yes'
-            })),
+            lines: parentLines
+              .filter(l => !isFuelItem(l))
+              .map(l => ({
+                qty: String(l.qty || 0),
+                amount: Number(l.amount || 0).toFixed(2),
+                itemId: String(l.itemId || '').trim(),
+                itemName: String(l.itemName || '').trim(),
+                itemCode: String(l.itemCode || '').trim(),
+                rate: Number(l.rate || 0).toFixed(2),
+                itemDetails: l.itemDetails || '',
+                frequency: l.frequency || '',
+                gstApplicable: l.gstApplicable ?? 'Yes'
+              })),
             adminFeeRows: [], // Parent account strictly receives only Counter Banking, no admin fee
             requestorUid: user?.uid,
             requestorName: userProfile?.displayName || userProfile?.name || 'Administrator',
@@ -2098,17 +2138,19 @@ export function CreateInvoiceWorkbench({
               abn: linkedCompany?.abn || billingAbn
             },
             companyAbn: linkedCompany?.abn || billingAbn,
-            lines: linkedLines.map(l => ({
-              qty: String(l.qty || 0),
-              amount: Number(l.amount || 0).toFixed(2),
-              itemId: String(l.itemId || '').trim(),
-              itemName: String(l.itemName || '').trim(),
-              itemCode: String(l.itemCode || '').trim(),
-              rate: Number(l.rate || 0).toFixed(2),
-              itemDetails: l.itemDetails || '',
-              frequency: l.frequency || '',
-              gstApplicable: l.gstApplicable ?? 'Yes'
-            })),
+            lines: linkedLines
+              .filter(l => !isFuelItem(l))
+              .map(l => ({
+                qty: String(l.qty || 0),
+                amount: Number(l.amount || 0).toFixed(2),
+                itemId: String(l.itemId || '').trim(),
+                itemName: String(l.itemName || '').trim(),
+                itemCode: String(l.itemCode || '').trim(),
+                rate: Number(l.rate || 0).toFixed(2),
+                itemDetails: l.itemDetails || '',
+                frequency: l.frequency || '',
+                gstApplicable: l.gstApplicable ?? 'Yes'
+              })),
             adminFeeRows: includeAdminFee
               ? [{ qty: String(adminFeeQty || 1), rate: Number(adminFeeRate).toFixed(2) }]
               : [],
@@ -2244,17 +2286,19 @@ export function CreateInvoiceWorkbench({
           abn: billingAbn
         },
         companyAbn: billingAbn,
-        lines: lines.map(l => ({
-          qty: String(l.qty || 0),
-          amount: Number(l.amount || 0).toFixed(2),
-          itemId: String(l.itemId || '').trim(),
-          itemName: String(l.itemName || '').trim(),
-          itemCode: String(l.itemCode || '').trim(),
-          rate: Number(l.rate || 0).toFixed(2),
-          itemDetails: l.itemDetails || '',
-          frequency: l.frequency || '',
-          gstApplicable: l.gstApplicable ?? 'Yes'
-        })),
+        lines: lines
+          .filter(l => !isFuelItem(l))
+          .map(l => ({
+            qty: String(l.qty || 0),
+            amount: Number(l.amount || 0).toFixed(2),
+            itemId: String(l.itemId || '').trim(),
+            itemName: String(l.itemName || '').trim(),
+            itemCode: String(l.itemCode || '').trim(),
+            rate: Number(l.rate || 0).toFixed(2),
+            itemDetails: l.itemDetails || '',
+            frequency: l.frequency || '',
+            gstApplicable: l.gstApplicable ?? 'Yes'
+          })),
         adminFeeRows: includeAdminFee
           ? [{ qty: String(adminFeeQty || 1), rate: Number(adminFeeRate).toFixed(2) }]
           : [],

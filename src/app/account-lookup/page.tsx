@@ -1,8 +1,31 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { Search, X, Star, FileText, User, HelpCircle, ArrowRight, Package, PlusCircle, History, Phone } from 'lucide-react';
+import { 
+  Search, 
+  X, 
+  Star, 
+  FileText, 
+  User, 
+  HelpCircle, 
+  ArrowRight, 
+  Package, 
+  PlusCircle, 
+  History, 
+  Phone,
+  Sparkles,
+  MapPin,
+  Building,
+  CheckCircle2,
+  Clock,
+  Trash2,
+  ArrowUpRight,
+  ShieldCheck,
+  Tag,
+  Info,
+  CornerDownLeft
+} from 'lucide-react';
 import { useOnboarding } from '@/components/onboarding/onboarding-provider';
 import { useAuth } from '@/hooks/use-auth';
 
@@ -75,6 +98,49 @@ export default function AccountLookupPage() {
     tickets: [],
   });
 
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('prospectplus_recent_lookups');
+      if (saved) {
+        setRecentSearches(JSON.parse(saved));
+      }
+    } catch (e) {}
+  }, []);
+
+  const addRecentSearch = (term: string) => {
+    const trimmed = term.trim();
+    if (trimmed.length < 2) return;
+    setRecentSearches(prev => {
+      const updated = [trimmed, ...prev.filter(t => t.toLowerCase() !== trimmed.toLowerCase())].slice(0, 6);
+      try {
+        localStorage.setItem('prospectplus_recent_lookups', JSON.stringify(updated));
+      } catch (e) {}
+      return updated;
+    });
+  };
+
+  const clearRecentSearches = () => {
+    setRecentSearches([]);
+    try {
+      localStorage.removeItem('prospectplus_recent_lookups');
+    } catch (e) {}
+  };
+
+  // Keyboard shortcut: '/' to focus search input
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === '/' && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   // Debounce input value
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -118,6 +184,10 @@ export default function AccountLookupPage() {
           headers,
         });
         const data = await res.json();
+        const hasData = (data.groups && data.groups.length > 0) || (data.individuals && data.individuals.length > 0) || (data.tickets && data.tickets.length > 0);
+        if (hasData) {
+          addRecentSearch(trimmedQuery);
+        }
         setResults({
           groups: data.groups || [],
           individuals: data.individuals || [],
@@ -201,40 +271,69 @@ export default function AccountLookupPage() {
   const isSearching = loading || searchingPackage || (query.trim().length >= 2 && query.trim() !== debouncedQuery.trim());
 
   return (
-    <div className="max-w-4xl mx-auto py-8 px-4 sm:px-6">
-      <div className="mb-6">
-        <p className="text-xs tracking-widest uppercase font-bold text-[#17414d] mb-1">
-          Prospect+ · CRM Tools
-        </p>
-        <h1 className="font-serif text-3xl font-medium text-[#15251d] tracking-tight">
-          Universal Lookup — one box, every handle
-        </h1>
-        <p className="text-sm text-[#4a5a50] mt-1">
-          Find who you're speaking to, whether we serve them, and who owns the relationship.
-        </p>
+    <div className="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8 space-y-6 font-sans">
+      {/* Top Header & Scope Bar */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200/80">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <span className="px-2.5 py-0.5 text-[11px] font-bold tracking-wider uppercase bg-[#095c7b]/10 text-[#095c7b] rounded-full border border-[#095c7b]/20">
+              PROSPECT+ CRM · UNIVERSAL LOOKUP
+            </span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            Universal Lookup
+          </h1>
+          <p className="text-sm text-slate-500 mt-1 max-w-2xl">
+            Query across multi-site groups, signed accounts, leads, AirCall interactions, parcels, and tickets in one unified search.
+          </p>
+        </div>
+
+        {/* Quick Scope Badges */}
+        <div className="hidden sm:flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-slate-200 shadow-xs text-slate-700 font-medium">
+            <Building className="h-3.5 w-3.5 text-[#095c7b]" /> Multi-Sites
+          </span>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-slate-200 shadow-xs text-slate-700 font-medium">
+            <Phone className="h-3.5 w-3.5 text-blue-600" /> AirCall Records
+          </span>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-slate-200 shadow-xs text-slate-700 font-medium">
+            <Package className="h-3.5 w-3.5 text-amber-600" /> Parcels
+          </span>
+        </div>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-xl border border-[#e3e8e0] overflow-hidden transition-all duration-300">
-        {/* Search Bar */}
-        <div className="flex items-center gap-3 px-6 py-5 border-bottom border-[#e3e8e0] bg-white">
-          <Search className="h-5 w-5 text-[#17414d]" />
-          <input
-            type="text"
-            className="flex-1 text-lg font-medium text-[#15251d] placeholder-[#4a5a50]/55 bg-transparent border-none outline-none focus:ring-0 focus:outline-none"
-            placeholder="Search by name, ID, AirCall ID, address, phone, email (@domain.com.au), ticket..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            autoFocus
-          />
-          {query && (
-            <button
-              onClick={handleClear}
-              className="p-1 rounded-full hover:bg-gray-100 text-[#4a5a50] transition-colors"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          )}
-        </div>
+      {/* Main Responsive Grid Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Left Column (8 cols): Primary Search & Results */}
+        <div className="lg:col-span-8 space-y-6">
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden transition-all duration-300">
+            {/* Search Bar */}
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-slate-100 bg-white">
+              <Search className="h-5 w-5 text-[#095c7b] shrink-0" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                className="flex-1 text-base sm:text-lg font-medium text-slate-900 placeholder-slate-400 bg-transparent border-none outline-none focus:ring-0 focus:outline-none"
+                placeholder="Search by name, ID, AirCall ID, address, phone, email (@domain.com.au), ticket..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                autoFocus
+              />
+              <div className="hidden sm:flex items-center gap-1.5 text-slate-400">
+                <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-slate-100 border border-slate-200 rounded text-slate-500 font-semibold">
+                  /
+                </kbd>
+                <span className="text-xs">to focus</span>
+              </div>
+              {query && (
+                <button
+                  onClick={handleClear}
+                  className="p-1 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              )}
+            </div>
 
         {/* Search Categories */}
         <div className="flex flex-wrap gap-2 px-6 py-3 bg-[#f6f8f4] border-t border-b border-[#e3e8e0]">
@@ -827,5 +926,156 @@ export default function AccountLookupPage() {
         </div>
       </div>
     </div>
+
+    {/* Right Column (4 cols): Recent Searches, Quick Actions, Syntax Tips */}
+    <div className="lg:col-span-4 space-y-6">
+      {/* 1. Recent Searches Card */}
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+              <History className="h-4 w-4" />
+            </div>
+            <h3 className="text-sm font-bold text-slate-900 tracking-tight">Recent Lookups</h3>
+          </div>
+          {recentSearches.length > 0 && (
+            <button
+              onClick={clearRecentSearches}
+              className="text-xs text-slate-400 hover:text-rose-600 transition-colors inline-flex items-center gap-1"
+              title="Clear search history"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Clear</span>
+            </button>
+          )}
+        </div>
+
+        {recentSearches.length === 0 ? (
+          <div className="py-6 text-center text-xs text-slate-400">
+            <Clock className="h-6 w-6 mx-auto mb-2 text-slate-300" />
+            <p className="font-medium text-slate-600">No recent lookups</p>
+            <p className="text-[11px] mt-0.5 text-slate-400">Queries that return matches will appear here for 1-click recall.</p>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {recentSearches.map((term) => (
+              <button
+                key={term}
+                onClick={() => {
+                  setQuery(term);
+                  searchInputRef.current?.focus();
+                }}
+                className="group inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-50 hover:bg-[#095c7b]/10 text-slate-700 hover:text-[#095c7b] border border-slate-200/80 hover:border-[#095c7b]/30 transition-all text-left"
+              >
+                <Tag className="h-3 w-3 text-slate-400 group-hover:text-[#095c7b]" />
+                <span className="truncate max-w-[180px]">{term}</span>
+                <CornerDownLeft className="h-2.5 w-2.5 opacity-0 group-hover:opacity-100 text-[#095c7b] transition-opacity" />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 2. Quick Operations Card */}
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 space-y-3">
+        <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+          <div className="p-1.5 rounded-lg bg-amber-500/10 text-amber-600">
+            <Sparkles className="h-4 w-4" />
+          </div>
+          <h3 className="text-sm font-bold text-slate-900 tracking-tight">Quick Actions</h3>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 pt-1">
+          <Link
+            href="/leads/new"
+            className="flex items-center justify-between p-2.5 rounded-xl border border-slate-100 hover:border-[#095c7b]/30 hover:bg-slate-50/80 text-xs font-medium text-slate-700 hover:text-[#095c7b] transition-all group"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="p-1.5 rounded-md bg-emerald-50 text-emerald-600 group-hover:bg-emerald-100">
+                <PlusCircle className="h-3.5 w-3.5" />
+              </div>
+              <span>Create New Outbound Lead</span>
+            </div>
+            <ArrowUpRight className="h-3.5 w-3.5 text-slate-400 group-hover:text-[#095c7b]" />
+          </Link>
+
+          <Link
+            href="/leads/map"
+            className="flex items-center justify-between p-2.5 rounded-xl border border-slate-100 hover:border-[#095c7b]/30 hover:bg-slate-50/80 text-xs font-medium text-slate-700 hover:text-[#095c7b] transition-all group"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="p-1.5 rounded-md bg-blue-50 text-blue-600 group-hover:bg-blue-100">
+                <MapPin className="h-3.5 w-3.5" />
+              </div>
+              <span>Territory Coverage Map</span>
+            </div>
+            <ArrowUpRight className="h-3.5 w-3.5 text-slate-400 group-hover:text-[#095c7b]" />
+          </Link>
+
+          <Link
+            href="/calls"
+            className="flex items-center justify-between p-2.5 rounded-xl border border-slate-100 hover:border-[#095c7b]/30 hover:bg-slate-50/80 text-xs font-medium text-slate-700 hover:text-[#095c7b] transition-all group"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="p-1.5 rounded-md bg-violet-50 text-violet-600 group-hover:bg-violet-100">
+                <Phone className="h-3.5 w-3.5" />
+              </div>
+              <span>AirCall Interaction Logs</span>
+            </div>
+            <ArrowUpRight className="h-3.5 w-3.5 text-slate-400 group-hover:text-[#095c7b]" />
+          </Link>
+
+          <Link
+            href="/admin/tickets/create"
+            className="flex items-center justify-between p-2.5 rounded-xl border border-slate-100 hover:border-[#095c7b]/30 hover:bg-slate-50/80 text-xs font-medium text-slate-700 hover:text-[#095c7b] transition-all group"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="p-1.5 rounded-md bg-amber-50 text-amber-600 group-hover:bg-amber-100">
+                <FileText className="h-3.5 w-3.5" />
+              </div>
+              <span>Log Customer Support Ticket</span>
+            </div>
+            <ArrowUpRight className="h-3.5 w-3.5 text-slate-400 group-hover:text-[#095c7b]" />
+          </Link>
+        </div>
+      </div>
+
+      {/* 3. Search Syntax & Shortcuts Card */}
+      <div className="bg-gradient-to-br from-slate-50 to-slate-100/70 rounded-2xl border border-slate-200/80 p-5 space-y-3">
+        <div className="flex items-center gap-2">
+          <Info className="h-4 w-4 text-[#095c7b]" />
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Search Syntax Pro-Tips</h3>
+        </div>
+
+        <ul className="text-xs text-slate-600 space-y-2.5 leading-relaxed">
+          <li className="flex items-start gap-2">
+            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 font-semibold text-[#095c7b]">@domain</span>
+            <span>Matches company domains (e.g. <span className="font-medium text-slate-800">@acmelogistics.com</span>)</span>
+          </li>
+          <li className="flex items-start gap-2">
+            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 font-semibold text-[#095c7b]">#ID</span>
+            <span>Direct jump by NetSuite Entity ID or Prospect+ ID</span>
+          </li>
+          <li className="flex items-start gap-2">
+            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 font-semibold text-[#095c7b]">AirCall#</span>
+            <span>Look up matched telephony records and durations</span>
+          </li>
+          <li className="flex items-start gap-2">
+            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 font-semibold text-[#095c7b]">Barcode</span>
+            <span>Track parcel transit state, service type & specs</span>
+          </li>
+        </ul>
+
+        <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between text-[11px] text-slate-500">
+          <span>Focus shortcut</span>
+          <div className="flex items-center gap-1">
+            <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-white border border-slate-300 rounded font-semibold text-slate-700 shadow-2xs">/</kbd>
+            <span>from anywhere</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
   );
 }

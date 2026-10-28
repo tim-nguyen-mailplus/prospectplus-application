@@ -60,7 +60,7 @@ body {
     --border: 44 21% 85%;
     --input: 44 21% 85%;
     --ring: 33 49% 44%;
-    --radius: 18px;
+    --radius: 12px;
 
     /* Sidebar - Deep Teal/Blue */
     --sidebar-background: 196 86% 26%; /* #095C7B */
@@ -75,7 +75,7 @@ body {
 
   /* Logo Styles */
   .logo-text {
-    font-family: 'Fraunces', serif;
+    font-family: var(--font-fraunces), 'Fraunces', serif;
     font-size: 1.6rem;
     font-weight: 400;
     color: #ffffff;
@@ -85,7 +85,7 @@ body {
   }
   
   .logo-plus {
-    font-family: 'Fraunces', serif;
+    font-family: var(--font-fraunces), 'Fraunces', serif;
     font-weight: 500;
     font-style: italic;
     color: #EAF044; /* var(--yellow) */
@@ -132,9 +132,10 @@ body {
   }
 
   body.logged-in {
-    --background: 111 20% 84%; /* #d0dfcd */
+    --background: 111 20% 84%; /* #d0dfcd MailPlus brand sage green */
     --card: 0 0% 100%; /* white */
     --input: 165 15% 65%; /* distinct border color against sage green */
+    --border: 44 21% 85%;
   }
 }
 

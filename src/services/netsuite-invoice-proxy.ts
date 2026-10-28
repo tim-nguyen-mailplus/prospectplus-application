@@ -70,7 +70,20 @@ export async function createCustomerInvoiceInNetSuite(
       };
     }
 
-    if (!payload.lines || payload.lines.length === 0) {
+    // Exclude fuel surcharge line items from being passed to NetSuite API
+    const sanitizedLines = (payload.lines || []).filter(line => {
+      const name = String(line.itemName || '').toLowerCase().trim();
+      const id = String(line.itemId || '').toLowerCase().trim();
+      const details = String(line.itemDetails || '').toLowerCase().trim();
+      return (
+        id !== 'fuel_surcharge' &&
+        !id.includes('fuel_surcharge') &&
+        !name.includes('fuel surcharge') &&
+        !details.includes('fuel surcharge')
+      );
+    });
+
+    if (sanitizedLines.length === 0) {
       return {
         success: false,
         error: 'At least one invoice line item is required.'
@@ -90,7 +103,7 @@ export async function createCustomerInvoiceInNetSuite(
       periodEndDate: String(payload.periodEndDate).trim(),
       ...(payload.invoiceDate || payload.tranDate ? { invoiceDate: String(payload.invoiceDate || payload.tranDate).trim(), tranDate: String(payload.tranDate || payload.invoiceDate).trim() } : {}),
       ...(payload.invoiceType ? { invoiceType: String(payload.invoiceType).trim() } : {}),
-      lines: payload.lines.map(line => ({
+      lines: sanitizedLines.map(line => ({
         qty: String(line.qty ?? '1'),
         amount: typeof line.amount === 'number' ? line.amount.toFixed(2) : String(line.amount || '0.00'),
         itemId: String(line.itemId || '').trim(),
