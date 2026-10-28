@@ -1,5 +1,6 @@
 ---
-description: Preview the ProspectPlus project
+name: preview_project
+description: Start the Next.js development server to preview ProspectPlus application.
 ---
 
 # Preview Project
@@ -18,3 +19,4 @@ Open your browser and navigate to the following URL:
 
 ## 3. Verify Functionality
 Ensure the page loads and the "ProspectPlus" title is visible in the browser tab.
+

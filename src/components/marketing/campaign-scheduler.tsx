@@ -49,6 +49,7 @@ interface Campaign {
   status: 'draft' | 'queued' | 'sending' | 'sent' | 'failed' | 'active';
   createdAt: string;
   sentAt?: string;
+  lastResentAt?: string;
   metrics?: {
     sent: number;
     delivered: number;
@@ -74,6 +75,66 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const [submitting, setSubmitting] = useState(false);
   const [editingCampaign, setEditingCampaign] = useState<Campaign | null>(null);
   const [resendCampaignId, setResendCampaignId] = useState<string | null>(null);
+
+  // Table filter states
+  const [searchCampaignName, setSearchCampaignName] = useState('');
+  const [filterDateSentFrom, setFilterDateSentFrom] = useState('');
+  const [filterDateSentTo, setFilterDateSentTo] = useState('');
+
+  const getCampaignSentDateStr = (c: Campaign): string | undefined => {
+    if (c.sentAt) return c.sentAt;
+    if (c.status === 'sent') return c.scheduledAt || c.createdAt;
+    return undefined;
+  };
+
+  const toLocalYMD = (isoStr?: string): string => {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (isNaN(d.getTime())) return '';
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  const filteredCampaigns = useMemo(() => {
+    const query = searchCampaignName.trim().toLowerCase();
+    return campaigns.filter(c => {
+      if (query) {
+        const matchesName = (c.name || '').toLowerCase().includes(query);
+        const matchesSourceCampaign = (c.audienceFilters?.customerCampaign || '').toLowerCase().includes(query);
+        if (!matchesName && !matchesSourceCampaign) return false;
+      }
+
+      if (filterDateSentFrom || filterDateSentTo) {
+        const sentStr = getCampaignSentDateStr(c);
+        const sentYMD = toLocalYMD(sentStr);
+        const resentYMD = toLocalYMD(c.lastResentAt);
+
+        if (!sentYMD && !resentYMD) return false;
+
+        const matchesDate = (ymd: string) => {
+          if (!ymd) return false;
+          if (filterDateSentFrom && filterDateSentTo) {
+            return ymd >= filterDateSentFrom && ymd <= filterDateSentTo;
+          }
+          if (filterDateSentFrom) {
+            return ymd === filterDateSentFrom;
+          }
+          if (filterDateSentTo) {
+            return ymd <= filterDateSentTo;
+          }
+          return true;
+        };
+
+        if (!matchesDate(sentYMD) && !matchesDate(resentYMD)) return false;
+      }
+
+      return true;
+    });
+  }, [campaigns, searchCampaignName, filterDateSentFrom, filterDateSentTo]);
+
+  const hasActiveTableFilters = Boolean(searchCampaignName.trim() || filterDateSentFrom || filterDateSentTo);
 
   // Library associations choices
   const [allJourneys, setAllJourneys] = useState<{ id: string; name: string }[]>([]);
@@ -1691,6 +1752,83 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       </div>
     </div>
 
+      {/* Filter Controls */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 bg-slate-50/80 p-3.5 rounded-xl border border-slate-200/80">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3 flex-1">
+          <div className="flex-1 max-w-sm space-y-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              Campaign Name
+            </label>
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
+                placeholder="Filter by campaign name..."
+                value={searchCampaignName}
+                onChange={(e) => setSearchCampaignName(e.target.value)}
+                className="pl-8 pr-8 h-9 text-xs bg-white"
+              />
+              {searchCampaignName && (
+                <button
+                  type="button"
+                  onClick={() => setSearchCampaignName('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  title="Clear campaign name filter"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              Date Sent
+            </label>
+            <Input
+              type="date"
+              value={filterDateSentFrom}
+              onChange={(e) => setFilterDateSentFrom(e.target.value)}
+              className="h-9 text-xs bg-white w-full sm:w-40"
+              title="Filter by Date Sent (or start of date range)"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              To Date (Optional)
+            </label>
+            <Input
+              type="date"
+              value={filterDateSentTo}
+              onChange={(e) => setFilterDateSentTo(e.target.value)}
+              className="h-9 text-xs bg-white w-full sm:w-40"
+              title="Optional end date for Date Sent range"
+            />
+          </div>
+
+          {hasActiveTableFilters && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearchCampaignName('');
+                setFilterDateSentFrom('');
+                setFilterDateSentTo('');
+              }}
+              className="h-9 px-3 text-xs text-slate-600 hover:text-slate-900 gap-1.5"
+            >
+              <X className="h-3.5 w-3.5" /> Clear Filters
+            </Button>
+          )}
+        </div>
+
+        <div className="text-xs text-muted-foreground font-medium shrink-0">
+          Showing <span className="font-semibold text-slate-700">{filteredCampaigns.length}</span> of{' '}
+          <span className="font-semibold text-slate-700">{campaigns.length}</span> campaign{campaigns.length === 1 ? '' : 's'}
+        </div>
+      </div>
+
       {/* Campaigns Queue Table */}
       <Card className="bg-card">
         <CardContent className="p-0">
@@ -1703,6 +1841,24 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
               <MailOpen className="h-8 w-8 opacity-40" />
               <span className="text-sm">No campaigns configured yet. Click 'Create Campaign' to start.</span>
             </div>
+          ) : filteredCampaigns.length === 0 ? (
+            <div className="flex flex-col h-40 items-center justify-center p-6 text-center text-muted-foreground gap-2">
+              <Search className="h-7 w-7 opacity-40" />
+              <span className="text-sm">No campaigns match the selected filters.</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSearchCampaignName('');
+                  setFilterDateSentFrom('');
+                  setFilterDateSentTo('');
+                }}
+                className="text-xs h-8 mt-1"
+              >
+                Reset Filters
+              </Button>
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
@@ -1712,13 +1868,14 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                     <th className="p-4">Type / Content</th>
                     <th className="p-4">Audience Criteria</th>
                     <th className="p-4">Send Queue</th>
+                    <th className="p-4">Date Sent</th>
                     <th className="p-4">Deliveries</th>
                     <th className="p-4 text-center">Status</th>
                     <th className="p-4 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y text-xs">
-                  {campaigns.map(c => {
+                  {filteredCampaigns.map(c => {
                     const filters = c.audienceFilters || {};
                     const filterChips = [];
                     if (c.targetAudience === 'franchisees') filterChips.push('Audience: Franchisees');
@@ -1728,6 +1885,10 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                     if (filters.franchisee) filterChips.push(`Franchisee: ${filters.franchisee}`);
                     if (filters.marketingList) filterChips.push(`List: ${filters.marketingList}`);
                     if (filters.leadStatus) filterChips.push(`Status: ${filters.leadStatus === 'Won' ? 'Signed' : filters.leadStatus}`);
+
+                    const sentDateStr = getCampaignSentDateStr(c);
+                    const parsedSentDate = sentDateStr ? new Date(sentDateStr) : null;
+                    const validSentDate = parsedSentDate && !isNaN(parsedSentDate.getTime()) ? parsedSentDate : null;
 
                     return (
                       <tr key={c.id} className="hover:bg-slate-50/50">
@@ -1795,6 +1956,22 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                 {new Date(c.scheduledAt!).toLocaleString()}
                               </span>
                             </div>
+                          )}
+                        </td>
+                        <td className="p-4 text-xs text-slate-600 whitespace-nowrap">
+                          {c.campaignType === 'container' ? (
+                            <span className="text-slate-400 italic">N/A</span>
+                          ) : validSentDate ? (
+                            <div className="flex flex-col gap-0.5">
+                              <span className="font-medium text-slate-700">
+                                {validSentDate.toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' })}
+                              </span>
+                              <span className="text-[10px] text-muted-foreground">
+                                {validSentDate.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400 italic">Not sent</span>
                           )}
                         </td>
                         <td className="p-4 font-bold text-slate-700">

@@ -1,6 +1,9 @@
 ---
-description: # Antigravity Workflow: Merge to Main & Close Issue
+name: merge_to_main
+description: Merge the active development branch into main and close the corresponding issue.
 ---
+
+# Merge to Main & Close Issue
 
 Act as Git Workflow Manager. Perform the following Git workflow steps sequentially to merge the active development branch into main and close the corresponding issue:
 
@@ -24,3 +27,4 @@ Act as Git Workflow Manager. Perform the following Git workflow steps sequential
    ```bash
    git push origin main
    ```
+

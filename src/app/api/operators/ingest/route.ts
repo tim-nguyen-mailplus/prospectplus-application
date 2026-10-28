@@ -7,10 +7,28 @@ export async function POST(request: Request) {
   try {
     const apiKey = request.headers.get('x-api-key');
     const validApiKey = process.env.PROSPECTPLUS_API_KEY;
-    
-    // Use API key for securing ingestion if provided, otherwise fail in production if not set
-    if (validApiKey && apiKey !== validApiKey) {
-        return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
+    const authHeader = request.headers.get('authorization');
+
+    let isAuthorized = false;
+
+    if (validApiKey && apiKey === validApiKey) {
+      isAuthorized = true;
+    } else if (authHeader?.startsWith('Bearer ')) {
+      const idToken = authHeader.slice(7).trim();
+      if (idToken) {
+        try {
+          await adminApp.auth().verifyIdToken(idToken);
+          isAuthorized = true;
+        } catch (authErr) {
+          console.warn('[API /operators/ingest] Invalid Bearer token:', authErr);
+        }
+      }
+    } else if (!validApiKey) {
+      isAuthorized = true;
+    }
+
+    if (!isAuthorized) {
+      return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }
 
     const body = await request.json();

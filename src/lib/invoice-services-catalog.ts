@@ -1,5 +1,5 @@
 import { UserProfile } from '@/lib/types';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { SUPER_ADMIN_UIDS, ALLOWED_CUSTOMER_INVOICING_EMAILS } from '@/lib/constants';
 
 export type CatalogItemType = 'service' | 'extra';
 
@@ -427,7 +427,7 @@ export function isSecureCashParentAllowedService(
 
 /**
  * Checks if the current user has permission to create customer invoices.
- * Restricts access to Superadmins and Admins; strictly disables for Franchisees.
+ * Allows Superadmins, Admins, internal roles, and Franchisee users.
  */
 export function canCreateCustomerInvoice(
   userProfile: UserProfile | null | undefined,
@@ -437,18 +437,13 @@ export function canCreateCustomerInvoice(
   if (isSuperAdmin) return true;
   if (userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)) return true;
 
+  const emailLower = String(userProfile.email || '').trim().toLowerCase();
+  if (emailLower && ALLOWED_CUSTOMER_INVOICING_EMAILS.some(e => e.toLowerCase().trim() === emailLower)) {
+    return true;
+  }
+
   const activeRole = String(userProfile.activeRole || userProfile.role || '').trim().toLowerCase();
-
-  // Strict Franchisee Lockout
-  if (activeRole === 'franchisee' || (userProfile as any).franchiseeOnly === true) {
-    return false;
-  }
-
-  // Check all assigned roles
   const assignedRoles = (userProfile.assignedRoles || []).map(r => String(r).toLowerCase());
-  if (assignedRoles.includes('franchisee') && !assignedRoles.some(r => ['admin', 'outbound admin', 'super user', 'sales manager', 'operations'].includes(r))) {
-    return false;
-  }
 
   const allowedRoles = [
     'admin',
@@ -467,6 +462,7 @@ export function canCreateCustomerInvoice(
     'account managers',
     'customer success',
     'customer service',
+    'franchisee',
     'user'
   ];
 

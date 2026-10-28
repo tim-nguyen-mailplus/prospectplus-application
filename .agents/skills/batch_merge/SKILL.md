@@ -1,6 +1,9 @@
 ---
-description: Sequential Batch Branch Merge to Main
+name: batch_merge
+description: Automates the collection of multiple feature and bugfix branches and merges them sequentially into main.
 ---
+
+# Batch Merge to Main
 
 This workflow automates the collection of multiple feature and bugfix branches, merging them sequentially into the main production line before pushing up to GitHub.
 
@@ -15,3 +18,4 @@ This workflow automates the collection of multiple feature and bugfix branches, 
    git checkout main
    git pull origin main
    ```
+

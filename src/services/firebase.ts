@@ -4317,6 +4317,125 @@ async function bulkUpdateDialerAssignmentDate(leadIds: string[], newDate: string
     await batch.commit();
 }
 
+function extractInvoiceYearMonth(invData: any): string[] {
+    const months = new Set<string>();
+    const parseToYM = (val: any): string => {
+        if (!val) return '';
+        const s = String(val).trim();
+        if (!s) return '';
+        if (/^\d{4}-\d{2}$/.test(s)) return s;
+        if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 7);
+        if (s.includes('/')) {
+            const parts = s.split('/');
+            if (parts.length === 3) {
+                const m = parts[1].padStart(2, '0');
+                const y = parts[2].length === 2 ? `20${parts[2]}` : parts[2];
+                if (/^\d{4}$/.test(y) && /^\d{2}$/.test(m)) return `${y}-${m}`;
+            }
+        }
+        const d = new Date(s);
+        if (!isNaN(d.getTime())) {
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        }
+        return '';
+    };
+
+    if (invData.billingMonth) {
+        const ym = parseToYM(invData.billingMonth);
+        if (ym) months.add(ym);
+    }
+    if (invData.periodStartDate) {
+        const ym = parseToYM(invData.periodStartDate);
+        if (ym) months.add(ym);
+    }
+    if (invData.periodEndDate) {
+        const ym = parseToYM(invData.periodEndDate);
+        if (ym) months.add(ym);
+    }
+    if (invData.invoiceDate) {
+        const ym = parseToYM(invData.invoiceDate);
+        if (ym) months.add(ym);
+    }
+    if (invData.tranDate) {
+        const ym = parseToYM(invData.tranDate);
+        if (ym) months.add(ym);
+    }
+    return Array.from(months);
+}
+
+async function getInvoiceForCompanyByMonth(companyId: string, yearMonth: string): Promise<{ monthInvoice: Invoice | null; lastInvoice: Invoice | null }> {
+    if (!companyId) return { monthInvoice: null, lastInvoice: null };
+    try {
+        const invoicesRef = collection(firestore, 'companies', companyId, 'invoices');
+        const q = query(invoicesRef, orderBy('invoiceDate', 'desc'), limit(12));
+        let snap = await getDocs(q);
+        if (snap.empty) {
+            // Fallback in case invoiceDate isn't indexed or present on all docs
+            const fallbackSnap = await getDocs(query(invoicesRef, limit(12)));
+            snap = fallbackSnap;
+        }
+        if (snap.empty) return { monthInvoice: null, lastInvoice: null };
+
+        const docsList: Invoice[] = snap.docs.map(docSnap => {
+            const data = sanitizeData(docSnap.data() || {});
+            return {
+                id: docSnap.id,
+                documentId: docSnap.id,
+                invoiceDocumentID: data.invoiceDocumentID || docSnap.id,
+                invoiceInternalID: data.invoiceInternalID || '',
+                invoiceDate: data.invoiceDate || '',
+                invoiceTotal: data.invoiceTotal != null ? data.invoiceTotal : '0.00',
+                invoiceType: data.invoiceType || 'Service Invoice',
+                invoiceURL: data.invoiceURL || '',
+                invoiceStatus: data.invoiceStatus || data.status || 'Paid In Full',
+                syncedWithNetSuite: data.syncedWithNetSuite !== undefined ? Boolean(data.syncedWithNetSuite) : true,
+                items: Array.isArray(data.items) ? data.items : [],
+                ...data
+            } as Invoice;
+        });
+
+        const lastInvoice = docsList[0] || null;
+        const monthInvoice = docsList.find(inv => {
+            const yms = extractInvoiceYearMonth(inv);
+            return yms.includes(yearMonth);
+        }) || null;
+
+        return { monthInvoice, lastInvoice };
+    } catch (error) {
+        console.error(`Failed to fetch invoices for company ${companyId} (${yearMonth}):`, error);
+        return { monthInvoice: null, lastInvoice: null };
+    }
+}
+
+async function getInvoicesForCompaniesByMonth(
+    companyIds: string[],
+    yearMonth: string
+): Promise<{
+    monthInvoicesMap: Record<string, Invoice | null>;
+    lastInvoicesMap: Record<string, Invoice | null>;
+}> {
+    if (!companyIds || companyIds.length === 0) {
+        return { monthInvoicesMap: {}, lastInvoicesMap: {} };
+    }
+    const monthInvoicesMap: Record<string, Invoice | null> = {};
+    const lastInvoicesMap: Record<string, Invoice | null> = {};
+    const BATCH_SIZE = 20;
+    for (let i = 0; i < companyIds.length; i += BATCH_SIZE) {
+        const batch = companyIds.slice(i, i + BATCH_SIZE);
+        const batchResults = await Promise.all(
+            batch.map(async (companyId) => {
+                const res = await getInvoiceForCompanyByMonth(companyId, yearMonth);
+                return { companyId, ...res };
+            })
+        );
+        batchResults.forEach(({ companyId, monthInvoice, lastInvoice }) => {
+            monthInvoicesMap[companyId] = monthInvoice;
+            lastInvoicesMap[companyId] = lastInvoice;
+        });
+    }
+    return { monthInvoicesMap, lastInvoicesMap };
+}
+
 async function getLastInvoiceForCompany(companyId: string): Promise<Invoice | null> {
     if (!companyId) return null;
     try {
@@ -4367,6 +4486,9 @@ async function getLastInvoicesForCompanies(companyIds: string[]): Promise<Record
 
 export { 
     computeIsAiEnriched,
+    extractInvoiceYearMonth,
+    getInvoiceForCompanyByMonth,
+    getInvoicesForCompaniesByMonth,
     getLastInvoiceForCompany,
     getLastInvoicesForCompanies,
     bulkUpdateDialerAssignmentDate,

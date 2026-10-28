@@ -1,5 +1,6 @@
 ---
-description: Build the ProspectPlus project
+name: build_project
+description: Build the ProspectPlus project and verify environment dependencies.
 ---
 
 # Build Project
@@ -29,3 +30,4 @@ Compile the Next.js application for production.
 ```bash
 npm run build
 ```
+

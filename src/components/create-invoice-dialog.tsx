@@ -72,7 +72,12 @@ import {
   Save,
   ShieldCheck,
   Link2,
-  ArrowLeft
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  SkipForward,
+  CheckCircle2,
+  MailCheck
 } from 'lucide-react';
 import {
   AlertDialog,
@@ -158,6 +163,13 @@ interface InvoiceLineDraft {
   gstApplicable?: 'Yes' | 'No' | boolean;
 }
 
+export interface CustomerQueueItem {
+  id: string;
+  companyName: string;
+  entityId?: string;
+  isInvoiced?: boolean;
+}
+
 export interface CreateInvoiceWorkbenchProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -166,6 +178,12 @@ export interface CreateInvoiceWorkbenchProps {
   onTemplateChanged?: (hasTemplate: boolean) => void;
   isStandalonePage?: boolean;
   onCancel?: () => void;
+  initialBillingMonth?: string; // YYYY-MM
+  existingMonthInvoice?: any | null;
+  customerQueue?: CustomerQueueItem[];
+  onNavigateCustomer?: (customerId: string) => void;
+  onBackToInvoicingHub?: () => void;
+  onCompleteMonthlyInvoicing?: () => void;
 }
 
 export type CreateInvoiceDialogProps = CreateInvoiceWorkbenchProps;
@@ -328,9 +346,77 @@ export function CreateInvoiceWorkbench({
   onTemplateChanged,
   isStandalonePage = false,
   onCancel,
+  initialBillingMonth,
+  existingMonthInvoice = null,
+  customerQueue = [],
+  onNavigateCustomer,
+  onBackToInvoicingHub,
+  onCompleteMonthlyInvoicing,
 }: CreateInvoiceWorkbenchProps) {
   const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
+
+  // Track if invoice has been submitted in this session or already exists for the billing month
+  const [submittedInvoiceId, setSubmittedInvoiceId] = useState<string | null>(null);
+  const [isCustomerSwitcherOpen, setIsCustomerSwitcherOpen] = useState<boolean>(false);
+  const [customerSwitcherQuery, setCustomerSwitcherQuery] = useState<string>('');
+
+  useEffect(() => {
+    if (existingMonthInvoice) {
+      const existingId =
+        existingMonthInvoice.invoiceDocumentID ||
+        existingMonthInvoice.documentId ||
+        existingMonthInvoice.id ||
+        'Submitted';
+      setSubmittedInvoiceId(String(existingId));
+    } else {
+      setSubmittedInvoiceId(null);
+    }
+  }, [company?.id, existingMonthInvoice]);
+
+  const isInvoiceLocked = Boolean(submittedInvoiceId || existingMonthInvoice);
+
+  // Customer Queue Navigation Helpers
+  const currentQueueIndex = useMemo(() => {
+    if (!customerQueue || customerQueue.length === 0) return -1;
+    return customerQueue.findIndex((c) => c.id === company.id);
+  }, [customerQueue, company.id]);
+
+  const prevCustomer = useMemo(() => {
+    if (currentQueueIndex <= 0) return null;
+    return customerQueue[currentQueueIndex - 1] || null;
+  }, [customerQueue, currentQueueIndex]);
+
+  const nextCustomer = useMemo(() => {
+    if (currentQueueIndex < 0 || currentQueueIndex >= customerQueue.length - 1) return null;
+    return customerQueue[currentQueueIndex + 1] || null;
+  }, [customerQueue, currentQueueIndex]);
+
+  const nextUninvoicedCustomer = useMemo(() => {
+    if (!customerQueue || customerQueue.length === 0) return null;
+    const startIdx = currentQueueIndex >= 0 ? currentQueueIndex + 1 : 0;
+    for (let i = startIdx; i < customerQueue.length; i++) {
+      if (!customerQueue[i].isInvoiced && customerQueue[i].id !== company.id) {
+        return customerQueue[i];
+      }
+    }
+    for (let i = 0; i < startIdx; i++) {
+      if (!customerQueue[i].isInvoiced && customerQueue[i].id !== company.id) {
+        return customerQueue[i];
+      }
+    }
+    return null;
+  }, [customerQueue, currentQueueIndex, company.id]);
+
+  const filteredQueueCustomers = useMemo(() => {
+    if (!customerSwitcherQuery.trim()) return customerQueue;
+    const q = customerSwitcherQuery.trim().toLowerCase();
+    return customerQueue.filter(
+      (c) =>
+        (c.companyName || '').toLowerCase().includes(q) ||
+        String(c.entityId || c.id || '').toLowerCase().includes(q)
+    );
+  }, [customerQueue, customerSwitcherQuery]);
 
   const handleClose = () => {
     if (onCancel) {
@@ -1287,7 +1373,7 @@ export function CreateInvoiceWorkbench({
     setBillingAbn(initAbn);
     setIsEditingAddress(false);
 
-    // 5. Set default dates according to role and timing
+    // 5. Set default dates according to initialBillingMonth or role and timing
     // The only time the date needs to be that of the previous month, is if the invoice is being created in the 1st 2 weeks of a month (days 1-14).
     // Otherwise (after the 1st 2 weeks, day 15 onwards), default to the current month.
     // The invoice date is always defaulted to the end of the month being billed for.
@@ -1297,7 +1383,17 @@ export function CreateInvoiceWorkbench({
 
     const now = new Date();
     const isFirstTwoWeeks = now.getDate() <= 14;
-    const targetMonth = isFirstTwoWeeks ? subMonths(now, 1) : now;
+    let targetMonth = isFirstTwoWeeks ? subMonths(now, 1) : now;
+
+    if (initialBillingMonth && /^\d{4}-\d{2}$/.test(initialBillingMonth)) {
+      const [yStr, mStr] = initialBillingMonth.split('-');
+      const yNum = parseInt(yStr, 10);
+      const mNum = parseInt(mStr, 10) - 1;
+      if (!isNaN(yNum) && !isNaN(mNum)) {
+        targetMonth = new Date(yNum, mNum, 1);
+      }
+    }
+
     sStart = format(startOfMonth(targetMonth), 'dd/MM/yyyy');
     sEnd = format(endOfMonth(targetMonth), 'dd/MM/yyyy');
     invDate = format(endOfMonth(targetMonth), 'dd/MM/yyyy');
@@ -1363,7 +1459,7 @@ export function CreateInvoiceWorkbench({
         setLoadingTemplate(false);
       });
 
-  }, [open, company, userProfile, isFranchiseeRole, setPresetDates, buildDefaultCompanyLines, applyTemplateToDialog]);
+  }, [open, company, userProfile, isFranchiseeRole, initialBillingMonth, setPresetDates, buildDefaultCompanyLines, applyTemplateToDialog]);
 
   // Billing month derived from invoice date / start date
   const currentBillingMonth = useMemo(() => {
@@ -1967,6 +2063,14 @@ export function CreateInvoiceWorkbench({
 
   // Submit invoice to NetSuite
   const handleSubmitInvoice = async () => {
+    if (isInvoiceLocked) {
+      toast({
+        title: 'Invoice Locked',
+        description: `An invoice has already been submitted for ${currentBillingMonth} and cannot be edited.`,
+      });
+      return;
+    }
+
     setErrorMessage(null);
 
     if (!customerId) {
@@ -2229,11 +2333,16 @@ export function CreateInvoiceWorkbench({
           className: 'bg-emerald-700 text-white font-medium'
         });
 
-        if (results[0] && onInvoiceCreated) {
-          onInvoiceCreated(results[0].invoiceId);
+        if (results[0]) {
+          setSubmittedInvoiceId(String(results[0].invoiceId));
+          if (onInvoiceCreated) {
+            onInvoiceCreated(results[0].invoiceId);
+          }
         }
 
-        onOpenChange(false);
+        if (!isStandalonePage) {
+          onOpenChange(false);
+        }
       } catch (err: any) {
         console.error('[Create Invoice Modal Error]:', err);
         const errorMsg = err?.message || 'Failed to generate invoice. Please review line items and try again.';
@@ -2438,11 +2547,15 @@ export function CreateInvoiceWorkbench({
         className: 'bg-emerald-700 text-white font-medium'
       });
 
+      setSubmittedInvoiceId(String(data.invoiceId));
+
       if (onInvoiceCreated) {
         onInvoiceCreated(data.invoiceId);
       }
 
-      onOpenChange(false);
+      if (!isStandalonePage) {
+        onOpenChange(false);
+      }
 
     } catch (err: any) {
       console.error('[Create Invoice Modal Error]:', err);
@@ -3310,10 +3423,71 @@ export function CreateInvoiceWorkbench({
           </div>
         )}
 
+        {/* Post-Submission Read-Only Lock Banner */}
+        {isInvoiceLocked && (
+          <div className="mt-3 rounded-xl border-2 border-emerald-300 bg-emerald-50/90 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="h-10 w-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-bold text-emerald-950">
+                    Invoice Submitted &amp; Locked for {currentBillingMonth}
+                  </h3>
+                  <Badge className="bg-emerald-600 text-white text-[11px] font-mono">
+                    #{submittedInvoiceId}
+                  </Badge>
+                </div>
+                <p className="text-xs text-emerald-800 mt-0.5">
+                  Once an invoice has been created for a billing period, it cannot be edited. Use the navigation controls to continue invoicing your next customer.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {nextUninvoicedCustomer && onNavigateCustomer && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => onNavigateCustomer(nextUninvoicedCustomer.id)}
+                  className="bg-[#095c7b] hover:bg-[#07475f] text-white font-bold text-xs h-9 px-3.5 gap-1.5 shadow-sm"
+                >
+                  <SkipForward className="w-3.5 h-3.5 text-[#eaf143]" />
+                  Next Uninvoiced: {nextUninvoicedCustomer.companyName}
+                </Button>
+              )}
+              {!nextUninvoicedCustomer && nextCustomer && onNavigateCustomer && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onNavigateCustomer(nextCustomer.id)}
+                  className="border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100 font-semibold text-xs h-9"
+                >
+                  Next Customer
+                  <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                </Button>
+              )}
+              {onCompleteMonthlyInvoicing && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={onCompleteMonthlyInvoicing}
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs h-9 px-3.5 gap-1.5"
+                >
+                  <MailCheck className="w-3.5 h-3.5" />
+                  Complete Monthly Invoicing
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* 2-Column Split-View: Left Form Editor, Right Live Invoice Document */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-3">
           {/* ================= LEFT COLUMN: FORM EDITOR (7 Cols) ================= */}
-          <div className="lg:col-span-7 space-y-4">
+          <div className={`lg:col-span-7 space-y-4 ${isInvoiceLocked ? 'pointer-events-none opacity-75 select-none' : ''}`}>
             {/* Card 1: Customer Details */}
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
@@ -4897,46 +5071,74 @@ export function CreateInvoiceWorkbench({
 
               {/* Submit Button inside sticky card */}
               <div className="space-y-2 pt-1">
-                <Button
-                  type="button"
-                  onClick={handleSubmitInvoice}
-                  disabled={submitting || (isSecureCashParent ? (parentLines.length === 0 && linkedLines.length === 0) : lines.length === 0)}
-                  className="w-full h-10 bg-[#095c7b] hover:bg-[#07475f] text-white font-bold gap-2 shadow-sm text-xs"
-                >
-                  {submitting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Submitting to NetSuite...
-                    </>
-                  ) : isSecureCashParent ? (
-                    parentLines.length > 0 && linkedLines.length > 0 ? (
+                {isInvoiceLocked ? (
+                  <div className="space-y-2">
+                    <div className="w-full h-10 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 font-bold text-xs flex items-center justify-center gap-2">
+                      <Lock className="w-4 h-4 text-emerald-700" />
+                      Invoice Submitted (#{submittedInvoiceId}) — Locked
+                    </div>
+                    {nextUninvoicedCustomer && onNavigateCustomer ? (
+                      <Button
+                        type="button"
+                        onClick={() => onNavigateCustomer(nextUninvoicedCustomer.id)}
+                        className="w-full h-9 bg-[#095c7b] hover:bg-[#07475f] text-white font-bold text-xs gap-1.5"
+                      >
+                        <SkipForward className="w-3.5 h-3.5 text-[#eaf143]" />
+                        Continue to Next Uninvoiced Customer
+                      </Button>
+                    ) : onCompleteMonthlyInvoicing ? (
+                      <Button
+                        type="button"
+                        onClick={onCompleteMonthlyInvoicing}
+                        className="w-full h-9 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs gap-1.5"
+                      >
+                        <MailCheck className="w-3.5 h-3.5" />
+                        Complete Monthly Invoicing &amp; Notify Accounts
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <Button
+                    type="button"
+                    onClick={handleSubmitInvoice}
+                    disabled={submitting || (isSecureCashParent ? (parentLines.length === 0 && linkedLines.length === 0) : lines.length === 0)}
+                    className="w-full h-10 bg-[#095c7b] hover:bg-[#07475f] text-white font-bold gap-2 shadow-sm text-xs"
+                  >
+                    {submitting ? (
                       <>
-                        <Sparkles className="w-4 h-4" />
-                        Submit 2 Invoices (${combinedGrandTotalIncGst.toFixed(2)} AUD)
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Submitting to NetSuite...
                       </>
-                    ) : parentLines.length > 0 ? (
-                      <>
-                        <Sparkles className="w-4 h-4" />
-                        Submit Parent Invoice (${parentGrandTotalIncGst.toFixed(2)} AUD)
-                      </>
-                    ) : linkedLines.length > 0 ? (
-                      <>
-                        <Sparkles className="w-4 h-4" />
-                        Submit Linked Invoice (${linkedGrandTotalIncGst.toFixed(2)} AUD)
-                      </>
+                    ) : isSecureCashParent ? (
+                      parentLines.length > 0 && linkedLines.length > 0 ? (
+                        <>
+                          <Sparkles className="w-4 h-4" />
+                          Submit 2 Invoices (${combinedGrandTotalIncGst.toFixed(2)} AUD)
+                        </>
+                      ) : parentLines.length > 0 ? (
+                        <>
+                          <Sparkles className="w-4 h-4" />
+                          Submit Parent Invoice (${parentGrandTotalIncGst.toFixed(2)} AUD)
+                        </>
+                      ) : linkedLines.length > 0 ? (
+                        <>
+                          <Sparkles className="w-4 h-4" />
+                          Submit Linked Invoice (${linkedGrandTotalIncGst.toFixed(2)} AUD)
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-4 h-4" />
+                          Submit Invoices ($0.00 AUD)
+                        </>
+                      )
                     ) : (
                       <>
                         <Sparkles className="w-4 h-4" />
-                        Submit Invoices ($0.00 AUD)
+                        Submit Invoice (${invoiceGrandTotalIncGst.toFixed(2)} AUD)
                       </>
-                    )
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4" />
-                      Submit Invoice (${invoiceGrandTotalIncGst.toFixed(2)} AUD)
-                    </>
-                  )}
-                </Button>
+                    )}
+                  </Button>
+                )}
 
                 {isSecureCashParent ? (
                   parentLines.length === 0 && linkedLines.length === 0 ? (
@@ -5016,34 +5218,39 @@ export function CreateInvoiceWorkbench({
       <div id="create-invoice-dialog-container" className="min-h-screen bg-slate-50 flex flex-col">
         {/* Sticky Top Command Bar */}
         <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-8 py-3 shadow-xs">
-          <div className="max-w-[1700px] mx-auto flex flex-wrap items-center justify-between gap-4">
+          <div className="max-w-[1700px] mx-auto flex flex-wrap items-center justify-between gap-3">
             {/* Left: Back button + Title + Badges */}
             <div className="flex items-center gap-3 sm:gap-4">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={handleClose}
+                onClick={onBackToInvoicingHub || handleClose}
                 className="gap-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 font-medium h-9 text-xs"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span className="hidden sm:inline">Back to</span>
-                <span className="font-semibold text-slate-800 truncate max-w-[160px] sm:max-w-[240px]">
-                  {company.companyName || 'Company'}
+                <span className="font-semibold text-slate-800">
+                  {onBackToInvoicingHub ? 'Customer Invoicing' : company.companyName || 'Back'}
                 </span>
               </Button>
               <div className="h-5 w-px bg-slate-200 hidden sm:block" />
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                    Create Customer Invoice
+                    {company.companyName || 'Create Customer Invoice'}
                   </h1>
                   <Badge variant="outline" className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 font-semibold text-[11px] hidden md:inline-flex">
-                    Widescreen Workbench
+                    {currentBillingMonth}
                   </Badge>
+                  {isInvoiceLocked && (
+                    <Badge className="bg-emerald-600 text-white text-[11px] gap-1">
+                      <Lock className="w-3 h-3" />
+                      Submitted (#{submittedInvoiceId})
+                    </Badge>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 mt-0.5">
-                  <span>Customer ID: <strong className="text-slate-700 font-mono">{company.id || customerId}</strong></span>
+                  <span>Customer ID: <strong className="text-slate-700 font-mono">{company.entityId || company.id || customerId}</strong></span>
                   <span>&bull;</span>
                   <span>Territory: <strong className="text-slate-700">{franchiseeName || 'Standard'}</strong></span>
                   <span>&bull;</span>
@@ -5051,6 +5258,127 @@ export function CreateInvoiceWorkbench({
                 </div>
               </div>
             </div>
+
+            {/* Center: Sequential Customer-to-Customer Switcher */}
+            {customerQueue && customerQueue.length > 0 && onNavigateCustomer && (
+              <div className="flex items-center gap-1.5 bg-slate-100/90 border border-slate-200/90 rounded-xl p-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={!prevCustomer}
+                  onClick={() => prevCustomer && onNavigateCustomer(prevCustomer.id)}
+                  className="h-8 px-2.5 text-xs font-medium text-slate-700 hover:bg-white disabled:opacity-40"
+                  title={prevCustomer ? `Previous: ${prevCustomer.companyName}` : 'First customer in list'}
+                >
+                  <ChevronLeft className="w-4 h-4 mr-0.5" />
+                  <span className="hidden xl:inline">Prev</span>
+                </Button>
+
+                <Popover open={isCustomerSwitcherOpen} onOpenChange={setIsCustomerSwitcherOpen}>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 min-w-[200px] max-w-[290px] justify-between bg-white border-slate-200 text-xs font-semibold text-slate-800 px-3"
+                    >
+                      <span className="truncate flex items-center gap-1.5">
+                        {currentQueueIndex >= 0 && (
+                          <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                            {currentQueueIndex + 1}/{customerQueue.length}
+                          </span>
+                        )}
+                        <span className="truncate">{company.companyName}</span>
+                      </span>
+                      <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400 ml-1.5 shrink-0" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-[340px] p-2 bg-white shadow-xl border border-slate-200 z-50" align="center">
+                    <div className="space-y-2">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
+                        <Input
+                          value={customerSwitcherQuery}
+                          onChange={(e) => setCustomerSwitcherQuery(e.target.value)}
+                          placeholder="Jump to customer..."
+                          className="h-8 pl-8 text-xs bg-slate-50"
+                        />
+                      </div>
+                      <div className="max-h-[280px] overflow-y-auto divide-y divide-slate-100">
+                        {filteredQueueCustomers.map((item, idx) => {
+                          const isCurrent = item.id === company.id;
+                          const isDone = Boolean(item.isInvoiced || (isCurrent && isInvoiceLocked));
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => {
+                                setIsCustomerSwitcherOpen(false);
+                                if (!isCurrent) {
+                                  onNavigateCustomer(item.id);
+                                }
+                              }}
+                              className={`w-full text-left px-2.5 py-2 text-xs flex items-center justify-between gap-2 rounded-md transition-colors ${
+                                isCurrent
+                                  ? 'bg-[#095c7b]/10 text-[#095c7b] font-bold'
+                                  : 'hover:bg-slate-50 text-slate-700'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate font-medium">
+                                  {idx + 1}. {item.companyName}
+                                </div>
+                                {item.entityId && (
+                                  <div className="text-[10px] text-slate-400 font-mono">
+                                    #{item.entityId}
+                                  </div>
+                                )}
+                              </div>
+                              {isDone ? (
+                                <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px] px-1.5 py-0 shrink-0">
+                                  ✓ Invoiced
+                                </Badge>
+                              ) : (
+                                <Badge variant="outline" className="text-amber-700 border-amber-200 bg-amber-50 text-[10px] px-1.5 py-0 shrink-0">
+                                  Pending
+                                </Badge>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={!nextCustomer}
+                  onClick={() => nextCustomer && onNavigateCustomer(nextCustomer.id)}
+                  className="h-8 px-2.5 text-xs font-medium text-slate-700 hover:bg-white disabled:opacity-40"
+                  title={nextCustomer ? `Next: ${nextCustomer.companyName}` : 'Last customer in list'}
+                >
+                  <span className="hidden xl:inline">Next</span>
+                  <ChevronRight className="w-4 h-4 ml-0.5" />
+                </Button>
+
+                {nextUninvoicedCustomer && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => onNavigateCustomer(nextUninvoicedCustomer.id)}
+                    className="h-8 px-3 text-xs font-semibold bg-white text-[#095c7b] hover:bg-sky-50 border border-sky-200 shadow-2xs gap-1"
+                    title={`Jump to next uninvoiced customer: ${nextUninvoicedCustomer.companyName}`}
+                  >
+                    <SkipForward className="w-3.5 h-3.5" />
+                    <span className="hidden md:inline">Next Uninvoiced</span>
+                  </Button>
+                )}
+              </div>
+            )}
 
             {/* Right: Quick Action Controls */}
             <div className="flex items-center gap-2 sm:gap-2.5">
@@ -5060,59 +5388,81 @@ export function CreateInvoiceWorkbench({
                   <span className="hidden lg:inline">Loading services...</span>
                 </div>
               )}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleResetToDefaults}
-                disabled={submitting}
-                className="text-xs font-medium text-slate-600 border-slate-200 hover:bg-slate-100 gap-1.5 h-9"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Reset Defaults</span>
-                <span className="sm:hidden">Reset</span>
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={handleSubmitInvoice}
-                disabled={submitting || (isSecureCashParent ? (parentLines.length === 0 && linkedLines.length === 0) : lines.length === 0)}
-                className="bg-[#095c7b] hover:bg-[#07475f] text-white text-xs font-bold shadow-sm px-4 gap-2 h-9"
-              >
-                {submitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Submitting...
-                  </>
-                ) : isSecureCashParent ? (
-                  parentLines.length > 0 && linkedLines.length > 0 ? (
+              {!isInvoiceLocked && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetToDefaults}
+                  disabled={submitting}
+                  className="text-xs font-medium text-slate-600 border-slate-200 hover:bg-slate-100 gap-1.5 h-9"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Reset Defaults</span>
+                  <span className="sm:hidden">Reset</span>
+                </Button>
+              )}
+              {isInvoiceLocked ? (
+                <div className="flex items-center gap-2">
+                  <Badge className="h-9 px-3 bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold text-xs gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-emerald-700" />
+                    Locked (#{submittedInvoiceId})
+                  </Badge>
+                  {onCompleteMonthlyInvoicing && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={onCompleteMonthlyInvoicing}
+                      className="bg-[#eaf143] hover:bg-[#dce336] text-[#095c7b] font-bold text-xs h-9 px-3.5 gap-1.5 shadow-xs"
+                    >
+                      <MailCheck className="w-4 h-4" />
+                      Complete Month
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleSubmitInvoice}
+                  disabled={submitting || (isSecureCashParent ? (parentLines.length === 0 && linkedLines.length === 0) : lines.length === 0)}
+                  className="bg-[#095c7b] hover:bg-[#07475f] text-white text-xs font-bold shadow-sm px-4 gap-2 h-9"
+                >
+                  {submitting ? (
                     <>
-                      <Sparkles className="w-4 h-4 text-[#eaf143]" />
-                      Submit 2 Invoices (${combinedGrandTotalIncGst.toFixed(2)} AUD)
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Submitting...
                     </>
-                  ) : parentLines.length > 0 ? (
-                    <>
-                      <Sparkles className="w-4 h-4 text-[#eaf143]" />
-                      Submit Parent Invoice (${parentGrandTotalIncGst.toFixed(2)} AUD)
-                    </>
-                  ) : linkedLines.length > 0 ? (
-                    <>
-                      <Sparkles className="w-4 h-4 text-[#eaf143]" />
-                      Submit Linked Invoice (${linkedGrandTotalIncGst.toFixed(2)} AUD)
-                    </>
+                  ) : isSecureCashParent ? (
+                    parentLines.length > 0 && linkedLines.length > 0 ? (
+                      <>
+                        <Sparkles className="w-4 h-4 text-[#eaf143]" />
+                        Submit 2 Invoices (${combinedGrandTotalIncGst.toFixed(2)} AUD)
+                      </>
+                    ) : parentLines.length > 0 ? (
+                      <>
+                        <Sparkles className="w-4 h-4 text-[#eaf143]" />
+                        Submit Parent Invoice (${parentGrandTotalIncGst.toFixed(2)} AUD)
+                      </>
+                    ) : linkedLines.length > 0 ? (
+                      <>
+                        <Sparkles className="w-4 h-4 text-[#eaf143]" />
+                        Submit Linked Invoice (${linkedGrandTotalIncGst.toFixed(2)} AUD)
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4 text-[#eaf143]" />
+                        Submit Invoices ($0.00 AUD)
+                      </>
+                    )
                   ) : (
                     <>
                       <Sparkles className="w-4 h-4 text-[#eaf143]" />
-                      Submit Invoices ($0.00 AUD)
+                      Submit Invoice (${invoiceGrandTotalIncGst.toFixed(2)} AUD)
                     </>
-                  )
-                ) : (
-                  <>
-                    <Sparkles className="w-4 h-4 text-[#eaf143]" />
-                    Submit Invoice (${invoiceGrandTotalIncGst.toFixed(2)} AUD)
-                  </>
-                )}
-              </Button>
+                  )}
+                </Button>
+              )}
             </div>
           </div>
         </div>

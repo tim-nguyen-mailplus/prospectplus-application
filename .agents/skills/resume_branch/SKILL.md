@@ -1,6 +1,9 @@
 ---
-description: Safe Checkout and Stash Resumption Macro
+name: resume_branch
+description: Stash active changes, safely switch context back to a specified development branch, and restore edits.
 ---
+
+# Safe Checkout and Stash Resumption Macro
 
 This workflow stashes active changes, switches context back to a specified development branch, and automatically restores previously stashed edits.
 
@@ -13,3 +16,4 @@ This workflow stashes active changes, switches context back to a specified devel
    ```bash
    git stash save "temp_auto_stash_before_switch"
    ```
+

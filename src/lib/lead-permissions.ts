@@ -467,12 +467,13 @@ export function canAccessCustomerInvoicing(
     roleLower === 'sales manager' ||
     roleLower === 'marketing manager' ||
     roleLower === 'outbound admin' ||
-    roleLower === 'lead gen admin';
+    roleLower === 'lead gen admin' ||
+    roleLower === 'franchisee';
 
   if (isAdminOrSuper) return true;
 
   const assignedRoles = (userProfile.assignedRoles || []).map(r => String(r).toLowerCase().trim());
-  if (assignedRoles.some(r => ['admin', 'superadmin', 'super user', 'sales manager', 'marketing manager', 'outbound admin', 'lead gen admin'].includes(r))) {
+  if (assignedRoles.some(r => ['admin', 'superadmin', 'super user', 'sales manager', 'marketing manager', 'outbound admin', 'lead gen admin', 'franchisee'].includes(r))) {
     return true;
   }
 

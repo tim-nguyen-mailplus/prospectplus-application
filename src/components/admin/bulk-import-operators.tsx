@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { Loader2, Upload } from 'lucide-react';
 import { getAllFranchisees } from '@/services/firebase';
+import { auth } from '@/lib/firebase';
 import { Franchisee } from '@/lib/types';
 import {
   Dialog,
@@ -17,7 +18,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 
-export function BulkImportOperators() {
+export function BulkImportOperators({ onSuccess }: { onSuccess?: () => void }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
@@ -59,10 +60,10 @@ export function BulkImportOperators() {
           }
 
           const operators = results.data.map((row: any) => {
-            const mainName = (row['Franchisee Territory'] || row['Franchise Territory'] || row['Territory'] || '').trim();
+            const mainName = (row['Franchisee Territory'] || row['Franchise Territory'] || row['Territory'] || row['Main Franchisee'] || '').trim();
             const mainId = nameToIdMap.get(mainName.toLowerCase()) || mainName; // fallback to name if ID not found
 
-            const multipleNamesStr = (row['Multiple Franchise Territory'] || '').trim();
+            const multipleNamesStr = (row['Multiple Franchise Territory'] || row['Linked Franchisees'] || '').trim();
             const linkedIds = multipleNamesStr
               .split(',')
               .map((s: string) => s.trim())
@@ -73,12 +74,12 @@ export function BulkImportOperators() {
               internalId: row['Internal ID'] || `OP_${Date.now()}_${Math.floor(Math.random()*1000)}`,
               mainFranchiseeId: mainId,
               linkedFranchiseeIds: Array.from(new Set([mainId, ...linkedIds])).filter(Boolean),
-              title: row['Mr./Ms...'] || '',
+              title: row['Mr./Ms...'] || row['Title'] || '',
               givenNames: row['Given Names'] || '',
               surname: row['Surname'] || '',
-              contactPhone: row['Contact Phone'] || '',
-              contactEmail: row['Contact Email'] || '',
-              operatorStatus: row['Operator Status'] || '',
+              contactPhone: row['Contact Phone'] || row['Phone'] || '',
+              contactEmail: row['Contact Email'] || row['Email'] || '',
+              operatorStatus: row['Operator Status'] || row['Status'] || '',
               employment: row['Employment'] || '',
             };
           }).filter((op: any) => op.mainFranchiseeId); // Ensure main franchise exists
@@ -88,11 +89,17 @@ export function BulkImportOperators() {
              throw new Error(`No valid operators found. Could not find 'Franchisee Territory' column. Found headers: ${headers}`);
           }
 
+          const idToken = await auth.currentUser?.getIdToken();
+          const headers: Record<string, string> = {
+            'Content-Type': 'application/json',
+          };
+          if (idToken) {
+            headers['Authorization'] = `Bearer ${idToken}`;
+          }
+
           const response = await fetch('/api/operators/ingest', {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
+            headers,
             body: JSON.stringify(operators),
           });
 
@@ -100,6 +107,7 @@ export function BulkImportOperators() {
 
           if (data.success) {
             toast({ title: 'Success', description: `Successfully processed ${data.processed} operators.` });
+            onSuccess?.();
           } else {
             toast({ variant: 'destructive', title: 'Error', description: data.message || 'Import completed with errors.' });
           }

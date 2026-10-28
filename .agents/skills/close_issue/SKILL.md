@@ -1,6 +1,9 @@
 ---
-description: # Antigravity Workflow: Close Issue
+name: close_issue
+description: Stage all modified files, commit with an issue-closing message, and push upstream.
 ---
+
+# Close Issue
 
 Act as Git Workflow Manager. Perform the following Git workflow steps sequentially:
 1. Stage all modified changes:
@@ -15,3 +18,4 @@ Act as Git Workflow Manager. Perform the following Git workflow steps sequential
    ```bash
    git push origin HEAD
    ```
+

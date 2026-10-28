@@ -34,23 +34,24 @@ export default function OperatorsDirectoryClient() {
   const { user, userProfile } = useAuth();
   const isUserRole = userProfile?.activeRole === 'user' || userProfile?.activeRole?.toLowerCase() === 'user' || userProfile?.role === 'user';
 
-  useEffect(() => {
-    async function loadData() {
-      try {
-        const [opsSnap, frs] = await Promise.all([
-          getDocs(collection(firestore, 'operators')),
-          getAllFranchisees()
-        ]);
-        
-        const ops = opsSnap.docs.map(doc => ({ internalId: doc.id, ...doc.data() } as Operator));
-        setOperators(ops);
-        setFranchisees(frs);
-      } catch (error) {
-        console.error('Failed to load operators:', error);
-      } finally {
-        setLoading(false);
-      }
+  const loadData = async () => {
+    try {
+      const [opsSnap, frs] = await Promise.all([
+        getDocs(collection(firestore, 'operators')),
+        getAllFranchisees()
+      ]);
+      
+      const ops = opsSnap.docs.map(doc => ({ internalId: doc.id, ...doc.data() } as Operator));
+      setOperators(ops);
+      setFranchisees(frs);
+    } catch (error) {
+      console.error('Failed to load operators:', error);
+    } finally {
+      setLoading(false);
     }
+  };
+
+  useEffect(() => {
     loadData();
   }, []);
 
@@ -121,7 +122,7 @@ export default function OperatorsDirectoryClient() {
           />
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <BulkImportOperators />
+          <BulkImportOperators onSuccess={loadData} />
           <Button variant="outline" onClick={downloadCSV} className="flex items-center gap-2">
             <Download className="w-4 h-4" />
             Export CSV

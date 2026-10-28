@@ -1,6 +1,9 @@
 ---
-description: Safe Checkout to Main Branch
+name: go_main
+description: Safely stashes uncommitted feature edits and switches the active branch back to main.
 ---
+
+# Safe Checkout to Main Branch
 
 This workflow stashes any uncommitted feature edits and safely switches the active branch back to main.
 
@@ -13,3 +16,4 @@ This workflow stashes any uncommitted feature edits and safely switches the acti
    ```bash
    git stash
    ```
+

@@ -46,35 +46,30 @@ export async function POST(req: NextRequest) {
 
     const resolvedPoNumber = (customerPo || poNumber || '').trim();
 
-    // 1. Role-based Security Validation (Franchisee Lockout with whitelist exception)
+    // 1. Role-based Security Validation (Allow Admins, Superadmins, and Franchisees)
     const normalizedRole = String(requestorRole || '').trim().toLowerCase();
     const reqEmail = String(requestorEmail || '').trim().toLowerCase();
-    let isAllowedUser = ALLOWED_CUSTOMER_INVOICING_EMAILS.some(e => e.toLowerCase().trim() === reqEmail);
+    let isAllowedUser =
+      normalizedRole === 'franchisee' ||
+      normalizedRole === 'admin' ||
+      normalizedRole === 'superadmin' ||
+      ALLOWED_CUSTOMER_INVOICING_EMAILS.some(e => e.toLowerCase().trim() === reqEmail);
 
     if (requestorUid && !isAllowedUser) {
       const userDoc = await db.collection('users').doc(requestorUid).get();
       if (userDoc.exists) {
         const userData = userDoc.data();
         const userEmail = String(userData?.email || '').trim().toLowerCase();
-        if (ALLOWED_CUSTOMER_INVOICING_EMAILS.some(e => e.toLowerCase().trim() === userEmail)) {
+        const activeRole = String(userData?.activeRole || userData?.role || '').toLowerCase();
+        if (
+          activeRole === 'franchisee' ||
+          activeRole === 'admin' ||
+          activeRole === 'superadmin' ||
+          ALLOWED_CUSTOMER_INVOICING_EMAILS.some(e => e.toLowerCase().trim() === userEmail)
+        ) {
           isAllowedUser = true;
-        } else {
-          const activeRole = String(userData?.activeRole || userData?.role || '').toLowerCase();
-          if (activeRole === 'franchisee') {
-            return NextResponse.json(
-              { success: false, error: 'Invoice creation is currently restricted to Administrators and Superadmins.' },
-              { status: 403 }
-            );
-          }
         }
       }
-    }
-
-    if (normalizedRole === 'franchisee' && !isAllowedUser) {
-      return NextResponse.json(
-        { success: false, error: 'Invoice creation is currently restricted to Administrators and Superadmins.' },
-        { status: 403 }
-      );
     }
 
     // 2. Validate Required Fields
@@ -471,12 +466,39 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Resolve billingMonth (YYYY-MM) from periodStartDate or invoiceDate
+    let resolvedBillingMonth = '';
+    const parseDateToYearMonth = (dStr?: string | null): string => {
+      if (!dStr) return '';
+      const clean = String(dStr).trim();
+      // Check DD/MM/YYYY
+      if (clean.includes('/')) {
+        const parts = clean.split('/');
+        if (parts.length === 3) {
+          const m = parts[1].padStart(2, '0');
+          const y = parts[2].length === 2 ? `20${parts[2]}` : parts[2];
+          if (/^\d{4}$/.test(y) && /^\d{2}$/.test(m)) return `${y}-${m}`;
+        }
+      }
+      // Check YYYY-MM-DD or YYYY-MM
+      if (/^\d{4}-\d{2}/.test(clean)) {
+        return clean.slice(0, 7);
+      }
+      const parsed = new Date(clean);
+      if (!isNaN(parsed.getTime())) {
+        return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}`;
+      }
+      return '';
+    };
+    resolvedBillingMonth = parseDateToYearMonth(periodStartDate) || parseDateToYearMonth(periodEndDate) || parseDateToYearMonth(invoiceDate) || new Date().toISOString().slice(0, 7);
+
     const firestoreInvoiceDoc = {
       id: String(invoiceId),
       documentId: String(invoiceId),
       invoiceDocumentID: String(invoiceId),
       invoiceInternalID: String(invoiceId),
       invoiceDate: invoiceDate || periodEndDate || new Date().toISOString(),
+      billingMonth: resolvedBillingMonth,
       dueDate: resolvedDueDate || null,
       invoiceDueDate: resolvedDueDate || null,
       terms: resolvedTerms,

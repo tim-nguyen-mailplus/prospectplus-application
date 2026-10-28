@@ -1,0 +1,270 @@
+import { sendPhysicalEmail } from '@/lib/email-dispatcher';
+
+export interface UninvoicedCustomerReconciliation {
+  companyId: string;
+  companyName: string;
+  entityId?: string;
+  netsuiteId?: string;
+  prospectPlusId?: string;
+  action: 'no_services' | 'cancel';
+  notes?: string;
+  cancellationReason?: string;
+  cancellationDate?: string;
+  csRequestId?: string;
+}
+
+export interface InvoicingCompletionEmailData {
+  franchiseeName: string;
+  franchiseeId?: string;
+  billingMonth: string; // e.g. "2026-10"
+  billingMonthLabel: string; // e.g. "October 2026"
+  submittedByName: string;
+  submittedByEmail?: string;
+  totalSignedCustomers: number;
+  invoicedCustomersCount: number;
+  totalInvoicedAmount: number;
+  noServicesCustomers: UninvoicedCustomerReconciliation[];
+  cancelledCustomers: UninvoicedCustomerReconciliation[];
+  baseUrl?: string;
+}
+
+export async function sendInvoicingCompletionEmail(data: InvoicingCompletionEmailData) {
+  try {
+    const {
+      franchiseeName,
+      franchiseeId,
+      billingMonth,
+      billingMonthLabel,
+      submittedByName,
+      submittedByEmail,
+      totalSignedCustomers,
+      invoicedCustomersCount,
+      totalInvoicedAmount,
+      noServicesCustomers = [],
+      cancelledCustomers = [],
+      baseUrl: rawBaseUrl,
+    } = data;
+
+    const to = 'accounts@mailplus.com.au';
+    const ccList: string[] = [];
+    if (submittedByEmail && submittedByEmail.includes('@')) {
+      ccList.push(submittedByEmail.trim());
+    }
+    const cc = ccList.length > 0 ? ccList.join(', ') : undefined;
+
+    const baseUrl = (rawBaseUrl || process.env.NEXT_PUBLIC_APP_URL || 'https://prospect.mailplus.com.au').replace(/\/$/, '');
+    const customerInvoicingUrl = `${baseUrl}/admin/customer-invoicing?month=${encodeURIComponent(billingMonth)}`;
+    const csRequestsUrl = `${baseUrl}/customer-success/cs-requests`;
+
+    const subject = `Monthly Customer Invoicing Completed: ${franchiseeName} — ${billingMonthLabel}`;
+
+    const escapeHtml = (str?: string | null) =>
+      String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    // Build table rows for "No Services for Current Month"
+    const noServicesRowsHtml =
+      noServicesCustomers.length > 0
+        ? noServicesCustomers
+            .map(
+              (c, idx) => `
+                <tr>
+                  <td width="32" valign="top" style="padding: 8px 6px; border-bottom: 1px solid #edf2f7; font-size: 13px; color: #095c7b; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                    ${idx + 1}.
+                  </td>
+                  <td valign="top" style="padding: 8px 6px; border-bottom: 1px solid #edf2f7; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                    <strong style="color: #1a202c;">${escapeHtml(c.companyName)}</strong>
+                    <span style="color: #718096; font-size: 12px;"> (ID: #${escapeHtml(c.entityId || c.netsuiteId || c.prospectPlusId || c.companyId)})</span>
+                    ${
+                      c.notes
+                        ? `<div style="font-size: 12px; color: #4a5568; margin-top: 2px;">Note: ${escapeHtml(c.notes)}</div>`
+                        : ''
+                    }
+                  </td>
+                </tr>`
+            )
+            .join('')
+        : `
+          <tr>
+            <td colspan="2" style="padding: 10px 6px; font-size: 13px; color: #718096; font-style: italic; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+              None — All active retained customers were invoiced for ${escapeHtml(billingMonthLabel)}.
+            </td>
+          </tr>`;
+
+    // Build table rows for "Customers Flagged for Cancellation"
+    const cancelledRowsHtml =
+      cancelledCustomers.length > 0
+        ? cancelledCustomers
+            .map(
+              (c, idx) => `
+                <tr>
+                  <td width="32" valign="top" style="padding: 8px 6px; border-bottom: 1px solid #edf2f7; font-size: 13px; color: #e53e3e; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                    ${idx + 1}.
+                  </td>
+                  <td valign="top" style="padding: 8px 6px; border-bottom: 1px solid #edf2f7; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                    <strong style="color: #1a202c;">${escapeHtml(c.companyName)}</strong>
+                    <span style="color: #718096; font-size: 12px;"> (ID: #${escapeHtml(c.entityId || c.netsuiteId || c.prospectPlusId || c.companyId)})</span>
+                    <div style="font-size: 12px; color: #c53030; margin-top: 2px;">
+                      <strong>Reason:</strong> ${escapeHtml(c.cancellationReason || 'Requested during monthly invoicing reconciliation')}
+                      ${c.cancellationDate ? ` &bull; <strong>Effective Date:</strong> ${escapeHtml(c.cancellationDate)}` : ''}
+                    </div>
+                    ${
+                      c.notes
+                        ? `<div style="font-size: 12px; color: #4a5568; margin-top: 2px;">Notes: ${escapeHtml(c.notes)}</div>`
+                        : ''
+                    }
+                  </td>
+                </tr>`
+            )
+            .join('')
+        : `
+          <tr>
+            <td colspan="2" style="padding: 10px 6px; font-size: 13px; color: #718096; font-style: italic; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+              None — No customers were flagged for cancellation this month.
+            </td>
+          </tr>`;
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monthly Customer Invoicing Completed</title>
+  <style>
+    @media screen and (max-width: 600px) {
+      .email-container {
+        width: 100% !important;
+        max-width: 100% !important;
+      }
+      .content-cell {
+        padding: 24px 16px !important;
+      }
+    }
+  </style>
+</head>
+<body style="margin: 0; padding: 0; width: 100% !important; background-color: #f4f7f8; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+  <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f4f7f8; padding: 20px 0;">
+    <tr>
+      <td align="center">
+        <table class="email-container" align="center" width="600" border="0" cellpadding="0" cellspacing="0" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden;">
+          
+          <!-- Brand Navy Banner -->
+          <tr>
+            <td align="center" style="background-color: #095c7b; padding: 25px 20px; text-align: center;">
+              <img src="https://lh3.googleusercontent.com/d/1hhLMkl8NmyhkhDT9jDg9AYIhbIRsjQQD" alt="MailPlus Logo" width="135" style="display: inline-block; vertical-align: middle; border: 0; outline: none; text-decoration: none; max-height: 42px; width: auto;" />
+            </td>
+          </tr>
+
+          <!-- Main Body Content -->
+          <tr>
+            <td class="content-cell" style="padding: 36px 32px; color: #2d3748; font-size: 15px; line-height: 1.6; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+              
+              <h2 style="margin: 0 0 12px; font-size: 20px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                Monthly Customer Invoicing Completed
+              </h2>
+              
+              <p style="margin: 0 0 20px; font-size: 14px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.6;">
+                Franchisee <strong>${escapeHtml(franchiseeName)}</strong>${franchiseeId ? ` (ID: ${escapeHtml(franchiseeId)})` : ''} has completed their customer invoicing and account reconciliation for <strong>${escapeHtml(billingMonthLabel)}</strong>.
+              </p>
+
+              <!-- Summary Box -->
+              <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin: 0 0 24px; padding: 16px;">
+                <tr>
+                  <td style="font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.7;">
+                    <p style="margin: 0 0 6px;"><strong style="color: #095c7b;">Franchisee Territory:</strong> ${escapeHtml(franchiseeName)}${franchiseeId ? ` (#${escapeHtml(franchiseeId)})` : ''}</p>
+                    <p style="margin: 0 0 6px;"><strong style="color: #095c7b;">Billing Period:</strong> ${escapeHtml(billingMonthLabel)}</p>
+                    <p style="margin: 0 0 6px;"><strong style="color: #095c7b;">Submitted By:</strong> ${escapeHtml(submittedByName)}${submittedByEmail ? ` (${escapeHtml(submittedByEmail)})` : ''}</p>
+                    <p style="margin: 0 0 6px;"><strong style="color: #095c7b;">Total Signed Customers:</strong> ${totalSignedCustomers}</p>
+                    <p style="margin: 0 0 6px;"><strong style="color: #095c7b;">Customers Invoiced:</strong> ${invoicedCustomersCount}${totalInvoicedAmount > 0 ? ` (Total Billed: $${totalInvoicedAmount.toFixed(2)} AUD)` : ''}</p>
+                    <p style="margin: 0 0 6px;"><strong style="color: #095c7b;">No Services for ${escapeHtml(billingMonthLabel)}:</strong> ${noServicesCustomers.length}</p>
+                    <p style="margin: 0;"><strong style="color: #c53030;">Flagged for Cancellation (CS Request Created):</strong> ${cancelledCustomers.length}</p>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Section 1: Customers with No Services for the Month -->
+              <p style="margin: 0 0 8px; font-size: 14px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                1. Customers with No Services for ${escapeHtml(billingMonthLabel)} (${noServicesCustomers.length})
+              </p>
+              <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; margin: 0 0 24px; padding: 8px 12px;">
+                ${noServicesRowsHtml}
+              </table>
+
+              <!-- Section 2: Customers Flagged for Cancellation -->
+              <p style="margin: 0 0 8px; font-size: 14px; font-weight: 700; color: #c53030; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                2. Customers Flagged for Cancellation — Sent to CS Requests (${cancelledCustomers.length})
+              </p>
+              <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #fff5f5; border: 1px solid #fed7d7; border-radius: 8px; margin: 0 0 24px; padding: 8px 12px;">
+                ${cancelledRowsHtml}
+              </table>
+
+              <!-- Action Buttons -->
+              <table border="0" cellpadding="0" cellspacing="0" style="margin: 24px 0 16px;">
+                <tr>
+                  <td align="center" style="border-radius: 6px; background-color: #095c7b; padding-right: 10px;">
+                    <a href="${customerInvoicingUrl}" target="_blank" style="font-size: 13px; font-family: 'Inter', system-ui, -apple-system, sans-serif; color: #ffffff; text-decoration: none; border-radius: 6px; padding: 12px 20px; display: inline-block; font-weight: 600; background-color: #095c7b;">
+                      View Customer Invoicing &rarr;
+                    </a>
+                  </td>
+                  ${
+                    cancelledCustomers.length > 0
+                      ? `<td width="12"></td>
+                         <td align="center" style="border-radius: 6px; background-color: #c53030;">
+                           <a href="${csRequestsUrl}" target="_blank" style="font-size: 13px; font-family: 'Inter', system-ui, -apple-system, sans-serif; color: #ffffff; text-decoration: none; border-radius: 6px; padding: 12px 20px; display: inline-block; font-weight: 600; background-color: #c53030;">
+                             Open CS Requests (${cancelledCustomers.length}) &rarr;
+                           </a>
+                         </td>`
+                      : ''
+                  }
+                </tr>
+              </table>
+
+              <p style="margin: 20px 0 4px; font-size: 14px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                Kind regards,
+              </p>
+              <p style="margin: 0; font-size: 14px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                ProspectPlus Customer Invoicing System
+              </p>
+            </td>
+          </tr>
+
+          <!-- Standardized Brand and Legal Footer -->
+          <tr>
+            <td align="center" style="background-color: #f8fafb; padding: 30px 20px; text-align: center; border-top: 1px solid #edf2f7; font-size: 12px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+              <p style="margin: 0 0 6px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                <strong style="font-weight: 700; color: #4a5568;">MailPlus</strong> | Business logistics, made simple.
+              </p>
+              <p style="margin: 0 0 15px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                Powered by MailPlus Australia
+              </p>
+              <p style="margin: 0; font-size: 11px; color: #a0aec0; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                &copy; 2026 MailPlus. All rights reserved. <br />
+                If you no longer wish to receive marketing communications, you can&nbsp;
+                <a href="${baseUrl}/unsubscribe" style="color: #095c7b; text-decoration: underline;">Unsubscribe here</a>
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+    return await sendPhysicalEmail({
+      to,
+      cc,
+      subject,
+      html,
+      skipTracking: true,
+    });
+  } catch (error: any) {
+    console.error('[Invoicing Completion Email Error]:', error);
+    return { success: false, simulated: false, error: error?.message || 'Failed to send completion email' };
+  }
+}
+

@@ -1,8 +1,9 @@
 ---
-description: Local-Only Sequential Batch Merger
+name: local_batch_merge
+description: Pull latest main and merge dev branches locally without pushing, for testing and verification.
 ---
 
-# Workflow: Local-Only Sequential Batch Merger
+# Local-Only Sequential Batch Merger
 
 This workflow pulls the latest main stream and loops through your dev branches to combine them strictly on your local machine for verification.
 
@@ -24,3 +25,4 @@ This workflow pulls the latest main stream and loops through your dev branches t
      git merge --no-ff --no-edit "$branch"
    done
    ```
+
