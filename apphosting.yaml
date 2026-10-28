@@ -2,9 +2,10 @@
 # https://firebase.google.com/docs/app-hosting/configure
 
 runConfig:
-  # Increase this value if you'd like to automatically spin up
-  # more instances in response to increased traffic.
-  maxInstances: 5
+  cpu: 2
+  memoryMiB: 2048
+  maxInstances: 10
+  concurrency: 80
 
 # Allow unauthenticated access to the AirCall & Dialpad webhook endpoints.
 # The webhooks are secured via a secret in the URL.

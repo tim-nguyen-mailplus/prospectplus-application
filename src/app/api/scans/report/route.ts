@@ -14,16 +14,7 @@ interface MetadataCache {
 }
 
 let metadataCache: MetadataCache | null = null;
-const METADATA_CACHE_DURATION_MS = 10 * 60 * 1000; // 10 minutes
-
-interface PackagesCache {
-  packages: PackageRecord[];
-  dateLimitIso: string;
-  timestamp: number;
-}
-
-let packagesCache: PackagesCache | null = null;
-const PACKAGES_CACHE_DURATION_MS = 5 * 60 * 1000; // 5 minutes
+const METADATA_CACHE_DURATION_MS = 15 * 60 * 1000; // 15 minutes
 
 interface ResponseCacheEntry {
   data: any;
@@ -31,7 +22,7 @@ interface ResponseCacheEntry {
 }
 
 const responseCache = new Map<string, ResponseCacheEntry>();
-const RESPONSE_CACHE_DURATION_MS = 2 * 60 * 1000; // 2 minutes
+const RESPONSE_CACHE_DURATION_MS = 5 * 60 * 1000; // 5 minutes in memory
 
 
 interface ScanRecord {
@@ -293,10 +284,46 @@ export async function GET(request: Request) {
     } else {
       // Clear response cache on explicit refresh
       responseCache.clear();
-      packagesCache = null;
     }
 
     const db = getFirestore(adminApp);
+
+    const isDefaultPreset = (
+      !filterBarcode &&
+      !filterConnoteNumber &&
+      !filterCustomer &&
+      !filterUnlinked &&
+      selectedSpeed.length === 0 &&
+      selectedScanType.length === 0 &&
+      selectedCourier.length === 0 &&
+      selectedFranchise.length === 0 &&
+      ['this_month', 'last_month', 'this_week', 'last_7', 'last_30', 'all'].includes(filterDateRange)
+    );
+
+    // Fast persistent cache check from Firestore for preset ranges (<80ms response)
+    if (isDefaultPreset && !refreshParam) {
+      try {
+        const cachedDoc = await db.collection('reports')
+          .doc('scans_summary')
+          .collection('ranges')
+          .doc(filterDateRange)
+          .get();
+
+        if (cachedDoc.exists) {
+          const cachedData = cachedDoc.data();
+          if (cachedData && cachedData.payload && cachedData.cachedAt) {
+            const ageMs = nowTime - new Date(cachedData.cachedAt).getTime();
+            // Cache valid for 30 minutes
+            if (ageMs < 30 * 60 * 1000) {
+              responseCache.set(cacheKey, { data: cachedData.payload, timestamp: nowTime });
+              return NextResponse.json(cachedData.payload);
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Could not read from Firestore scans_summary cache:', err);
+      }
+    }
 
     // Determine query date range
     let dateLimit = new Date(now.getFullYear(), now.getMonth() - 1, 1); // default to start of previous month
@@ -315,7 +342,7 @@ export async function GET(request: Request) {
       queryDateLimit.setDate(queryDateLimit.getDate() - 3);
     }
 
-    // Pre-fetch partner locations, companies, and leads with in-memory caching
+    // Pre-fetch partner locations and companies with in-memory caching
     let partnerLocationMap: Record<string, { id: string, name: string }>;
     let companyLookupMap: Map<string, { id: string, name: string, franchisee?: string, dateEntered?: string | null, createdAt?: string | null }>;
     let companyByNameMap: Map<string, { id: string, name: string, franchisee?: string, dateEntered?: string | null, createdAt?: string | null }>;
@@ -329,10 +356,10 @@ export async function GET(request: Request) {
       companyLookupMap = new Map();
       companyByNameMap = new Map();
 
-      const [pLocSnap, compSnap, leadSnap] = await Promise.all([
+      // Only query partner_locations and companies (avoid loading 30,000 un-won leads which spiked RAM)
+      const [pLocSnap, compSnap] = await Promise.all([
         db.collection('partner_locations').get(),
-        db.collection('companies').select('internalid', 'companyName', 'franchisee', 'dateLeadEntered', 'createdAt', 'customerSince').get(),
-        db.collection('leads').select('internalid', 'companyName', 'franchisee', 'dateLeadEntered', 'createdAt', 'customerSince').get()
+        db.collection('companies').select('internalid', 'companyName', 'franchisee', 'dateLeadEntered', 'createdAt', 'customerSince').get()
       ]);
 
       pLocSnap.docs.forEach((doc: any) => {
@@ -357,29 +384,6 @@ export async function GET(request: Request) {
         }
         companyLookupMap.set(doc.id, info);
         if (data.companyName) {
-          companyByNameMap.set(data.companyName.toLowerCase().trim(), info);
-        }
-      });
-
-      leadSnap.docs.forEach((doc: any) => {
-        const data = doc.data();
-        const info = {
-          id: doc.id,
-          name: data.companyName || 'Unknown Company',
-          franchisee: data.franchisee || 'Unassigned',
-          dateEntered: data.dateLeadEntered || data.customerSince || null,
-          createdAt: data.createdAt || null
-        };
-        if (data.internalid !== undefined && data.internalid !== null && data.internalid !== '') {
-          const key = String(data.internalid);
-          if (!companyLookupMap.has(key)) {
-            companyLookupMap.set(key, info);
-          }
-        }
-        if (!companyLookupMap.has(doc.id)) {
-          companyLookupMap.set(doc.id, info);
-        }
-        if (data.companyName && !companyByNameMap.has(data.companyName.toLowerCase().trim())) {
           companyByNameMap.set(data.companyName.toLowerCase().trim(), info);
         }
       });
@@ -439,32 +443,15 @@ export async function GET(request: Request) {
       return companyLookupMap.get(key) || null;
     };
 
-    // Check if packages are already cached and cover the required dateLimit
-    let packages: PackageRecord[];
+    // Stream packages directly from Firestore without buffering all docs in RAM
     const requiredLimitIso = queryDateLimit.toISOString();
+    const query = db.collection('packages')
+      .where('latest_scan_at', '>=', requiredLimitIso)
+      .select('code', 'order_number', 'sync_date', 'scans', 'real_time_status', 'latest_scan_at', 'customer_name', 'franchisee_name');
 
-    if (!refreshParam && packagesCache && (nowTime - packagesCache.timestamp < PACKAGES_CACHE_DURATION_MS) && packagesCache.dateLimitIso <= requiredLimitIso) {
-      packages = packagesCache.packages;
-    } else {
-      const query = db.collection('packages')
-        .where('latest_scan_at', '>=', requiredLimitIso)
-        .select('code', 'order_number', 'sync_date', 'scans', 'real_time_status', 'latest_scan_at', 'customer_name', 'franchisee_name');
-
-      const fetchedPackages: PackageRecord[] = [];
-      const packagesStream = query.stream();
-      for await (const doc of packagesStream) {
-        fetchedPackages.push((doc as any).data() as PackageRecord);
-      }
-
-      packagesCache = {
-        packages: fetchedPackages,
-        dateLimitIso: requiredLimitIso,
-        timestamp: Date.now()
-      };
-      packages = fetchedPackages;
-    }
-
-    for (const pkg of packages) {
+    const packagesStream = query.stream();
+    for await (const doc of packagesStream) {
+      const pkg = (doc as any).data() as PackageRecord;
       // Extract unique items for filtering options
       pkg.scans?.forEach(scan => {
         if (scan.scan_type) uniqueScanTypesSet.add(scan.scan_type);
@@ -814,15 +801,18 @@ export async function GET(request: Request) {
 
       // Step B: For unconfirmed candidates, query historical scans with safe single-field query & bounded batch
       if (unconfirmedCandidates.length > 0) {
-        const BATCH_SIZE = 15;
-        for (let i = 0; i < unconfirmedCandidates.length; i += BATCH_SIZE) {
-          const batch = unconfirmedCandidates.slice(i, i + BATCH_SIZE);
+        const candidatesToCheck = unconfirmedCandidates
+          .sort((a, b) => b.currentPeriodScans - a.currentPeriodScans)
+          .slice(0, 15);
+        const BATCH_SIZE = 5;
+        for (let i = 0; i < candidatesToCheck.length; i += BATCH_SIZE) {
+          const batch = candidatesToCheck.slice(i, i + BATCH_SIZE);
           await Promise.all(batch.map(async (cu) => {
             let hasPriorScan = false;
             try {
               const snap = await db.collection('packages')
                 .where('customer_name', '==', cu.name)
-                .limit(10)
+                .limit(5)
                 .get();
 
               for (const doc of snap.docs) {
@@ -1034,16 +1024,55 @@ export async function GET(request: Request) {
       }
     };
 
-    // Cache response for 2 minutes to make repeat queries instantaneous
+    // Cache response for 5 minutes in memory
     if (responseCache.size >= 50) {
       const oldestKey = responseCache.keys().next().value;
       if (oldestKey) responseCache.delete(oldestKey);
     }
     responseCache.set(cacheKey, { data: responseData, timestamp: Date.now() });
 
+    // Persist default preset to Firestore for multi-instance instant loading
+    if (isDefaultPreset) {
+      try {
+        const cleanPayload = JSON.parse(JSON.stringify(responseData));
+        await db.collection('reports')
+          .doc('scans_summary')
+          .collection('ranges')
+          .doc(filterDateRange)
+          .set({
+            cachedAt: new Date().toISOString(),
+            filterDateRange,
+            payload: cleanPayload
+          });
+      } catch (cacheErr) {
+        console.error('Failed to write Firestore scans_summary cache:', cacheErr);
+      }
+    }
+
     return NextResponse.json(responseData);
   } catch (error) {
     console.error('Failed to aggregate scans report:', error);
+    // Resilient fallback: return previously cached Firestore document if available
+    try {
+      const db = getFirestore(adminApp);
+      const url = new URL(request.url);
+      const rangeParam = url.searchParams.get('filterDateRange') || 'this_month';
+      const cachedDoc = await db.collection('reports')
+        .doc('scans_summary')
+        .collection('ranges')
+        .doc(rangeParam)
+        .get();
+
+      if (cachedDoc.exists) {
+        const cachedData = cachedDoc.data();
+        if (cachedData?.payload) {
+          console.warn('Returning fallback cached scans report due to error');
+          return NextResponse.json(cachedData.payload);
+        }
+      }
+    } catch (fallbackErr) {
+      // Fallback failed, continue to 500
+    }
     return NextResponse.json({ error: 'Failed to aggregate scans report' }, { status: 500 });
   }
 }
