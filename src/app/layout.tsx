@@ -1,5 +1,5 @@
 
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { Inter, Fraunces } from 'next/font/google'
 import Script from "next/script";
 import './globals.css'
@@ -27,6 +27,10 @@ const fraunces = Fraunces({
   display: 'swap',
   variable: '--font-fraunces',
 })
+
+export const viewport: Viewport = {
+  themeColor: '#095c7b',
+}
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://prospectplus.com.au'),

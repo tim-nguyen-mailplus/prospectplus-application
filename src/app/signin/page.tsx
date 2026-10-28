@@ -517,27 +517,27 @@ function SignInContent() {
       <div className="flex-1 flex flex-col justify-between p-6 sm:p-10 lg:p-14 overflow-y-auto">
         
         {/* Mobile Header Banner */}
-        <div className="lg:hidden -mx-6 sm:-mx-10 -mt-6 sm:-mt-10 px-6 py-4 bg-gradient-to-r from-[#052837] via-[#095C7B] to-[#042633] text-white flex items-center justify-between border-b border-white/10 mb-6 shadow-sm">
-          <div className="flex items-center gap-2">
+        <div className="lg:hidden -mx-6 sm:-mx-10 -mt-6 sm:-mt-10 px-5 py-4 bg-gradient-to-r from-[#052837] via-[#095C7B] to-[#042633] text-white flex items-center justify-between border-b border-white/10 mb-5 shadow-sm">
+          <div className="flex items-center gap-2.5">
             <div className="logo-text text-2xl text-white tracking-tight whitespace-nowrap">
               <span>prospect<span className="logo-plus">.plus</span></span>
             </div>
-            <span className="px-2 py-0.5 text-[9px] font-semibold tracking-wider uppercase bg-white/10 rounded-full text-white/90 border border-white/20">
+            <span className="px-2.5 py-0.5 text-[10px] font-bold tracking-wider uppercase bg-white/10 rounded-full text-white/90 border border-white/20">
               CRM
             </span>
           </div>
           <button
             type="button"
             onClick={() => setIsExploreOpen(true)}
-            className="flex items-center gap-1.5 text-xs text-[#EAF044] font-semibold bg-white/10 hover:bg-white/15 px-2.5 py-1 rounded-full border border-white/20 transition-colors"
+            className="flex items-center gap-1.5 text-xs text-[#EAF044] font-semibold bg-white/10 hover:bg-white/15 px-3 py-1.5 rounded-full border border-white/20 transition-colors"
           >
-            <Sparkles className="h-3 w-3" />
+            <Sparkles className="h-3.5 w-3.5" />
             <span>Explore</span>
           </button>
         </div>
 
         {/* Main Content Area */}
-        <div className="w-full max-w-md mx-auto my-auto py-6">
+        <div className="w-full max-w-md mx-auto my-auto py-2 sm:py-6">
           {is2FAModalOpen ? (
             /* 2FA Challenge Container */
             <Card className={`w-full ${mfaStage === 'select_method' ? 'max-w-xl' : mfaStage === 'totp_setup' ? 'max-w-lg' : 'max-w-md'} shadow-xl border-slate-200 dark:border-slate-800 rounded-2xl animate-in fade-in zoom-in-95 duration-200`}>
@@ -1028,43 +1028,45 @@ function SignInContent() {
         </Card>
       ) : (
         /* STANDARD SIGN IN CARD */
-        <div className="space-y-6 animate-in fade-in duration-300">
+        <div className="space-y-5 animate-in fade-in duration-300">
           {/* Option 2: Mobile Platform Tour Trigger Banner */}
           <div className="lg:hidden">
             <button
               type="button"
               onClick={() => setIsExploreOpen(true)}
-              className="w-full group flex items-center justify-between p-3.5 rounded-xl bg-gradient-to-r from-[#052837] via-[#095C7B] to-[#042633] text-white shadow-sm hover:shadow-md transition-all border border-white/10 active:scale-[0.99]"
+              className="w-full group flex items-center justify-between p-4 rounded-2xl bg-gradient-to-r from-[#052837] via-[#095C7B] to-[#042633] text-white shadow-sm hover:shadow-md transition-all border border-white/10 active:scale-[0.99]"
             >
-              <div className="flex items-center gap-2.5">
-                <div className="h-7 w-7 rounded-lg bg-white/15 flex items-center justify-center text-[#EAF044]">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-9 w-9 rounded-full bg-white/10 border border-white/15 flex items-center justify-center shrink-0 text-[#EAF044]">
                   <Sparkles className="h-4 w-4" />
                 </div>
-                <div className="text-left">
-                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                    <span>Explore ProspectPlus Platform</span>
-                    <span className="px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider bg-[#EAF044] text-[#052837] rounded">
+                <div className="text-left min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-white leading-snug">
+                      Explore ProspectPlus Platform
+                    </span>
+                    <span className="px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider bg-[#EAF044] text-[#052837] rounded-md shrink-0">
                       Features
                     </span>
                   </div>
-                  <p className="text-[10px] text-white/75 mt-0.5">Tap to view franchisee tools & value pillars</p>
+                  <p className="text-[11px] text-white/75 mt-1 truncate">Tap to view franchisee tools &amp; value pillars</p>
                 </div>
               </div>
-              <div className="flex items-center gap-1 text-xs font-semibold text-[#EAF044] group-hover:translate-x-0.5 transition-transform">
+              <div className="flex items-center gap-1 text-xs font-semibold text-[#EAF044] group-hover:translate-x-0.5 transition-transform shrink-0 ml-2">
                 <span>View</span>
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-3.5 w-3.5" />
               </div>
             </button>
           </div>
 
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-300 text-xs font-semibold">
-              <ShieldCheck className="h-3.5 w-3.5 text-[#095c7b]" /> Single Sign-On & 2FA Protected
+          <div className="space-y-2.5">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-[#095c7b] dark:text-sky-300 text-xs font-semibold">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#095c7b]" /> Single Sign-On &amp; 2FA Protected
             </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            <h2 className="text-[26px] sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
               Sign in to your account
             </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
+            <p className="text-[13px] sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
               Enter your credentials to access your pipeline and lead workspace.
             </p>
           </div>
@@ -1079,7 +1081,7 @@ function SignInContent() {
             </div>
           )}
 
-          <Card className="border border-slate-200 dark:border-slate-800 shadow-md bg-white dark:bg-slate-900 rounded-2xl overflow-hidden">
+          <Card className="border border-slate-200/90 dark:border-slate-800 shadow-sm bg-white dark:bg-slate-900 rounded-2xl overflow-hidden">
             <CardContent className="p-6">
               <form onSubmit={handleSignIn} className="space-y-4">
                 <div className="space-y-2">
@@ -1087,7 +1089,7 @@ function SignInContent() {
                     Work Email
                   </Label>
                   <div className="relative">
-                    <Mail className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                    <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
                     <Input
                       id="email"
                       type="email"
@@ -1096,7 +1098,7 @@ function SignInContent() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       disabled={isSigningIn}
-                      className="pl-10 h-11 bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-sm focus-visible:ring-[#095c7b]"
+                      className="pl-10 h-11 rounded-xl bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-sm focus-visible:ring-[#095c7b]"
                     />
                   </div>
                 </div>
@@ -1121,7 +1123,7 @@ function SignInContent() {
                     </Button>
                   </div>
                   <div className="relative">
-                    <Lock className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                    <Lock className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
                     <Input
                       id="password"
                       type={showPassword ? "text" : "password"}
@@ -1130,12 +1132,12 @@ function SignInContent() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       disabled={isSigningIn}
-                      className="pl-10 pr-10 h-11 bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-sm focus-visible:ring-[#095c7b]"
+                      className="pl-10 pr-10 h-11 rounded-xl bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-sm focus-visible:ring-[#095c7b]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3.5 top-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+                      className="absolute right-3.5 top-3.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
                       tabIndex={-1}
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -1145,7 +1147,7 @@ function SignInContent() {
 
                 <Button
                   type="submit"
-                  className="w-full h-11 bg-[#095c7b] hover:bg-[#07465e] text-white font-semibold shadow-md hover:shadow-lg transition-all rounded-xl mt-2"
+                  className="w-full h-11 bg-[#095c7b] hover:bg-[#07465e] text-white font-semibold shadow-sm hover:shadow-md transition-all rounded-xl mt-2"
                   disabled={isSigningIn}
                 >
                   {isSigningIn ? <Loader className="mr-2 h-4 w-4 animate-spin" /> : null}
@@ -1154,13 +1156,13 @@ function SignInContent() {
               </form>
             </CardContent>
 
-            <div className="px-6 py-4 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-800 text-xs text-center text-slate-500">
+            <div className="px-6 py-4 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-800 text-xs text-center text-slate-500 leading-relaxed">
               By signing in, you agree to MailPlus security and acceptable usage policies.
             </div>
           </Card>
 
           {/* Support Contact */}
-          <div className="text-center text-xs text-slate-500">
+          <div className="text-center text-xs text-slate-500 leading-relaxed pt-1">
             Need access or experiencing issues? Contact{" "}
             <Link href="mailto:ankith.ravindran@mailplus.com.au" className="underline text-[#095c7b] font-semibold hover:text-[#07465e]">
               Ankith Ravindran
@@ -1172,7 +1174,7 @@ function SignInContent() {
       </div>
 
       {/* Right Footer */}
-      <div className="text-center text-xs text-slate-400 pt-6">
+      <div className="hidden lg:block text-center text-xs text-slate-400 pt-6">
         Prospect+ · Powered by MailPlus Pty. Ltd
       </div>
     </div>
