@@ -228,42 +228,56 @@ async function handleUpdateServices(
   const calculatedMrr = calculateMonthlyValue({ services: finalServices, customerStatus: 'Won' }, true);
 
   // Update target company document
-  await companyRef.update({
+  const primaryUpdates: any = {
     services: finalServices,
     monthlyValue: calculatedMrr,
     mrr: calculatedMrr,
     estimatedMrr: calculatedMrr,
     serviceChangeRequested: false,
     updatedAt: FieldValue.serverTimestamp()
-  });
+  };
+  if (existingData?.customerStatus === 'Service Change Requested') {
+    primaryUpdates.customerStatus = 'Signed';
+  }
+  await companyRef.update(primaryUpdates);
 
   // If doc also exists in companies collection (when target was leads), sync to companies collection as well
   if (companyRef.path.startsWith('leads/')) {
     const matchingCompanyRef = db.collection('companies').doc(companyDocId);
     const matchingCompanySnap = await matchingCompanyRef.get();
     if (matchingCompanySnap.exists) {
-      await matchingCompanyRef.update({
+      const mData = matchingCompanySnap.data();
+      const mUpdates: any = {
         services: finalServices,
         monthlyValue: calculatedMrr,
         mrr: calculatedMrr,
         estimatedMrr: calculatedMrr,
         serviceChangeRequested: false,
         updatedAt: FieldValue.serverTimestamp()
-      });
+      };
+      if (mData?.customerStatus === 'Service Change Requested') {
+        mUpdates.customerStatus = 'Signed';
+      }
+      await matchingCompanyRef.update(mUpdates);
     }
   } else {
     // If target was companies collection, also check and sync to leads doc if present
     const matchingLeadRef = db.collection('leads').doc(companyDocId);
     const matchingLeadSnap = await matchingLeadRef.get();
     if (matchingLeadSnap.exists) {
-      await matchingLeadRef.update({
+      const mData = matchingLeadSnap.data();
+      const mUpdates: any = {
         services: finalServices,
         monthlyValue: calculatedMrr,
         mrr: calculatedMrr,
         estimatedMrr: calculatedMrr,
         serviceChangeRequested: false,
         updatedAt: FieldValue.serverTimestamp()
-      });
+      };
+      if (mData?.customerStatus === 'Service Change Requested') {
+        mUpdates.customerStatus = 'Signed';
+      }
+      await matchingLeadRef.update(mUpdates);
     }
   }
 

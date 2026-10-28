@@ -3672,6 +3672,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
             ...prev,
             serviceChangeRequested: false,
             customerStatus: prev.customerStatus === 'Service Change Requested' ? 'Signed' : prev.customerStatus,
+            status: (prev.status as string) === 'Service Change Requested' ? ('Signed' as any) : prev.status,
           }));
         }}
         onRequestUpdated={(updatedReq) => {

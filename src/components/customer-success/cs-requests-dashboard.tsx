@@ -989,6 +989,7 @@ export default function CSRequestsDashboard() {
           const updates: any = {
             scheduledServiceChange: scheduledPayload,
             serviceChangeRequested: false,
+            customerStatus: 'Won',
             updatedAt: processedAt,
           };
 
@@ -1164,10 +1165,26 @@ export default function CSRequestsDashboard() {
         ]);
 
         if (compSnap.exists()) {
-          await updateDoc(compRef, { serviceChangeRequested: false });
+          const compData = compSnap.data();
+          const compUpdates: any = { serviceChangeRequested: false };
+          if (compData?.customerStatus === 'Service Change Requested') {
+            compUpdates.customerStatus = 'Signed';
+          }
+          if (compData?.status === 'Service Change Requested') {
+            compUpdates.status = 'Signed';
+          }
+          await updateDoc(compRef, compUpdates);
         }
         if (leadSnap.exists()) {
-          await updateDoc(leadRef, { serviceChangeRequested: false });
+          const leadData = leadSnap.data();
+          const leadUpdates: any = { serviceChangeRequested: false };
+          if (leadData?.customerStatus === 'Service Change Requested') {
+            leadUpdates.customerStatus = 'Signed';
+          }
+          if (leadData?.status === 'Service Change Requested') {
+            leadUpdates.status = 'Signed';
+          }
+          await updateDoc(leadRef, leadUpdates);
         }
 
         toast({

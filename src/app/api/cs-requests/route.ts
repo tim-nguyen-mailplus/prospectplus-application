@@ -444,31 +444,35 @@ export async function PATCH(request: Request) {
         updatedAt: FieldValue.serverTimestamp(),
       });
 
-      // 2. Update company / lead doc: remove serviceChangeRequested flag
-      if (leadId) {
-        let targetCol = collectionName;
-        let docRef = db.collection(targetCol).doc(leadId);
-        let docSnap = await docRef.get();
-        if (!docSnap.exists) {
-          targetCol = targetCol === 'companies' ? 'leads' : 'companies';
-          docRef = db.collection(targetCol).doc(leadId);
-          docSnap = await docRef.get();
+      // 2. Update company / lead doc in both collections if present: remove serviceChangeRequested flag
+      const targetId = leadId || reqData.prospectPlusId || '';
+      if (targetId) {
+        const compRef = db.collection('companies').doc(targetId);
+        const leadRef = db.collection('leads').doc(targetId);
+        const [compSnap, leadSnap] = await Promise.all([compRef.get(), leadRef.get()]);
+
+        const actNote = `Active Change of Service request (#${requestId}) was cancelled by ${userDisplayName}.${notes ? `\nReason: ${notes}` : ''}`;
+
+        for (const snap of [compSnap, leadSnap]) {
+          if (snap.exists) {
+            const docData = snap.data();
+            const docUpdates: any = {
+              serviceChangeRequested: false,
+              updatedAt: FieldValue.serverTimestamp(),
+            };
+            if (docData?.customerStatus === 'Service Change Requested') {
+              docUpdates.customerStatus = 'Signed';
+            }
+            if (docData?.status === 'Service Change Requested') {
+              docUpdates.status = 'Signed';
+            }
+            await snap.ref.update(docUpdates);
+          }
         }
 
-        if (docSnap.exists) {
-          const docData = docSnap.data();
-          const compUpdates: any = {
-            serviceChangeRequested: false,
-            updatedAt: FieldValue.serverTimestamp(),
-          };
-          if (docData?.customerStatus === 'Service Change Requested') {
-            compUpdates.customerStatus = 'Signed';
-          }
-          await docRef.update(compUpdates);
-
-          // 3. Log activity
-          const actNote = `Active Change of Service request (#${requestId}) was cancelled by ${userDisplayName}.${notes ? `\nReason: ${notes}` : ''}`;
-          await docRef.collection('activity').add({
+        const activityTargetRef = compSnap.exists ? compRef : (leadSnap.exists ? leadRef : null);
+        if (activityTargetRef) {
+          await activityTargetRef.collection('activity').add({
             type: 'Update',
             date: nowIso,
             notes: actNote,
