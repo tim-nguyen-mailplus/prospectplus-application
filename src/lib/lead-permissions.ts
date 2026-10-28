@@ -1,5 +1,9 @@
 import { Lead, UserProfile } from '@/lib/types';
-import { ALLOWED_CUSTOMER_INVOICING_EMAILS } from '@/lib/constants';
+import {
+  ALLOWED_CUSTOMER_INVOICING_EMAILS,
+  ALLOWED_CUSTOMER_INVOICING_FRANCHISEES,
+  SUPER_ADMIN_UIDS,
+} from '@/lib/constants';
 
 export function isLeadActionableForUser(
   lead: Lead | null | undefined,
@@ -452,37 +456,84 @@ export function isOutboundLead(lead?: Partial<Lead> | null): boolean {
   return bucket === 'outbound';
 }
 
+export function isDefaultCustomerInvoicingFranchisee(
+  userProfile?: UserProfile | Partial<UserProfile> | null
+): boolean {
+  if (!userProfile) return false;
+
+  const emailLower = (userProfile.email || '').toLowerCase().trim();
+  if (
+    emailLower &&
+    ALLOWED_CUSTOMER_INVOICING_EMAILS.some((e) => e.toLowerCase().trim() === emailLower)
+  ) {
+    return true;
+  }
+
+  const candidateNames: string[] = [];
+  if (userProfile.franchisee) {
+    candidateNames.push(String(userProfile.franchisee).toLowerCase().trim());
+  }
+  if (Array.isArray(userProfile.linkedFranchisees)) {
+    userProfile.linkedFranchisees.forEach((item: any) => {
+      if (typeof item === 'string' && item.trim()) {
+        candidateNames.push(item.toLowerCase().trim());
+      } else if (item && typeof item === 'object') {
+        const name = item.franchiseeName || item.name;
+        if (name && typeof name === 'string' && name.trim()) {
+          candidateNames.push(name.toLowerCase().trim());
+        }
+      }
+    });
+  }
+
+  return candidateNames.some((franName) =>
+    ALLOWED_CUSTOMER_INVOICING_FRANCHISEES.some(
+      (allowed) => franName === allowed || franName.includes(allowed)
+    )
+  );
+}
+
+export function hasFranchiseeCustomerInvoicingAccess(
+  userProfile?: UserProfile | Partial<UserProfile> | null
+): boolean {
+  if (!userProfile) return false;
+  if (typeof userProfile.customerInvoicingAccess === 'boolean') {
+    return userProfile.customerInvoicingAccess;
+  }
+  return isDefaultCustomerInvoicingFranchisee(userProfile);
+}
+
 export function canAccessCustomerInvoicing(
   userProfile?: UserProfile | Partial<UserProfile> | null,
   isSuperAdmin: boolean = false
 ): boolean {
   if (!userProfile) return false;
   if (isSuperAdmin) return true;
+  if (userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)) return true;
 
-  const roleLower = (userProfile.activeRole || userProfile.role || '').toLowerCase().trim();
-  const isAdminOrSuper = 
-    roleLower === 'admin' || 
-    roleLower === 'superadmin' || 
-    roleLower === 'super user' ||
-    roleLower === 'sales manager' ||
-    roleLower === 'marketing manager' ||
-    roleLower === 'outbound admin' ||
-    roleLower === 'lead gen admin' ||
-    roleLower === 'franchisee';
+  const roleLower = (userProfile.activeRole || userProfile.defaultRole || userProfile.role || '')
+    .toLowerCase()
+    .trim();
+  const internalAllowedRoles = [
+    'admin',
+    'superadmin',
+    'super user',
+    'sales manager',
+    'marketing manager',
+    'outbound admin',
+    'lead gen admin',
+  ];
 
-  if (isAdminOrSuper) return true;
+  if (internalAllowedRoles.includes(roleLower)) return true;
 
-  const assignedRoles = (userProfile.assignedRoles || []).map(r => String(r).toLowerCase().trim());
-  if (assignedRoles.some(r => ['admin', 'superadmin', 'super user', 'sales manager', 'marketing manager', 'outbound admin', 'lead gen admin', 'franchisee'].includes(r))) {
+  const assignedRoles = (userProfile.assignedRoles || []).map((r) =>
+    String(r).toLowerCase().trim()
+  );
+  if (assignedRoles.some((r) => internalAllowedRoles.includes(r))) {
     return true;
   }
 
-  const emailLower = (userProfile.email || '').toLowerCase().trim();
-  if (ALLOWED_CUSTOMER_INVOICING_EMAILS.some(e => e.toLowerCase().trim() === emailLower)) {
-    return true;
-  }
-
-  return false;
+  return hasFranchiseeCustomerInvoicingAccess(userProfile);
 }
 
 export function canManageSpecialCustomers(

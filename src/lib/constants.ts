@@ -106,8 +106,16 @@ export function canAccessLoginActivity(uid?: string | null, isSuperAdmin: boolea
 }
 
 export const ALLOWED_CUSTOMER_INVOICING_EMAILS = [
+  'alexandria@mailplus.com.au',
   'waterloo@mailplus.com.au',
   'byronbay@mailplus.com.au',
+];
+
+export const ALLOWED_CUSTOMER_INVOICING_FRANCHISEES = [
+  'alexandria',
+  'waterloo',
+  'byron bay',
+  'byronbay',
 ];
 
 export const ALLOWED_ASK_UIDS = [

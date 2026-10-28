@@ -4,6 +4,8 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { createCustomerInvoiceInNetSuite, CreateCustomerInvoicePayload } from '@/services/netsuite-invoice-proxy';
 import { normalizeFrequencyDays } from '@/lib/australian-state-holidays';
 import { ALLOWED_CUSTOMER_INVOICING_EMAILS } from '@/lib/constants';
+import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog';
+import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,30 +48,47 @@ export async function POST(req: NextRequest) {
 
     const resolvedPoNumber = (customerPo || poNumber || '').trim();
 
-    // 1. Role-based Security Validation (Allow Admins, Superadmins, and Franchisees)
+    // 1. Role-based Security Validation (Allow Admins, Superadmins, and authorized Franchisees)
     const normalizedRole = String(requestorRole || '').trim().toLowerCase();
     const reqEmail = String(requestorEmail || '').trim().toLowerCase();
-    let isAllowedUser =
-      normalizedRole === 'franchisee' ||
-      normalizedRole === 'admin' ||
-      normalizedRole === 'superadmin' ||
-      ALLOWED_CUSTOMER_INVOICING_EMAILS.some(e => e.toLowerCase().trim() === reqEmail);
+    let isAllowedUser = ALLOWED_CUSTOMER_INVOICING_EMAILS.some(
+      (e) => e.toLowerCase().trim() === reqEmail
+    );
 
-    if (requestorUid && !isAllowedUser) {
+    if (requestorUid) {
       const userDoc = await db.collection('users').doc(requestorUid).get();
       if (userDoc.exists) {
-        const userData = userDoc.data();
-        const userEmail = String(userData?.email || '').trim().toLowerCase();
-        const activeRole = String(userData?.activeRole || userData?.role || '').toLowerCase();
-        if (
-          activeRole === 'franchisee' ||
-          activeRole === 'admin' ||
-          activeRole === 'superadmin' ||
-          ALLOWED_CUSTOMER_INVOICING_EMAILS.some(e => e.toLowerCase().trim() === userEmail)
-        ) {
-          isAllowedUser = true;
-        }
+        const userData = { uid: requestorUid, ...userDoc.data() };
+        isAllowedUser =
+          canCreateCustomerInvoice(userData as any) ||
+          canAccessCustomerInvoicing(userData as any);
       }
+    } else if (normalizedRole !== 'franchisee') {
+      isAllowedUser =
+        canCreateCustomerInvoice({
+          role: requestorRole as any,
+          activeRole: requestorRole as any,
+          email: reqEmail,
+          franchisee: franchiseeName,
+        }) || isAllowedUser;
+    } else {
+      isAllowedUser =
+        canCreateCustomerInvoice({
+          role: 'Franchisee',
+          activeRole: 'Franchisee',
+          email: reqEmail,
+          franchisee: franchiseeName,
+        }) || isAllowedUser;
+    }
+
+    if (!isAllowedUser) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Unauthorized: You do not have permission to create customer invoices.',
+        },
+        { status: 403 }
+      );
     }
 
     // 2. Validate Required Fields

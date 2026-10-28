@@ -6,6 +6,8 @@ import { Lead, ServiceSelection } from '@/lib/types';
 import { sendInvoicingCompletionEmail } from '@/lib/invoicing-completion-email';
 import { sendCSRequestNotificationEmail } from '@/lib/cancellation-email';
 import { findLeadByIdOrInternalId } from '@/lib/lead-lookup';
+import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
+import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog';
 
 const db = getFirestore(adminApp);
 
@@ -138,10 +140,11 @@ export async function POST(request: Request) {
     if (submittedByUid) {
       const userSnap = await db.collection('users').doc(submittedByUid).get();
       if (userSnap.exists) {
-        const userData = userSnap.data();
-        const role = (userData?.role || '').toString().trim().toLowerCase();
-        const allowedRoles = ['admin', 'super admin', 'customer service', 'franchisee'];
-        if (!allowedRoles.includes(role)) {
+        const userData = { uid: submittedByUid, ...userSnap.data() };
+        const hasInvoicingAccess =
+          canAccessCustomerInvoicing(userData as any) ||
+          canCreateCustomerInvoice(userData as any);
+        if (!hasInvoicingAccess) {
           return NextResponse.json(
             { error: 'Unauthorized: You do not have permission to complete monthly invoicing.' },
             { status: 403 }

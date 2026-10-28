@@ -718,6 +718,7 @@ export interface UserProfile {
     isDefault?: boolean;
   }>;
   activeFranchiseeId?: string;
+  customerInvoicingAccess?: boolean;
 }
 
 export interface AdminApprovalRequest {

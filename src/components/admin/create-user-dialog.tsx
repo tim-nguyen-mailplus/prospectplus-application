@@ -64,6 +64,7 @@ const formSchema = z.object({
   accountName: z.string().optional(),
   isOwnershipTransfer: z.boolean().optional().default(false),
   oldOwnerPersonalEmail: z.string().optional(),
+  customerInvoicingAccess: z.boolean().default(false),
   sendWelcomeEmail: z.boolean().default(true),
   twoFactorOption: z.enum(['disabled', 'flexible', 'sms', 'totp']).default('disabled'),
 });
@@ -111,6 +112,7 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
       accountName: '',
       isOwnershipTransfer: false,
       oldOwnerPersonalEmail: '',
+      customerInvoicingAccess: false,
       sendWelcomeEmail: true,
     },
   });
@@ -442,6 +444,22 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                   </div>
 
                   <div className="pt-2 border-t space-y-3">
+                    <FormField control={form.control} name="customerInvoicingAccess" render={({ field }) => (
+                        <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-3 bg-background">
+                          <FormControl>
+                            <Checkbox checked={field.value} onCheckedChange={field.onChange} />
+                          </FormControl>
+                          <div className="space-y-1 leading-none">
+                            <FormLabel className="text-sm font-semibold text-[#095c7b] dark:text-[#38bdf8]">
+                              Customer Invoicing Page Access
+                            </FormLabel>
+                            <FormDescription className="text-xs">
+                              Allow this franchisee user to access the Customer Invoicing hub and Create Invoice pages.
+                            </FormDescription>
+                          </div>
+                        </FormItem>
+                    )}/>
+
                     <FormField control={form.control} name="isOwnershipTransfer" render={({ field }) => (
                         <FormItem className="flex flex-row items-start space-x-3 space-y-0">
                           <FormControl>

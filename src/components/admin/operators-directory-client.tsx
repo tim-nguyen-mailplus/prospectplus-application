@@ -3,8 +3,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Operator, Franchisee } from '@/lib/types';
 import { getAllFranchisees } from '@/services/firebase';
-import { collection, getDocs } from 'firebase/firestore';
-import { app, firestore } from '@/lib/firebase';
+import { collection, getDocs, doc, updateDoc } from 'firebase/firestore';
+import { auth, firestore } from '@/lib/firebase';
 import {
   Table,
   TableBody,
@@ -13,26 +13,80 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Loader } from '@/components/ui/loader';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Search, Download, Users } from 'lucide-react';
+import { CompactMultiSelect, MultiSelectOption } from '@/components/ui/compact-multi-select';
+import { Search, Download, Mail, Phone, X, Loader2, FilterX } from 'lucide-react';
 import { SmsDialog } from '@/components/sms-dialog';
 import { EmailDialog } from '@/components/email-dialog';
 import { useAuth } from '@/hooks/use-auth';
+import { useToast } from '@/hooks/use-toast';
 import { BulkImportOperators } from '@/components/admin/bulk-import-operators';
+import { cn } from '@/lib/utils';
+
+export const OPERATOR_STATUS_OPTIONS = [
+  { value: 'Active', label: 'Active', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200', dotClass: 'bg-emerald-500' },
+  { value: 'Onboarding', label: 'Onboarding', badgeClass: 'bg-sky-50 text-sky-700 border-sky-200', dotClass: 'bg-sky-500' },
+  { value: 'On Leave', label: 'On Leave', badgeClass: 'bg-amber-50 text-amber-700 border-amber-200', dotClass: 'bg-amber-500' },
+  { value: 'Suspended', label: 'Suspended', badgeClass: 'bg-orange-50 text-orange-700 border-orange-200', dotClass: 'bg-orange-500' },
+  { value: 'Inactive', label: 'Inactive', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200', dotClass: 'bg-slate-400' },
+  { value: 'Terminated', label: 'Terminated', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200', dotClass: 'bg-rose-500' },
+] as const;
+
+export function getOperatorStatusStyle(status?: string) {
+  const normalized = (status || '').trim().toLowerCase();
+  const match = OPERATOR_STATUS_OPTIONS.find(opt => opt.value.toLowerCase() === normalized);
+  if (match) return match;
+  return {
+    value: status || 'Unknown',
+    label: status || 'Unknown',
+    badgeClass: 'bg-slate-50 text-slate-600 border-slate-200',
+    dotClass: 'bg-slate-400',
+  };
+}
 
 export default function OperatorsDirectoryClient() {
   const [operators, setOperators] = useState<Operator[]>([]);
   const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Filter states
   const [searchQuery, setSearchQuery] = useState('');
-  
+  const [selectedFranchisees, setSelectedFranchisees] = useState<string[]>([]);
+  const [emailFilter, setEmailFilter] = useState('');
+  const [phoneFilter, setPhoneFilter] = useState('');
+  const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
+
+  // Status update tracking
+  const [updatingOperatorIds, setUpdatingOperatorIds] = useState<Record<string, boolean>>({});
+
   const [emailDialogTarget, setEmailDialogTarget] = useState<{ email: string, name: string } | null>(null);
   const [smsDialogTarget, setSmsDialogTarget] = useState<{ phone: string, name: string } | null>(null);
-  const { user, userProfile } = useAuth();
-  const isUserRole = userProfile?.activeRole === 'user' || userProfile?.activeRole?.toLowerCase() === 'user' || userProfile?.role === 'user';
+  const { user, userProfile, isSuperAdmin } = useAuth();
+  const { toast } = useToast();
+
+  const isUserRole =
+    userProfile?.activeRole === 'user' ||
+    userProfile?.activeRole?.toLowerCase() === 'user' ||
+    userProfile?.role === 'user';
+
+  const activeRoleLower = (userProfile?.activeRole || userProfile?.role || '').toLowerCase();
+  const isAdmin = Boolean(
+    isSuperAdmin ||
+    activeRoleLower === 'admin' ||
+    activeRoleLower === 'super user' ||
+    activeRoleLower === 'superadmin' ||
+    userProfile?.role === 'admin'
+  );
 
   const loadData = async () => {
     try {
@@ -41,7 +95,7 @@ export default function OperatorsDirectoryClient() {
         getAllFranchisees()
       ]);
       
-      const ops = opsSnap.docs.map(doc => ({ internalId: doc.id, ...doc.data() } as Operator));
+      const ops = opsSnap.docs.map(d => ({ ...d.data(), internalId: d.id } as Operator));
       setOperators(ops);
       setFranchisees(frs);
     } catch (error) {
@@ -56,19 +110,202 @@ export default function OperatorsDirectoryClient() {
   }, []);
 
   const getFranchiseeName = (id: string) => {
-    return franchisees.find(f => f.internalId === id)?.name || id;
+    if (!id) return 'N/A';
+    return franchisees.find(f => String(f.internalId) === String(id))?.name || id;
   };
 
-  const filteredOperators = useMemo(() => {
-    return operators.filter((op) => {
-      const q = searchQuery.toLowerCase();
-      const name = `${op.givenNames} ${op.surname}`.toLowerCase();
-      return !q || 
-        name.includes(q) ||
-        op.contactEmail?.toLowerCase().includes(q) ||
-        op.contactPhone?.toLowerCase().includes(q);
+  // Build Franchisee multi-select options with operator counts
+  const franchiseeOptions: MultiSelectOption[] = useMemo(() => {
+    const countMap = new Map<string, number>();
+    operators.forEach((op) => {
+      const ids = new Set<string>();
+      if (op.mainFranchiseeId) ids.add(String(op.mainFranchiseeId));
+      (op.linkedFranchiseeIds || []).forEach((id) => {
+        if (id) ids.add(String(id));
+      });
+      ids.forEach((id) => {
+        countMap.set(id, (countMap.get(id) || 0) + 1);
+      });
     });
-  }, [operators, searchQuery]);
+
+    const optionMap = new Map<string, MultiSelectOption>();
+
+    franchisees.forEach((f) => {
+      const id = String(f.internalId);
+      optionMap.set(id, {
+        value: id,
+        label: f.name || id,
+        count: countMap.get(id) || 0,
+      });
+    });
+
+    // Also include any franchisee IDs referenced by operators that aren't in the franchisees collection
+    countMap.forEach((count, id) => {
+      if (!optionMap.has(id)) {
+        optionMap.set(id, {
+          value: id,
+          label: id,
+          count,
+        });
+      }
+    });
+
+    return Array.from(optionMap.values()).sort((a, b) => a.label.localeCompare(b.label));
+  }, [franchisees, operators]);
+
+  // Build Status multi-select options combining standard statuses and any custom statuses in data
+  const statusOptions: MultiSelectOption[] = useMemo(() => {
+    const countMap = new Map<string, number>();
+    operators.forEach((op) => {
+      const st = (op.operatorStatus || '').trim() || 'Unknown';
+      countMap.set(st, (countMap.get(st) || 0) + 1);
+    });
+
+    const optionMap = new Map<string, MultiSelectOption>();
+    OPERATOR_STATUS_OPTIONS.forEach((st) => {
+      optionMap.set(st.value, {
+        value: st.value,
+        label: st.label,
+        count: countMap.get(st.value) || 0,
+      });
+    });
+
+    countMap.forEach((count, st) => {
+      if (!optionMap.has(st)) {
+        optionMap.set(st, {
+          value: st,
+          label: st,
+          count,
+        });
+      }
+    });
+
+    return Array.from(optionMap.values());
+  }, [operators]);
+
+  const filteredOperators = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const emailQ = emailFilter.trim().toLowerCase();
+    const phoneQRaw = phoneFilter.trim().toLowerCase();
+    const phoneQDigits = phoneQRaw.replace(/\D/g, '');
+
+    return operators.filter((op) => {
+      // 1. General search (name, email, phone, franchisee name)
+      if (q) {
+        const name = `${op.givenNames || ''} ${op.surname || ''}`.toLowerCase();
+        const franName = getFranchiseeName(op.mainFranchiseeId).toLowerCase();
+        const matchesGeneral =
+          name.includes(q) ||
+          (op.contactEmail || '').toLowerCase().includes(q) ||
+          (op.contactPhone || '').toLowerCase().includes(q) ||
+          franName.includes(q);
+        if (!matchesGeneral) return false;
+      }
+
+      // 2. Franchisee filter (multi-select)
+      if (selectedFranchisees.length > 0) {
+        const opFranIds = new Set<string>();
+        if (op.mainFranchiseeId) opFranIds.add(String(op.mainFranchiseeId));
+        (op.linkedFranchiseeIds || []).forEach((id) => {
+          if (id) opFranIds.add(String(id));
+        });
+        const matchesFranchisee = selectedFranchisees.some((selId) => opFranIds.has(String(selId)));
+        if (!matchesFranchisee) return false;
+      }
+
+      // 3. Email filter
+      if (emailQ) {
+        const opEmail = (op.contactEmail || '').toLowerCase();
+        if (!opEmail.includes(emailQ)) return false;
+      }
+
+      // 4. Phone filter
+      if (phoneQRaw) {
+        const opPhone = (op.contactPhone || '').toLowerCase();
+        const opPhoneDigits = opPhone.replace(/\D/g, '');
+        const matchesRaw = opPhone.includes(phoneQRaw);
+        const matchesDigits = phoneQDigits.length > 0 && opPhoneDigits.includes(phoneQDigits);
+        if (!matchesRaw && !matchesDigits) return false;
+      }
+
+      // 5. Status filter
+      if (selectedStatuses.length > 0) {
+        const opStatus = (op.operatorStatus || '').trim() || 'Unknown';
+        const matchesStatus = selectedStatuses.some(
+          (sel) => sel.toLowerCase() === opStatus.toLowerCase()
+        );
+        if (!matchesStatus) return false;
+      }
+
+      return true;
+    });
+  }, [operators, searchQuery, selectedFranchisees, emailFilter, phoneFilter, selectedStatuses, franchisees]);
+
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 ||
+    selectedFranchisees.length > 0 ||
+    emailFilter.trim().length > 0 ||
+    phoneFilter.trim().length > 0 ||
+    selectedStatuses.length > 0;
+
+  const clearAllFilters = () => {
+    setSearchQuery('');
+    setSelectedFranchisees([]);
+    setEmailFilter('');
+    setPhoneFilter('');
+    setSelectedStatuses([]);
+  };
+
+  const handleStatusChange = async (operator: Operator, newStatus: string) => {
+    if (!isAdmin) return;
+    const opId = operator.internalId;
+    if (!opId || operator.operatorStatus === newStatus) return;
+
+    setUpdatingOperatorIds((prev) => ({ ...prev, [opId]: true }));
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (idToken) {
+        headers['Authorization'] = `Bearer ${idToken}`;
+      }
+
+      const response = await fetch(`/api/operators/${encodeURIComponent(opId)}`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ operatorStatus: newStatus }),
+      });
+
+      if (!response.ok) {
+        // Fallback to direct Firestore update if API route fails
+        await updateDoc(doc(firestore, 'operators', opId), {
+          operatorStatus: newStatus,
+        });
+      }
+
+      setOperators((prev) =>
+        prev.map((op) =>
+          op.internalId === opId ? { ...op, operatorStatus: newStatus } : op
+        )
+      );
+
+      const opName = `${operator.givenNames || ''} ${operator.surname || ''}`.trim() || opId;
+      toast({
+        title: 'Status Updated',
+        description: `${opName} is now marked as ${newStatus}.`,
+      });
+    } catch (error: any) {
+      console.error('Failed to update operator status:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Update Failed',
+        description: error?.message || 'Could not update operator status.',
+      });
+    } finally {
+      setUpdatingOperatorIds((prev) => ({ ...prev, [opId]: false }));
+    }
+  };
 
   const downloadCSV = () => {
     const header = [
@@ -111,22 +348,120 @@ export default function OperatorsDirectoryClient() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row gap-4 items-center">
-        <div className="relative flex-1 w-full max-w-sm">
+      {/* Top Bar: General Search & Actions */}
+      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+        <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search by name, phone, or email..."
-            className="pl-8"
+            placeholder="Search by operator name..."
+            className="pl-8 pr-8 h-9 text-sm bg-white"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+              aria-label="Clear search"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
-        <div className="ml-auto flex items-center gap-2">
+
+        <div className="flex items-center gap-2 self-end sm:self-auto">
           <BulkImportOperators onSuccess={loadData} />
-          <Button variant="outline" onClick={downloadCSV} className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={downloadCSV} className="h-9 flex items-center gap-2">
             <Download className="w-4 h-4" />
             Export CSV
           </Button>
+        </div>
+      </div>
+
+      {/* Dedicated Filter Controls */}
+      <div className="flex flex-wrap items-center gap-2.5 p-3 rounded-lg border bg-slate-50/70">
+        {/* Multi-Select Franchisee Filter */}
+        <CompactMultiSelect
+          label="Franchisee"
+          placeholder="All Franchisees"
+          options={franchiseeOptions}
+          selected={selectedFranchisees}
+          onChange={setSelectedFranchisees}
+          popoverWidth="w-72"
+          triggerClassName="min-w-[180px]"
+          searchable={true}
+        />
+
+        {/* Multi-Select Status Filter */}
+        <CompactMultiSelect
+          label="Status"
+          placeholder="All Statuses"
+          options={statusOptions}
+          selected={selectedStatuses}
+          onChange={setSelectedStatuses}
+          popoverWidth="w-60"
+          triggerClassName="min-w-[150px]"
+          searchable={false}
+        />
+
+        {/* Email Filter */}
+        <div className="relative min-w-[200px] flex-1 max-w-xs">
+          <Mail className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+          <Input
+            placeholder="Filter by email..."
+            className="pl-8 pr-7 h-9 text-xs bg-white"
+            value={emailFilter}
+            onChange={(e) => setEmailFilter(e.target.value)}
+          />
+          {emailFilter && (
+            <button
+              type="button"
+              onClick={() => setEmailFilter('')}
+              className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
+              aria-label="Clear email filter"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Phone Filter */}
+        <div className="relative min-w-[180px] flex-1 max-w-xs">
+          <Phone className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+          <Input
+            placeholder="Filter by phone..."
+            className="pl-8 pr-7 h-9 text-xs bg-white"
+            value={phoneFilter}
+            onChange={(e) => setPhoneFilter(e.target.value)}
+          />
+          {phoneFilter && (
+            <button
+              type="button"
+              onClick={() => setPhoneFilter('')}
+              className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
+              aria-label="Clear phone filter"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        {hasActiveFilters && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={clearAllFilters}
+            className="h-9 px-2.5 text-xs text-slate-600 hover:text-slate-900 flex items-center gap-1.5"
+          >
+            <FilterX className="h-3.5 w-3.5" />
+            Reset Filters
+          </Button>
+        )}
+
+        <div className="ml-auto text-xs text-muted-foreground font-medium">
+          Showing <span className="text-foreground font-semibold">{filteredOperators.length}</span> of{' '}
+          <span className="text-foreground font-semibold">{operators.length}</span> operators
         </div>
       </div>
 
@@ -146,56 +481,123 @@ export default function OperatorsDirectoryClient() {
             {filteredOperators.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
-                  No operators found.
+                  No operators found matching the current filters.
                 </TableCell>
               </TableRow>
             ) : (
-              filteredOperators.map((op) => (
-                <TableRow key={op.internalId} className="hover:bg-muted/50 transition-colors">
-                  <TableCell className="font-medium">{`${op.givenNames} ${op.surname}`.trim() || 'N/A'}</TableCell>
-                  <TableCell>{getFranchiseeName(op.mainFranchiseeId)}</TableCell>
-                  <TableCell>
-                    {op.contactPhone ? (
-                      !isUserRole ? (
+              filteredOperators.map((op) => {
+                const statusStyle = getOperatorStatusStyle(op.operatorStatus);
+                const isUpdating = Boolean(updatingOperatorIds[op.internalId]);
+                const currentStatusValue = (op.operatorStatus || '').trim();
+                const allSelectStatuses = OPERATOR_STATUS_OPTIONS.some(
+                  (s) => s.value.toLowerCase() === currentStatusValue.toLowerCase()
+                ) || !currentStatusValue
+                  ? OPERATOR_STATUS_OPTIONS
+                  : [
+                      ...OPERATOR_STATUS_OPTIONS,
+                      {
+                        value: currentStatusValue,
+                        label: currentStatusValue,
+                        badgeClass: 'bg-slate-50 text-slate-600 border-slate-200',
+                        dotClass: 'bg-slate-400',
+                      },
+                    ];
+
+                return (
+                  <TableRow key={op.internalId} className="hover:bg-muted/50 transition-colors">
+                    <TableCell className="font-medium">{`${op.givenNames || ''} ${op.surname || ''}`.trim() || 'N/A'}</TableCell>
+                    <TableCell>{getFranchiseeName(op.mainFranchiseeId)}</TableCell>
+                    <TableCell>
+                      {op.contactPhone ? (
+                        !isUserRole ? (
+                          <button 
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSmsDialogTarget({ phone: op.contactPhone!, name: `${op.givenNames} ${op.surname}`.trim() || 'Operator' });
+                            }}
+                            className="text-primary hover:underline text-left bg-transparent border-none p-0 cursor-pointer"
+                            title="Send SMS via App"
+                          >
+                            {op.contactPhone}
+                          </button>
+                        ) : (
+                          <span>{op.contactPhone}</span>
+                        )
+                      ) : (
+                        <span className="text-muted-foreground">N/A</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {op.contactEmail ? (
                         <button 
                           onClick={(e) => {
                             e.stopPropagation();
-                            setSmsDialogTarget({ phone: op.contactPhone!, name: `${op.givenNames} ${op.surname}`.trim() || 'Operator' });
+                            setEmailDialogTarget({ email: op.contactEmail!, name: `${op.givenNames} ${op.surname}`.trim() || 'Operator' });
                           }}
                           className="text-primary hover:underline text-left bg-transparent border-none p-0 cursor-pointer"
-                          title="Send SMS via App"
+                          title="Send Email via App"
                         >
-                          {op.contactPhone}
+                          {op.contactEmail}
                         </button>
                       ) : (
-                        <span>{op.contactPhone}</span>
-                      )
-                    ) : (
-                      <span className="text-muted-foreground">N/A</span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    {op.contactEmail ? (
-                      <button 
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setEmailDialogTarget({ email: op.contactEmail!, name: `${op.givenNames} ${op.surname}`.trim() || 'Operator' });
-                        }}
-                        className="text-primary hover:underline text-left bg-transparent border-none p-0 cursor-pointer"
-                        title="Send Email via App"
-                      >
-                        {op.contactEmail}
-                      </button>
-                    ) : (
-                      <span className="text-muted-foreground">N/A</span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="outline">{op.operatorStatus || 'Unknown'}</Badge>
-                  </TableCell>
-                  <TableCell>{op.employment || 'Unknown'}</TableCell>
-                </TableRow>
-              ))
+                        <span className="text-muted-foreground">N/A</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {isAdmin ? (
+                        <div className="flex items-center gap-1.5">
+                          <Select
+                            value={
+                              OPERATOR_STATUS_OPTIONS.find(
+                                (s) => s.value.toLowerCase() === currentStatusValue.toLowerCase()
+                              )?.value || currentStatusValue || undefined
+                            }
+                            onValueChange={(val) => handleStatusChange(op, val)}
+                            disabled={isUpdating}
+                          >
+                            <SelectTrigger
+                              className={cn(
+                                'h-7 w-[140px] text-xs font-medium px-2.5 py-1 rounded-full border transition-colors',
+                                statusStyle.badgeClass
+                              )}
+                            >
+                              <div className="flex items-center gap-1.5 truncate">
+                                {isUpdating ? (
+                                  <Loader2 className="h-3 w-3 animate-spin shrink-0" />
+                                ) : (
+                                  <span className={cn('h-2 w-2 rounded-full shrink-0', statusStyle.dotClass)} />
+                                )}
+                                <SelectValue placeholder="Set Status">
+                                  {statusStyle.label}
+                                </SelectValue>
+                              </div>
+                            </SelectTrigger>
+                            <SelectContent>
+                              {allSelectStatuses.map((st) => (
+                                <SelectItem key={st.value} value={st.value} className="text-xs">
+                                  <div className="flex items-center gap-2">
+                                    <span className={cn('h-2 w-2 rounded-full shrink-0', st.dotClass)} />
+                                    <span>{st.label}</span>
+                                  </div>
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      ) : (
+                        <Badge
+                          variant="outline"
+                          className={cn('font-medium gap-1.5', statusStyle.badgeClass)}
+                        >
+                          <span className={cn('h-1.5 w-1.5 rounded-full', statusStyle.dotClass)} />
+                          {statusStyle.label}
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell>{op.employment || 'Unknown'}</TableCell>
+                  </TableRow>
+                );
+              })
             )}
           </TableBody>
         </Table>

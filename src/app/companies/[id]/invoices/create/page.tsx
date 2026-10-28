@@ -12,6 +12,7 @@ import {
 import { AccessDenied } from '@/components/access-denied';
 import {
   canFranchiseeAccessLead,
+  canAccessCustomerInvoicing,
   isSignedOrWonCompany,
   isFranchiseeRole,
 } from '@/lib/lead-permissions';
@@ -55,27 +56,7 @@ export default function CreateCompanyInvoicePage() {
 
   const hasAccess =
     canCreateCustomerInvoice(userProfile, isSuperAdmin) ||
-    canView('signedCustomers') ||
-    (userProfile?.activeRole &&
-      [
-        'admin',
-        'super admin',
-        'Franchisee',
-        'franchisee',
-        'Customer Service',
-        'customer service',
-        'Marketing Manager',
-        'Field Sales',
-        'Field Sales Admin',
-        'Lead Gen Admin',
-        'Lead Gen',
-        'user',
-        'Dashback',
-        'Operations',
-        'operations',
-        'Operations Manager',
-        'operations manager',
-      ].includes(userProfile.activeRole));
+    canAccessCustomerInvoicing(userProfile, isSuperAdmin);
 
   useEffect(() => {
     const { id } = params;

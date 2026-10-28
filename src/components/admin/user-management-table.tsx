@@ -19,9 +19,10 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Loader } from '../ui/loader';
 import { getAllUsers, updateUser, getAllFranchisees, deleteUserCompletely, unlinkUserFromFranchiseeCompletely } from '@/services/firebase';
-import { Lock, Mail, MailCheck, UserX, UserCheck, Edit, Search, ArrowUpDown, LogOut, CheckSquare, X, BellRing, Clock, ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, Trash2, Unlink, Key, RefreshCw, Plus, Building2, Store, Smartphone, Filter, User, RotateCcw, ChevronsUpDown, Check, Phone, Copy, ExternalLink, Send, Eye, EyeOff } from 'lucide-react';
+import { Lock, Mail, MailCheck, UserX, UserCheck, Edit, Search, ArrowUpDown, LogOut, CheckSquare, X, BellRing, Clock, ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, Trash2, Unlink, Key, RefreshCw, Plus, Building2, Store, Smartphone, Filter, User, RotateCcw, ChevronsUpDown, Check, Phone, Copy, ExternalLink, Send, Eye, EyeOff, Receipt } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { hasFranchiseeCustomerInvoicingAccess } from '@/lib/lead-permissions';
 import { CreateUserDialog } from './create-user-dialog';
 import { SendNotificationDialog } from './send-notification-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -135,6 +136,8 @@ export function UserManagementTable() {
   const [isSending2FALink, setIsSending2FALink] = useState<string | null>(null);
   const [isBulkSending2FALinks, setIsBulkSending2FALinks] = useState(false);
   const [newContactDetailsConfirmed, setNewContactDetailsConfirmed] = useState(false);
+  const [newCustomerInvoicingAccess, setNewCustomerInvoicingAccess] = useState(false);
+  const [togglingInvoicingUid, setTogglingInvoicingUid] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [sortConfig, setSortConfig] = useState<{ key: keyof UserProfile; direction: 'ascending' | 'descending' } | null>({ key: 'displayName', direction: 'ascending' });
 
@@ -269,6 +272,7 @@ export function UserManagementTable() {
       setNewAccountNumber(userToEdit.bankDetails?.accountNumber || '');
       setNewAccountName(userToEdit.bankDetails?.accountName || '');
       setNewContactDetailsConfirmed(Boolean(userToEdit.contactDetailsConfirmed || userToEdit.mobileVerified));
+      setNewCustomerInvoicingAccess(hasFranchiseeCustomerInvoicingAccess(userToEdit));
     }
   }, [userToEdit]);
 
@@ -431,6 +435,33 @@ export function UserManagementTable() {
       : [];
     return roleStr === 'franchisee' || assigned.includes('franchisee');
   }, []);
+
+  const handleToggleCustomerInvoicingAccess = async (targetUser: UserProfile, enabled: boolean) => {
+    setTogglingInvoicingUid(targetUser.uid);
+    try {
+      await updateUser(targetUser.uid, { customerInvoicingAccess: enabled });
+      setUsers(prev =>
+        prev.map(u => (u.uid === targetUser.uid ? { ...u, customerInvoicingAccess: enabled } : u))
+      );
+      if (userToEdit && userToEdit.uid === targetUser.uid) {
+        setNewCustomerInvoicingAccess(enabled);
+      }
+      toast({
+        title: enabled ? 'Customer Invoicing Access Granted' : 'Customer Invoicing Access Revoked',
+        description: `${targetUser.displayName || targetUser.franchisee || targetUser.email} ${
+          enabled ? 'can now access' : 'no longer has access to'
+        } the Customer Invoicing and Create Invoice pages.`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Update Failed',
+        description: err.message || 'Could not update Customer Invoicing access.',
+      });
+    } finally {
+      setTogglingInvoicingUid(null);
+    }
+  };
 
   const handleCopy2FALink = async (targetUser: UserProfile) => {
     setIsGenerating2FALink(targetUser.uid);
@@ -773,6 +804,7 @@ export function UserManagementTable() {
         updateData.franchisee = '';
       } else if (effectiveAssignedRoles.includes('Franchisee') && !isUnlinkingFranchisee) {
         updateData.personalEmail = newPersonalEmail;
+        updateData.customerInvoicingAccess = newCustomerInvoicingAccess;
         updateData.contactDetailsConfirmed = newContactDetailsConfirmed;
         if (newContactDetailsConfirmed && !userToEdit.contactDetailsConfirmed) {
           updateData.contactDetailsConfirmedAt = new Date().toISOString();
@@ -1806,6 +1838,7 @@ export function UserManagementTable() {
                 </TableHead>
                 <TableHead>Admin Approval</TableHead>
                 <TableHead>Franchise</TableHead>
+                <TableHead className="whitespace-nowrap">Customer Invoicing</TableHead>
                 <TableHead>Phone System</TableHead>
                 <TableHead>2FA</TableHead>
                 <TableHead>
@@ -1876,6 +1909,28 @@ export function UserManagementTable() {
                         </div>
                       ) : (
                         <span>{user.franchisee || '-'}</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {isFranchiseeUser(user) ? (
+                        <div className="flex items-center gap-2">
+                          <Switch
+                            checked={hasFranchiseeCustomerInvoicingAccess(user)}
+                            disabled={togglingInvoicingUid === user.uid}
+                            onCheckedChange={(checked) => handleToggleCustomerInvoicingAccess(user, checked)}
+                            className="data-[state=checked]:bg-[#095c7b]"
+                          />
+                          {hasFranchiseeCustomerInvoicingAccess(user) ? (
+                            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[11px] font-medium">
+                              <Receipt className="mr-1 h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                              Allowed
+                            </Badge>
+                          ) : (
+                            <span className="text-muted-foreground text-xs">No Access</span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground text-xs">-</span>
                       )}
                     </TableCell>
                     <TableCell>
@@ -2504,6 +2559,24 @@ export function UserManagementTable() {
                                 placeholder="e.g. personal.email@gmail.com" 
                             />
                             <p className="text-[11px] text-muted-foreground">External emergency contact used for 2FA recovery.</p>
+                        </div>
+                        <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <div className="space-y-0.5">
+                              <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                                <Receipt className="h-3.5 w-3.5 text-[#095c7b]" />
+                                Customer Invoicing Page Access
+                              </Label>
+                              <p className="text-[11px] text-muted-foreground">
+                                Allow this franchisee user to access the Customer Invoicing hub and Create Invoice pages.
+                              </p>
+                            </div>
+                            <Switch
+                              checked={newCustomerInvoicingAccess}
+                              onCheckedChange={setNewCustomerInvoicingAccess}
+                              className="data-[state=checked]:bg-[#095c7b]"
+                            />
+                          </div>
                         </div>
                         <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-2">
                           <div className="flex items-center justify-between">

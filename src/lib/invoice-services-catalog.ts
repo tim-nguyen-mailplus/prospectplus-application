@@ -1,5 +1,6 @@
 import { UserProfile } from '@/lib/types';
-import { SUPER_ADMIN_UIDS, ALLOWED_CUSTOMER_INVOICING_EMAILS } from '@/lib/constants';
+import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { hasFranchiseeCustomerInvoicingAccess } from '@/lib/lead-permissions';
 
 export type CatalogItemType = 'service' | 'extra';
 
@@ -427,26 +428,22 @@ export function isSecureCashParentAllowedService(
 
 /**
  * Checks if the current user has permission to create customer invoices.
- * Allows Superadmins, Admins, internal roles, and Franchisee users.
+ * Allows Superadmins, Admins, internal roles, and Franchisee users granted access (e.g. Alexandria, Waterloo, Byron Bay, or enabled case-by-case).
  */
 export function canCreateCustomerInvoice(
-  userProfile: UserProfile | null | undefined,
+  userProfile: UserProfile | Partial<UserProfile> | null | undefined,
   isSuperAdmin: boolean = false
 ): boolean {
   if (!userProfile) return false;
   if (isSuperAdmin) return true;
   if (userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)) return true;
 
-  const emailLower = String(userProfile.email || '').trim().toLowerCase();
-  if (emailLower && ALLOWED_CUSTOMER_INVOICING_EMAILS.some(e => e.toLowerCase().trim() === emailLower)) {
-    return true;
-  }
+  const activeRole = String(userProfile.activeRole || userProfile.defaultRole || userProfile.role || '').trim().toLowerCase();
+  const assignedRoles = (userProfile.assignedRoles || []).map(r => String(r).toLowerCase().trim());
 
-  const activeRole = String(userProfile.activeRole || userProfile.role || '').trim().toLowerCase();
-  const assignedRoles = (userProfile.assignedRoles || []).map(r => String(r).toLowerCase());
-
-  const allowedRoles = [
+  const internalAllowedRoles = [
     'admin',
+    'superadmin',
     'outbound admin',
     'super user',
     'lead gen admin',
@@ -462,9 +459,12 @@ export function canCreateCustomerInvoice(
     'account managers',
     'customer success',
     'customer service',
-    'franchisee',
     'user'
   ];
 
-  return allowedRoles.includes(activeRole) || assignedRoles.some(r => allowedRoles.includes(r));
+  if (internalAllowedRoles.includes(activeRole) || assignedRoles.some(r => internalAllowedRoles.includes(r))) {
+    return true;
+  }
+
+  return hasFranchiseeCustomerInvoicingAccess(userProfile);
 }

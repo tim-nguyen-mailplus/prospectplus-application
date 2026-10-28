@@ -3,15 +3,42 @@ import { adminApp } from '@/lib/firebase-admin';
 import { UpdateOperatorSchema } from '@/lib/franchisee-schema';
 import { z } from 'zod';
 
+async function isRequestAuthorized(request: Request): Promise<boolean> {
+  const apiKey = request.headers.get('x-api-key');
+  const validApiKey = process.env.PROSPECTPLUS_API_KEY;
+  const authHeader = request.headers.get('authorization');
+
+  if (validApiKey && apiKey === validApiKey) {
+    return true;
+  }
+
+  if (authHeader?.startsWith('Bearer ')) {
+    const idToken = authHeader.slice(7).trim();
+    if (idToken) {
+      try {
+        await adminApp.auth().verifyIdToken(idToken);
+        return true;
+      } catch (authErr) {
+        console.warn('[API /operators/[internalId]] Invalid Bearer token:', authErr);
+      }
+    }
+  }
+
+  if (!validApiKey) {
+    return true;
+  }
+
+  return false;
+}
+
 export async function PUT(request: Request, { params }: { params: Promise<{ internalId: string }> }) {
   let internalId = '';
   try {
     const resolvedParams = await params;
     internalId = resolvedParams.internalId;
-    const apiKey = request.headers.get('x-api-key');
-    const validApiKey = process.env.PROSPECTPLUS_API_KEY;
 
-    if (validApiKey && apiKey !== validApiKey) {
+    const isAuthorized = await isRequestAuthorized(request);
+    if (!isAuthorized) {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }
 
@@ -32,11 +59,15 @@ export async function PUT(request: Request, { params }: { params: Promise<{ inte
       }
 
       const db = adminApp.firestore();
-      const docRef = db.collection('operators').doc(internalId);
+      let docRef = db.collection('operators').doc(internalId);
       const docSnap = await docRef.get();
 
       if (!docSnap.exists) {
-        return NextResponse.json({ success: false, message: 'Operator not found' }, { status: 404 });
+        const querySnap = await db.collection('operators').where('internalId', '==', internalId).limit(1).get();
+        if (querySnap.empty) {
+          return NextResponse.json({ success: false, message: 'Operator not found' }, { status: 404 });
+        }
+        docRef = querySnap.docs[0].ref;
       }
 
       await docRef.update(updateData);
@@ -60,10 +91,9 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   try {
     const resolvedParams = await params;
     internalId = resolvedParams.internalId;
-    const apiKey = request.headers.get('x-api-key');
-    const validApiKey = process.env.PROSPECTPLUS_API_KEY;
 
-    if (validApiKey && apiKey !== validApiKey) {
+    const isAuthorized = await isRequestAuthorized(request);
+    if (!isAuthorized) {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }
 

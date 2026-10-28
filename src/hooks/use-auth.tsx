@@ -650,6 +650,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 bankDetails: userData.bankDetails || null,
                 linkedFranchisees: linkedFrans,
                 activeFranchiseeId: franchiseeIdVal,
+                ...(typeof userData.customerInvoicingAccess === 'boolean'
+                    ? { customerInvoicingAccess: userData.customerInvoicingAccess }
+                    : {}),
             };
 
             await setDoc(doc(firestore, "users", newUser.uid), userProfileData);
