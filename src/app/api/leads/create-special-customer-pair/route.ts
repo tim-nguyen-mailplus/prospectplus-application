@@ -11,12 +11,19 @@ import {
 } from '@/lib/special-customer-utils';
 import { getSydneyISOString } from '@/lib/utils';
 
+import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
+
 export const dynamic = 'force-dynamic';
 
 const db = getFirestore(adminApp);
 
 export async function POST(req: NextRequest) {
   try {
+    const authResult = await requireAdminOrSuperAdmin(req);
+    if (authResult.errorResponse) {
+      return authResult.errorResponse;
+    }
+
     const body = await req.json();
     const {
       creationMode = 'twin', // 'twin' | 'counterpart' | 'link_existing'

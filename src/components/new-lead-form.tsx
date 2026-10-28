@@ -49,6 +49,7 @@ import { Loader } from './ui/loader';
 import { Building, Mail, Phone, Globe, Tag, User, Briefcase, MapPin, Sparkles, Search, Info, StickyNote, Mic, MicOff, Camera, CheckCircle, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { SpecialCustomerType, SPECIAL_CUSTOMER_TYPES } from '@/lib/special-customer-utils';
 import { useAuth } from '@/hooks/use-auth';
+import { canManageSpecialCustomers } from '@/lib/lead-permissions';
 import { Textarea } from './ui/textarea';
 import Image from 'next/image';
 import { Label } from '@/components/ui/label';
@@ -138,7 +139,8 @@ export function NewLeadForm() {
   const { toast } = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { userProfile } = useAuth();
+  const { user, userProfile, isSuperAdmin } = useAuth();
+  const canManageSpecial = canManageSpecialCustomers(userProfile, isSuperAdmin);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isProspecting, setIsProspecting] = useState(false);
   const [duplicateLeadId, setDuplicateLeadId] = useState<string | null>(null);
@@ -937,11 +939,15 @@ export function NewLeadForm() {
     const selectedFranchiseeObj = matchedFranchisees.find(f => f.internalId === values.franchisee) || franchisees.find(f => f.internalId === values.franchisee);
 
     // Special Customer Twin Account Creation
-    if (isSpecialCustomer && createTwinAccounts) {
+    if (canManageSpecial && isSpecialCustomer && createTwinAccounts) {
       try {
+        const idToken = user ? await user.getIdToken() : null;
         const pairRes = await fetch('/api/leads/create-special-customer-pair', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+          },
           body: JSON.stringify({
             creationMode: 'twin',
             specialCustomerType,
@@ -1594,73 +1600,75 @@ export function NewLeadForm() {
               )}
 
               {/* Special Customer Program (Secure Cash / NeoPost) */}
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                    <div>
-                      <h4 className="text-sm font-semibold text-foreground">Special Customer Program</h4>
-                      <p className="text-xs text-muted-foreground">Configure dual-billing accounts for Secure Cash or NeoPost</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Label htmlFor="new-lead-special-toggle" className="text-xs cursor-pointer font-medium">
-                      Enable
-                    </Label>
-                    <input
-                      id="new-lead-special-toggle"
-                      type="checkbox"
-                      checked={isSpecialCustomer}
-                      onChange={(e) => setIsSpecialCustomer(e.target.checked)}
-                      className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                    />
-                  </div>
-                </div>
-
-                {isSpecialCustomer && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-emerald-500/20">
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Special Program</Label>
-                      <Select value={specialCustomerType} onValueChange={(val: any) => setSpecialCustomerType(val)}>
-                        <SelectTrigger className="bg-background text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {SPECIAL_CUSTOMER_TYPES.map(t => (
-                            <SelectItem key={t} value={t}>{t}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Account Creation Mode</Label>
-                      <div className="space-y-1.5 pt-1 text-xs">
-                        <label className="flex items-center gap-2 cursor-pointer font-medium text-foreground">
-                          <input
-                            type="radio"
-                            name="new-lead-twin"
-                            checked={createTwinAccounts}
-                            onChange={() => setCreateTwinAccounts(true)}
-                            className="text-emerald-600"
-                          />
-                          <span>Create Both Accounts (Parent Billed & End Customer Billed)</span>
-                        </label>
-                        <label className="flex items-center gap-2 cursor-pointer text-muted-foreground">
-                          <input
-                            type="radio"
-                            name="new-lead-twin"
-                            checked={!createTwinAccounts}
-                            onChange={() => setCreateTwinAccounts(false)}
-                            className="text-emerald-600"
-                          />
-                          <span>Single Account Only</span>
-                        </label>
+              {canManageSpecial && (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                      <div>
+                        <h4 className="text-sm font-semibold text-foreground">Special Customer Program</h4>
+                        <p className="text-xs text-muted-foreground">Configure dual-billing accounts for Secure Cash or NeoPost</p>
                       </div>
                     </div>
+                    <div className="flex items-center gap-2">
+                      <Label htmlFor="new-lead-special-toggle" className="text-xs cursor-pointer font-medium">
+                        Enable
+                      </Label>
+                      <input
+                        id="new-lead-special-toggle"
+                        type="checkbox"
+                        checked={isSpecialCustomer}
+                        onChange={(e) => setIsSpecialCustomer(e.target.checked)}
+                        className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                      />
+                    </div>
                   </div>
-                )}
-              </div>
+
+                  {isSpecialCustomer && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-emerald-500/20">
+                      <div className="space-y-1">
+                        <Label className="text-xs font-medium">Special Program</Label>
+                        <Select value={specialCustomerType} onValueChange={(val: any) => setSpecialCustomerType(val)}>
+                          <SelectTrigger className="bg-background text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {SPECIAL_CUSTOMER_TYPES.map(t => (
+                              <SelectItem key={t} value={t}>{t}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label className="text-xs font-medium">Account Creation Mode</Label>
+                        <div className="space-y-1.5 pt-1 text-xs">
+                          <label className="flex items-center gap-2 cursor-pointer font-medium text-foreground">
+                            <input
+                              type="radio"
+                              name="new-lead-twin"
+                              checked={createTwinAccounts}
+                              onChange={() => setCreateTwinAccounts(true)}
+                              className="text-emerald-600"
+                            />
+                            <span>Create Both Accounts (Parent Billed & End Customer Billed)</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer text-muted-foreground">
+                            <input
+                              type="radio"
+                              name="new-lead-twin"
+                              checked={!createTwinAccounts}
+                              onChange={() => setCreateTwinAccounts(false)}
+                              className="text-emerald-600"
+                            />
+                            <span>Single Account Only</span>
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 <FormField

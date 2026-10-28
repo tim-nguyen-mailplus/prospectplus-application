@@ -61,6 +61,24 @@ async function assignBlankAccountManagerLeads() {
       val === undefined ||
       (typeof val === 'string' && val.trim() === '');
 
+    const isLpo = data.bucket === 'lpo_network' || data.bucket === 'LPO Network' || data.isLpoLead || data.lpoLeadId || data.linkedLpoLeadId || /(\bLPO\b|Post Office)/i.test(data.companyName || '');
+    if (isLpo) {
+      if (isBlank || val !== "Kerry O'Neill" || data.bucket !== 'lpo_network') {
+        await updateDoc(docSnap.ref, {
+          accountManagerAssigned: "Kerry O'Neill",
+          salesRepAssigned: "Kerry O'Neill",
+          bucket: 'lpo_network',
+        });
+        updatedCount++;
+        updatesSummary.push({
+          id: docSnap.id,
+          companyName: data.companyName,
+          assignedTo: "Kerry O'Neill",
+        });
+      }
+      continue;
+    }
+
     if (isBlank) {
       const assignedPerson = getAvailableCandidate(usersMap);
       

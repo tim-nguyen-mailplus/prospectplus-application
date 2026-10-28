@@ -409,6 +409,18 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
           lpoPlusPasswordResetAt: data.lpoPlusPasswordResetAt,
           defaultPassword: data.defaultPassword,
           pricingNotes: data.pricingNotes || data.pricing_notes || '',
+          specialCustomerType: data.specialCustomerType,
+          specialBillingRole: data.specialBillingRole,
+          linkedSpecialAccountId: data.linkedSpecialAccountId !== undefined && data.linkedSpecialAccountId !== null ? String(data.linkedSpecialAccountId) : undefined,
+          linkedSpecialAccountCollection: data.linkedSpecialAccountCollection,
+          linkedSpecialAccountName: data.linkedSpecialAccountName,
+          specialCustomerGroupId: data.specialCustomerGroupId,
+          accountAdminFee: data.accountAdminFee,
+          customerInvoiceTerms: data.customerInvoiceTerms,
+          invoiceTerms: data.invoiceTerms,
+          maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
+          serviceFuelSurcharge: data.serviceFuelSurcharge,
+          serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
         };
 
         if (includeSubCollections) {
@@ -629,6 +641,18 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
           lpoPlusPasswordResetAt: data.lpoPlusPasswordResetAt,
           defaultPassword: data.defaultPassword,
           pricingNotes: data.pricingNotes || data.pricing_notes || '',
+          specialCustomerType: data.specialCustomerType,
+          specialBillingRole: data.specialBillingRole,
+          linkedSpecialAccountId: data.linkedSpecialAccountId !== undefined && data.linkedSpecialAccountId !== null ? String(data.linkedSpecialAccountId) : undefined,
+          linkedSpecialAccountCollection: data.linkedSpecialAccountCollection,
+          linkedSpecialAccountName: data.linkedSpecialAccountName,
+          specialCustomerGroupId: data.specialCustomerGroupId,
+          accountAdminFee: data.accountAdminFee,
+          customerInvoiceTerms: data.customerInvoiceTerms,
+          invoiceTerms: data.invoiceTerms,
+          maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
+          serviceFuelSurcharge: data.serviceFuelSurcharge,
+          serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
         };
         
         if (includeSubCollections) {
@@ -846,6 +870,18 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
           serviceCancelledBy: data.serviceCancelledBy,
           territoryAudit: data.territoryAudit,
           pricingNotes: data.pricingNotes || data.pricing_notes || '',
+          specialCustomerType: data.specialCustomerType,
+          specialBillingRole: data.specialBillingRole,
+          linkedSpecialAccountId: data.linkedSpecialAccountId !== undefined && data.linkedSpecialAccountId !== null ? String(data.linkedSpecialAccountId) : undefined,
+          linkedSpecialAccountCollection: data.linkedSpecialAccountCollection,
+          linkedSpecialAccountName: data.linkedSpecialAccountName,
+          specialCustomerGroupId: data.specialCustomerGroupId,
+          accountAdminFee: data.accountAdminFee,
+          customerInvoiceTerms: data.customerInvoiceTerms,
+          invoiceTerms: data.invoiceTerms,
+          maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
+          serviceFuelSurcharge: data.serviceFuelSurcharge,
+          serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
         } as Lead;
       });
 
@@ -1026,6 +1062,18 @@ function subscribeLeadsFromFirebase(
           serviceCancelledBy: data.serviceCancelledBy,
           territoryAudit: data.territoryAudit,
           pricingNotes: data.pricingNotes || data.pricing_notes || '',
+          specialCustomerType: data.specialCustomerType,
+          specialBillingRole: data.specialBillingRole,
+          linkedSpecialAccountId: data.linkedSpecialAccountId !== undefined && data.linkedSpecialAccountId !== null ? String(data.linkedSpecialAccountId) : undefined,
+          linkedSpecialAccountCollection: data.linkedSpecialAccountCollection,
+          linkedSpecialAccountName: data.linkedSpecialAccountName,
+          specialCustomerGroupId: data.specialCustomerGroupId,
+          accountAdminFee: data.accountAdminFee,
+          customerInvoiceTerms: data.customerInvoiceTerms,
+          invoiceTerms: data.invoiceTerms,
+          maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
+          serviceFuelSurcharge: data.serviceFuelSurcharge,
+          serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
         } as Lead;
       });
     callback(leads);
@@ -1131,6 +1179,18 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                     serviceCancelledOnDate: data.serviceCancelledOnDate,
                     serviceCancelledBy: data.serviceCancelledBy,
                     territoryAudit: data.territoryAudit,
+                    specialCustomerType: data.specialCustomerType,
+                    specialBillingRole: data.specialBillingRole,
+                    linkedSpecialAccountId: data.linkedSpecialAccountId !== undefined && data.linkedSpecialAccountId !== null ? String(data.linkedSpecialAccountId) : undefined,
+                    linkedSpecialAccountCollection: data.linkedSpecialAccountCollection,
+                    linkedSpecialAccountName: data.linkedSpecialAccountName,
+                    specialCustomerGroupId: data.specialCustomerGroupId,
+                    accountAdminFee: data.accountAdminFee,
+                    customerInvoiceTerms: data.customerInvoiceTerms,
+                    invoiceTerms: data.invoiceTerms,
+                    maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
+                    serviceFuelSurcharge: data.serviceFuelSurcharge,
+                    serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
                 } as Lead;
             })
             .filter((company): company is Lead => company !== null);
@@ -1942,6 +2002,10 @@ async function updateLeadSingleBucket(
             updates.lpoPlusOpportunity = true;
         }
 
+        if (newBucket === 'lpo_network') {
+            updates.accountManagerAssigned = options?.assignee || "Kerry O'Neill";
+        }
+
         await updateDoc(leadRef, updates);
 
         // Log bucket history
@@ -2362,6 +2426,11 @@ async function updateLeadDetails(leadId: string, oldLead: Lead | MapLead, newLea
         { key: 'dialerAssigned', label: 'Dialer Assigned' },
         { key: 'salesRepAssigned', label: 'Sales Rep Assigned' },
         { key: 'pricingNotes', label: 'Pricing Notes' },
+        { key: 'accountAdminFeeNotApplicable', label: 'Account Admin Fee Not Applicable' },
+        { key: 'customerInvoiceTerms', label: 'Customer Invoice Terms' },
+        { key: 'invoiceTerms', label: 'Invoice Terms' },
+        { key: 'serviceFuelSurcharge', label: 'Service Fuel Surcharge' },
+        { key: 'serviceFuelSurchargeValue', label: 'Service Fuel Surcharge Value' },
     ];
 
     for (const item of fieldsToTrack) {
@@ -3238,6 +3307,9 @@ async function bulkMoveLeadsToBucket(data: any): Promise<void> {
             updatePayload.customerStatus = 'LPO Opportunity';
             updatePayload.accountManagerAssigned = data.assigneeDisplayName || "Kerry O'Neill";
         }
+        if (newBucket === 'lpo_network') {
+            updatePayload.accountManagerAssigned = data.assigneeDisplayName || "Kerry O'Neill";
+        }
         batch.update(doc(firestore, 'leads', id), updatePayload);
         addBucketChangeToBatch(batch, id, oldBuckets[id] || 'unknown', newBucket, 'System');
     });
@@ -3254,6 +3326,7 @@ async function bulkAssignUnassignedLeads(leadIds: string[], newBucket: string, a
         if (newBucket === 'inbound') updateData.salesRepAssigned = assignmentMap[id];
         if (newBucket === 'account_manager') updateData.accountManagerAssigned = assignmentMap[id];
         if (newBucket === 'customer_success') updateData.customerSuccessAssigned = assignmentMap[id];
+        if (newBucket === 'lpo_network') updateData.accountManagerAssigned = assignmentMap[id] || "Kerry O'Neill";
         
         batch.update(doc(firestore, 'leads', id), updateData);
         addBucketChangeToBatch(batch, id, 'unassigned', newBucket, author);
@@ -3280,6 +3353,7 @@ async function bulkReassignLeads(
             if (newBucket === 'inbound') updateData.salesRepAssigned = assignmentMap[id] || '';
             if (newBucket === 'account_manager') updateData.accountManagerAssigned = assignmentMap[id] || '';
             if (newBucket === 'customer_success') updateData.customerSuccessAssigned = assignmentMap[id] || '';
+            if (newBucket === 'lpo_network') updateData.accountManagerAssigned = assignmentMap[id] || "Kerry O'Neill";
             
             batch.update(doc(firestore, 'leads', id), updateData);
             const oldBucket = leadCurrentBuckets?.[id] || 'unassigned';

@@ -11,6 +11,8 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ShieldCheck, Mail, ArrowRight, Link2, PlusCircle, ExternalLink, Sparkles } from 'lucide-react';
+import { useAuth } from '@/hooks/use-auth';
+import { canManageSpecialCustomers } from '@/lib/lead-permissions';
 import { SpecialCustomerDialog } from './special-customer-dialog';
 
 interface SpecialCustomerBannerProps {
@@ -26,6 +28,9 @@ export function SpecialCustomerBanner({
 }: SpecialCustomerBannerProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
 
+  const { userProfile, isSuperAdmin } = useAuth();
+  const canManage = canManageSpecialCustomers(userProfile, isSuperAdmin);
+
   const isSpecial = isSpecialCustomer(leadOrCompany);
   if (!isSpecial) return null;
 
@@ -34,8 +39,8 @@ export function SpecialCustomerBanner({
   const role = resolved.role || 'End Customer';
   const isParentRole = role === 'Parent Company';
 
-  const linkedId = leadOrCompany.linkedSpecialAccountId;
-  const linkedCol = leadOrCompany.linkedSpecialAccountCollection || 'leads';
+  const linkedId = leadOrCompany.linkedSpecialAccountId ? String(leadOrCompany.linkedSpecialAccountId) : undefined;
+  const linkedCol = leadOrCompany.linkedSpecialAccountCollection || (collectionType === 'companies' ? 'companies' : 'leads');
   const linkedName = leadOrCompany.linkedSpecialAccountName;
   const isLinked = Boolean(linkedId);
 
@@ -130,17 +135,19 @@ export function SpecialCustomerBanner({
                   </Link>
                 </Button>
 
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-xs text-muted-foreground hover:text-foreground h-8 px-2"
-                  onClick={() => setDialogOpen(true)}
-                  title="Manage link settings"
-                >
-                  Edit Link
-                </Button>
+                {canManage && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-xs text-muted-foreground hover:text-foreground h-8 px-2"
+                    onClick={() => setDialogOpen(true)}
+                    title="Manage link settings"
+                  >
+                    Edit Link
+                  </Button>
+                )}
               </div>
-            ) : (
+            ) : canManage ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -150,7 +157,7 @@ export function SpecialCustomerBanner({
                 <PlusCircle className="w-3.5 h-3.5 text-primary" />
                 Create or Link Counterpart
               </Button>
-            )}
+            ) : null}
           </div>
         </div>
       </div>

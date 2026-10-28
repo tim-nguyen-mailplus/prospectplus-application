@@ -27,6 +27,8 @@ import type { Lead, Address } from "@/lib/types"
 import { industryCategories } from "@/lib/constants"
 import { ScrollArea } from "./ui/scroll-area"
 import { validateABN } from "@/lib/utils"
+import { useAuth } from "@/hooks/use-auth"
+import { Lock, Receipt } from "lucide-react"
 
 const formSchema = z.object({
   companyName: z.string().min(1, "Company name is required"),
@@ -41,6 +43,10 @@ const formSchema = z.object({
       message: 'ABN must be a valid 11-digit Australian Business Number.'
     })
     .optional(),
+  accountAdminFeeNotApplicable: z.string().optional(),
+  customerInvoiceTerms: z.string().optional(),
+  serviceFuelSurcharge: z.string().optional(),
+  serviceFuelSurchargeValue: z.string().optional(),
 })
 
 interface EditLeadFormProps {
@@ -50,6 +56,21 @@ interface EditLeadFormProps {
 
 export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
   const { toast } = useToast()
+  const { userProfile } = useAuth()
+
+  const isAdmin = Boolean(
+    userProfile?.activeRole === 'admin' ||
+    (userProfile?.activeRole as string)?.toLowerCase() === 'superadmin' ||
+    (userProfile?.role as string)?.toLowerCase() === 'superadmin' ||
+    userProfile?.role === 'admin' ||
+    userProfile?.assignedRoles?.some((r: string) => ['admin', 'superadmin'].includes(r.toLowerCase()))
+  )
+
+  const isFinance = Boolean(
+    userProfile?.activeRole && ['finance', 'finance manager', 'finanace manager'].includes(userProfile.activeRole.toLowerCase())
+  )
+
+  const canManageInvoicingRules = isAdmin || isFinance
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -61,6 +82,10 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
       industryCategory: lead.industryCategory ?? '',
       leadType: lead.leadType ?? '',
       abn: lead.abn ?? '',
+      accountAdminFeeNotApplicable: lead.accountAdminFeeNotApplicable ?? '',
+      customerInvoiceTerms: lead.customerInvoiceTerms ?? lead.invoiceTerms ?? '',
+      serviceFuelSurcharge: lead.serviceFuelSurcharge ?? '',
+      serviceFuelSurchargeValue: lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null ? String(lead.serviceFuelSurchargeValue) : '',
     },
   })
 
@@ -88,6 +113,29 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
       }
       if (values.abn !== (lead.abn ?? '')) {
         changes.push(`ABN ("${lead.abn || 'None'}" → "${values.abn || 'None'}")`);
+      }
+
+      if (!canManageInvoicingRules) {
+        // Enforce admin & finance-only restriction: others cannot change invoicing fee & terms rules
+        delete (values as any).accountAdminFeeNotApplicable;
+        delete (values as any).customerInvoiceTerms;
+        delete (values as any).serviceFuelSurcharge;
+        delete (values as any).serviceFuelSurchargeValue;
+      } else {
+        if ((values.accountAdminFeeNotApplicable ?? '') !== (lead.accountAdminFeeNotApplicable ?? '')) {
+          changes.push(`Account Admin Fee Not Applicable ("${lead.accountAdminFeeNotApplicable || 'None'}" → "${values.accountAdminFeeNotApplicable || 'None'}")`);
+        }
+        const oldTerms = lead.customerInvoiceTerms || lead.invoiceTerms || '';
+        if ((values.customerInvoiceTerms ?? '') !== oldTerms) {
+          changes.push(`Customer Invoice Terms ("${oldTerms || 'Net 15 Days (Default)'}" → "${values.customerInvoiceTerms || 'Net 15 Days (Default)'}")`);
+        }
+        if ((values.serviceFuelSurcharge ?? '') !== (lead.serviceFuelSurcharge ?? '')) {
+          changes.push(`Service Fuel Surcharge ("${lead.serviceFuelSurcharge || 'None'}" → "${values.serviceFuelSurcharge || 'None'}")`);
+        }
+        const oldFuelVal = lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null ? String(lead.serviceFuelSurchargeValue) : '';
+        if ((values.serviceFuelSurchargeValue ?? '') !== oldFuelVal) {
+          changes.push(`Fuel Surcharge Value ("${oldFuelVal || 'None'}" → "${values.serviceFuelSurchargeValue || 'None'}")`);
+        }
       }
 
       if (changes.length > 0) {
@@ -270,6 +318,150 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
                 </FormItem>
               )}
             />
+
+            {/* Invoicing, Fee & Payment Terms Rules (Admin & Finance Only) */}
+            <div className="pt-4 border-t space-y-4">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                  <Receipt className="h-4 w-4 text-[#095c7b]" />
+                  Invoicing Fee &amp; Payment Terms Settings
+                </h4>
+                {!canManageInvoicingRules && (
+                  <span className="text-[10px] text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded flex items-center gap-1">
+                    <Lock className="h-3 w-3 text-slate-400" /> Admin &amp; Finance Only
+                  </span>
+                )}
+              </div>
+
+              <FormField
+                control={form.control}
+                name="customerInvoiceTerms"
+                render={({ field }) => (
+                  <FormItem>
+                    <div className="flex items-center justify-between">
+                      <FormLabel className="text-xs font-semibold">Customer Invoice Terms</FormLabel>
+                      {!canManageInvoicingRules && <Lock className="h-3 w-3 text-slate-400" />}
+                    </div>
+                    <Select
+                      disabled={!canManageInvoicingRules}
+                      onValueChange={(val) => field.onChange(val === 'default' ? '' : val)}
+                      value={field.value || 'default'}
+                    >
+                      <FormControl>
+                        <SelectTrigger className="text-xs">
+                          <SelectValue placeholder="Select invoice payment terms" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="default">Net 15 Days (Default - Due in 15 days)</SelectItem>
+                        <SelectItem value="Net 7 Days">Net 7 Days (Due in 7 days)</SelectItem>
+                        <SelectItem value="Net 14 Days">Net 14 Days (Due in 14 days)</SelectItem>
+                        <SelectItem value="Net 15 Days">Net 15 Days (Due in 15 days)</SelectItem>
+                        <SelectItem value="Net 30 Days">Net 30 Days (Due in 30 days)</SelectItem>
+                        <SelectItem value="Net 45 Days">Net 45 Days (Due in 45 days)</SelectItem>
+                        <SelectItem value="Net 60 Days">Net 60 Days (Due in 60 days)</SelectItem>
+                        <SelectItem value="Due on Receipt">Due on Receipt / COD (Immediate)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[11px] text-slate-500">
+                      Calculates the invoice due date. Priority: <code>customerInvoiceTerms</code> &rarr; <code>invoiceTerms</code> &rarr; Default 15 days.
+                    </p>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="accountAdminFeeNotApplicable"
+                render={({ field }) => (
+                  <FormItem>
+                    <div className="flex items-center justify-between">
+                      <FormLabel className="text-xs font-semibold">Account Admin Fee Not Applicable</FormLabel>
+                      {!canManageInvoicingRules && <Lock className="h-3 w-3 text-slate-400" />}
+                    </div>
+                    <Select
+                      disabled={!canManageInvoicingRules}
+                      onValueChange={(val) => field.onChange(val === 'default' ? '' : val)}
+                      value={field.value || 'default'}
+                    >
+                      <FormControl>
+                        <SelectTrigger className="text-xs">
+                          <SelectValue placeholder="Select admin fee status" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="default">No - Fee Applicable (Add $9.00 Standard Fee)</SelectItem>
+                        <SelectItem value="Yes">Yes - Fee Not Applicable (Do NOT add $9.00 Fee)</SelectItem>
+                        <SelectItem value="No">No - Fee Applicable (Add $9.00 Standard Fee)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[11px] text-slate-500">
+                      If set to <strong>Yes</strong>, the $9.00 Account Administration Fee is not added to invoices.
+                    </p>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="serviceFuelSurcharge"
+                render={({ field }) => (
+                  <FormItem>
+                    <div className="flex items-center justify-between">
+                      <FormLabel className="text-xs font-semibold">Service Fuel Surcharge</FormLabel>
+                      {!canManageInvoicingRules && <Lock className="h-3 w-3 text-slate-400" />}
+                    </div>
+                    <Select
+                      disabled={!canManageInvoicingRules}
+                      onValueChange={(val) => field.onChange(val === 'default' ? '' : val)}
+                      value={field.value || 'default'}
+                    >
+                      <FormControl>
+                        <SelectTrigger className="text-xs">
+                          <SelectValue placeholder="Select surcharge status" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="default">Yes - Apply Fuel Surcharge (Default)</SelectItem>
+                        <SelectItem value="Yes">Yes - Apply Fuel Surcharge</SelectItem>
+                        <SelectItem value="No">No - Exempt from Fuel Surcharge</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[11px] text-slate-500">
+                      If set to <strong>No</strong>, fuel surcharge is not added to invoices for this customer.
+                    </p>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="serviceFuelSurchargeValue"
+                render={({ field }) => (
+                  <FormItem>
+                    <div className="flex items-center justify-between">
+                      <FormLabel className="text-xs font-semibold">Custom Fuel Surcharge Rate (%)</FormLabel>
+                      {!canManageInvoicingRules && <Lock className="h-3 w-3 text-slate-400" />}
+                    </div>
+                    <FormControl>
+                      <Input
+                        disabled={!canManageInvoicingRules}
+                        placeholder="e.g. 28.60 (leave blank for MailPlus monthly rate)"
+                        {...field}
+                        className="text-xs"
+                      />
+                    </FormControl>
+                    <p className="text-[11px] text-slate-500">
+                      Fixed percentage override. If left blank, uses the official monthly rate from mailplus.com.au/surcharges.
+                    </p>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
 
           </div>
         </ScrollArea>

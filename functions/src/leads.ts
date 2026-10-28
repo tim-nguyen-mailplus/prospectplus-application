@@ -355,51 +355,61 @@ export const onLeadCreated = functions
       functions.logger.info(`Assigned Prospect+ ID ${uniqueId} to lead ${context.params.leadId}`);
     }
 
-    let am = data.accountManagerAssigned;
-    if (!am) {
-      try {
-        const poolNames = ['Lee Russell', 'Kerina Helliwell'];
-        const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
-        const usersSnap = await db.collection('users').get();
-        const poolUsers = usersSnap.docs
-          .map(d => ({ id: d.id, ...d.data() } as any))
-          .filter(u => {
-            const name = u.displayName || `${u.firstName || ''} ${u.lastName || ''}`.trim();
-            return poolNames.includes(name);
+    const isLpoLead = data.bucket === 'lpo_network' || data.bucket === 'LPO Network' || data.isLpoLead || data.lpoLeadId || data.linkedLpoLeadId || /(\bLPO\b|Post Office)/i.test(data.companyName || '');
+    if (isLpoLead) {
+      updates.accountManagerAssigned = "Kerry O'Neill";
+      updates.salesRepAssigned = "Kerry O'Neill";
+      if (data.bucket !== 'lpo_network') {
+        updates.bucket = 'lpo_network';
+      }
+      functions.logger.info(`Assigned LPO AM/SalesRep Kerry O'Neill and bucket lpo_network to lead ${context.params.leadId}`);
+    } else {
+      let am = data.accountManagerAssigned;
+      if (!am) {
+        try {
+          const poolNames = ['Lee Russell', 'Kerina Helliwell'];
+          const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+          const usersSnap = await db.collection('users').get();
+          const poolUsers = usersSnap.docs
+            .map(d => ({ id: d.id, ...d.data() } as any))
+            .filter(u => {
+              const name = u.displayName || `${u.firstName || ''} ${u.lastName || ''}`.trim();
+              return poolNames.includes(name);
+            });
+
+          const availableUsers = poolUsers.filter(u => {
+            const lp = u.leaveProfile;
+            if (!lp || !lp.isOnLeave) return true;
+            // If leave ended, user is available
+            if (lp.endDate && todayStr > lp.endDate) return true;
+            // If stopAssignment is enabled and currently in leave period, not available
+            if (lp.stopAssignment) {
+              if (lp.startDate && todayStr < lp.startDate) return true;
+              return false;
+            }
+            return true;
           });
 
-        const availableUsers = poolUsers.filter(u => {
-          const lp = u.leaveProfile;
-          if (!lp || !lp.isOnLeave) return true;
-          // If leave ended, user is available
-          if (lp.endDate && todayStr > lp.endDate) return true;
-          // If stopAssignment is enabled and currently in leave period, not available
-          if (lp.stopAssignment) {
-            if (lp.startDate && todayStr < lp.startDate) return true;
-            return false;
-          }
-          return true;
-        });
-
-        if (availableUsers.length > 0) {
-          const chosen = availableUsers[Math.floor(Math.random() * availableUsers.length)];
-          am = chosen.displayName || `${chosen.firstName || ''} ${chosen.lastName || ''}`.trim();
-        } else {
-          // If all pool users are on leave, check if any backup is configured
-          const backups = poolUsers.map(u => u.leaveProfile?.backupAmName).filter(Boolean);
-          if (backups.length > 0) {
-            am = backups[0];
+          if (availableUsers.length > 0) {
+            const chosen = availableUsers[Math.floor(Math.random() * availableUsers.length)];
+            am = chosen.displayName || `${chosen.firstName || ''} ${chosen.lastName || ''}`.trim();
           } else {
-            am = Math.random() < 0.5 ? 'Lee Russell' : 'Kerina Helliwell';
+            // If all pool users are on leave, check if any backup is configured
+            const backups = poolUsers.map(u => u.leaveProfile?.backupAmName).filter(Boolean);
+            if (backups.length > 0) {
+              am = backups[0];
+            } else {
+              am = Math.random() < 0.5 ? 'Lee Russell' : 'Kerina Helliwell';
+            }
           }
+        } catch (err) {
+          functions.logger.error("Error evaluating AM leave in onLeadCreated:", err);
+          am = Math.random() < 0.5 ? 'Lee Russell' : 'Kerina Helliwell';
         }
-      } catch (err) {
-        functions.logger.error("Error evaluating AM leave in onLeadCreated:", err);
-        am = Math.random() < 0.5 ? 'Lee Russell' : 'Kerina Helliwell';
+        updates.accountManagerAssigned = am;
+        updates.salesRepAssigned = am;
+        functions.logger.info(`Assigned AM/SalesRep ${am} to new lead ${context.params.leadId}`);
       }
-      updates.accountManagerAssigned = am;
-      updates.salesRepAssigned = am;
-      functions.logger.info(`Assigned AM/SalesRep ${am} to new lead ${context.params.leadId}`);
     }
 
     if (!data.generalBookingUrlId) {

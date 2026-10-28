@@ -484,4 +484,36 @@ export function canAccessCustomerInvoicing(
   return false;
 }
 
+export function canManageSpecialCustomers(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (!userProfile) return false;
+  if (isSuperAdmin) return true;
+  if ((userProfile as any)?.superAdmin || (userProfile as any)?.isSuperAdmin) return true;
+
+  const role = userProfile.activeRole || userProfile.role || '';
+  const roleLower = role.toLowerCase().trim();
+  const adminRoles = [
+    'admin',
+    'superadmin',
+    'super user',
+    'outbound admin',
+    'lead gen admin',
+    'operations',
+    'operations manager',
+  ];
+
+  if (adminRoles.includes(roleLower)) {
+    return true;
+  }
+
+  const assignedRoles = (userProfile.assignedRoles || []).map(r => String(r).toLowerCase().trim());
+  if (assignedRoles.some(r => adminRoles.includes(r))) {
+    return true;
+  }
+
+  return false;
+}
+
 

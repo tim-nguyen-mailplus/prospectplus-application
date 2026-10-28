@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
+import { canManageSpecialCustomers } from '@/lib/lead-permissions';
 import { collection, query, where, getDocs, limit } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { Loader2, PlusCircle, Link2, ShieldCheck, Mail, Unlink, CheckCircle2, ArrowRight } from 'lucide-react';
@@ -53,7 +54,8 @@ export function SpecialCustomerDialog({
 }: SpecialCustomerDialogProps) {
   const router = useRouter();
   const { toast } = useToast();
-  const { userProfile } = useAuth();
+  const { user, userProfile, isSuperAdmin } = useAuth();
+  const canManage = canManageSpecialCustomers(userProfile, isSuperAdmin);
 
   const resolved = resolveSpecialCustomerInfo(leadOrCompany);
   const [selectedType, setSelectedType] = useState<SpecialCustomerType>(
@@ -139,9 +141,13 @@ export function SpecialCustomerDialog({
   const handleCreateCounterpart = async () => {
     setIsCreatingCounterpart(true);
     try {
+      const idToken = user ? await user.getIdToken() : null;
       const res = await fetch('/api/leads/create-special-customer-pair', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
         body: JSON.stringify({
           creationMode: 'counterpart',
           specialCustomerType: selectedType,
@@ -200,9 +206,13 @@ export function SpecialCustomerDialog({
 
     setIsLinking(true);
     try {
+      const idToken = user ? await user.getIdToken() : null;
       const res = await fetch('/api/leads/create-special-customer-pair', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
         body: JSON.stringify({
           creationMode: 'link_existing',
           specialCustomerType: selectedType,
@@ -237,6 +247,10 @@ export function SpecialCustomerDialog({
       setIsLinking(false);
     }
   };
+
+  if (!canManage) {
+    return null;
+  }
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>

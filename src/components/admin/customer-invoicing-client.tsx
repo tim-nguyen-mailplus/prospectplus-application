@@ -25,9 +25,12 @@ import {
   Hash,
   Copy,
   Check,
-  Bookmark
+  Bookmark,
+  ShieldCheck,
+  Link2
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -40,6 +43,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 import { getCompaniesFromFirebase, getLastInvoicesForCompanies, getAllFranchisees } from '@/services/firebase';
 import { isSignedOrWonCompany, isFranchiseeRole, canFranchiseeAccessLead } from '@/lib/lead-permissions';
+import { resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
 import { useAuth } from '@/hooks/use-auth';
 import type { Lead, Invoice } from '@/lib/types';
 import { safeFormatDate } from '@/lib/utils';
@@ -55,6 +59,7 @@ interface FilterState {
 }
 
 export function CustomerInvoicingClient() {
+  const router = useRouter();
   const { toast } = useToast();
   const { userProfile, isSuperAdmin } = useAuth();
   const isFranchisee = isFranchiseeRole(userProfile) && !isSuperAdmin;
@@ -109,6 +114,17 @@ export function CustomerInvoicingClient() {
       if (isFranchisee) {
         signedWonOnly = signedWonOnly.filter(c => canFranchiseeAccessLead(c, userProfile));
       }
+
+      // Secure Cash Special Customer rule:
+      // In the customer invoicing page, show only the account where billing happens to the parent account.
+      signedWonOnly = signedWonOnly.filter(c => {
+        const specInfo = resolveSpecialCustomerInfo(c);
+        if (specInfo.isSpecial && specInfo.type === 'Secure Cash') {
+          const isParentBilled = c.specialBillingRole === 'Parent Company' || specInfo.role === 'Parent Company';
+          return isParentBilled;
+        }
+        return true;
+      });
 
       setCompanies(signedWonOnly);
     } catch (error) {
@@ -172,11 +188,13 @@ export function CustomerInvoicingClient() {
         const prospectPlusId = String(c.prospectPlusId || '').toLowerCase();
         const internalId = String(c.internalId || c.internalid || '').toLowerCase();
         const docId = String(c.id || '').toLowerCase();
+        const linkedId = String(c.linkedSpecialAccountId || '').toLowerCase();
 
         const matchesId = entityId.includes(query) || 
                           prospectPlusId.includes(query) || 
                           internalId.includes(query) || 
-                          docId.includes(query);
+                          docId.includes(query) ||
+                          linkedId.includes(query);
         if (!matchesId) return false;
       }
 
@@ -652,6 +670,26 @@ export function CustomerInvoicingClient() {
                                 </Badge>
                               )}
                             </div>
+                            {(() => {
+                              const spec = resolveSpecialCustomerInfo(company);
+                              if (spec.isSpecial && spec.type === 'Secure Cash') {
+                                return (
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                    <Badge className="bg-emerald-50 text-emerald-800 border-emerald-300 text-[10px] py-0 h-4 font-semibold gap-1">
+                                      <ShieldCheck className="w-2.5 h-2.5 text-emerald-600" />
+                                      Secure Cash • Parent Billed
+                                    </Badge>
+                                    {company.linkedSpecialAccountName && (
+                                      <span className="text-[10px] text-slate-500 flex items-center gap-1">
+                                        <Link2 className="w-2.5 h-2.5 text-slate-400" />
+                                        Linked: <strong className="text-slate-700">{company.linkedSpecialAccountName}</strong>
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              }
+                              return null;
+                            })()}
                           </div>
                         </TableCell>
 
@@ -732,7 +770,7 @@ export function CustomerInvoicingClient() {
                         <TableCell className="text-right">
                           <Button
                             size="sm"
-                            onClick={() => setCreateInvoiceCompany(company)}
+                            onClick={() => router.push(`/companies/${company.id}/invoices/create`)}
                             className="bg-[#095c7b] hover:bg-[#084c66] text-white font-medium text-xs shadow-sm h-8 px-3"
                           >
                             <PlusCircle className="h-3.5 w-3.5 mr-1.5 text-[#eaf143]" />

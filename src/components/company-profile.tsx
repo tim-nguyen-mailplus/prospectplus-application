@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { CopyButton } from '@/components/ui/copy-button'
 import { DialerInsightsDialog, DialerInsightsData } from '@/components/dialer-insights-dialog'
 import { SpecialCustomerBanner } from '@/components/special-customer-banner'
+import { isSpecialCustomer, resolveSpecialCustomerInfo, getSpecialCustomerPrefix } from '@/lib/special-customer-utils'
 
 import {
   ArrowLeft,
@@ -47,6 +48,11 @@ import {
   RefreshCw,
   UserCheck,
   Wrench,
+  ShieldAlert,
+  Flame,
+  Percent,
+  Receipt,
+  Lock as LockIcon,
 } from 'lucide-react'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
@@ -133,10 +139,78 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     return <AccessDenied customPageName={initialCompany.companyName ? `Company: ${initialCompany.companyName}` : 'Company Details'} />;
   }
 
+  const { toast } = useToast();
   const isAdmin = userProfile?.activeRole === 'admin' || userProfile?.role === 'admin' || isSuperAdmin;
+  const isFinance = Boolean(
+    userProfile?.activeRole && ['finance', 'finance manager', 'finanace manager'].includes(userProfile.activeRole.toLowerCase())
+  );
+  const canManageInvoicingRules = isAdmin || isFinance || isSuperAdmin;
   const [company, setCompany] = useState<Lead>(initialCompany);
   const hasInvoiceRolePermission = canCreateCustomerInvoice(userProfile, isSuperAdmin);
   const canCreateInvoice = hasInvoiceRolePermission && isSignedOrWonCompany(company);
+
+  const [isEditInvoicingRulesOpen, setIsEditInvoicingRulesOpen] = useState(false);
+  const [adminFeeNotApplicableDraft, setAdminFeeNotApplicableDraft] = useState('');
+  const [customerInvoiceTermsDraft, setCustomerInvoiceTermsDraft] = useState('');
+  const [fuelSurchargeDraft, setFuelSurchargeDraft] = useState('');
+  const [fuelSurchargeValueDraft, setFuelSurchargeValueDraft] = useState('');
+  const [savingInvoicingRules, setSavingInvoicingRules] = useState(false);
+
+  const handleOpenEditInvoicingRules = () => {
+    setAdminFeeNotApplicableDraft(company.accountAdminFeeNotApplicable ?? '');
+    setCustomerInvoiceTermsDraft(company.customerInvoiceTerms || company.invoiceTerms || 'Net 15 Days');
+    setFuelSurchargeDraft(company.serviceFuelSurcharge ?? '');
+    setFuelSurchargeValueDraft(
+      company.serviceFuelSurchargeValue !== undefined && company.serviceFuelSurchargeValue !== null
+        ? String(company.serviceFuelSurchargeValue)
+        : ''
+    );
+    setIsEditInvoicingRulesOpen(true);
+  };
+
+  const handleSaveInvoicingRules = async () => {
+    try {
+      setSavingInvoicingRules(true);
+      const updates: any = {
+        accountAdminFeeNotApplicable: adminFeeNotApplicableDraft,
+        customerInvoiceTerms: customerInvoiceTermsDraft,
+        serviceFuelSurcharge: fuelSurchargeDraft,
+        serviceFuelSurchargeValue: fuelSurchargeValueDraft ? (parseFloat(fuelSurchargeValueDraft) || fuelSurchargeValueDraft) : null,
+      };
+
+      await updateDoc(doc(firestore, 'companies', company.id), updates);
+      try {
+        const leadRef = doc(firestore, 'leads', company.id);
+        const leadSnap = await getDoc(leadRef);
+        if (leadSnap.exists()) {
+          await updateDoc(leadRef, updates);
+        }
+      } catch {}
+
+      setCompany(prev => ({
+        ...prev,
+        accountAdminFeeNotApplicable: adminFeeNotApplicableDraft,
+        customerInvoiceTerms: customerInvoiceTermsDraft,
+        serviceFuelSurcharge: fuelSurchargeDraft,
+        serviceFuelSurchargeValue: fuelSurchargeValueDraft ? (parseFloat(fuelSurchargeValueDraft) || fuelSurchargeValueDraft) : undefined,
+      }));
+
+      toast({
+        title: 'Invoicing & Fee Rules Updated',
+        description: 'Customer payment terms and fee rules have been saved successfully.',
+      });
+      setIsEditInvoicingRulesOpen(false);
+    } catch (e: any) {
+      console.error(e);
+      toast({
+        title: 'Update Failed',
+        description: e.message || 'Failed to update invoicing rules.',
+        variant: 'destructive',
+      });
+    } finally {
+      setSavingInvoicingRules(false);
+    }
+  };
   const [localMileJobs, setLocalMileJobs] = useState<any[]>([]);
   const [localMileStatus, setLocalMileStatus] = useState<LocalMileCompanyStatusResponse | null>(null);
   const [loadingLocalMileStatus, setLoadingLocalMileStatus] = useState(false);
@@ -1448,7 +1522,6 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   };
 
   const router = useRouter();
-  const { toast } = useToast();
 
   
   useEffect(() => {
@@ -2141,6 +2214,61 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                         <DetailItem icon={Tag} label="Sub-Industry" value={company.industrySubCategory || '- None -'} />
                     </div>
                 </div>
+
+                {/* Special Customer Program Details */}
+                {isSpecialCustomer(company) && (() => {
+                  const specInfo = resolveSpecialCustomerInfo(company);
+                  const targetRole = company.specialBillingRole || (specInfo.hasPrefix ? 'Parent Company' : 'End Customer');
+                  const linkedId = company.linkedSpecialAccountId ? String(company.linkedSpecialAccountId) : undefined;
+                  const linkedCol = company.linkedSpecialAccountCollection || 'companies';
+                  const counterpartFallbackName = targetRole === 'Parent Company'
+                    ? specInfo.cleanName
+                    : `${getSpecialCustomerPrefix(specInfo.type)}${specInfo.cleanName}`;
+                  const displayLinkedName = company.linkedSpecialAccountName || counterpartFallbackName || `Account (${linkedId})`;
+
+                  return (
+                    <div className="pt-6 mt-6 border-t border-slate-100/60 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                          Special Customer Program Details
+                        </span>
+                        <Badge variant="outline" className="text-xs font-semibold bg-emerald-50 text-emerald-700 border-emerald-300">
+                          {specInfo.type || 'Special Customer'}
+                        </Badge>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <DetailItem
+                          icon={ShieldCheck}
+                          label="Special Program"
+                          value={specInfo.type || '- None -'}
+                        />
+                        <DetailItem
+                          icon={Briefcase}
+                          label="Billing Role"
+                          value={targetRole === 'Parent Company' ? 'Parent Company (Billed to Partner)' : 'End Customer (Direct Invoicing)'}
+                        />
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5 text-muted-foreground">
+                            <LinkIcon className="h-4 w-4 text-primary" />
+                            <span className="text-[11px] font-medium uppercase tracking-wider">Linked Account</span>
+                          </div>
+                          {linkedId ? (
+                            <a
+                              href={`/${linkedCol}/${linkedId}`}
+                              className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 mt-1"
+                            >
+                              <span>{displayLinkedName}</span>
+                              <ExternalLink className="w-3.5 h-3.5 inline ml-0.5" />
+                            </a>
+                          ) : (
+                            <span className="text-xs text-amber-600 font-medium">Unlinked Counterpart</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
              </CardContent>
            </Card>
 
@@ -2601,6 +2729,188 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                 </CardContent>
             </Card>
 
+            {/* Invoicing, Fee & Surcharge Settings */}
+            <Card className="w-full">
+              <CardContent className="p-6">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                      <Receipt className="w-4 h-4 text-[#095c7b]" />
+                      Invoicing &amp; Fee Rules
+                    </span>
+                    {canManageInvoicingRules ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={handleOpenEditInvoicingRules}
+                        className="h-7 text-xs border-slate-300 hover:bg-slate-50 gap-1.5 font-semibold text-[#095c7b]"
+                      >
+                        <Edit className="w-3.5 h-3.5 text-[#095c7b]" />
+                        Edit Invoicing Rules
+                      </Button>
+                    ) : (
+                      <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-500 border-slate-200 gap-1 font-normal">
+                        <LockIcon className="w-2.5 h-2.5 text-slate-400" /> Admin &amp; Finance Managed
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6">
+                    <DetailItem
+                      icon={ShieldAlert}
+                      label="Account Admin Fee Not Applicable"
+                      value={
+                        company.accountAdminFeeNotApplicable?.toLowerCase() === 'yes'
+                          ? 'Yes (Fee Exempt)'
+                          : 'No (Fee Applicable)'
+                      }
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
+                    <DetailItem
+                      icon={CalendarIcon}
+                      label="Customer Invoice Terms"
+                      value={company.customerInvoiceTerms || company.invoiceTerms || 'Net 15 Days (Default)'}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
+                    <DetailItem
+                      icon={Flame}
+                      label="Service Fuel Surcharge"
+                      value={
+                        company.serviceFuelSurcharge?.toLowerCase() === 'no'
+                          ? 'No (Exempt)'
+                          : 'Yes (Applied)'
+                      }
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
+                    <DetailItem
+                      icon={Percent}
+                      label="Fuel Surcharge Rate"
+                      value={
+                        company.serviceFuelSurchargeValue !== undefined && company.serviceFuelSurchargeValue !== null && String(company.serviceFuelSurchargeValue).trim() !== ''
+                          ? `${String(company.serviceFuelSurchargeValue).replace('%', '')}% (Custom Rate)`
+                          : 'MailPlus Monthly Default'
+                      }
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Edit Invoicing Rules Dialog (Admin & Finance Roles Only) */}
+            <Dialog open={isEditInvoicingRulesOpen} onOpenChange={setIsEditInvoicingRulesOpen}>
+              <DialogContent className="max-w-md">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-800">
+                    <Receipt className="w-4 h-4 text-[#095c7b]" />
+                    Edit Invoicing &amp; Fee Rules
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-slate-500">
+                    Configure customer payment terms, admin fee exemption, and fuel surcharge settings. Restricted to Admin and Finance roles.
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="space-y-4 py-2">
+                  <div>
+                    <Label className="text-xs font-semibold text-slate-700">Customer Invoice Terms</Label>
+                    <Select
+                      value={customerInvoiceTermsDraft}
+                      onValueChange={setCustomerInvoiceTermsDraft}
+                    >
+                      <SelectTrigger className="h-8 text-xs mt-1 bg-white border-slate-300">
+                        <SelectValue placeholder="Select terms" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Net 15 Days">Net 15 Days (Default - Due in 15 days)</SelectItem>
+                        <SelectItem value="Net 7 Days">Net 7 Days (Due in 7 days)</SelectItem>
+                        <SelectItem value="Net 14 Days">Net 14 Days (Due in 14 days)</SelectItem>
+                        <SelectItem value="Net 30 Days">Net 30 Days (Due in 30 days)</SelectItem>
+                        <SelectItem value="Net 45 Days">Net 45 Days (Due in 45 days)</SelectItem>
+                        <SelectItem value="Net 60 Days">Net 60 Days (Due in 60 days)</SelectItem>
+                        <SelectItem value="Due on Receipt">Due on Receipt / COD (Immediate)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      Calculates the invoice payment due date automatically from the invoice date.
+                    </p>
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-semibold text-slate-700">Account Admin Fee Not Applicable</Label>
+                    <Select
+                      value={adminFeeNotApplicableDraft || 'No'}
+                      onValueChange={setAdminFeeNotApplicableDraft}
+                    >
+                      <SelectTrigger className="h-8 text-xs mt-1 bg-white border-slate-300">
+                        <SelectValue placeholder="Select admin fee status" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="No">No - Fee Applicable (Add $9.00 Standard Fee)</SelectItem>
+                        <SelectItem value="Yes">Yes - Fee Not Applicable (Do NOT add $9.00 Fee)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      If set to <strong>Yes</strong>, the $9.00 Account Administration Fee is not added to invoices.
+                    </p>
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-semibold text-slate-700">Service Fuel Surcharge</Label>
+                    <Select
+                      value={fuelSurchargeDraft || 'Yes'}
+                      onValueChange={setFuelSurchargeDraft}
+                    >
+                      <SelectTrigger className="h-8 text-xs mt-1 bg-white border-slate-300">
+                        <SelectValue placeholder="Select surcharge status" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Yes">Yes - Apply Fuel Surcharge (Default)</SelectItem>
+                        <SelectItem value="No">No - Exempt from Fuel Surcharge</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-semibold text-slate-700">Custom Fuel Surcharge Rate (%)</Label>
+                    <Input
+                      value={fuelSurchargeValueDraft}
+                      onChange={e => setFuelSurchargeValueDraft(e.target.value)}
+                      placeholder="e.g. 28.60 (leave blank for MailPlus monthly rate)"
+                      className="h-8 text-xs mt-1 bg-white border-slate-300"
+                    />
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      Fixed percentage override. If left blank, uses the official monthly rate from mailplus.com.au/surcharges.
+                    </p>
+                  </div>
+                </div>
+
+                <DialogFooter className="gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsEditInvoicingRulesOpen(false)}
+                    className="text-xs"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleSaveInvoicingRules}
+                    disabled={savingInvoicingRules}
+                    className="text-xs bg-[#095c7b] hover:bg-[#074760] text-white"
+                  >
+                    {savingInvoicingRules ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : null}
+                    Save Invoicing Rules
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+
             <Card>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
                     <CardTitle className="flex items-center gap-2">
@@ -2610,7 +2920,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     {canCreateInvoice && (
                         <Button
                             size="sm"
-                            onClick={() => setIsCreateInvoiceOpen(true)}
+                            onClick={() => router.push(`/companies/${company.id}/invoices/create`)}
                             className="h-8 text-xs bg-[#095c7b] hover:bg-[#07475f] text-white gap-1.5 shadow-sm font-medium"
                         >
                             <Plus className="w-3.5 h-3.5" /> Create Invoice
@@ -2755,6 +3065,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     companyName={company.companyName}
                     companyAbn={company.abn}
                     companyAddress={company.address || (company as any).customerAddress}
+                    franchiseeName={company.franchisee || (company as any).franchiseeName}
                 />
             )}
 

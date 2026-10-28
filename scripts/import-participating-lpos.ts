@@ -390,6 +390,8 @@ async function runCliImport() {
         {
           parent_lpo_id: docRef.id,
           linkedLpoName: lpoName,
+          accountManagerAssigned: "Kerry O'Neill",
+          bucket: 'lpo_network',
           updatedAt: new Date().toISOString(),
         },
         { merge: true }

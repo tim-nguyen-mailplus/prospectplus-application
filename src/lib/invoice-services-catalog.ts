@@ -15,6 +15,7 @@ export interface ServiceCatalogItem {
   isFixedRate?: boolean; // If true, user cannot alter this price
   defaultFrequency?: string; // e.g. 'Mon,Tue,Wed,Thu,Fri' or 'Adhoc'
   description?: string;
+  gstApplicable?: 'Yes' | 'No' | boolean;
   partnerCommissionAccount?: string;
   partnerCommissionModel?: string;
   partnerCommissionRate?: number | string;
@@ -86,6 +87,46 @@ export const STANDARD_NETSUITE_SERVICES: ServiceCatalogItem[] = [
     isFixedRate: false,
     defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
     description: 'Document Exchange Pickup/Delivery' 
+  },
+  // --- Counter Banking Services (Secure Cash Parent Customer Invoicing) ---
+  { 
+    itemId: '30', 
+    code: 'CB',
+    itemName: 'Counter Banking', 
+    netsuiteItemId: '30',
+    netsuiteItemName: 'Counter Banking',
+    defaultRate: 15.00, 
+    category: 'Banking', 
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'Counter Banking' 
+  },
+  { 
+    itemId: '54', 
+    code: 'CB: Petty Cash',
+    itemName: 'Counter Banking: Petty Cash', 
+    netsuiteItemId: '54',
+    netsuiteItemName: 'Counter Banking: Petty Cash',
+    defaultRate: 15.00, 
+    category: 'Banking', 
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'Counter Banking: Petty Cash' 
+  },
+  { 
+    itemId: '9576', 
+    code: 'CB: > 10 Bags',
+    itemName: 'Counter Banking > 10 bags', 
+    netsuiteItemId: '9576',
+    netsuiteItemName: 'Counter Banking > 10 bags',
+    defaultRate: 20.00, 
+    category: 'Banking', 
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'Counter Banking > 10 bags' 
   },
   { 
     itemId: '504', 
@@ -225,6 +266,19 @@ export const AVAILABLE_SERVICES = STANDARD_NETSUITE_SERVICES.filter(s => s.itemT
 export const AVAILABLE_EXTRAS = STANDARD_NETSUITE_SERVICES.filter(s => s.itemType === 'extra');
 
 /**
+ * Determines whether GST is applied (10%) or free (0%) for a given service or line item.
+ * Defaults to true ('Yes') unless explicitly configured as 'No' or false.
+ */
+export function isLineGstApplied(item?: { gstApplicable?: 'Yes' | 'No' | boolean | string } | null): boolean {
+  if (!item) return true;
+  const val = item.gstApplicable;
+  if (val === 'No' || val === false || String(val).trim().toLowerCase() === 'no') {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Resolves standard NetSuite item details from service name or keyword
  */
 export function resolveServiceCatalogItem(
@@ -304,6 +358,16 @@ export function resolveServiceCatalogItem(
     if (lower.includes('dx')) {
       return pool.find(s => (s.code || '').toLowerCase() === 'dx' || s.itemId === '503') || STANDARD_NETSUITE_SERVICES[2];
     }
+    // Specific Counter Banking checks before generic 'bank'
+    if (lower.includes('petty cash')) {
+      return pool.find(s => (s.code || '').toLowerCase() === 'cb: petty cash' || s.itemId === '54' || (s.itemName || '').toLowerCase().includes('petty cash')) || null;
+    }
+    if (lower.includes('> 10') || lower.includes('10 bags') || lower.includes('>10')) {
+      return pool.find(s => (s.code || '').toLowerCase() === 'cb: > 10 bags' || s.itemId === '9576' || (s.itemName || '').toLowerCase().includes('> 10 bags')) || null;
+    }
+    if (lower === 'cb' || lower === 'counter banking' || lower.includes('counter banking')) {
+      return pool.find(s => (s.code || '').toLowerCase() === 'cb' || s.itemId === '30' || (s.itemName || '').toLowerCase() === 'counter banking') || null;
+    }
     if (lower.includes('bank')) {
       return pool.find(s => (s.code || '').toLowerCase() === 'bank' || s.itemId === '504') || STANDARD_NETSUITE_SERVICES[3];
     }
@@ -316,6 +380,49 @@ export function resolveServiceCatalogItem(
   }
 
   return null;
+}
+
+/**
+ * The only services allowed for Secure Cash special customer accounts billed to the parent company.
+ */
+export const SECURE_CASH_PARENT_ALLOWED_SERVICES = [
+  'Counter Banking',
+  'Counter Banking: Petty Cash',
+  'Counter Banking > 10 bags',
+] as const;
+
+/**
+ * Checks if a given service item, line draft, or name string is one of the 3 allowed line items
+ * for a Secure Cash special customer account billed to the parent company.
+ */
+export function isSecureCashParentAllowedService(
+  itemOrName?: string | { itemName?: string; code?: string; netsuiteItemName?: string; itemCode?: string } | null
+): boolean {
+  if (!itemOrName) return false;
+  const raw = typeof itemOrName === 'string'
+    ? itemOrName
+    : (itemOrName.netsuiteItemName || itemOrName.itemName || itemOrName.itemCode || itemOrName.code || '');
+  const clean = String(raw).toLowerCase().trim();
+
+  // 1. Counter Banking: Petty Cash
+  if (clean.includes('petty cash')) return true;
+
+  // 2. Counter Banking > 10 bags
+  if (clean.includes('> 10') || clean.includes('10 bags') || clean.includes('>10')) return true;
+
+  // 3. Counter Banking base (e.g. "Counter Banking", "CB", "Counter Banking 1", "CB 1")
+  if (
+    clean === 'counter banking' ||
+    clean === 'cb' ||
+    clean === 'counterbanking' ||
+    clean === 'counter banking 1' ||
+    clean === 'cb 1' ||
+    clean === '30'
+  ) {
+    return true;
+  }
+
+  return false;
 }
 
 /**

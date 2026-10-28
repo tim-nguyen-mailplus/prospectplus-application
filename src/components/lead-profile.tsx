@@ -7,6 +7,7 @@ import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-r
 
 import { usePathname, useRouter } from 'next/navigation'
 import { SpecialCustomerBanner } from '@/components/special-customer-banner'
+import { isSpecialCustomer, resolveSpecialCustomerInfo, getSpecialCustomerPrefix } from '@/lib/special-customer-utils'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts'
 import Link from 'next/link'
 import {
@@ -87,6 +88,11 @@ import {
   Megaphone,
   Store,
   ShoppingBag,
+  Receipt,
+  ShieldAlert,
+  Flame,
+  Percent,
+  Lock as LockIcon,
 } from 'lucide-react'
 import { rekeyLeadToNetSuite } from '@/services/rekey-lead'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
@@ -2920,11 +2926,21 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
   useEffect(() => {
     const fetchInvoices = async () => {
-      if (!isCompanyProfile || !lead.id || activeTab !== 'invoices' || invoicesLoaded) return;
+      if (!lead.id || activeTab !== 'invoices' || invoicesLoaded) return;
       setLoadingInvoices(true);
       try {
-        const invoicesRef = collection(firestore, 'companies', lead.id, 'invoices');
-        const invoicesSnapshot = await getDocs(query(invoicesRef));
+        const primaryCol = isCompanyProfile ? 'companies' : 'leads';
+        let invoicesSnapshot = await getDocs(query(collection(firestore, primaryCol, lead.id, 'invoices')));
+        if (invoicesSnapshot.empty && !isCompanyProfile) {
+          try {
+            const fallbackSnapshot = await getDocs(query(collection(firestore, 'companies', lead.id, 'invoices')));
+            if (!fallbackSnapshot.empty) {
+              invoicesSnapshot = fallbackSnapshot;
+            }
+          } catch (e) {
+            // ignore
+          }
+        }
         const invoicesData = invoicesSnapshot.docs.map(doc => ({
           id: doc.id,
           ...doc.data()
@@ -5004,6 +5020,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   };
 
   const isAdmin = userProfile?.activeRole === 'admin' || (userProfile?.activeRole as string)?.toLowerCase() === 'superadmin' || (userProfile?.role as string)?.toLowerCase() === 'superadmin' || isSuperAdmin;
+  const isFinance = Boolean(
+    userProfile?.activeRole && ['finance', 'finance manager', 'finanace manager'].includes(userProfile.activeRole.toLowerCase())
+  );
+  const canManageInvoicingRules = isAdmin || isFinance || isSuperAdmin;
   const isAdminUser = isAdmin || (userProfile?.activeRole as string) === 'super user' || (userProfile?.activeRole as string) === 'Admin' || userProfile?.assignedRoles?.some((r: string) => ['admin', 'super user', 'account manager admin', 'superadmin'].includes(r.toLowerCase()));
   const isSalesManager = userProfile?.activeRole === 'Sales Manager' || (userProfile?.activeRole as string)?.toLowerCase() === 'sales manager';
   const isLeadGenAdmin = userProfile?.activeRole === 'Lead Gen Admin' || (userProfile?.activeRole as string)?.toLowerCase() === 'lead gen admin';
@@ -6453,11 +6473,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 {userProfile?.activeRole?.toLowerCase() !== 'user' && (
                   <TabsTrigger id="step-tab-quotes" value="quotes" className="flex-1 min-w-fit whitespace-nowrap px-4 py-2.5 rounded-lg md:rounded-full data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md font-semibold text-sm text-muted-foreground transition-all">Quotes</TabsTrigger>
                 )}
-                {isCompanyProfile && (
-                  <TabsTrigger id="step-tab-invoices" value="invoices" className="flex-1 min-w-fit whitespace-nowrap px-4 py-2.5 rounded-lg md:rounded-full data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md font-semibold text-sm text-muted-foreground transition-all">
-                    Invoices
-                  </TabsTrigger>
-                )}
+                <TabsTrigger id="step-tab-invoices" value="invoices" className="flex-1 min-w-fit whitespace-nowrap px-4 py-2.5 rounded-lg md:rounded-full data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md font-semibold text-sm text-muted-foreground transition-all">
+                  Invoices
+                </TabsTrigger>
 
                 {/* For Lead Profile (non-company): Show Appointments & History inline */}
                 {!isCompanyProfile && (
@@ -6736,6 +6754,61 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             </div>
                         </div>
                     </div>
+
+                    {/* Special Customer Program Details */}
+                    {isSpecialCustomer(lead) && (() => {
+                      const specInfo = resolveSpecialCustomerInfo(lead);
+                      const targetRole = lead.specialBillingRole || (specInfo.hasPrefix ? 'Parent Company' : 'End Customer');
+                      const linkedId = lead.linkedSpecialAccountId ? String(lead.linkedSpecialAccountId) : undefined;
+                      const linkedCol = lead.linkedSpecialAccountCollection || (isCompanyProfile ? 'companies' : 'leads');
+                      const counterpartFallbackName = targetRole === 'Parent Company'
+                        ? specInfo.cleanName
+                        : `${getSpecialCustomerPrefix(specInfo.type)}${specInfo.cleanName}`;
+                      const displayLinkedName = lead.linkedSpecialAccountName || counterpartFallbackName || `Account (${linkedId})`;
+
+                      return (
+                        <div className="pt-6 border-t border-slate-100/60 space-y-4">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                              Special Customer Program Details
+                            </span>
+                            <Badge variant="outline" className="text-xs font-semibold bg-emerald-50 text-emerald-700 border-emerald-300">
+                              {specInfo.type || 'Special Customer'}
+                            </Badge>
+                          </div>
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            <DetailItem
+                              icon={ShieldCheck}
+                              label="Special Program"
+                              value={specInfo.type || '- None -'}
+                            />
+                            <DetailItem
+                              icon={Briefcase}
+                              label="Billing Role"
+                              value={targetRole === 'Parent Company' ? 'Parent Company (Billed to Partner)' : 'End Customer (Direct Invoicing)'}
+                            />
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-1.5 text-muted-foreground">
+                                <LinkIcon className="h-4 w-4 text-primary" />
+                                <span className="text-[11px] font-medium uppercase tracking-wider">Linked Account</span>
+                              </div>
+                              {linkedId ? (
+                                <a
+                                  href={`/${linkedCol}/${linkedId}`}
+                                  className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 mt-1"
+                                >
+                                  <span>{displayLinkedName}</span>
+                                  <ExternalLink className="w-3.5 h-3.5 inline ml-0.5" />
+                                </a>
+                              ) : (
+                                <span className="text-xs text-amber-600 font-medium">Unlinked Counterpart</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
                 </div>
              </CardContent>
             </Card>
@@ -9481,8 +9554,80 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 </Card>
             </TabsContent>
 
-            {isCompanyProfile && (
-              <TabsContent value="invoices" className="flex flex-col gap-6 mt-0">
+            <TabsContent value="invoices" className="flex flex-col gap-6 mt-0">
+              {/* Invoicing, Fee & Surcharge Settings */}
+              <Card className="w-full">
+                <CardContent className="p-6">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                        <Receipt className="w-4 h-4 text-[#095c7b]" />
+                        Invoicing &amp; Fee Rules
+                      </span>
+                      {canManageInvoicingRules ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setIsEditLeadDialogOpen(true)}
+                          className="h-7 text-xs text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/5 font-semibold"
+                        >
+                          <Edit className="w-3.5 h-3.5 mr-1" /> Edit Fee Settings
+                        </Button>
+                      ) : (
+                        <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-500 border-slate-200 gap-1 font-normal">
+                          <LockIcon className="w-2.5 h-2.5 text-slate-400" /> Admin &amp; Finance Managed
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+                      <DetailItem
+                        icon={ShieldAlert}
+                        label="Account Admin Fee Not Applicable"
+                        value={
+                          lead.accountAdminFeeNotApplicable?.toLowerCase() === 'yes'
+                            ? 'Yes (Fee Exempt)'
+                            : 'No (Fee Applicable)'
+                        }
+                        actionIcon={canManageInvoicingRules ? Edit : undefined}
+                        onActionClick={canManageInvoicingRules ? () => setIsEditLeadDialogOpen(true) : undefined}
+                        actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                      />
+                      <DetailItem
+                        icon={CalendarIcon}
+                        label="Customer Invoice Terms"
+                        value={lead.customerInvoiceTerms || lead.invoiceTerms || 'Net 15 Days (Default)'}
+                        actionIcon={canManageInvoicingRules ? Edit : undefined}
+                        onActionClick={canManageInvoicingRules ? () => setIsEditLeadDialogOpen(true) : undefined}
+                        actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                      />
+                      <DetailItem
+                        icon={Flame}
+                        label="Service Fuel Surcharge"
+                        value={
+                          lead.serviceFuelSurcharge?.toLowerCase() === 'no'
+                            ? 'No (Exempt)'
+                            : 'Yes (Applied)'
+                        }
+                        actionIcon={canManageInvoicingRules ? Edit : undefined}
+                        onActionClick={canManageInvoicingRules ? () => setIsEditLeadDialogOpen(true) : undefined}
+                        actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                      />
+                      <DetailItem
+                        icon={Percent}
+                        label="Fuel Surcharge Rate"
+                        value={
+                          lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null && String(lead.serviceFuelSurchargeValue).trim() !== ''
+                            ? `${String(lead.serviceFuelSurchargeValue).replace('%', '')}% (Custom Rate)`
+                            : 'MailPlus Monthly Default'
+                        }
+                        actionIcon={canManageInvoicingRules ? Edit : undefined}
+                        onActionClick={canManageInvoicingRules ? () => setIsEditLeadDialogOpen(true) : undefined}
+                        actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                      />
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
                 <Card className="w-full">
                   <CardHeader className="pb-3 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
@@ -9621,7 +9766,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       {canCreateInvoice && (
                         <Button
                           size="sm"
-                          onClick={() => setIsCreateInvoiceOpen(true)}
+                          onClick={() => router.push(`/companies/${lead.id}/invoices/create`)}
                           className="bg-[#095c7b] hover:bg-[#07475f] text-white gap-1.5 shadow-sm font-medium h-9 text-xs"
                         >
                           <Plus className="w-3.5 h-3.5" /> Create Invoice
@@ -9829,7 +9974,6 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   </CardContent>
                 </Card>
               </TabsContent>
-            )}
 
 
           </Tabs>
@@ -9920,7 +10064,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               <Button
                                 className="w-full justify-start font-medium bg-[#095c7b] text-white hover:bg-[#07475f] shadow-sm"
                                 variant="default"
-                                onClick={() => setIsCreateInvoiceOpen(true)}
+                                onClick={() => router.push(`/companies/${lead.id}/invoices/create`)}
                               >
                                 <Plus className="mr-2 h-4 w-4" />Create Customer Invoice
                               </Button>
@@ -11817,6 +11961,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         companyName={lead.companyName}
         companyAbn={lead.abn}
         companyAddress={lead.address || (lead as any).customerAddress}
+        franchiseeName={lead.franchisee || (lead as any).franchiseeName}
       />
     )}
 

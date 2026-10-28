@@ -467,6 +467,10 @@ export interface Invoice {
     invoiceDocumentID?: string;
     invoiceInternalID?: string;
     invoiceDate?: string;
+    dueDate?: string;
+    terms?: string;
+    customerInvoiceTerms?: string;
+    maapBankAcctNo?: string;
     periodStartDate?: string;
     periodEndDate?: string;
     invoiceTotal: number | string;
@@ -486,6 +490,7 @@ export interface Invoice {
     customerName?: string;
     customerId?: string;
     franchiseeId?: string;
+    franchiseeName?: string;
     location?: string;
     department?: string;
     createdByUser?: {
@@ -511,6 +516,7 @@ export interface InvoiceTemplateLine {
     amount: number;
     itemDetails: string;
     isAutoCalculated: boolean;
+    gstApplicable?: 'Yes' | 'No' | boolean;
 }
 
 export interface CustomerInvoiceTemplate {
@@ -524,6 +530,8 @@ export interface CustomerInvoiceTemplate {
     includeAdminFee: boolean;
     adminFeeQty: number;
     adminFeeRate: number;
+    includeFuelSurcharge?: boolean;
+    fuelSurchargePercent?: number;
     lines: InvoiceTemplateLine[];
     billingAddressOverride?: {
         companyName?: string;
@@ -868,6 +876,13 @@ export interface Lead {
   createdParentLeadId?: string;
   createdChildLeadIds?: string[];
   source?: string;
+  accountAdminFee?: string;
+  accountAdminFeeNotApplicable?: string;
+  customerInvoiceTerms?: string;
+  invoiceTerms?: string;
+  maapBankAcctNo?: string;
+  serviceFuelSurcharge?: string;
+  serviceFuelSurchargeValue?: string | number;
   ampoRate?: number;
   pmpoRate?: number;
   packageRate?: number;

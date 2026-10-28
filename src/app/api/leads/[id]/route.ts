@@ -109,8 +109,12 @@ export async function PATCH(
     }
 
     const effectiveBucket = updateData.bucket || currentBucket;
-    if (effectiveBucket === 'lpo_network' || effectiveBucket === 'LPO Network' || existingData.lpoLeadId || updateData.lpoLeadId) {
+    const isLpoAccount = effectiveBucket === 'lpo_network' || effectiveBucket === 'LPO Network' || existingData.lpoLeadId || updateData.lpoLeadId || existingData.isLpoLead || updateData.isLpoLead || /(\bLPO\b|Post Office)/i.test(updateData.companyName || existingData.companyName || '');
+    if (isLpoAccount) {
       updateData.accountManagerAssigned = "Kerry O'Neill";
+      if (!updateData.bucket && currentBucket !== 'lpo_network' && currentBucket !== 'lpo_plus') {
+        updateData.bucket = 'lpo_network';
+      }
     }
 
     const effectiveSource = updateData.customerSource || updateData.source || updateData.leadSource || existingData.customerSource || existingData.source || existingData.leadSource || '';

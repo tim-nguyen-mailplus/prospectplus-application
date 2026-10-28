@@ -17,6 +17,7 @@ export async function POST(req: NextRequest) {
       companyId,
       customerId,
       franchiseeId,
+      franchiseeName,
       location,
       department,
       customerPo,
@@ -25,9 +26,16 @@ export async function POST(req: NextRequest) {
       periodEndDate,
       invoiceDate,
       tranDate,
+      dueDate,
+      terms,
+      customerInvoiceTerms,
+      maapBankAcctNo,
       invoiceType,
       lines,
       adminFeeRows,
+      includeFuelSurcharge,
+      fuelSurchargePercent,
+      fuelSurchargeAmount,
       billingAddress,
       companyAbn,
       requestorUid,
@@ -124,7 +132,7 @@ export async function POST(req: NextRequest) {
 
     if (!lines || !Array.isArray(lines) || lines.length === 0) {
       return NextResponse.json(
-        { success: false, error: 'At least one invoice line item is required' },
+        { success: false, error: 'At least one service or extra line item is required. Invoices cannot be created with only an administration fee.' },
         { status: 400 }
       );
     }
@@ -278,21 +286,50 @@ export async function POST(req: NextRequest) {
       return acc + ((isNaN(q) ? 1 : q) * (isNaN(rate) ? 0 : rate));
     }, 0);
 
-    const invoiceTotalNumber = Number((linesTotal + adminFeesTotal).toFixed(2));
+    const rawFuelSurchargeAmount = typeof fuelSurchargeAmount === 'number'
+      ? fuelSurchargeAmount
+      : parseFloat(String(fuelSurchargeAmount || '0'));
+    const safeFuelSurchargeAmount = isNaN(rawFuelSurchargeAmount) ? 0 : rawFuelSurchargeAmount;
+
+    const rawFuelSurchargePercent = typeof fuelSurchargePercent === 'number'
+      ? fuelSurchargePercent
+      : parseFloat(String(fuelSurchargePercent || '0'));
+    const safeFuelSurchargePercent = isNaN(rawFuelSurchargePercent) ? 0 : rawFuelSurchargePercent;
+
+    // Calculate GST based on line item setup (10% if gstApplicable is 'Yes', 0% if 'No')
+    let linesGst = 0;
+    lines.forEach((l: any) => {
+      const a = typeof l.amount === 'number' ? l.amount : parseFloat(String(l.amount || '0'));
+      const amt = isNaN(a) ? 0 : a;
+      const isGst = (l.gstApplicable === 'No' || l.gstApplicable === 'no' || l.gstApplicable === false) ? false : true;
+      if (isGst) {
+        linesGst += amt * 0.10;
+      }
+    });
+
+    const adminFeeGst = adminFeesTotal * 0.10;
+    const fuelSurchargeGst = (includeFuelSurcharge ? safeFuelSurchargeAmount : 0) * 0.10;
+    const gstTotalNumber = Number((linesGst + adminFeeGst + fuelSurchargeGst).toFixed(2));
+    const subtotalExGstNumber = Number((linesTotal + adminFeesTotal + (includeFuelSurcharge ? safeFuelSurchargeAmount : 0)).toFixed(2));
+    const invoiceTotalNumber = Number((subtotalExGstNumber + gstTotalNumber).toFixed(2));
 
     // Normalize items for Firestore
     const normalizedItems = lines.map((l: any) => {
       const q = typeof l.qty === 'number' ? l.qty : parseFloat(String(l.qty || '1'));
       const r = typeof l.rate === 'number' ? l.rate : parseFloat(String(l.rate || '0'));
       const a = typeof l.amount === 'number' ? l.amount : parseFloat(String(l.amount || '0'));
+      const totalAmt = isNaN(a) ? (isNaN(r) ? 0 : r) * (isNaN(q) ? 1 : q) : a;
+      const isGst = (l.gstApplicable === 'No' || l.gstApplicable === 'no' || l.gstApplicable === false) ? false : true;
       return {
         service: l.itemName || l.service || 'Service',
         itemName: l.itemName || l.service || 'Service',
         itemId: String(l.itemId || ''),
         rate: isNaN(r) ? 0 : r,
         qty: isNaN(q) ? 1 : q,
-        totalAmount: isNaN(a) ? (isNaN(r) ? 0 : r) * (isNaN(q) ? 1 : q) : a,
-        itemDetails: l.itemDetails || ''
+        totalAmount: totalAmt,
+        itemDetails: l.itemDetails || '',
+        gstApplicable: isGst ? 'Yes' : 'No',
+        gstAmount: isGst ? Number((totalAmt * 0.10).toFixed(2)) : 0
       };
     });
 
@@ -310,15 +347,33 @@ export async function POST(req: NextRequest) {
         const rate = typeof r.rate === 'number' ? r.rate : parseFloat(String(r.rate || '9.00'));
         const qtyNum = isNaN(q) || q < 0 ? 1 : q;
         const rateNum = isNaN(rate) ? 9.00 : rate;
+        const itemAmt = Number((qtyNum * rateNum).toFixed(2));
         normalizedItems.push({
           service: 'Account Administration Fee',
           itemName: 'Account Administration Fee',
           itemId: String(adminFeeItemId),
           rate: rateNum,
           qty: qtyNum,
-          totalAmount: Number((qtyNum * rateNum).toFixed(2)),
-          itemDetails: 'Standard monthly processing'
+          totalAmount: itemAmt,
+          itemDetails: 'Standard monthly processing',
+          gstApplicable: 'Yes',
+          gstAmount: Number((itemAmt * 0.10).toFixed(2))
         });
+      });
+    }
+
+    // Append Fuel Surcharge to line items in Firestore if included (internal only)
+    if (includeFuelSurcharge && safeFuelSurchargeAmount > 0) {
+      normalizedItems.push({
+        service: 'Fuel Surcharge',
+        itemName: 'Fuel Surcharge',
+        itemId: 'fuel_surcharge',
+        rate: safeFuelSurchargeAmount,
+        qty: 1,
+        totalAmount: safeFuelSurchargeAmount,
+        itemDetails: `${safeFuelSurchargePercent.toFixed(2)}% on invoice subtotal`,
+        gstApplicable: 'Yes',
+        gstAmount: Number((safeFuelSurchargeAmount * 0.10).toFixed(2))
       });
     }
 
@@ -355,21 +410,72 @@ export async function POST(req: NextRequest) {
       abn: resolvedAbn || null,
     };
 
+    const resolvedTerms = String(
+      customerInvoiceTerms ||
+      terms ||
+      companyData.customerInvoiceTerms ||
+      companyData.invoiceTerms ||
+      'Net 15 Days'
+    ).trim();
+
+    let resolvedDueDate = dueDate ? String(dueDate).trim() : '';
+    if (!resolvedDueDate) {
+      try {
+        const effDate = String(invoiceDate || periodEndDate || '').trim();
+        let days = 15;
+        const lowerTerms = resolvedTerms.toLowerCase();
+        if (lowerTerms.includes('receipt') || lowerTerms.includes('immediate') || lowerTerms.includes('cod')) {
+          days = 0;
+        } else {
+          const match = resolvedTerms.match(/\d+/);
+          if (match) {
+            days = parseInt(match[0], 10);
+          }
+        }
+        if (effDate.includes('/')) {
+          const parts = effDate.split('/').map(Number);
+          if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
+            const dateObj = new Date(parts[2], parts[1] - 1, parts[0]);
+            dateObj.setDate(dateObj.getDate() + days);
+            resolvedDueDate = `${dateObj.getDate()}/${dateObj.getMonth() + 1}/${dateObj.getFullYear()}`;
+          }
+        } else if (effDate) {
+          const dateObj = new Date(effDate);
+          if (!isNaN(dateObj.getTime())) {
+            dateObj.setDate(dateObj.getDate() + days);
+            resolvedDueDate = `${dateObj.getDate()}/${dateObj.getMonth() + 1}/${dateObj.getFullYear()}`;
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to calculate invoice due date in API:', err);
+      }
+    }
+
     const firestoreInvoiceDoc = {
       id: String(invoiceId),
       documentId: String(invoiceId),
       invoiceDocumentID: String(invoiceId),
       invoiceInternalID: String(invoiceId),
       invoiceDate: invoiceDate || periodEndDate || new Date().toISOString(),
+      dueDate: resolvedDueDate || null,
+      invoiceDueDate: resolvedDueDate || null,
+      terms: resolvedTerms,
+      customerInvoiceTerms: resolvedTerms,
+      maapBankAcctNo: String(maapBankAcctNo || companyData.maapBankAcctNo || companyData.maap_bank_acct_no || '').trim() || null,
       periodStartDate: String(periodStartDate),
       periodEndDate: String(periodEndDate),
+      subtotal: subtotalExGstNumber,
+      subtotalExGst: subtotalExGstNumber,
+      gstTotal: gstTotalNumber,
       invoiceTotal: invoiceTotalNumber,
+      totalIncGst: invoiceTotalNumber,
       invoiceType: invoiceType || 'Service',
       invoiceStatus: 'Open',
       status: 'Open',
       syncedWithNetSuite: true,
       customerId: String(customerId),
       franchiseeId: String(franchiseeId),
+      franchiseeName: franchiseeName ? String(franchiseeName).trim() : (companyData.franchisee || companyData.franchiseeName || null),
       customerPO: resolvedPoNumber || null,
       poNumber: resolvedPoNumber || null,
       location: location ? String(location) : null,
@@ -388,6 +494,9 @@ export async function POST(req: NextRequest) {
         qty: Number(r.qty || 1),
         rate: Number(r.rate || 9.0)
       })),
+      includeFuelSurcharge: Boolean(includeFuelSurcharge),
+      fuelSurchargePercent: safeFuelSurchargePercent,
+      fuelSurchargeAmount: safeFuelSurchargeAmount,
       createdByUser: {
         uid: requestorUid || null,
         name: requestorName || 'Administrator',

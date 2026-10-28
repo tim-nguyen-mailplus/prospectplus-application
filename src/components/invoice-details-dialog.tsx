@@ -33,6 +33,7 @@ interface InvoiceDetailsDialogProps {
     postalCode?: string;
     [key: string]: any;
   };
+  franchiseeName?: string;
 }
 
 export function InvoiceDetailsDialog({
@@ -42,10 +43,21 @@ export function InvoiceDetailsDialog({
   companyName,
   companyAbn,
   companyAddress,
+  franchiseeName,
 }: InvoiceDetailsDialogProps) {
   const printRef = useRef<HTMLDivElement>(null);
 
   if (!invoice) return null;
+
+  const rawFranchisee = String(
+    franchiseeName ||
+    (invoice as any)?.franchiseeName ||
+    (invoice as any)?.franchisee ||
+    (invoice as any)?.territoryName ||
+    ''
+  ).trim();
+  const cleanFranchisee = rawFranchisee.replace(/^mail\s*plus\s*/i, '').trim();
+  const displayFranchiseeWithPrefix = cleanFranchisee ? `MailPlus ${cleanFranchisee}` : 'MailPlus';
 
   const invoiceId = invoice.invoiceDocumentID || invoice.documentId || invoice.id || 'N/A';
   const statusStr = invoice.invoiceStatus || invoice.status || 'Open';
@@ -251,30 +263,37 @@ export function InvoiceDetailsDialog({
             </div>
           </div>
 
-          {/* Remittance & Direct Deposit Information */}
-          <div className="border-t border-slate-200 pt-6 grid grid-cols-1 sm:grid-cols-2 gap-6 text-[11px] text-slate-700 leading-relaxed">
+          {/* Franchisee & Direct Deposit Information */}
+          <div className="border-t border-slate-200 pt-6 text-[11px] text-slate-800 leading-relaxed space-y-4">
             <div>
-              <div className="font-bold text-slate-900 underline mb-1">Mail Plus Remittance</div>
+              <div className="font-bold text-slate-900 underline mb-1">{displayFranchiseeWithPrefix}</div>
               <div>GPO Box 586</div>
               <div>Sydney NSW 2001</div>
               <div>Ph: 1300 65 65 95</div>
               <div>Fax: 1300 65 65 94</div>
-              <div>Email: remittance@mailplus.com.au</div>
+              <div>Email:</div>
+              <div>
+                <a href="mailto:remittance@mailplus.com.au" className="text-slate-800 hover:underline">
+                  remittance@mailplus.com.au
+                </a>
+              </div>
             </div>
 
             <div>
               <div className="font-bold text-slate-900 underline mb-1">Direct Deposit Information</div>
-              <div className="font-medium text-slate-800">Commonwealth Bank of Australia</div>
+              <div>Commonwealth Bank of Australia</div>
               <div>Mail Plus Pty Ltd</div>
-              <div>BSB: <strong className="font-mono text-slate-900">067-965</strong></div>
-              <div>Account: <strong className="font-mono text-slate-900">100223896</strong></div>
-              <div className="pt-1 text-slate-600">
-                Pay with credit card online at <br />
+              <div>067-965</div>
+              {((invoice as any)?.maapBankAcctNo || (invoice as any)?.accountNo) ? (
+                <div>{(invoice as any)?.maapBankAcctNo || (invoice as any)?.accountNo}</div>
+              ) : null}
+              <div className="pt-1">
+                <div>Pay with credit card online at</div>
                 <a 
                   href="https://www.bpoint.com.au/pay/mailplus" 
                   target="_blank" 
                   rel="noopener noreferrer" 
-                  className="text-[#095c7b] underline font-medium"
+                  className="text-slate-800 underline hover:text-[#095c7b] break-all"
                 >
                   https://www.bpoint.com.au/pay/mailplus
                 </a>
