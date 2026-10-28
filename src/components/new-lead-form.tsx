@@ -78,7 +78,11 @@ const isValidRealEmail = (val: string | undefined | null) => {
 const formSchema = z.object({
   companyName: z.string().min(2, 'Company name is required'),
   websiteUrl: z.string().url().optional().or(z.literal('')),
-  customerPhone: z.string().min(1, 'Company phone is required.'),
+  customerPhone: z.string()
+    .min(1, 'Company phone is required.')
+    .refine((val) => val.replace(/\D/g, '').length >= 7, {
+      message: 'Phone number should have seven digits or more.',
+    }),
   customerServiceEmail: z.string()
     .min(1, "Company email is required.")
     .email({ message: "Invalid email address." })
@@ -109,7 +113,12 @@ const formSchema = z.object({
         .email('Invalid email address')
         .refine(isValidRealEmail, { message: "Placeholder emails (like N/A) are not allowed." })
         .optional().or(z.literal('')),
-    phone: z.string().optional(),
+    phone: z.string()
+      .refine((val) => !val || val.trim() === '' || val.replace(/\D/g, '').length >= 7, {
+        message: 'Phone number should have seven digits or more.',
+      })
+      .optional()
+      .or(z.literal('')),
   }),
   franchisee: z.string().optional(),
   leadSource: z.string().optional(),
@@ -129,6 +138,12 @@ const formSchema = z.object({
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: 'Contact phone number is required when you spoke to a contact.',
+        path: ['contact', 'phone'],
+      });
+    } else if (data.contact.phone.replace(/\D/g, '').length < 7) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Phone number should have seven digits or more.',
         path: ['contact', 'phone'],
       });
     }

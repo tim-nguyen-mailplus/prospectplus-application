@@ -33,7 +33,11 @@ import { Lock, Receipt } from "lucide-react"
 const formSchema = z.object({
   companyName: z.string().min(1, "Company name is required"),
   customerServiceEmail: z.string().email("Invalid email address").or(z.literal('')),
-  customerPhone: z.string().optional(),
+  customerPhone: z.string()
+    .refine((val) => !val || val.trim() === '' || val.replace(/\D/g, '').length >= 7, {
+      message: 'Phone number should have seven digits or more.',
+    })
+    .optional(),
   websiteUrl: z.string().url().optional().or(z.literal('')),
   industryCategory: z.string().optional(),
   leadType: z.string().optional(),
