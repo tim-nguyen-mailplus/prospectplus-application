@@ -4363,36 +4363,53 @@ function extractInvoiceYearMonth(invData: any): string[] {
     return Array.from(months);
 }
 
+function isMpProductsInvoice(invData: any): boolean {
+    if (!invData) return false;
+    const rawType = String(
+        invData.invoiceType || invData.type || invData.invoice_type || ''
+    )
+        .trim()
+        .toLowerCase();
+    return (
+        rawType === 'mp products' ||
+        rawType === 'mp product' ||
+        rawType.includes('mp products')
+    );
+}
+
 async function getInvoiceForCompanyByMonth(companyId: string, yearMonth: string): Promise<{ monthInvoice: Invoice | null; lastInvoice: Invoice | null }> {
     if (!companyId) return { monthInvoice: null, lastInvoice: null };
     try {
         const invoicesRef = collection(firestore, 'companies', companyId, 'invoices');
-        const q = query(invoicesRef, orderBy('invoiceDate', 'desc'), limit(12));
+        const q = query(invoicesRef, orderBy('invoiceDate', 'desc'), limit(25));
         let snap = await getDocs(q);
         if (snap.empty) {
             // Fallback in case invoiceDate isn't indexed or present on all docs
-            const fallbackSnap = await getDocs(query(invoicesRef, limit(12)));
+            const fallbackSnap = await getDocs(query(invoicesRef, limit(25)));
             snap = fallbackSnap;
         }
         if (snap.empty) return { monthInvoice: null, lastInvoice: null };
 
-        const docsList: Invoice[] = snap.docs.map(docSnap => {
-            const data = sanitizeData(docSnap.data() || {});
-            return {
-                id: docSnap.id,
-                documentId: docSnap.id,
-                invoiceDocumentID: data.invoiceDocumentID || docSnap.id,
-                invoiceInternalID: data.invoiceInternalID || '',
-                invoiceDate: data.invoiceDate || '',
-                invoiceTotal: data.invoiceTotal != null ? data.invoiceTotal : '0.00',
-                invoiceType: data.invoiceType || 'Service Invoice',
-                invoiceURL: data.invoiceURL || '',
-                invoiceStatus: data.invoiceStatus || data.status || 'Paid In Full',
-                syncedWithNetSuite: data.syncedWithNetSuite !== undefined ? Boolean(data.syncedWithNetSuite) : true,
-                items: Array.isArray(data.items) ? data.items : [],
-                ...data
-            } as Invoice;
-        });
+        const docsList: Invoice[] = snap.docs
+            .map(docSnap => {
+                const data = sanitizeData(docSnap.data() || {});
+                return {
+                    id: docSnap.id,
+                    documentId: docSnap.id,
+                    invoiceDocumentID: data.invoiceDocumentID || docSnap.id,
+                    invoiceInternalID: data.invoiceInternalID || '',
+                    invoiceDate: data.invoiceDate || '',
+                    invoiceTotal: data.invoiceTotal != null ? data.invoiceTotal : '0.00',
+                    invoiceType: data.invoiceType || 'Service Invoice',
+                    invoiceURL: data.invoiceURL || '',
+                    invoiceStatus: data.invoiceStatus || data.status || 'Paid In Full',
+                    syncedWithNetSuite: data.syncedWithNetSuite !== undefined ? Boolean(data.syncedWithNetSuite) : true,
+                    items: Array.isArray(data.items) ? data.items : [],
+                    ...data
+                } as Invoice;
+            })
+            // Exclude invoices where the type is "MP Products" so they are not included or blocking service invoicing
+            .filter(inv => !isMpProductsInvoice(inv));
 
         const lastInvoice = docsList[0] || null;
         const monthInvoice = docsList.find(inv => {
@@ -4487,6 +4504,7 @@ async function getLastInvoicesForCompanies(companyIds: string[]): Promise<Record
 export { 
     computeIsAiEnriched,
     extractInvoiceYearMonth,
+    isMpProductsInvoice,
     getInvoiceForCompanyByMonth,
     getInvoicesForCompaniesByMonth,
     getLastInvoiceForCompany,

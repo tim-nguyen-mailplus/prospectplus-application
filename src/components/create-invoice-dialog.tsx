@@ -101,7 +101,7 @@ import {
   saveCustomerInvoiceTemplate,
   deleteCustomerInvoiceTemplate
 } from '@/services/customer-invoice-template-service';
-import { getAllFranchisees } from '@/services/firebase';
+import { getAllFranchisees, isMpProductsInvoice } from '@/services/firebase';
 import { 
   calculateServiceWorkingDays, 
   normalizeState, 
@@ -361,20 +361,27 @@ export function CreateInvoiceWorkbench({
   const [isCustomerSwitcherOpen, setIsCustomerSwitcherOpen] = useState<boolean>(false);
   const [customerSwitcherQuery, setCustomerSwitcherQuery] = useState<string>('');
 
+  const validExistingMonthInvoice = useMemo(() => {
+    if (!existingMonthInvoice || isMpProductsInvoice(existingMonthInvoice)) {
+      return null;
+    }
+    return existingMonthInvoice;
+  }, [existingMonthInvoice]);
+
   useEffect(() => {
-    if (existingMonthInvoice) {
+    if (validExistingMonthInvoice) {
       const existingId =
-        existingMonthInvoice.invoiceDocumentID ||
-        existingMonthInvoice.documentId ||
-        existingMonthInvoice.id ||
+        validExistingMonthInvoice.invoiceDocumentID ||
+        validExistingMonthInvoice.documentId ||
+        validExistingMonthInvoice.id ||
         'Submitted';
       setSubmittedInvoiceId(String(existingId));
     } else {
       setSubmittedInvoiceId(null);
     }
-  }, [company?.id, existingMonthInvoice]);
+  }, [company?.id, validExistingMonthInvoice]);
 
-  const isInvoiceLocked = Boolean(submittedInvoiceId || existingMonthInvoice);
+  const isInvoiceLocked = Boolean(submittedInvoiceId || validExistingMonthInvoice);
 
   // Customer Queue Navigation Helpers
   const currentQueueIndex = useMemo(() => {
