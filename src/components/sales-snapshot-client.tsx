@@ -254,62 +254,70 @@ const STAGE_COLOR_STYLES: Record<string, {
   countColor: string;
   barBg: string;
   badgeBg: string;
+  topAccent: string;
 }> = {
   'New / Prospecting': {
-    cardBg: 'bg-sky-50/70 hover:bg-sky-100/80',
-    cardBorder: 'border-sky-200 hover:border-sky-400',
-    titleColor: 'text-sky-800',
+    cardBg: 'bg-white hover:bg-sky-50/40',
+    cardBorder: 'border-slate-200/80 hover:border-sky-300',
+    titleColor: 'text-sky-700',
     countColor: 'text-sky-950',
     barBg: 'bg-sky-500',
-    badgeBg: 'bg-sky-100/80 border-sky-200'
+    badgeBg: 'bg-sky-50/80 border-sky-200/80',
+    topAccent: 'from-sky-400 to-sky-600'
   },
   'Priority & Hot Leads': {
-    cardBg: 'bg-amber-50/70 hover:bg-amber-100/80',
-    cardBorder: 'border-amber-200 hover:border-amber-400',
+    cardBg: 'bg-white hover:bg-amber-50/40',
+    cardBorder: 'border-slate-200/80 hover:border-amber-300',
+    titleColor: 'text-amber-700',
+    countColor: 'text-amber-950',
+    barBg: 'bg-amber-500',
+    badgeBg: 'bg-amber-50/80 border-amber-200/80',
+    topAccent: 'from-amber-400 to-orange-500'
+  },
+  'Active Engagement': {
+    cardBg: 'bg-white hover:bg-indigo-50/40',
+    cardBorder: 'border-slate-200/80 hover:border-indigo-300',
+    titleColor: 'text-indigo-700',
+    countColor: 'text-indigo-950',
+    barBg: 'bg-indigo-500',
+    badgeBg: 'bg-indigo-50/80 border-indigo-200/80',
+    topAccent: 'from-indigo-400 to-indigo-600'
+  },
+  'High-Intent / Opportunity': {
+    cardBg: 'bg-white hover:bg-purple-50/40',
+    cardBorder: 'border-slate-200/80 hover:border-purple-300',
+    titleColor: 'text-purple-700',
+    countColor: 'text-purple-950',
+    barBg: 'bg-purple-500',
+    badgeBg: 'bg-purple-50/80 border-purple-200/80',
+    topAccent: 'from-purple-500 to-violet-600'
+  },
+  'Converted': {
+    cardBg: 'bg-white hover:bg-emerald-50/40',
+    cardBorder: 'border-emerald-200 hover:border-emerald-400',
+    titleColor: 'text-emerald-700',
+    countColor: 'text-emerald-950',
+    barBg: 'bg-emerald-600',
+    badgeBg: 'bg-emerald-50 border-emerald-200',
+    topAccent: 'from-emerald-500 to-teal-500'
+  },
+  'Closed / Lost': {
+    cardBg: 'bg-white hover:bg-rose-50/40',
+    cardBorder: 'border-slate-200/80 hover:border-rose-300',
+    titleColor: 'text-rose-700',
+    countColor: 'text-rose-950',
+    barBg: 'bg-rose-500',
+    badgeBg: 'bg-rose-50/80 border-rose-200/80',
+    topAccent: 'from-rose-500 to-red-600'
+  },
+  'Inactive / Future Follow Up': {
+    cardBg: 'bg-white hover:bg-amber-50/30',
+    cardBorder: 'border-slate-200/80 hover:border-amber-300',
     titleColor: 'text-amber-800',
     countColor: 'text-amber-950',
     barBg: 'bg-amber-500',
-    badgeBg: 'bg-amber-100/80 border-amber-200'
-  },
-  'Active Engagement': {
-    cardBg: 'bg-indigo-50/70 hover:bg-indigo-100/80',
-    cardBorder: 'border-indigo-200 hover:border-indigo-400',
-    titleColor: 'text-indigo-800',
-    countColor: 'text-indigo-950',
-    barBg: 'bg-indigo-500',
-    badgeBg: 'bg-indigo-100/80 border-indigo-200'
-  },
-  'High-Intent / Opportunity': {
-    cardBg: 'bg-purple-50/70 hover:bg-purple-100/80',
-    cardBorder: 'border-purple-200 hover:border-purple-400',
-    titleColor: 'text-purple-800',
-    countColor: 'text-purple-950',
-    barBg: 'bg-purple-500',
-    badgeBg: 'bg-purple-100/80 border-purple-200'
-  },
-  'Converted': {
-    cardBg: 'bg-emerald-50/80 hover:bg-emerald-100/90',
-    cardBorder: 'border-emerald-300 hover:border-emerald-500',
-    titleColor: 'text-emerald-800',
-    countColor: 'text-emerald-950',
-    barBg: 'bg-emerald-600',
-    badgeBg: 'bg-emerald-100 border-emerald-300'
-  },
-  'Closed / Lost': {
-    cardBg: 'bg-rose-50/70 hover:bg-rose-100/80',
-    cardBorder: 'border-rose-200 hover:border-rose-400',
-    titleColor: 'text-rose-800',
-    countColor: 'text-rose-950',
-    barBg: 'bg-rose-500',
-    badgeBg: 'bg-rose-100/80 border-rose-200'
-  },
-  'Inactive / Future Follow Up': {
-    cardBg: 'bg-amber-50/60 hover:bg-amber-100/70',
-    cardBorder: 'border-amber-200 hover:border-amber-400',
-    titleColor: 'text-amber-900',
-    countColor: 'text-amber-950',
-    barBg: 'bg-amber-500',
-    badgeBg: 'bg-amber-100/70 border-amber-200'
+    badgeBg: 'bg-amber-50/60 border-amber-200/70',
+    topAccent: 'from-amber-400 to-yellow-500'
   }
 };
 
@@ -1903,64 +1911,74 @@ export default function SalesSnapshotClient() {
       `}</style>
 
       <div id="print-area" className="space-y-6 max-w-full overflow-x-hidden">
-        <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 no-print">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#095c7b]">Sales Process Snapshot</h1>
-              {isFranchisee && userProfile?.franchisee && (
-                <Badge className="bg-teal-700 text-white font-semibold text-xs px-2.5 py-0.5 sm:px-3 sm:py-1">
-                  {userProfile.franchisee} Franchise
-                </Badge>
-              )}
+        {/* Executive Hero Header Banner */}
+        <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-[#095c7b] to-slate-900 text-white p-5 sm:p-6 rounded-2xl shadow-xl border border-white/10 no-print">
+          <div className="flex items-start sm:items-center gap-3.5">
+            <div className="p-3 bg-white/10 rounded-xl backdrop-blur-md border border-white/15 shadow-inner shrink-0">
+              <Layers className="h-6 w-6 text-sky-300" />
             </div>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-              {isFranchisee && userProfile?.franchisee
-                ? `Unified conversion metrics and pipeline analysis for ${userProfile.franchisee}.`
-                : 'Unified conversion metrics across Inbound, Outbound, Field Sales, and AM.'}
-            </p>
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Sales Process Snapshot</h1>
+                {isFranchisee && userProfile?.franchisee ? (
+                  <Badge className="bg-teal-400/20 text-teal-200 border border-teal-400/30 font-semibold text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-full">
+                    {userProfile.franchisee} Franchise
+                  </Badge>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-sky-400/20 text-sky-200 border border-sky-400/30">
+                    Unified Pipeline Intelligence
+                  </span>
+                )}
+              </div>
+              <p className="text-xs sm:text-sm text-sky-100/80 mt-1">
+                {isFranchisee && userProfile?.franchisee
+                  ? `Unified conversion metrics and pipeline analysis for ${userProfile.franchisee}.`
+                  : 'Unified conversion metrics across Inbound, Outbound, Field Sales, and Account Management.'}
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-            <Button onClick={triggerPdfExport} variant="outline" size="sm" className="bg-[#095c7b] text-white hover:bg-[#095c7b]/90 text-xs sm:text-sm">
-              <Download className="mr-1.5 sm:mr-2 h-3.5 w-3.5 sm:h-4 sm:w-4" /> Download Report
+          <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap w-full sm:w-auto justify-end">
+            <Button onClick={triggerPdfExport} variant="outline" size="sm" className="bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-sm text-xs font-semibold h-9 rounded-xl transition-all cursor-pointer">
+              <Download className="mr-1.5 h-3.5 w-3.5 text-sky-300" /> Download Report
             </Button>
-            <Button onClick={fetchData} variant="outline" size="sm" disabled={loading || isRefreshing} className="text-xs sm:text-sm">
-              <RefreshCw className={cn("mr-1.5 sm:mr-2 h-3.5 w-3.5 sm:h-4 sm:w-4", (loading || isRefreshing) && "animate-spin")} />
+            <Button onClick={fetchData} variant="outline" size="sm" disabled={loading || isRefreshing} className="bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-sm text-xs font-semibold h-9 rounded-xl transition-all cursor-pointer">
+              <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5 text-sky-200", (loading || isRefreshing) && "animate-spin")} />
               {isRefreshing ? 'Refreshing...' : 'Refresh'}
             </Button>
           </div>
         </header>
 
         {/* Combined Sales Snapshot & Lead Status Trigger Guide Banner */}
-        <div className="mt-4 p-4 rounded-xl border border-sky-200 dark:border-sky-800 bg-gradient-to-r from-sky-50 via-indigo-50/40 to-white dark:from-sky-950/40 dark:via-indigo-950/20 dark:to-slate-900 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4 no-print">
+        <div className="p-4 sm:px-5 rounded-2xl border border-slate-200/80 bg-white shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4 no-print">
           <div className="flex items-start gap-3.5 flex-1">
-            <div className="p-2.5 rounded-xl bg-[#095c7b] text-white shrink-0 shadow-sm mt-0.5">
+            <div className="p-2.5 rounded-xl bg-[#095c7b]/10 text-[#095c7b] border border-[#095c7b]/20 shrink-0 mt-0.5">
               <Info className="h-5 w-5" />
             </div>
-            <div className="space-y-1 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-              <div className="font-bold text-sm text-[#095c7b] dark:text-sky-400 flex items-center gap-2">
-                Sales Snapshot & Trigger Guide
-                <Badge variant="outline" className="text-[10px] px-2 py-0 bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950 dark:text-sky-300 dark:border-sky-800 font-semibold">
+            <div className="space-y-1 text-xs text-slate-600 leading-relaxed">
+              <div className="font-bold text-sm text-slate-900 flex items-center gap-2 flex-wrap">
+                Sales Snapshot &amp; Trigger Guide
+                <Badge variant="outline" className="text-[10px] px-2 py-0.5 bg-sky-50 text-[#095c7b] border-sky-200 font-semibold rounded-md">
                   Current Month Default
                 </Badge>
               </div>
               <p>
-                By default, this page displays and calculates metrics based on <strong>current month activity</strong>. Existing and historical leads are continuously actioned by both our <strong>Outbound Team</strong> and assigned <strong>Account Managers</strong>.
+                By default, this page displays and calculates metrics based on <strong className="text-slate-800">current month activity</strong>. Existing and historical leads are continuously actioned by both our <strong className="text-slate-800">Outbound Team</strong> and assigned <strong className="text-slate-800">Account Managers</strong>.
               </p>
-              <p className="text-slate-600 dark:text-slate-400">
-                To view details of a specific lead, inspect entry dates, or filter by milestones (such as <em>Date Lead Entered</em>, <em>Date Quote Sent</em>, or <em>Date Signed Up</em>), expand <strong>Report Filters</strong> below.
+              <p className="text-slate-500">
+                To view details of a specific lead, inspect entry dates, or filter by milestones (such as <em>Date Lead Entered</em>, <em>Date Quote Sent</em>, or <em>Date Signed Up</em>), expand <strong className="text-slate-700">Report Filters</strong> below.
               </p>
             </div>
           </div>
 
-          <div className="w-full md:w-auto pt-3 md:pt-0 border-t md:border-t-0 border-sky-200 dark:border-sky-800 flex flex-col items-stretch md:items-end gap-1.5 shrink-0">
-            <div className="text-[11px] text-slate-500 font-medium hidden md:block">Automated Rules Guide</div>
+          <div className="w-full md:w-auto pt-3 md:pt-0 border-t md:border-t-0 border-slate-100 flex flex-col items-stretch md:items-end gap-1.5 shrink-0">
+            <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold hidden md:block">Automated Rules Guide</div>
             <Button
               variant="outline"
               size="sm"
               onClick={() => setStatusModalOpen(true)}
-              className="text-xs border-sky-300 dark:border-sky-800 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-[#095c7b] dark:text-sky-300 font-semibold shadow-xs bg-white dark:bg-slate-900"
+              className="text-xs border-slate-200 hover:border-[#095c7b]/40 hover:bg-[#095c7b]/5 text-[#095c7b] font-semibold shadow-2xs bg-white rounded-xl h-9 cursor-pointer"
             >
-              <BookOpen className="h-3.5 w-3.5 mr-1.5 text-[#095c7b] dark:text-sky-400" />
+              <BookOpen className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
               View Status-Outcome Map
             </Button>
           </div>
@@ -1969,18 +1987,25 @@ export default function SalesSnapshotClient() {
         <StatusOutcomeGuideModal isOpen={statusModalOpen} onClose={() => setStatusModalOpen(false)} />
 
         <Collapsible defaultOpen={false} className="no-print">
-          <Card className="border-[#095c7b]/20 shadow-sm card">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4 sm:px-6">
-              <div className="flex items-center gap-2">
-                <Filter className="h-5 w-5 text-[#095c7b]" />
-                <CardTitle className="text-lg font-bold leading-none">Report Filters</CardTitle>
+          <Card className="border-slate-200/80 bg-white shadow-sm rounded-2xl overflow-hidden card">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 py-3.5 px-5 bg-slate-50/60 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                  <Filter className="h-4 w-4" />
+                </div>
+                <div>
+                  <CardTitle className="text-sm font-bold text-slate-800 leading-none">Report Filters &amp; Cohort Window</CardTitle>
+                  <p className="text-[11px] text-slate-500 mt-0.5">Filter snapshot metrics by date base, campaign, territory, or rep assignment</p>
+                </div>
               </div>
               <CollapsibleTrigger asChild>
-                <Button variant="ghost" size="sm"><SlidersHorizontal className="h-4 w-4 mr-2" /> Adjust</Button>
+                <Button variant="outline" size="sm" className="h-8 text-xs font-semibold border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg cursor-pointer">
+                  <SlidersHorizontal className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" /> Adjust Filters
+                </Button>
               </CollapsibleTrigger>
             </CardHeader>
             <CollapsibleContent>
-              <CardContent className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 items-end">
+              <CardContent className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 items-end">
                 <div className="space-y-2">
                   <Label>Date Field Filter Base</Label>
                   <Select value={filters.dateFilterType} onValueChange={(val: any) => setFilters(prev => ({ ...prev, dateFilterType: val }))}>
@@ -2137,17 +2162,22 @@ export default function SalesSnapshotClient() {
             {!isFranchisee && <PrevMonthCohortWidget summary={prevMonthSummary} />}
 
             {/* Unified Management & Franchisee Pipeline Stage Breakdown with Embedded Milestones */}
-            <Card className="shadow-sm card min-w-0 max-w-full overflow-hidden">
-              <CardHeader className="flex flex-row items-center justify-between pb-2 flex-wrap gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Layers className="h-5 w-5 text-[#095c7b] shrink-0" />
-                  <CardTitle className="text-sm font-semibold truncate">Management &amp; Franchisee Pipeline Stage Breakdown</CardTitle>
+            <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl card min-w-0 max-w-full overflow-hidden">
+              <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100 flex-wrap gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="p-2 rounded-xl bg-[#095c7b]/10 text-[#095c7b] shrink-0">
+                    <Layers className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <CardTitle className="text-base font-bold text-slate-900 truncate">Management &amp; Franchisee Pipeline Stage Breakdown</CardTitle>
+                    <p className="text-[11px] text-slate-500 mt-0.5 truncate">Interactive stage funnels with embedded conversion milestones and MRR drilldowns</p>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-8 text-xs font-semibold border-emerald-600/40 text-emerald-800 bg-emerald-50/80 hover:bg-emerald-100 hover:text-emerald-900 flex items-center gap-1.5 shadow-2xs transition-all"
+                    className="h-8 text-xs font-semibold border-emerald-600/30 text-emerald-800 bg-emerald-50/80 hover:bg-emerald-100 hover:text-emerald-900 flex items-center gap-1.5 shadow-2xs rounded-xl transition-all cursor-pointer"
                     onClick={handleExportPipelineExcel}
                     disabled={isExportingExcel || filteredLeads.length === 0}
                     title="Export complete pipeline stage breakdown and lead details to Excel (.xlsx)"
@@ -2162,35 +2192,37 @@ export default function SalesSnapshotClient() {
                   <SectionHelp content="High-level stages grouping all lead statuses with embedded milestone counts, quoting rates, and MRR financial values." />
                 </div>
               </CardHeader>
-              <CardContent className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3 min-w-0 max-w-full overflow-hidden">
+              <CardContent className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3.5 min-w-0 max-w-full overflow-hidden">
                 {metrics.pipelineStagesData.map((stage, idx) => {
                   const style = STAGE_COLOR_STYLES[stage.name] || {
-                    cardBg: 'bg-slate-50/50 hover:bg-slate-100/80',
-                    cardBorder: 'border-slate-200 hover:border-[#095c7b]',
-                    titleColor: 'text-slate-500',
-                    countColor: 'text-slate-800',
+                    cardBg: 'bg-white hover:bg-slate-50/80',
+                    cardBorder: 'border-slate-200/80 hover:border-[#095c7b]',
+                    titleColor: 'text-slate-600',
+                    countColor: 'text-slate-900',
                     barBg: 'bg-[#095c7b]',
-                    badgeBg: 'bg-slate-100'
+                    badgeBg: 'bg-slate-50 border-slate-200',
+                    topAccent: 'from-[#095c7b] to-sky-500'
                   };
 
                   return (
                     <div 
                       key={idx} 
-                      className={cn("p-3 border rounded-lg flex flex-col justify-between min-h-[220px] min-w-0 max-w-full overflow-hidden cursor-pointer transition-all group shadow-sm hover:shadow-md", style.cardBg, style.cardBorder)}
+                      className={cn("relative p-3.5 pt-4 border rounded-xl flex flex-col justify-between min-h-[235px] min-w-0 max-w-full overflow-hidden cursor-pointer transition-all duration-200 group shadow-xs hover:shadow-md hover:-translate-y-0.5", style.cardBg, style.cardBorder)}
                       onClick={() => {
                         setDrilldownType('stage');
                         setSelectedStage(stage.name);
                       }}
                     >
+                      <div className={cn("absolute top-0 left-0 right-0 h-1 bg-gradient-to-r", style.topAccent)} />
                       <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <div className="flex items-center gap-1">
-                            <span className={cn("text-[10px] font-bold uppercase block leading-none", style.titleColor)}>{stage.name}</span>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <div className="flex items-center gap-1 min-w-0">
+                            <span className={cn("text-[10px] font-bold uppercase tracking-wider block leading-tight truncate", style.titleColor)}>{stage.name}</span>
                             <SectionHelp content={getStageHelpContent(stage.name, stage.count, metrics.totalLeads, stage.percentage)} />
                           </div>
-                          <ExternalLink className={cn("h-3 w-3 opacity-70 group-hover:opacity-100 transition-opacity shrink-0", style.titleColor)} />
+                          <ExternalLink className={cn("h-3 w-3 opacity-50 group-hover:opacity-100 transition-opacity shrink-0", style.titleColor)} />
                         </div>
-                        <span className={cn("text-2xl font-extrabold block", style.countColor)}>{stage.count}</span>
+                        <span className={cn("text-2xl font-extrabold tabular-nums tracking-tight block", style.countColor)}>{stage.count}</span>
 
                         {/* Stage Specific Embedded Milestones & Financials */}
                         <div className="mt-2 space-y-1">
@@ -2313,39 +2345,41 @@ export default function SalesSnapshotClient() {
 
             {/* Franchisee Leads & Progress Table (Displayed when user is a Franchisee) */}
             {isFranchisee && (
-              <Card className="shadow-sm card border-[#095c7b]/30 bg-white">
-                <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-3 gap-3">
-                  <div className="flex items-center gap-2">
+              <Card className="shadow-sm card border-slate-200/80 bg-white rounded-2xl overflow-hidden">
+                <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100 gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 rounded-xl bg-[#095c7b]/10 text-[#095c7b] shrink-0">
+                      <Briefcase className="h-4 w-4" />
+                    </div>
                     <div>
-                      <CardTitle className="text-base font-bold text-[#095c7b] flex items-center gap-2">
-                        <Briefcase className="h-5 w-5 text-[#095c7b]" />
+                      <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
                         Franchisee Leads &amp; Progress
+                        <SectionHelp content="Live list of active leads sourced by your franchisee territory, showing real-time status transitions, assigned sales rep, and MRR value." />
                       </CardTitle>
-                      <CardDescription className="text-xs text-muted-foreground mt-0.5">
+                      <CardDescription className="text-xs text-slate-500 mt-0.5">
                         Overview of leads generated by {userProfile?.franchisee || 'your franchise'} and their current pipeline progress.
                       </CardDescription>
                     </div>
-                    <SectionHelp content="Live list of active leads sourced by your franchisee territory, showing real-time status transitions, assigned sales rep, and MRR value." />
                   </div>
                   <div className="flex items-center gap-3 w-full sm:w-auto">
                     <Input
                       placeholder="Search company, status, rep..."
                       value={franchiseeLeadSearch}
                       onChange={(e) => setFranchiseeLeadSearch(e.target.value)}
-                      className="h-8 text-xs w-full sm:w-64"
+                      className="h-8 text-xs w-full sm:w-64 bg-white rounded-lg"
                     />
                     <Button 
                       variant="outline" 
                       size="sm" 
-                      className="h-8 text-xs shrink-0"
+                      className="h-8 text-xs shrink-0 rounded-lg bg-white"
                       onClick={() => handleExportDrilldown(franchiseeLeadsList, `${userProfile?.franchisee || 'Franchisee'}_Leads_Progress`)}
                     >
                       <Download className="h-3.5 w-3.5 mr-1" /> Export CSV
                     </Button>
                   </div>
                 </CardHeader>
-                <CardContent>
-                  <ScrollArea className="h-[380px] rounded-md border">
+                <CardContent className="p-5">
+                  <ScrollArea className="h-[380px] rounded-xl border border-slate-200/80">
                     <div className="w-full overflow-x-auto">
                       <Table className="w-full min-w-[600px]">
                       <TableHeader className="bg-slate-50 sticky top-0 z-10">
@@ -2392,7 +2426,7 @@ export default function SalesSnapshotClient() {
                                 <TableCell className="text-xs text-slate-700 py-3">
                                   {repInCharge}
                                 </TableCell>
-                                <TableCell className="text-right text-xs font-semibold text-emerald-700 py-3">
+                                <TableCell className="text-right text-xs font-semibold tabular-nums text-emerald-700 py-3">
                                   {mrr > 0 ? `$${mrr.toLocaleString(undefined, { maximumFractionDigits: 0 })}/mo` : '-'}
                                 </TableCell>
                                 <TableCell className="text-right py-3">
@@ -2427,31 +2461,34 @@ export default function SalesSnapshotClient() {
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 min-w-0 max-w-full overflow-hidden">
                   
                   {/* Leads Volume Over Time */}
-                  <Card className="shadow-sm card min-w-0 max-w-full overflow-hidden">
-                    <CardHeader className="flex flex-row items-center justify-between pb-2">
-                      <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                        <TrendingUp className="h-4 w-4 text-[#095c7b]" /> Leads Volume Over Time
+                  <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl card min-w-0 max-w-full overflow-hidden">
+                    <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100">
+                      <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                        <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                          <TrendingUp className="h-4 w-4" />
+                        </div>
+                        Leads Volume Over Time
                       </CardTitle>
                       <SectionHelp content="Visual representation of daily lead creation counts based on lead entry date. Tracks top-of-funnel acquisition trends across your selected date window." />
                     </CardHeader>
-                    <CardContent className="h-[260px]">
+                    <CardContent className="h-[260px] pt-4">
                       {metrics.volumeData.length > 0 ? (
                         <ResponsiveContainer width="100%" height="100%">
                           <AreaChart data={metrics.volumeData}>
                             <defs>
                               <linearGradient id="colorCount" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor="#095c7b" stopOpacity={0.8}/>
+                                <stop offset="5%" stopColor="#095c7b" stopOpacity={0.6}/>
                                 <stop offset="95%" stopColor="#095c7b" stopOpacity={0}/>
                               </linearGradient>
                             </defs>
-                            <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                            <XAxis dataKey="formattedDate" tickLine={false} style={{ fontSize: '10px' }} />
-                            <YAxis tickLine={false} style={{ fontSize: '10px' }} />
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                            <XAxis dataKey="formattedDate" tickLine={false} axisLine={false} style={{ fontSize: '10px', fill: '#64748b' }} />
+                            <YAxis tickLine={false} axisLine={false} style={{ fontSize: '10px', fill: '#64748b' }} />
                             <Tooltip labelFormatter={(label, items) => {
                               const item = items && items[0] ? items[0].payload : null;
                               return item ? `${item.formattedDate} (${item.date})` : label;
                             }} />
-                            <Area type="monotone" dataKey="count" stroke="#095c7b" fillOpacity={1} fill="url(#colorCount)" name="Leads Sourced" />
+                            <Area type="monotone" dataKey="count" stroke="#095c7b" strokeWidth={2} fillOpacity={1} fill="url(#colorCount)" name="Leads Sourced" />
                           </AreaChart>
                         </ResponsiveContainer>
                       ) : (
@@ -2461,23 +2498,26 @@ export default function SalesSnapshotClient() {
                   </Card>
 
                   {/* Lead Source Breakdown */}
-                  <Card className="shadow-sm card min-w-0 max-w-full overflow-hidden">
-                    <CardHeader className="flex flex-row items-center justify-between pb-2">
-                      <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                        <Briefcase className="h-4 w-4 text-[#095c7b]" /> Lead Source breakdown
+                  <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl card min-w-0 max-w-full overflow-hidden">
+                    <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100">
+                      <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                        <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                          <Briefcase className="h-4 w-4" />
+                        </div>
+                        Lead Source Breakdown
                       </CardTitle>
                       <SectionHelp content="Volume distribution and won customer conversion counts mapped directly by lead origin source (Inbound, Cold Call, Referral, Marketing, etc.)." />
                     </CardHeader>
-                    <CardContent className="h-[260px]">
+                    <CardContent className="h-[260px] pt-4">
                       {metrics.sourceData.length > 0 ? (
                         <ResponsiveContainer width="100%" height="100%">
                           <BarChart data={metrics.sourceData}>
-                            <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                            <XAxis dataKey="name" tickLine={false} style={{ fontSize: '10px' }} />
-                            <YAxis tickLine={false} style={{ fontSize: '10px' }} />
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                            <XAxis dataKey="name" tickLine={false} axisLine={false} style={{ fontSize: '10px', fill: '#64748b' }} />
+                            <YAxis tickLine={false} axisLine={false} style={{ fontSize: '10px', fill: '#64748b' }} />
                             <Tooltip />
                             <Bar dataKey="Leads" fill="#095c7b" radius={[4, 4, 0, 0]} maxBarSize={40} />
-                            <Bar dataKey="Wins" fill="#34d399" radius={[4, 4, 0, 0]} maxBarSize={40} />
+                            <Bar dataKey="Wins" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={40} />
                           </BarChart>
                         </ResponsiveContainer>
                       ) : (
@@ -2491,22 +2531,25 @@ export default function SalesSnapshotClient() {
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 min-w-0 max-w-full overflow-hidden">
                   
                   {/* Average Days in Status */}
-                  <Card className="shadow-sm card min-w-0 max-w-full overflow-hidden">
-                    <CardHeader className="flex flex-row items-center justify-between pb-2">
-                      <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                        <Clock className="h-4 w-4 text-[#095c7b]" /> Average Days in Status
+                  <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl card min-w-0 max-w-full overflow-hidden">
+                    <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100">
+                      <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                        <div className="p-1.5 rounded-lg bg-amber-50 text-amber-600">
+                          <Clock className="h-4 w-4" />
+                        </div>
+                        Average Days in Status
                       </CardTitle>
                       <SectionHelp content="Calculates average days spent by leads in each status stage before progressing. Identifies deal stalls and sales cycle velocity." />
                     </CardHeader>
-                    <CardContent className="h-[260px]">
+                    <CardContent className="h-[260px] pt-4">
                       {metrics.avgDaysData.length > 0 ? (
                         <ResponsiveContainer width="100%" height="100%">
                           <BarChart data={metrics.avgDaysData} layout="vertical">
-                            <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                            <XAxis type="number" />
-                            <YAxis dataKey="name" type="category" width={80} style={{ fontSize: '10px' }} />
+                            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
+                            <XAxis type="number" axisLine={false} tickLine={false} style={{ fontSize: '10px', fill: '#64748b' }} />
+                            <YAxis dataKey="name" type="category" width={85} axisLine={false} tickLine={false} style={{ fontSize: '10px', fill: '#475569' }} />
                             <Tooltip />
-                            <Bar dataKey="value" fill="#fbbf24" radius={[0, 4, 4, 0]} name="Average Days" maxBarSize={30} />
+                            <Bar dataKey="value" fill="#f59e0b" radius={[0, 4, 4, 0]} name="Average Days" maxBarSize={30} />
                           </BarChart>
                         </ResponsiveContainer>
                       ) : (
@@ -2516,22 +2559,24 @@ export default function SalesSnapshotClient() {
                   </Card>
 
                   {/* Pipeline Value by Bucket & Lead Type */}
-                  <Card className="shadow-sm card min-w-0 max-w-full overflow-hidden">
-                    <CardHeader className="flex flex-row items-center justify-between pb-2">
+                  <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl card min-w-0 max-w-full overflow-hidden">
+                    <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100">
                       <div className="flex items-center gap-2">
-                        <DollarSign className="h-4 w-4 text-[#095c7b]" />
-                        <CardTitle className="text-sm font-semibold">
+                        <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                          <DollarSign className="h-4 w-4" />
+                        </div>
+                        <CardTitle className="text-sm font-bold text-slate-800">
                           Pipeline Value {pipelineValueGroupBy === 'bucket' ? 'by Bucket' : 'by Lead Type'}
                         </CardTitle>
                       </div>
                       <div className="flex items-center gap-2">
-                        <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border text-xs">
+                        <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
                           <button
                             type="button"
                             onClick={() => setPipelineValueGroupBy('bucket')}
                             className={cn(
-                              "px-2 py-0.5 rounded-md text-[11px] font-medium transition-all",
-                              pipelineValueGroupBy === 'bucket' ? "bg-white text-[#095c7b] shadow-sm font-semibold" : "text-slate-600 hover:text-slate-900"
+                              "px-2.5 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer",
+                              pipelineValueGroupBy === 'bucket' ? "bg-white text-[#095c7b] shadow-2xs font-semibold" : "text-slate-600 hover:text-slate-900"
                             )}
                           >
                             Bucket
@@ -2540,8 +2585,8 @@ export default function SalesSnapshotClient() {
                             type="button"
                             onClick={() => setPipelineValueGroupBy('leadType')}
                             className={cn(
-                              "px-2 py-0.5 rounded-md text-[11px] font-medium transition-all",
-                              pipelineValueGroupBy === 'leadType' ? "bg-white text-[#095c7b] shadow-sm font-semibold" : "text-slate-600 hover:text-slate-900"
+                              "px-2.5 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer",
+                              pipelineValueGroupBy === 'leadType' ? "bg-white text-[#095c7b] shadow-2xs font-semibold" : "text-slate-600 hover:text-slate-900"
                             )}
                           >
                             Lead Type
@@ -2550,18 +2595,18 @@ export default function SalesSnapshotClient() {
                         <SectionHelp content="Sum of estimated monthly recurring revenue (MRR) pipeline value split across lead buckets (Outbound, Inbound, Field Sales) or lead types." />
                       </div>
                     </CardHeader>
-                    <CardContent className="h-[260px]">
+                    <CardContent className="h-[260px] pt-4">
                       {((pipelineValueGroupBy === 'bucket' ? metrics.bucketValueData : metrics.typeValueData) || []).length > 0 ? (
                         <ResponsiveContainer width="100%" height="100%">
                           <BarChart 
                             data={pipelineValueGroupBy === 'bucket' ? metrics.bucketValueData : metrics.typeValueData}
                             margin={{ top: 22, right: 10, left: 10, bottom: 0 }}
                           >
-                            <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                            <XAxis dataKey="name" tickLine={false} style={{ fontSize: '10px' }} />
-                            <YAxis tickLine={false} style={{ fontSize: '10px' }} />
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                            <XAxis dataKey="name" tickLine={false} axisLine={false} style={{ fontSize: '10px', fill: '#64748b' }} />
+                            <YAxis tickLine={false} axisLine={false} style={{ fontSize: '10px', fill: '#64748b' }} />
                             <Tooltip formatter={(value) => [`$${Number(value).toLocaleString()}`, 'Pipeline Value']} />
-                            <Bar dataKey="value" fill="#38bdf8" radius={[4, 4, 0, 0]} maxBarSize={45}>
+                            <Bar dataKey="value" fill="#0ea5e9" radius={[4, 4, 0, 0]} maxBarSize={45}>
                               <LabelList 
                                 dataKey="value" 
                                 position="top" 
@@ -2581,23 +2626,25 @@ export default function SalesSnapshotClient() {
                 </div>
 
                 {/* Weekly MRR Pipeline: In-Pipeline vs Signed MRR */}
-                <Card className="shadow-sm card min-w-0 max-w-full overflow-hidden">
-                  <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl card min-w-0 max-w-full overflow-hidden">
+                  <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100">
                     <div className="flex items-center gap-2">
-                      <TrendingUp className="h-4 w-4 text-[#095c7b]" />
-                      <CardTitle className="text-sm font-semibold">
+                      <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                        <TrendingUp className="h-4 w-4" />
+                      </div>
+                      <CardTitle className="text-sm font-bold text-slate-800">
                         Weekly MRR Pipeline: In-Pipeline (Quotes &amp; Trials) vs Signed (Won)
                       </CardTitle>
                     </div>
                     <SectionHelp content="Weekly breakdown comparing potential In-Pipeline MRR (Quotes, Opportunities, Trials) versus Converted Signed (Won) MRR week-by-week." />
                   </CardHeader>
-                  <CardContent className="h-[280px]">
+                  <CardContent className="h-[280px] pt-4">
                     {metrics.weeklyMrrData.length > 0 ? (
                       <ResponsiveContainer width="100%" height="100%">
                         <BarChart data={metrics.weeklyMrrData} margin={{ top: 24, right: 15, left: 15, bottom: 0 }}>
-                          <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                          <XAxis dataKey="weekLabel" tickLine={false} style={{ fontSize: '10px' }} />
-                          <YAxis tickLine={false} style={{ fontSize: '10px' }} />
+                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                          <XAxis dataKey="weekLabel" tickLine={false} axisLine={false} style={{ fontSize: '10px', fill: '#64748b' }} />
+                          <YAxis tickLine={false} axisLine={false} style={{ fontSize: '10px', fill: '#64748b' }} />
                           <Tooltip formatter={(value, name) => [`$${Number(value).toLocaleString()}`, name === 'pipelineMRR' ? 'In-Pipeline MRR' : 'Signed MRR']} />
                           <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
                           <Bar dataKey="pipelineMRR" name="In-Pipeline MRR (Quotes &amp; Trials)" fill="#38bdf8" radius={[4, 4, 0, 0]} maxBarSize={40}>
@@ -2636,15 +2683,18 @@ export default function SalesSnapshotClient() {
 
 
                 {/* Appointment Conversion Efficiency */}
-                <Card className="shadow-sm card min-w-0 max-w-full overflow-hidden">
-                  <CardHeader className="flex flex-row items-center justify-between pb-2">
-                    <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                      <Percent className="h-4 w-4 text-[#095c7b]" /> Appointment Conversion Efficiency
+                <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl card min-w-0 max-w-full overflow-hidden">
+                  <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100">
+                    <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                      <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                        <Percent className="h-4 w-4" />
+                      </div>
+                      Appointment Conversion Efficiency
                     </CardTitle>
                     <SectionHelp content="Measures rates of leads with scheduled appointments converting to Won status, Quote status, Trial status, or Lost status." />
                   </CardHeader>
-                  <CardContent className="flex flex-col justify-center h-[280px]">
-                    <div className="w-full overflow-x-auto">
+                  <CardContent className="flex flex-col justify-center p-5">
+                    <div className="w-full overflow-x-auto rounded-xl border border-slate-200/80">
                       <Table className="w-full min-w-[280px]">
                       <TableHeader className="bg-slate-50">
                         <TableRow>
@@ -2655,19 +2705,19 @@ export default function SalesSnapshotClient() {
                       <TableBody>
                         <TableRow>
                           <TableCell className="text-xs py-3 font-medium">Appointment to Win (Signed)</TableCell>
-                          <TableCell className="text-right text-xs py-3 font-bold text-green-600">{metrics.appointmentEfficiency.won.toFixed(1)}%</TableCell>
+                          <TableCell className="text-right text-xs py-3 font-bold tabular-nums text-emerald-600">{metrics.appointmentEfficiency.won.toFixed(1)}%</TableCell>
                         </TableRow>
                         <TableRow>
                           <TableCell className="text-xs py-3 font-medium">Appointment to Free Trial</TableCell>
-                          <TableCell className="text-right text-xs py-3 font-bold text-[#095c7b]">{metrics.appointmentEfficiency.trial.toFixed(1)}%</TableCell>
+                          <TableCell className="text-right text-xs py-3 font-bold tabular-nums text-[#095c7b]">{metrics.appointmentEfficiency.trial.toFixed(1)}%</TableCell>
                         </TableRow>
                         <TableRow>
                           <TableCell className="text-xs py-3 font-medium">Appointment to Quote Sent</TableCell>
-                          <TableCell className="text-right text-xs py-3 font-bold text-amber-500">{metrics.appointmentEfficiency.quote.toFixed(1)}%</TableCell>
+                          <TableCell className="text-right text-xs py-3 font-bold tabular-nums text-amber-600">{metrics.appointmentEfficiency.quote.toFixed(1)}%</TableCell>
                         </TableRow>
                         <TableRow>
                           <TableCell className="text-xs py-3 font-medium">Appointment to Lost</TableCell>
-                          <TableCell className="text-right text-xs py-3 font-bold text-rose-500">{metrics.appointmentEfficiency.lost.toFixed(1)}%</TableCell>
+                          <TableCell className="text-right text-xs py-3 font-bold tabular-nums text-rose-600">{metrics.appointmentEfficiency.lost.toFixed(1)}%</TableCell>
                         </TableRow>
                       </TableBody>
                       </Table>
@@ -2679,14 +2729,17 @@ export default function SalesSnapshotClient() {
 
             {/* Bucket & User Assignment Breakdown Table (Hidden for Franchisees) */}
             {!isFranchisee && (
-              <Card className="shadow-sm card min-w-0 max-w-full overflow-hidden">
-                <CardHeader className="flex flex-row items-center justify-between pb-2">
-                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                    <User className="h-4 w-4 text-[#095c7b]" /> Bucket &amp; Rep Assignment Breakdown
+              <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl card min-w-0 max-w-full overflow-hidden">
+                <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100">
+                  <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                    <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                      <User className="h-4 w-4" />
+                    </div>
+                    Bucket &amp; Rep Assignment Breakdown
                   </CardTitle>
                   <SectionHelp content="Shows the total volume of leads assigned to each user/rep segmented by their originating source bucket." />
                 </CardHeader>
-                <CardContent>
+                <CardContent className="p-5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-4 min-w-0 max-w-full overflow-hidden">
                     {Object.entries(metrics.assignmentMap).map(([bucket, users]) => {
                       const displayName = bucket === 'outbound' ? 'Outbound' :
@@ -2699,15 +2752,16 @@ export default function SalesSnapshotClient() {
                                           bucket === 'marketing' ? 'Marketing' :
                                           (BUCKET_DISPLAY_NAMES[bucket] || bucket.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()));
                       return (
-                        <div key={bucket} className="border rounded-lg p-3 bg-slate-50/50 flex flex-col justify-between min-h-[180px] min-w-0 max-w-full overflow-hidden">
+                        <div key={bucket} className="relative border border-slate-200/80 rounded-xl p-3.5 pt-4 bg-slate-50/40 hover:bg-white transition-all flex flex-col justify-between min-h-[180px] min-w-0 max-w-full overflow-hidden shadow-2xs">
+                          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] to-sky-500" />
                           <div>
-                            <h3 className="text-[11px] font-bold text-[#095c7b] border-b pb-1.5 mb-2.5 uppercase tracking-wider">{displayName}</h3>
+                            <h3 className="text-[11px] font-bold text-[#095c7b] border-b border-slate-200/70 pb-1.5 mb-2.5 uppercase tracking-wider">{displayName}</h3>
                             <div className="space-y-1.5 max-h-[180px] overflow-y-auto pr-1">
                               {Object.entries(users).length > 0 ? (
                                 Object.entries(users).sort((a,b)=>b[1]-a[1]).map(([user, count]) => (
                                   <div key={user} className="flex justify-between items-center text-[11px]">
-                                    <span className="text-muted-foreground truncate max-w-[100px]">{user}</span>
-                                    <Badge variant="secondary" className="font-semibold text-[10px] px-1 py-0">{count}</Badge>
+                                    <span className="text-slate-600 font-medium truncate max-w-[100px]">{user}</span>
+                                    <Badge variant="secondary" className="font-bold tabular-nums text-[10px] px-1.5 py-0 bg-white border border-slate-200 text-slate-700">{count}</Badge>
                                   </div>
                                 ))
                               ) : (
@@ -2725,24 +2779,27 @@ export default function SalesSnapshotClient() {
 
             {/* Franchisee Process Breakdown (Hidden for Franchisees) */}
             {!isFranchisee && (
-              <Card className="shadow-sm card min-w-0 max-w-full overflow-hidden">
-                <CardHeader className="flex flex-row items-center justify-between pb-2">
-                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                    <Layers className="h-4 w-4 text-[#095c7b]" /> Franchisee Process Breakdown
+              <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl card min-w-0 max-w-full overflow-hidden">
+                <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100">
+                  <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                    <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                      <Layers className="h-4 w-4" />
+                    </div>
+                    Franchisee Process Breakdown
                   </CardTitle>
                   <SectionHelp content="Breakdown of individual franchisee performance metrics across lead sourcing, quoting, trials, and signed accounts." />
                 </CardHeader>
-                <CardContent>
-                  <ScrollArea className="h-[300px] rounded-md border">
+                <CardContent className="p-5">
+                  <ScrollArea className="h-[300px] rounded-xl border border-slate-200/80">
                     <div className="w-full overflow-x-auto">
                       <Table className="w-full min-w-[500px]">
-                      <TableHeader className="bg-[#f8fafb] sticky top-0 z-10">
+                      <TableHeader className="bg-slate-50 sticky top-0 z-10">
                         <TableRow>
                           <TableHead className="font-semibold text-xs">Franchisee</TableHead>
                           <TableHead className="text-right font-semibold text-xs">Total Sourced</TableHead>
                           <TableHead className="text-right font-semibold text-xs">Quotes Dispatched</TableHead>
                           <TableHead className="text-right font-semibold text-xs">Trials Initiated</TableHead>
-                          <TableHead className="text-right font-semibold text-xs text-green-700">Signed (Won)</TableHead>
+                          <TableHead className="text-right font-semibold text-xs text-emerald-700">Signed (Won)</TableHead>
                           <TableHead className="text-right font-semibold text-xs">Conv. %</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -2751,13 +2808,13 @@ export default function SalesSnapshotClient() {
                           metrics.franchiseeData.map((f) => {
                             const rate = f.total > 0 ? (f.wins / f.total) * 100 : 0;
                             return (
-                              <TableRow key={f.name} className="hover:bg-muted/50">
-                                <TableCell className="font-medium text-xs py-2">{f.name}</TableCell>
-                                <TableCell className="text-right text-xs py-2">{f.total}</TableCell>
-                                <TableCell className="text-right text-xs py-2">{f.quotes}</TableCell>
-                                <TableCell className="text-right text-xs py-2">{f.trials}</TableCell>
-                                <TableCell className="text-right text-xs py-2 font-bold text-green-600">{f.wins}</TableCell>
-                                <TableCell className="text-right text-xs py-2 font-semibold">{rate.toFixed(1)}%</TableCell>
+                              <TableRow key={f.name} className="hover:bg-slate-50/80">
+                                <TableCell className="font-semibold text-slate-800 text-xs py-2.5">{f.name}</TableCell>
+                                <TableCell className="text-right text-xs tabular-nums py-2.5">{f.total}</TableCell>
+                                <TableCell className="text-right text-xs tabular-nums py-2.5">{f.quotes}</TableCell>
+                                <TableCell className="text-right text-xs tabular-nums py-2.5">{f.trials}</TableCell>
+                                <TableCell className="text-right text-xs tabular-nums py-2.5 font-bold text-emerald-600">{f.wins}</TableCell>
+                                <TableCell className="text-right text-xs tabular-nums py-2.5 font-semibold text-slate-700">{rate.toFixed(1)}%</TableCell>
                               </TableRow>
                             );
                           })

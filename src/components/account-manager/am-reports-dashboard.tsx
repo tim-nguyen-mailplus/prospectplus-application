@@ -161,19 +161,19 @@ const SectionHelp = ({ content }: { content: React.ReactNode }) => (
 );
 
 const StatCard = ({ title, value, icon: Icon, description, onClick, helpContent, className }: { title: string; value: string | number | React.ReactNode; icon: React.ElementType; description?: React.ReactNode; onClick?: () => void; helpContent?: React.ReactNode; className?: string }) => (
-  <Card className={cn("group relative overflow-hidden border-[#095c7b]/15 shadow-xs transition-all duration-300 hover:-translate-y-1 hover:shadow-lg bg-gradient-to-b from-white to-slate-50/50 dark:from-slate-900 dark:to-slate-900/80", onClick && "cursor-pointer hover:border-[#095c7b]/30 active:scale-[0.99]", className)} onClick={onClick}>
+  <Card className={cn("group relative overflow-hidden rounded-2xl border border-slate-200/80 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md bg-white dark:from-slate-900 dark:to-slate-900/80", onClick && "cursor-pointer hover:border-[#095c7b]/40 active:scale-[0.99]", className)} onClick={onClick}>
     <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] via-sky-500 to-[#103d39] transition-all duration-500 group-hover:h-1.5 opacity-90 group-hover:opacity-100" />
-    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-      <CardTitle className="text-sm font-medium text-slate-500 flex items-center gap-1.5">
+    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 pt-4">
+      <CardTitle className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
         <span>{title}</span>
         {helpContent && <SectionHelp content={helpContent} />}
       </CardTitle>
-      <div className="p-2 bg-[#095c7b]/10 rounded-xl transition-all duration-300 group-hover:scale-110 group-hover:rotate-3 group-hover:bg-[#095c7b] group-hover:text-white text-[#095c7b]">
+      <div className="p-2 bg-[#095c7b]/10 rounded-xl transition-all duration-300 group-hover:scale-105 group-hover:bg-[#095c7b] group-hover:text-white text-[#095c7b]">
         <Icon className="h-4 w-4" />
       </div>
     </CardHeader>
-    <CardContent>
-      <div className="text-2xl font-bold text-[#095c7b] dark:text-sky-400">
+    <CardContent className="pb-4">
+      <div className="text-2xl font-extrabold tabular-nums tracking-tight text-slate-900 dark:text-sky-400">
         {typeof value === 'number' ? (
           <AnimatedNumber value={value} />
         ) : typeof value === 'string' && !isNaN(Number(value)) ? (
@@ -182,7 +182,7 @@ const StatCard = ({ title, value, icon: Icon, description, onClick, helpContent,
           value
         )}
       </div>
-      {description && <p className="text-xs text-slate-500 mt-1 font-medium">{description}</p>}
+      {description && <p className="text-[11px] text-slate-500 mt-1 font-medium">{description}</p>}
     </CardContent>
   </Card>
 );
@@ -2388,23 +2388,31 @@ export default function AMReportsDashboard() {
     
     
     return (
-        <div className="p-6 h-full flex flex-col bg-[#d0dfcd] min-h-screen overflow-y-auto">
-            <header className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                    <div className="flex items-center gap-2 mb-1">
-                        <ActivityIcon className="h-6 w-6 text-[#095c7b]" />
-                        <h1 className="text-3xl font-bold tracking-tight text-[#095c7b]">Account Manager Reports</h1>
+        <div className="p-4 sm:p-6 h-full flex flex-col bg-[#d0dfcd] min-h-screen overflow-y-auto">
+            {/* Executive Hero Header Banner */}
+            <header className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-[#095c7b] to-slate-900 text-white p-5 sm:p-6 rounded-2xl shadow-xl border border-white/10">
+                <div className="flex items-start sm:items-center gap-3.5">
+                    <div className="p-3 bg-white/10 rounded-xl backdrop-blur-md border border-white/15 shadow-inner shrink-0">
+                        <ActivityIcon className="h-6 w-6 text-sky-300" />
                     </div>
-                    <p className="text-[#095c7b]/80">Activity and Pipeline Value Metrics</p>
+                    <div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Account Manager Reports</h1>
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-sky-400/20 text-sky-200 border border-sky-400/30">
+                                Activity &amp; Pipeline Intelligence
+                            </span>
+                        </div>
+                        <p className="text-xs sm:text-sm text-sky-100/80 mt-1">Comprehensive Account Manager touchpoints, pipeline MRR valuation, and responsiveness telemetry.</p>
+                    </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button variant="default" className="bg-[#095c7b] hover:bg-[#095c7b]/90 text-white font-semibold shadow-sm text-xs h-9">
-                                <Download className="mr-2 h-4 w-4" /> Export CSV Reports <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                            <Button variant="outline" className="bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-sm font-semibold shadow-sm text-xs h-9 rounded-xl cursor-pointer">
+                                <Download className="mr-2 h-3.5 w-3.5 text-sky-300" /> Export CSV Reports <ChevronDown className="ml-1.5 h-3.5 w-3.5 text-sky-200" />
                             </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-64 bg-white border border-slate-200 shadow-md">
+                        <DropdownMenuContent align="end" className="w-64 bg-white border border-slate-200 shadow-lg rounded-xl">
                             <DropdownMenuItem onClick={handleExportAllSectionsCSV} className="font-semibold text-[#095c7b] cursor-pointer">
                                 <Download className="mr-2 h-4 w-4 text-[#095c7b]" /> Export All Sections (Combined CSV)
                             </DropdownMenuItem>
@@ -2471,11 +2479,19 @@ export default function AMReportsDashboard() {
             
             <StatusOutcomeBanner className="mb-6" />
             
-            <Card id="step-am-filters" className="mb-6 border-[#095c7b]/10 shadow-sm bg-white/80 backdrop-blur-sm">
-                <CardHeader className="flex flex-row items-center justify-between pb-2">
-                    <div className="flex items-center gap-2 text-[#095c7b]"><Filter className="h-5 w-5" /><CardTitle>Filters</CardTitle></div>
+            <Card id="step-am-filters" className="mb-6 border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden">
+                <CardHeader className="flex flex-row items-center justify-between py-3.5 px-5 bg-slate-50/60 border-b border-slate-100">
+                    <div className="flex items-center gap-2.5 text-[#095c7b]">
+                        <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                            <Filter className="h-4 w-4" />
+                        </div>
+                        <div>
+                            <CardTitle className="text-sm font-bold text-slate-800 leading-none">Report Filters</CardTitle>
+                            <p className="text-[11px] text-slate-500 mt-0.5">Filter Account Manager activity, territory, pipeline status, and date ranges</p>
+                        </div>
+                    </div>
                 </CardHeader>
-                <CardContent className="space-y-4">
+                <CardContent className="p-5 space-y-4">
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 items-end">
                         <div className="space-y-2">
                             <Label className="text-xs text-slate-500">Company Name</Label>
@@ -2753,33 +2769,33 @@ export default function AMReportsDashboard() {
             </div>
 
             <Tabs defaultValue="overview" className="flex-1 flex flex-col">
-                <TabsList id="step-am-tabs" className="bg-white/80 border border-white/60 mb-4 inline-flex self-start flex-wrap h-auto p-1">
-                    <TabsTrigger value="overview" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white h-8 text-xs">Summary View</TabsTrigger>
-                    <TabsTrigger value="activities" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white h-8 text-xs">Activity Log</TabsTrigger>
-                    <TabsTrigger value="revenue" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white h-8 text-xs">Revenue Analysis</TabsTrigger>
-                    <TabsTrigger value="effort" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white h-8 text-xs">Effort vs Outcome</TabsTrigger>
-                    <TabsTrigger value="breakdown" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white h-8 text-xs">Activity Breakdown</TabsTrigger>
-                    <TabsTrigger value="outcomes" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white h-8 text-xs">Status Outcomes</TabsTrigger>
-                    <TabsTrigger value="stage_durations" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white h-8 text-xs">Stage Durations & Velocity</TabsTrigger>
-                    <TabsTrigger value="appointments" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white h-8 text-xs">Appointments</TabsTrigger>
+                <TabsList id="step-am-tabs" className="bg-white border border-slate-200/80 shadow-xs rounded-xl mb-5 inline-flex self-start flex-wrap h-auto p-1.5 gap-1">
+                    <TabsTrigger value="overview" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs rounded-lg h-8 px-3 text-xs font-semibold text-slate-600 cursor-pointer transition-all">Summary View</TabsTrigger>
+                    <TabsTrigger value="activities" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs rounded-lg h-8 px-3 text-xs font-semibold text-slate-600 cursor-pointer transition-all">Activity Log</TabsTrigger>
+                    <TabsTrigger value="revenue" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs rounded-lg h-8 px-3 text-xs font-semibold text-slate-600 cursor-pointer transition-all">Revenue Analysis</TabsTrigger>
+                    <TabsTrigger value="effort" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs rounded-lg h-8 px-3 text-xs font-semibold text-slate-600 cursor-pointer transition-all">Effort vs Outcome</TabsTrigger>
+                    <TabsTrigger value="breakdown" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs rounded-lg h-8 px-3 text-xs font-semibold text-slate-600 cursor-pointer transition-all">Activity Breakdown</TabsTrigger>
+                    <TabsTrigger value="outcomes" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs rounded-lg h-8 px-3 text-xs font-semibold text-slate-600 cursor-pointer transition-all">Status Outcomes</TabsTrigger>
+                    <TabsTrigger value="stage_durations" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs rounded-lg h-8 px-3 text-xs font-semibold text-slate-600 cursor-pointer transition-all">Stage Durations &amp; Velocity</TabsTrigger>
+                    <TabsTrigger value="appointments" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs rounded-lg h-8 px-3 text-xs font-semibold text-slate-600 cursor-pointer transition-all">Appointments</TabsTrigger>
                 </TabsList>
                 
                 <TabsContent value="overview" className="flex-1 mt-0">
-                    <Card className="border-[#095c7b]/10 shadow-sm h-full flex flex-col">
-                        <CardHeader className="pb-3 border-b border-[#095c7b]/10">
-                            <div className="flex justify-between items-center">
+                    <Card className="border-slate-200/80 bg-white rounded-2xl overflow-hidden shadow-sm h-full flex flex-col">
+                        <CardHeader className="py-4 px-5 bg-slate-50/50 border-b border-slate-100">
+                            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
                                 <div>
-                                    <CardTitle className="text-lg text-[#095c7b] flex items-center gap-1.5">
+                                    <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5">
                                         <span>Performance Summary</span>
                                         <SectionHelp content="A consolidated table showing the total leads, value of leads, logged activities, total effort time, and last contacted date grouped by Account Manager, Status, or Franchisee." />
                                     </CardTitle>
-                                    <CardDescription>Aggregate view of leads and activities.</CardDescription>
+                                    <CardDescription className="text-xs text-slate-500 mt-0.5">Aggregate view of leads, monthly recurring revenue, and touchpoint activities.</CardDescription>
                                 </div>
-                                <div className="flex items-center gap-3">
+                                <div className="flex items-center gap-3 flex-wrap">
                                     <Button 
                                         variant="outline" 
                                         size="sm" 
-                                        className="h-8 text-xs font-semibold border-[#095c7b]/20 text-[#095c7b] hover:bg-[#095c7b]/10"
+                                        className="h-8 text-xs font-semibold border-slate-200 text-[#095c7b] hover:bg-[#095c7b]/5 rounded-xl bg-white cursor-pointer"
                                         onClick={() => {
                                             const data = summaryTab === 'am' ? metrics.summaryByAM : (summaryTab === 'status' ? metrics.summaryByStatus : metrics.summaryByFranchisee);
                                             const exportRows = data.map(g => ({
@@ -2806,10 +2822,10 @@ export default function AMReportsDashboard() {
                                         <Download className="mr-1.5 h-3.5 w-3.5" /> Export Section CSV
                                     </Button>
                                     <Tabs value={summaryTab} onValueChange={(val: any) => setSummaryTab(val)} className="w-auto">
-                                        <TabsList className="grid w-full grid-cols-3">
-                                            <TabsTrigger value="am">By AM</TabsTrigger>
-                                            <TabsTrigger value="status">By Status</TabsTrigger>
-                                            <TabsTrigger value="franchisee">By Franchisee</TabsTrigger>
+                                        <TabsList className="grid w-full grid-cols-3 bg-slate-100 p-1 rounded-xl">
+                                            <TabsTrigger value="am" className="text-xs rounded-lg data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-2xs">By AM</TabsTrigger>
+                                            <TabsTrigger value="status" className="text-xs rounded-lg data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-2xs">By Status</TabsTrigger>
+                                            <TabsTrigger value="franchisee" className="text-xs rounded-lg data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-2xs">By Franchisee</TabsTrigger>
                                         </TabsList>
                                     </Tabs>
                                 </div>
@@ -2927,25 +2943,27 @@ export default function AMReportsDashboard() {
                     </Card>
 
                     {/* Out of Territory Leads Summary Card */}
-                    <Card className="border-[#095c7b]/10 shadow-sm mt-6">
-                        <CardHeader className="pb-3 border-b border-[#095c7b]/10">
-                            <div className="flex justify-between items-center">
+                    <Card className="border-slate-200/80 bg-white rounded-2xl overflow-hidden shadow-sm mt-6">
+                        <CardHeader className="py-4 px-5 bg-slate-50/50 border-b border-slate-100">
+                            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
                                 <div>
-                                    <CardTitle className="text-lg text-[#095c7b] flex items-center gap-1.5">
-                                        <MapPin className="h-5 w-5 text-amber-600" />
+                                    <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                                        <div className="p-1.5 rounded-lg bg-amber-50 text-amber-600">
+                                            <MapPin className="h-4 w-4" />
+                                        </div>
                                         <span>Out of Territory &amp; Lost (Out of Territory) Leads</span>
                                         <SectionHelp content="Overview of leads assigned to AMs that are designated as Out of Territory by status or lost reason." />
                                     </CardTitle>
-                                    <CardDescription>Breakdown of Out of Territory status leads and leads marked Lost with reason Out of Territory.</CardDescription>
+                                    <CardDescription className="text-xs text-slate-500 mt-0.5">Breakdown of Out of Territory status leads and leads marked Lost with reason Out of Territory.</CardDescription>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                    <Badge variant="secondary" className="text-xs font-semibold">
+                                    <Badge variant="secondary" className="text-xs font-bold tabular-nums bg-amber-50 text-amber-800 border border-amber-200">
                                         Total: {outOfTerritoryMetrics.totalLeads.length}
                                     </Badge>
                                     <Button 
                                         variant="outline" 
                                         size="sm" 
-                                        className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
+                                        className="h-8 text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 rounded-xl bg-white cursor-pointer"
                                         onClick={handleExportOutOfTerritoryCSV}
                                     >
                                         <Download className="mr-1.5 h-3.5 w-3.5" /> Export Section CSV
@@ -3044,19 +3062,19 @@ export default function AMReportsDashboard() {
                 <TabsContent value="activities" className="flex-1 mt-0">
                     {/* Management Charts */}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-                        <Card className="border-[#095c7b]/10 shadow-sm bg-white">
-                            <CardHeader className="pb-2 flex flex-row items-center justify-between">
+                        <Card className="border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden">
+                            <CardHeader className="py-4 px-5 bg-slate-50/50 border-b border-slate-100 flex flex-row items-center justify-between">
                                 <div>
-                                    <CardTitle className="text-base font-semibold text-[#095c7b] flex items-center gap-1.5">
+                                    <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5">
                                         <span>AM Activity Leaderboard</span>
                                         <SectionHelp content="Ranks Account Managers by their total activity volume (calls, emails, meetings, updates) logged during the period." />
                                     </CardTitle>
-                                    <CardDescription>Total activities logged by each Account Manager in this period</CardDescription>
+                                    <CardDescription className="text-xs text-slate-500 mt-0.5">Total activities logged by each Account Manager in this period</CardDescription>
                                 </div>
                                 <Button 
                                     variant="outline" 
                                     size="sm" 
-                                    className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
+                                    className="h-8 text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 rounded-xl bg-white cursor-pointer"
                                     onClick={handleExportActivityLeaderboardCSV}
                                 >
                                     <Download className="mr-1.5 h-3.5 w-3.5" /> Export CSV
@@ -3135,19 +3153,19 @@ export default function AMReportsDashboard() {
                             </CardContent>
                         </Card>
 
-                        <Card className="border-[#095c7b]/10 shadow-sm bg-white">
-                            <CardHeader className="pb-2 flex flex-row items-center justify-between">
+                        <Card className="border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden">
+                            <CardHeader className="py-4 px-5 bg-slate-50/50 border-b border-slate-100 flex flex-row items-center justify-between">
                                 <div>
-                                    <CardTitle className="text-base font-semibold text-[#095c7b] flex items-center gap-1.5">
+                                    <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5">
                                         <span>Activity Trend Over Time</span>
                                         <SectionHelp content="Daily volume of logged activities (calls, emails, meetings, and updates) to show AM engagement trends over the period." />
                                     </CardTitle>
-                                    <CardDescription>Daily volume of interactions logged by AMs</CardDescription>
+                                    <CardDescription className="text-xs text-slate-500 mt-0.5">Daily volume of interactions logged by AMs</CardDescription>
                                 </div>
                                 <Button 
                                     variant="outline" 
                                     size="sm" 
-                                    className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
+                                    className="h-8 text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 rounded-xl bg-white cursor-pointer"
                                     onClick={handleExportActivityTrendCSV}
                                 >
                                     <Download className="mr-1.5 h-3.5 w-3.5" /> Export CSV
@@ -3181,21 +3199,21 @@ export default function AMReportsDashboard() {
                         </Card>
                     </div>
 
-                    <Card className="border-[#095c7b]/10 shadow-sm flex flex-col bg-white mb-6">
-                        <CardHeader className="pb-3 border-b border-[#095c7b]/10 flex flex-row items-center justify-between">
+                    <Card className="border-slate-200/80 shadow-sm flex flex-col bg-white rounded-2xl overflow-hidden mb-6">
+                        <CardHeader className="py-4 px-5 bg-slate-50/50 border-b border-slate-100 flex flex-row items-center justify-between">
                             <div>
-                                <CardTitle className="text-lg text-[#095c7b] flex items-center gap-2">
-                                    <Phone className="h-5 w-5 text-sky-600" />
+                                <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                                    <Phone className="h-4 w-4 text-sky-600" />
                                     <span>AM Aircall Call Performance</span>
                                 </CardTitle>
-                                <CardDescription>
+                                <CardDescription className="text-xs text-slate-500 mt-0.5">
                                     Analysis of completed calls (synced via Aircall with a valid Call ID) and their average duration.
                                 </CardDescription>
                             </div>
                             <Button 
                                 variant="outline" 
                                 size="sm" 
-                                className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
+                                className="h-8 text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 rounded-xl bg-white cursor-pointer"
                                 onClick={handleExportAircallPerformanceCSV}
                             >
                                 <Download className="mr-1.5 h-3.5 w-3.5" /> Export CSV
@@ -3247,16 +3265,16 @@ export default function AMReportsDashboard() {
                         </CardContent>
                     </Card>
 
-                    <Card className="border-[#095c7b]/10 shadow-sm flex flex-col bg-white">
-                        <CardHeader className="pb-3 border-b border-[#095c7b]/10 flex flex-row items-center justify-between">
+                    <Card className="border-slate-200/80 shadow-sm flex flex-col bg-white rounded-2xl overflow-hidden">
+                        <CardHeader className="py-4 px-5 bg-slate-50/50 border-b border-slate-100 flex flex-row items-center justify-between">
                             <div>
-                                <CardTitle className="text-lg text-[#095c7b]">Grouped Activity Logs</CardTitle>
-                                <CardDescription>Activities grouped by Account Manager and Lead for accountability tracking.</CardDescription>
+                                <CardTitle className="text-base font-bold text-slate-900">Grouped Activity Logs</CardTitle>
+                                <CardDescription className="text-xs text-slate-500 mt-0.5">Activities grouped by Account Manager and Lead for accountability tracking.</CardDescription>
                             </div>
                             <Button 
                                 variant="outline" 
                                 size="sm" 
-                                className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
+                                className="h-8 text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 rounded-xl bg-white cursor-pointer"
                                 onClick={handleExportGroupedActivitiesCSV}
                             >
                                 <Download className="mr-1.5 h-3.5 w-3.5" /> Export CSV
@@ -3373,19 +3391,19 @@ export default function AMReportsDashboard() {
                         </CardContent>
                     </Card>
 
-                    <Card className="border-[#095c7b]/10 shadow-sm flex flex-col bg-white mt-6">
-                        <CardHeader className="pb-3 border-b border-[#095c7b]/10 flex flex-row items-center justify-between">
+                    <Card className="border-slate-200/80 shadow-sm flex flex-col bg-white rounded-2xl overflow-hidden mt-6">
+                        <CardHeader className="py-4 px-5 bg-slate-50/50 border-b border-slate-100 flex flex-row items-center justify-between">
                             <div>
-                                <CardTitle className="text-lg text-[#095c7b] flex items-center gap-1.5">
+                                <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5">
                                     <span>AM Responsiveness &amp; Coverage Summary</span>
                                     <SectionHelp content="Measures how quickly an Account Manager makes their first contact (activity) on a lead after the lead is assigned to them, and counts leads that haven't been contacted." />
                                 </CardTitle>
-                                <CardDescription>Number of leads assigned, activity coverage, and average time taken to start interacting.</CardDescription>
+                                <CardDescription className="text-xs text-slate-500 mt-0.5">Number of leads assigned, activity coverage, and average time taken to start interacting.</CardDescription>
                             </div>
                             <Button 
                                 variant="outline" 
                                 size="sm" 
-                                className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
+                                className="h-8 text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 rounded-xl bg-white cursor-pointer"
                                 onClick={handleExportResponsivenessCSV}
                             >
                                 <Download className="mr-1.5 h-3.5 w-3.5" /> Export CSV

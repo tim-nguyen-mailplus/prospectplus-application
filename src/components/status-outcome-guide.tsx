@@ -251,19 +251,19 @@ export function StatusOutcomeBanner({ className = '' }: { className?: string }) 
 
   return (
     <>
-      <div className={`p-4 rounded-xl border border-sky-200 dark:border-sky-900/60 bg-gradient-to-r from-sky-50 via-white to-sky-50/50 dark:from-sky-950/30 dark:via-slate-900 dark:to-sky-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm ${className}`}>
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-[#095c7b] text-white flex items-center justify-center shrink-0 shadow-md">
-            <Workflow className="h-5 w-5 text-sky-300" />
+      <div className={`p-4 sm:px-5 rounded-2xl border border-slate-200/80 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-sm ${className}`}>
+        <div className="flex items-center gap-3.5">
+          <div className="h-10 w-10 rounded-xl bg-[#095c7b]/10 border border-[#095c7b]/20 text-[#095c7b] flex items-center justify-center shrink-0">
+            <Workflow className="h-5 w-5" />
           </div>
           <div>
-            <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-              <span>Lead Status & Outcome Trigger Guide</span>
-              <Badge variant="outline" className="text-[9px] px-1.5 py-0 bg-sky-100 text-sky-800 border-sky-300">
+            <h4 className="text-xs font-bold text-slate-900 flex items-center gap-2 flex-wrap">
+              <span>Lead Status &amp; Outcome Trigger Guide</span>
+              <Badge variant="outline" className="text-[10px] px-2 py-0 bg-sky-50 text-[#095c7b] border-sky-200 font-semibold rounded-md">
                 Automated Rules
               </Badge>
             </h4>
-            <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-tight mt-0.5">
+            <p className="text-[11px] text-slate-500 leading-relaxed mt-0.5">
               Lead statuses transition automatically when dialers log specific call outcomes (e.g. Call Back/Follow-up → High Touch).
             </p>
           </div>
@@ -273,9 +273,9 @@ export function StatusOutcomeBanner({ className = '' }: { className?: string }) 
           variant="outline"
           size="sm"
           onClick={() => setModalOpen(true)}
-          className="text-xs border-sky-300 dark:border-sky-800 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-950 dark:text-sky-200 shrink-0 font-medium shadow-xs"
+          className="text-xs border-slate-200 hover:border-[#095c7b]/40 hover:bg-[#095c7b]/5 text-[#095c7b] shrink-0 font-semibold shadow-2xs rounded-xl h-9 bg-white cursor-pointer"
         >
-          <BookOpen className="h-3.5 w-3.5 mr-1.5 text-sky-600" />
+          <BookOpen className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
           View Status-Outcome Map
         </Button>
       </div>

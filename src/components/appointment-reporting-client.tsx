@@ -1295,17 +1295,24 @@ export function AppointmentReportingClient() {
       </div>
 
       {/* Filter Control Center */}
-      <Card className="shadow-sm border-slate-200 dark:border-slate-800">
-        <CardHeader className="pb-3 border-b bg-slate-50/50 dark:bg-slate-900/50">
+      <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl overflow-hidden dark:border-slate-800">
+        <CardHeader className="py-3.5 px-5 border-b border-slate-100 bg-slate-50/60 dark:bg-slate-900/50">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal className="h-4 w-4 text-primary" />
-              <CardTitle className="text-base font-bold">Filters & Segments</CardTitle>
-              {activeFiltersCount > 0 && (
-                <Badge variant="secondary" className="text-xs font-semibold px-2">
-                  {activeFiltersCount} active
-                </Badge>
-              )}
+            <div className="flex items-center gap-2.5">
+              <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                <SlidersHorizontal className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <CardTitle className="text-sm font-bold text-slate-800 leading-none">Filters &amp; Segments</CardTitle>
+                  {activeFiltersCount > 0 && (
+                    <Badge variant="secondary" className="text-[11px] font-bold px-2 py-0 bg-[#095c7b]/10 text-[#095c7b]">
+                      {activeFiltersCount} active
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5">Filter appointments by booker, AM, original bucket, outcome, or handover trigger</p>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1703,31 +1710,31 @@ export function AppointmentReportingClient() {
       {/* Main Content Tabs: Table vs Analytics vs Progression */}
       <Tabs value={activeTab} onValueChange={(v: any) => setActiveTab(v)} className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <TabsList className="bg-slate-100 dark:bg-slate-800 p-1">
-            <TabsTrigger value="table" className="text-xs font-bold gap-1.5">
+          <TabsList className="bg-white border border-slate-200/80 shadow-xs rounded-xl p-1.5 h-auto gap-1 flex-wrap">
+            <TabsTrigger value="table" className="text-xs font-semibold gap-1.5 rounded-lg h-8 px-3 data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs text-slate-600 cursor-pointer transition-all">
               <FileSpreadsheet className="h-3.5 w-3.5" />
               Detailed Appointments Table ({filteredAppointments.length})
             </TabsTrigger>
-            <TabsTrigger value="analytics" className="text-xs font-bold gap-1.5">
+            <TabsTrigger value="analytics" className="text-xs font-semibold gap-1.5 rounded-lg h-8 px-3 data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs text-slate-600 cursor-pointer transition-all">
               <BarChart3 className="h-3.5 w-3.5" />
-              Outcome & AM Analytics
+              Outcome &amp; AM Analytics
             </TabsTrigger>
-            <TabsTrigger value="progression" className="text-xs font-bold gap-1.5">
+            <TabsTrigger value="progression" className="text-xs font-semibold gap-1.5 rounded-lg h-8 px-3 data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs text-slate-600 cursor-pointer transition-all">
               <TrendingUp className="h-3.5 w-3.5" />
               Lead Status Progression Funnel
             </TabsTrigger>
           </TabsList>
 
-          <div className="text-xs text-slate-500 flex items-center gap-2">
-            <span>Showing <strong>{filteredAppointments.length}</strong> of {allAppointments.length} total booked appointments</span>
+          <div className="text-xs text-slate-600 bg-white/80 backdrop-blur-xs px-3 py-1.5 rounded-xl border border-slate-200/70 shadow-2xs flex items-center gap-2">
+            <span>Showing <strong className="text-[#095c7b] tabular-nums">{filteredAppointments.length}</strong> of <span className="tabular-nums">{allAppointments.length}</span> total booked appointments</span>
           </div>
         </div>
 
         {/* TAB 1: DETAILED APPOINTMENTS TABLE - GROUPED BY COMPANY */}
         <TabsContent value="table" className="space-y-4">
-          <Card className="shadow-sm border-slate-200 dark:border-slate-800 overflow-hidden">
+          <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl dark:border-slate-800 overflow-hidden">
             {/* Grouped Table Header Bar with Global Expand / Collapse */}
-            <div className="px-4 py-3 border-b bg-slate-50/80 dark:bg-slate-900/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="px-5 py-4 border-b border-slate-100 bg-slate-50/50 dark:bg-slate-900/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b] dark:text-cyan-400">
                   <Building2 className="h-4 w-4" />
@@ -2340,15 +2347,17 @@ export function AppointmentReportingClient() {
           {/* Charts Row 1: Donut Outcome & Original Bucket Breakdown */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Outcome Breakdown Donut */}
-            <Card className="shadow-sm">
-              <CardHeader>
-                <CardTitle className="text-base font-bold flex items-center gap-2">
-                  <PieChartIcon className="h-5 w-5 text-primary" />
+            <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl overflow-hidden">
+              <CardHeader className="py-4 px-5 bg-slate-50/50 border-b border-slate-100">
+                <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                    <PieChartIcon className="h-4 w-4" />
+                  </div>
                   Appointment Outcome Distribution
                 </CardTitle>
-                <CardDescription>Breakdown of all {stats.total} booked appointments by outcome</CardDescription>
+                <CardDescription className="text-xs text-slate-500 mt-0.5">Breakdown of all {stats.total} booked appointments by outcome</CardDescription>
               </CardHeader>
-              <CardContent className="h-[300px]">
+              <CardContent className="h-[300px] pt-4">
                 {stats.outcomeChartData.length === 0 ? (
                   <div className="h-full flex items-center justify-center text-slate-400 text-sm">No data to display</div>
                 ) : (
@@ -2377,15 +2386,17 @@ export function AppointmentReportingClient() {
             </Card>
 
             {/* Original Bucket Breakdown Bar */}
-            <Card className="shadow-sm">
-              <CardHeader>
-                <CardTitle className="text-base font-bold flex items-center gap-2">
-                  <Layers className="h-5 w-5 text-primary" />
+            <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl overflow-hidden">
+              <CardHeader className="py-4 px-5 bg-slate-50/50 border-b border-slate-100">
+                <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                    <Layers className="h-4 w-4" />
+                  </div>
                   Appointments by Original Lead Bucket
                 </CardTitle>
-                <CardDescription>Volume and completion rate by source bucket when booked</CardDescription>
+                <CardDescription className="text-xs text-slate-500 mt-0.5">Volume and completion rate by source bucket when booked</CardDescription>
               </CardHeader>
-              <CardContent className="h-[300px]">
+              <CardContent className="h-[300px] pt-4">
                 {stats.bucketChartData.length === 0 ? (
                   <div className="h-full flex items-center justify-center text-slate-400 text-sm">No data to display</div>
                 ) : (
@@ -2407,15 +2418,17 @@ export function AppointmentReportingClient() {
           </div>
 
           {/* Account Manager (AM) Performance Breakdown Table & Chart */}
-          <Card className="shadow-sm">
-            <CardHeader className="border-b bg-slate-50/50 dark:bg-slate-900/50">
+          <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl overflow-hidden">
+            <CardHeader className="py-4 px-5 border-b border-slate-100 bg-slate-50/50 dark:bg-slate-900/50">
               <div className="flex items-center justify-between">
                 <div>
-                  <CardTitle className="text-base font-bold flex items-center gap-2">
-                    <User className="h-5 w-5 text-indigo-600" />
-                    Account Manager (AM) Breakdown & Outcomes
+                  <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <div className="p-1.5 rounded-lg bg-indigo-50 text-indigo-600">
+                      <User className="h-4 w-4" />
+                    </div>
+                    Account Manager (AM) Breakdown &amp; Outcomes
                   </CardTitle>
-                  <CardDescription>
+                  <CardDescription className="text-xs text-slate-500 mt-0.5">
                     Performance of assigned Account Managers across booked appointments and conversion to won accounts.
                   </CardDescription>
                 </div>
@@ -2473,13 +2486,15 @@ export function AppointmentReportingClient() {
           </Card>
 
           {/* Booker / Dialer Breakdown Table */}
-          <Card className="shadow-sm">
-            <CardHeader className="border-b bg-slate-50/50 dark:bg-slate-900/50">
-              <CardTitle className="text-base font-bold flex items-center gap-2">
-                <Target className="h-5 w-5 text-blue-600" />
-                Booked By (Dialer / SDR) Leaderboard & Outcomes
+          <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl overflow-hidden">
+            <CardHeader className="py-4 px-5 border-b border-slate-100 bg-slate-50/50 dark:bg-slate-900/50">
+              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600">
+                  <Target className="h-4 w-4" />
+                </div>
+                Booked By (Dialer / SDR) Leaderboard &amp; Outcomes
               </CardTitle>
-              <CardDescription>
+              <CardDescription className="text-xs text-slate-500 mt-0.5">
                 Breakdown of appointments scheduled by each team member and resulting outcome rates.
               </CardDescription>
             </CardHeader>
@@ -2536,13 +2551,15 @@ export function AppointmentReportingClient() {
 
         {/* TAB 3: LEAD STATUS PROGRESSION FUNNEL */}
         <TabsContent value="progression" className="space-y-6">
-          <Card className="shadow-sm">
-            <CardHeader>
-              <CardTitle className="text-base font-bold flex items-center gap-2">
-                <TrendingUp className="h-5 w-5 text-purple-600" />
+          <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl overflow-hidden">
+            <CardHeader className="py-4 px-5 bg-slate-50/50 border-b border-slate-100">
+              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <div className="p-1.5 rounded-lg bg-purple-50 text-purple-600">
+                  <TrendingUp className="h-4 w-4" />
+                </div>
                 Post-Appointment Lead Status Transition Analysis
               </CardTitle>
-              <CardDescription>
+              <CardDescription className="text-xs text-slate-500 mt-0.5">
                 Track how leads progressed after the appointment was booked (e.g. from Appointment Booked to Quote Sent, Won, or other pipeline statuses).
               </CardDescription>
             </CardHeader>

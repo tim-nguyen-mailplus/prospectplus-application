@@ -32,6 +32,7 @@ import {
   SidebarGroup,
   SidebarGroupLabel,
   SidebarGroupContent,
+  SidebarRail,
 } from "@/components/ui/sidebar"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -162,6 +163,30 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const [hasMissingDeployment, setHasMissingDeployment] = useState(false);
   const [expandedStates, setExpandedStates] = useState<Record<string, boolean>>({});
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [navFilter, setNavFilter] = useState("");
+
+  const GROUP_LABELS: Record<string, string> = {
+    'my-franchise-group': 'My Franchise',
+    'dashboards': 'Dashboards',
+    'search-ai': 'Search & AI',
+    'sales-crm': 'Sales & CRM',
+    'customer-success-group': 'Customer Success',
+    'field-logistics': 'Field & Logistics',
+    'marketing-group': 'Marketing',
+    'partners-group': 'Partners',
+    'ops-history': 'Operations & History',
+    'analytics-reports': 'Analytics & Reports',
+    'network-group': 'Network',
+  };
+
+  const getUserInitials = (name?: string | null, email?: string | null) => {
+    const source = (name || email || 'U').trim();
+    const parts = source.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    }
+    return source.slice(0, 2).toUpperCase();
+  };
   
   const getActiveGroupForPath = (path: string): string | null => {
     if (path.startsWith('/admin/dashboard') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/mailbox')) {
@@ -848,56 +873,65 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     <>
       <style>{`
         .sidebar-nav-theme {
-          font-family: 'Inter', sans-serif;
+          font-family: var(--font-inter), 'Inter', sans-serif;
         }
         .sidebar-nav-theme [data-sidebar="group"] {
-          padding-top: 0.125rem !important;
-          padding-bottom: 0.125rem !important;
+          padding-top: 0.25rem !important;
+          padding-bottom: 0.25rem !important;
         }
         .sidebar-nav-theme [data-sidebar="group-label"] {
           font-size: 0.6875rem !important;
-          font-weight: 800 !important;
+          font-weight: 700 !important;
           text-transform: uppercase !important;
           letter-spacing: 0.06em !important;
-          color: #ffffff !important;
-          padding: 0.375rem 0.75rem 0.125rem !important;
+          color: rgba(255, 255, 255, 0.78) !important;
+          padding: 0.375rem 0.625rem !important;
+          border-radius: 0.5rem !important;
           height: auto !important;
           min-height: 0 !important;
+          transition: background-color 0.15s ease, color 0.15s ease !important;
+        }
+        .sidebar-nav-theme [data-sidebar="group-label"]:hover {
+          background-color: rgba(255, 255, 255, 0.07) !important;
+          color: #ffffff !important;
         }
         .sidebar-nav-theme [data-sidebar="menu-button"] {
-          height: 2rem !important;
+          height: 2.125rem !important;
           font-size: 0.8125rem !important;
+          font-weight: 500 !important;
+          color: rgba(255, 255, 255, 0.88) !important;
+          border-radius: 0.5rem !important;
+          transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease !important;
         }
         .sidebar-nav-theme [data-sidebar="menu-sub-button"] {
-          height: 1.875rem !important;
+          height: 1.95rem !important;
           font-size: 0.775rem !important;
+          font-weight: 500 !important;
+          color: rgba(255, 255, 255, 0.82) !important;
+          border-radius: 0.45rem !important;
+          transition: background-color 0.15s ease, color 0.15s ease !important;
+        }
+        .sidebar-nav-theme [data-sidebar="menu-button"]:hover,
+        .sidebar-nav-theme [data-sidebar="menu-sub-button"]:hover {
+          background-color: rgba(255, 255, 255, 0.10) !important;
+          color: #ffffff !important;
+        }
+        .sidebar-nav-theme [data-sidebar="menu-button"]:hover svg,
+        .sidebar-nav-theme [data-sidebar="menu-sub-button"]:hover svg {
+          color: #ffffff !important;
         }
         .sidebar-nav-theme [data-active="true"] {
-          background-color: #095c7b !important;
-          color: white !important;
+          background-color: rgba(255, 255, 255, 0.15) !important;
+          color: #ffffff !important;
+          font-weight: 600 !important;
+          box-shadow: inset 3px 0 0 0 #eaf143, 0 1px 2px rgba(0, 0, 0, 0.12) !important;
         }
-        .sidebar-nav-theme [data-active="true"] span,
+        .sidebar-nav-theme [data-active="true"] span {
+          color: #ffffff !important;
+          font-weight: 600 !important;
+        }
         .sidebar-nav-theme [data-active="true"] svg {
-          color: white !important;
-        }
-        .sidebar-nav-theme [data-active="true"]::before {
-          content: '';
-          display: inline-block;
-          width: 6px;
-          height: 6px;
-          background-color: #eaf143;
-          border-radius: 50%;
-          margin-right: 6px;
-          flex-shrink: 0;
-        }
-        .sidebar-nav-theme button:hover, 
-        .sidebar-nav-theme a:hover {
-          color: #053647 !important;
-          transition: all 0.2s ease-in-out;
-        }
-        .sidebar-nav-theme button:hover svg, 
-        .sidebar-nav-theme a:hover svg {
-          color: #053647 !important;
+          color: #eaf143 !important;
         }
         .sidebar-nav-theme *:focus-visible {
           outline: 2px solid #eaf143 !important;
@@ -905,34 +939,109 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         }
       `}</style>
       <DailyAreaLogDialog isOpen={showAreaLog} onOpenChange={setShowAreaLog} />
-      <Sidebar collapsible="icon" className="sidebar-nav-theme">
-        <SidebarHeader className="flex items-center justify-between px-3 py-2 h-14 border-b border-sidebar-border overflow-hidden">
-          <Link href="/" className="flex items-center gap-2" onClick={() => setOpenMobile(false)}>
-            <div className="logo-text whitespace-nowrap">
-              {state === "collapsed" && !isMobile ? (
-                <span>p<span className="logo-plus">+</span></span>
-              ) : (
-                <span>prospect<span className="logo-plus">.plus</span></span>
-              )}
-            </div>
-          </Link>
-          <div className="flex items-center gap-1">
+      <Sidebar collapsible="icon" className="sidebar-nav-theme border-r border-white/10 shadow-xl">
+        <SidebarHeader className="flex flex-col gap-2 px-3 py-2.5 border-b border-white/10 bg-black/10 overflow-hidden">
+          <div className="flex items-center justify-between h-9">
+            <Link href="/" className="flex items-center gap-2 min-w-0" onClick={() => setOpenMobile(false)}>
+              <div className="logo-text whitespace-nowrap">
+                {state === "collapsed" && !isMobile ? (
+                  <span>p<span className="logo-plus">+</span></span>
+                ) : (
+                  <span>prospect<span className="logo-plus">.plus</span></span>
+                )}
+              </div>
+            </Link>
             {isMobile && (
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7 text-sidebar-foreground hover:bg-sidebar-accent hover:text-white"
+                className="h-7 w-7 rounded-lg text-white/80 hover:bg-white/10 hover:text-white"
                 onClick={() => setOpenMobile(false)}
                 title="Close Navigation"
               >
                 <X className="h-4 w-4" />
               </Button>
             )}
-            <SidebarTrigger className="h-7 w-7 text-sidebar-foreground hover:bg-sidebar-accent hover:text-white transition-colors" />
           </div>
+          {(state === "expanded" || isMobile) && (
+            <div className="relative flex items-center">
+              <Search className="h-3.5 w-3.5 text-white/55 absolute left-2.5 pointer-events-none" aria-hidden="true" />
+              <input
+                type="text"
+                value={navFilter}
+                onChange={(e) => setNavFilter(e.target.value)}
+                placeholder="Filter menu..."
+                aria-label="Filter navigation menu"
+                className="w-full h-8 pl-8 pr-7 rounded-lg bg-white/10 hover:bg-white/15 focus:bg-white/15 border border-white/15 focus:border-[#eaf143]/60 text-xs text-white placeholder:text-white/50 focus:outline-none transition-all"
+              />
+              {navFilter && (
+                <button
+                  type="button"
+                  onClick={() => setNavFilter("")}
+                  aria-label="Clear menu filter"
+                  className="absolute right-2 text-white/60 hover:text-white p-0.5 rounded"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          )}
         </SidebarHeader>
-        <SidebarContent>
-          {state === "collapsed" && !isMobile ? (
+        <SidebarContent className="px-1 py-1.5">
+          {navFilter.trim() !== "" && (state === "expanded" || isMobile) ? (
+            <SidebarGroup>
+              <SidebarGroupLabel className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[#eaf143]">
+                  <Search className="h-3 w-3 text-[#eaf143]" />
+                  <span>Matching Pages</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setNavFilter("")}
+                  className="text-[10px] font-semibold text-white/70 hover:text-white lowercase"
+                >
+                  clear
+                </button>
+              </SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {Object.values(PINNABLE_ITEMS)
+                    .filter((item) => {
+                      if (isBlockedForUserRole(item.href, userProfile?.activeRole)) return false;
+                      if (isFranchiseeRole && (item.category === "Network" || item.href.startsWith("/admin/franchisees"))) return false;
+                      const q = navFilter.toLowerCase().trim();
+                      return item.label.toLowerCase().includes(q) || item.category.toLowerCase().includes(q);
+                    })
+                    .map((item) => {
+                      const ItemIcon = item.icon;
+                      return (
+                        <SidebarMenuItem key={item.href}>
+                          <SidebarMenuButton
+                            asChild
+                            isActive={isActive(item.href)}
+                            tooltip={item.label}
+                            onClick={() => {
+                              setNavFilter("");
+                              setOpenMobile(false);
+                            }}
+                          >
+                            <Link href={item.href} className="flex items-center justify-between w-full">
+                              <span className="flex items-center gap-2 truncate">
+                                <ItemIcon className="h-4 w-4 shrink-0" />
+                                <span className="truncate">{item.label}</span>
+                              </span>
+                              <span className="text-[10px] text-white/55 font-normal ml-2 shrink-0">
+                                {item.category}
+                              </span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      );
+                    })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          ) : state === "collapsed" && !isMobile ? (
             <SidebarMenu className="py-2 gap-2">
               {/* MY FRANCHISE PROFILE (Top for Franchisee Role) */}
               {isFranchiseeRole && (
@@ -1445,7 +1554,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                               <SidebarMenuItem>
                                 <SidebarMenuButton asChild isActive={isActive("/my-inbound-calls") || isActive("/my-calls")} tooltip="My Inbound Calls">
                                   <Link href="/my-inbound-calls">
-                                    <PhoneIncoming className="text-[#095c7b] dark:text-[#38bdf8]" />
+                                    <PhoneIncoming className="text-[#38bdf8]" />
                                     <span>My Inbound Calls</span>
                                   </Link>
                                 </SidebarMenuButton>
@@ -2050,7 +2159,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                                   <SidebarMenuItem>
                                     <SidebarMenuButton asChild isActive={isActive("/my-inbound-calls") || isActive("/my-calls")} tooltip="My Inbound Calls">
                                       <Link href="/my-inbound-calls">
-                                        <PhoneIncoming className="text-[#095c7b] dark:text-[#38bdf8]" />
+                                        <PhoneIncoming className="text-[#38bdf8]" />
                                         <span>My Inbound Calls</span>
                                       </Link>
                                     </SidebarMenuButton>
@@ -2176,7 +2285,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           <SidebarMenuItem>
                             <SidebarMenuButton asChild isActive={isActive("/reports/missed-calls")} tooltip="Missed Calls (Aircall)">
                               <Link href="/reports/missed-calls">
-                                <PhoneMissed className="text-red-500" />
+                                <PhoneMissed className="text-rose-300" />
                                 <span>Missed Calls Report</span>
                               </Link>
                             </SidebarMenuButton>
@@ -2406,22 +2515,32 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </>
           )}
         </SidebarContent>
-        <SidebarFooter className="p-0">
+        <SidebarFooter className="p-2 border-t border-white/10 bg-black/10">
           {(isSuperAdmin || userProfile?.activeRole === 'Sales Manager' || canAccessLoginReport) && (
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton onClick={() => toggleExpand("admin-settings")}>
-                  <Settings />
+                <SidebarMenuButton
+                  tooltip={isSuperAdmin ? 'Super Admin' : 'Admin Settings'}
+                  onClick={() => {
+                    if (state === "collapsed" && !isMobile) {
+                      setExpandedStates(prev => ({ ...prev, "admin-settings": true }));
+                      toggleSidebar();
+                    } else {
+                      toggleExpand("admin-settings");
+                    }
+                  }}
+                >
+                  <Settings className="h-4 w-4 text-white/90" />
                   <span>{isSuperAdmin ? 'Super Admin' : 'Admin Settings'}</span>
-                  {expandedStates["admin-settings"] ? <ChevronDown className="ml-auto" /> : <ChevronRight className="ml-auto" />}
+                  {expandedStates["admin-settings"] ? <ChevronDown className="ml-auto h-3.5 w-3.5 text-white/75" /> : <ChevronRight className="ml-auto h-3.5 w-3.5 text-white/75" />}
                 </SidebarMenuButton>
                 {expandedStates["admin-settings"] && (
-                  <SidebarMenuSub>
+                  <SidebarMenuSub className="border-white/15 mt-1">
                     {canAccessLoginReport && (
                       <SidebarMenuSubItem>
                         <SidebarMenuSubButton asChild isActive={isActive('/admin/login-report')}>
                           <Link href="/admin/login-report">
-                            <Clock className="h-4 w-4" />
+                            <Clock className="h-3.5 w-3.5" />
                             <span>Login Activity</span>
                           </Link>
                         </SidebarMenuSubButton>
@@ -2431,7 +2550,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       <SidebarMenuSubItem>
                         <SidebarMenuSubButton asChild isActive={isActive('/admin/app-tickets')}>
                           <Link href="/admin/app-tickets">
-                            <Ticket className="h-4 w-4" />
+                            <Ticket className="h-3.5 w-3.5" />
                             <span>App Tickets</span>
                           </Link>
                         </SidebarMenuSubButton>
@@ -2441,7 +2560,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     <SidebarMenuSubItem>
                       <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/am-calendar')}>
                         <Link href="/admin/settings/am-calendar">
-                          <Calendar />
+                          <Calendar className="h-3.5 w-3.5" />
                           <span>AM Calendars</span>
                         </Link>
                       </SidebarMenuSubButton>
@@ -2452,7 +2571,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         <SidebarMenuSubItem>
                           <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/am-leave')}>
                             <Link href="/admin/settings/am-leave">
-                              <CalendarOff />
+                              <CalendarOff className="h-3.5 w-3.5" />
                               <span>AM Leave Settings</span>
                             </Link>
                           </SidebarMenuSubButton>
@@ -2460,7 +2579,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         <SidebarMenuSubItem>
                           <SidebarMenuSubButton asChild isActive={isActive('/admin/services')}>
                             <Link href="/admin/services">
-                              <Package className="h-4 w-4" />
+                              <Package className="h-3.5 w-3.5" />
                               <span>Service Line Items & Commissions</span>
                             </Link>
                           </SidebarMenuSubButton>
@@ -2468,7 +2587,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         <SidebarMenuSubItem>
                           <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/cancellation-reasons')}>
                             <Link href="/admin/settings/cancellation-reasons">
-                              <ListTree className="h-4 w-4" />
+                              <ListTree className="h-3.5 w-3.5" />
                               <span>Cancellation Hierarchy</span>
                             </Link>
                           </SidebarMenuSubButton>
@@ -2480,7 +2599,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     <SidebarMenuSubItem>
                       <SidebarMenuSubButton asChild isActive={pathname === '/admin/settings'}>
                         <Link href="/admin/settings">
-                          <User />
+                          <User className="h-3.5 w-3.5" />
                           <span>User Settings</span>
                         </Link>
                       </SidebarMenuSubButton>
@@ -2488,7 +2607,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     <SidebarMenuSubItem>
                       <SidebarMenuSubButton asChild isActive={isActive('/admin/data')}>
                         <Link href="/admin/data">
-                          <Database />
+                          <Database className="h-3.5 w-3.5" />
                           <span>Data Management</span>
                         </Link>
                       </SidebarMenuSubButton>
@@ -2496,7 +2615,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     <SidebarMenuSubItem>
                       <SidebarMenuSubButton asChild isActive={isActive('/admin/locations/import')}>
                         <Link href="/admin/locations/import">
-                          <MapPin />
+                          <MapPin className="h-3.5 w-3.5" />
                           <span>Locations Import</span>
                         </Link>
                       </SidebarMenuSubButton>
@@ -2509,55 +2628,99 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </SidebarMenu>
           )}
         </SidebarFooter>
+        <SidebarRail />
       </Sidebar>
       <SidebarInset>
-          <header className="flex h-14 items-center justify-between gap-2 sm:gap-4 border-b bg-sidebar text-sidebar-foreground px-2 sm:px-6 sticky top-0 z-30">
-          <div className="flex items-center gap-2 sm:gap-4">
-            <SidebarTrigger className="hidden md:inline-flex" />
-            <Link href="/" className="md:hidden flex items-center gap-1">
+          <header className="flex h-14 items-center justify-between gap-2 sm:gap-4 border-b border-white/10 bg-sidebar/95 backdrop-blur-md text-sidebar-foreground px-2.5 sm:px-5 sticky top-0 z-30 shadow-xs">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <SidebarTrigger />
+            <div className="h-4 w-px bg-white/15 hidden md:block shrink-0" aria-hidden="true" />
+            <Link href="/" className="md:hidden flex items-center gap-1 shrink-0">
               <span className="logo-text text-lg font-bold text-white tracking-tight">
                 prospect<span className="logo-plus">.plus</span>
               </span>
             </Link>
-          </div>
-          
-          <div className="flex-1 flex justify-center">
-             <h2 className="logo-text text-lg sm:text-xl md:block hidden">
-               prospect<span className="logo-plus">.plus</span>
-             </h2>
+            {/* Contextual Breadcrumb / Active Page Location on Desktop */}
+            <nav aria-label="Breadcrumb" className="hidden md:flex items-center gap-2 min-w-0 text-xs">
+              {(() => {
+                const activeGroupKey = getActiveGroupForPath(pathname);
+                const groupTitle = activeGroupKey ? GROUP_LABELS[activeGroupKey] : (PINNABLE_ITEMS[pathname]?.category || null);
+                const currentTitle = PINNABLE_ITEMS[pathname]?.label || pageName || getPageNameFromPath(pathname);
+                return (
+                  <>
+                    {groupTitle && (
+                      <>
+                        <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/10 text-white/75 font-medium tracking-wide truncate max-w-[160px]">
+                          {groupTitle}
+                        </span>
+                        <ChevronRight className="h-3.5 w-3.5 text-white/40 shrink-0" aria-hidden="true" />
+                      </>
+                    )}
+                    <span className="font-semibold text-sm text-white truncate max-w-[260px]">
+                      {currentTitle}
+                    </span>
+                  </>
+                );
+              })()}
+            </nav>
           </div>
 
-          <div className="flex items-center gap-1 sm:gap-2 lg:gap-4">
-            <div className="hidden sm:inline-flex">
+          <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-2.5 shrink-0">
+            <div className="hidden lg:inline-flex">
               <PerformanceTimer loadTime={loadTime} pageName={pageName || getPageNameFromPath(pathname)} />
             </div>
             {userProfile?.linkedSalesRep && (
-                <Button variant="outline" size="sm" onClick={handleCalendlyClick} className="hidden md:inline-flex bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent/90">
-                    <Calendar className="mr-2 h-4 w-4" />
-                    {userProfile.linkedSalesRep} Calendar
-                </Button>
-            )}
-           <Button variant="ghost" size="icon" onClick={() => startTour()} title="Start Walkthrough" className="h-8 w-8 sm:h-9 sm:w-9">
-             <HelpCircle className="h-4 w-4 sm:h-5 sm:w-5" />
-           </Button>
-           <UniversalSearch />
-           <NotificationCenter />
-           <FranchiseeSwitcher />
-           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button id="step-settings-panel" variant="ghost" className="flex items-center gap-1 sm:gap-2 hover:bg-sidebar-accent focus:bg-sidebar-accent group p-1.5 sm:px-3">
-                 <User className="h-4 w-4 sm:h-5 sm:w-5" />
-                 <div className="hidden md:flex flex-col items-start">
-                   <span className="font-medium text-sm truncate group-hover:text-sidebar-hover-foreground">{user?.displayName}</span>
-                   {(userProfile?.aircallPhoneNumber || userProfile?.phoneNumber) && (
-                     <span className="text-xs text-sidebar-foreground/70 group-hover:text-sidebar-hover-foreground/70">
-                       {formatAustralianPhoneNumber(userProfile.aircallPhoneNumber || userProfile.phoneNumber || '')}
-                     </span>
-                    )}
-                 </div>
-                 <ChevronsUpDown className="h-4 w-4 hidden md:block" />
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleCalendlyClick}
+                className="hidden md:inline-flex h-9 rounded-xl border-[#eaf143]/40 bg-[#eaf143] text-[#095c7b] font-semibold text-xs hover:bg-[#eaf143]/90 shadow-2xs transition-all"
+              >
+                <Calendar className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                {userProfile.linkedSalesRep} Calendar
               </Button>
-            </DropdownMenuTrigger>
+            )}
+            <UniversalSearch />
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => startTour()}
+              title="Start Walkthrough"
+              aria-label="Start Interactive Walkthrough"
+              className="h-9 w-9 rounded-xl text-white/85 hover:text-white hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#eaf143] transition-colors"
+            >
+              <HelpCircle className="h-[18px] w-[18px]" aria-hidden="true" />
+            </Button>
+            <NotificationCenter />
+            <FranchiseeSwitcher />
+            <div className="h-5 w-px bg-white/15 hidden sm:block mx-0.5" aria-hidden="true" />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  id="step-settings-panel"
+                  variant="ghost"
+                  className="flex items-center gap-2 h-10 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 hover:border-white/20 text-white focus-visible:ring-2 focus-visible:ring-[#eaf143] px-1.5 sm:px-2.5 transition-all"
+                >
+                  <div className="h-7 w-7 rounded-full bg-[#eaf143] text-[#095c7b] font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs">
+                    {getUserInitials(user?.displayName, user?.email)}
+                  </div>
+                  <div className="hidden md:flex flex-col items-start text-left max-w-[150px]">
+                    <span className="font-semibold text-xs leading-tight text-white truncate w-full">
+                      {user?.displayName || user?.email?.split("@")[0] || "Account"}
+                    </span>
+                    {(userProfile?.aircallPhoneNumber || userProfile?.phoneNumber) ? (
+                      <span className="text-[10px] leading-tight text-white/70 truncate w-full">
+                        {formatAustralianPhoneNumber(userProfile.aircallPhoneNumber || userProfile.phoneNumber || '')}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] leading-tight text-[#eaf143]/90 capitalize truncate w-full">
+                        {userProfile?.activeRole || userProfile?.role || "User"}
+                      </span>
+                    )}
+                  </div>
+                  <ChevronsUpDown className="h-3.5 w-3.5 text-white/70 hidden md:block shrink-0" aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-64">
               <DropdownMenuLabel>My Account</DropdownMenuLabel>
               <DropdownMenuSeparator />

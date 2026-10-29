@@ -300,7 +300,11 @@ const SidebarTrigger = React.forwardRef<
       data-sidebar="trigger"
       variant="ghost"
       size="icon"
-      className={cn("h-7 w-7", className)}
+      title={isMobile ? "Open Navigation Menu" : state === "expanded" ? "Collapse Sidebar (⌘B)" : "Expand Sidebar (⌘B)"}
+      className={cn(
+        "h-8 w-8 rounded-lg text-sidebar-foreground/85 hover:bg-white/10 hover:text-white transition-colors",
+        className
+      )}
       onClick={(event) => {
         onClick?.(event)
         toggleSidebar()
@@ -308,11 +312,11 @@ const SidebarTrigger = React.forwardRef<
       {...props}
     >
       {isMobile ? (
-        <PanelLeft />
+        <PanelLeft className="h-4 w-4" />
       ) : state === 'expanded' ? (
-        <PanelLeft />
+        <PanelLeft className="h-4 w-4" />
       ) : (
-        <PanelRight />
+        <PanelRight className="h-4 w-4" />
       )}
       <span className="sr-only">Toggle Sidebar</span>
     </Button>
@@ -808,8 +812,8 @@ const SidebarMenuSubButton = React.forwardRef<
       data-size={size}
       data-active={isActive}
       className={cn(
-        "flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 text-sidebar-foreground outline-none ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-accent-foreground",
-        "data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground",
+        "flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2.5 text-sidebar-foreground/85 outline-none ring-sidebar-ring hover:bg-white/10 hover:text-white focus-visible:ring-2 active:bg-white/15 active:text-white disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&>span:last-child]:truncate [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-current transition-colors",
+        "data-[active=true]:bg-white/15 data-[active=true]:text-white data-[active=true]:font-semibold",
         size === "sm" && "text-xs",
         size === "md" && "text-sm",
         "group-data-[collapsible=icon]:hidden",

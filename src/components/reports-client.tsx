@@ -252,17 +252,20 @@ const SectionHelp = ({ content }: { content: React.ReactNode }) => (
 );
 
 const StatCard = ({ title, value, icon: Icon, description, onClick, helpContent }: { title: string; value: string | number | React.ReactNode; icon: React.ElementType; description?: React.ReactNode; onClick?: () => void; helpContent?: React.ReactNode }) => (
-  <Card className={cn(onClick && "cursor-pointer hover:bg-muted/50 transition-colors shadow-sm")} onClick={onClick}>
-    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-      <CardTitle className="text-sm font-medium flex items-center gap-1.5">
+  <Card className={cn("group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md", onClick && "cursor-pointer hover:border-[#095c7b]/40 active:scale-[0.99]")} onClick={onClick}>
+    <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] via-sky-500 to-[#103d39] transition-all duration-500 group-hover:h-1.5 opacity-90 group-hover:opacity-100" />
+    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 pt-4">
+      <CardTitle className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
         <span>{title}</span>
         {helpContent && <SectionHelp content={helpContent} />}
       </CardTitle>
-      <Icon className="h-4 w-4 text-muted-foreground" />
+      <div className="p-2 rounded-xl bg-[#095c7b]/10 text-[#095c7b] transition-all duration-300 group-hover:scale-105 group-hover:bg-[#095c7b] group-hover:text-white shrink-0">
+        <Icon className="h-4 w-4" />
+      </div>
     </CardHeader>
-    <CardContent>
-      <div className="text-2xl font-bold">{value}</div>
-      {description && <p className="text-xs text-muted-foreground">{description}</p>}
+    <CardContent className="pb-4">
+      <div className="text-2xl font-extrabold tabular-nums tracking-tight text-slate-900">{value}</div>
+      {description && <p className="text-[11px] text-slate-500 mt-1 font-medium">{description}</p>}
     </CardContent>
   </Card>
 );
@@ -3029,31 +3032,58 @@ export default function ReportsClientPage({
     <div className="flex flex-col gap-6">
       {!hideHeaderAndFilters && (
         <>
-          <header>
-            <h1 className="text-3xl font-bold tracking-tight">
-              {isDialerPerformanceOnly ? "Outbound Dialer Team Performance Details" : "Outbound Reporting"}
-            </h1>
-            <p className="text-muted-foreground">
-              {isDialerPerformanceOnly ? "Detailed cold calling and team performance metrics." : "Performance dashboard for outbound engagement."}
-            </p>
+          {/* Executive Hero Header Banner */}
+          <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-[#095c7b] to-slate-900 text-white p-5 sm:p-6 rounded-2xl shadow-xl border border-white/10">
+            <div className="flex items-start sm:items-center gap-3.5">
+              <div className="p-3 bg-white/10 rounded-xl backdrop-blur-md border border-white/15 shadow-inner shrink-0">
+                <Phone className="h-6 w-6 text-sky-300" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+                    {isDialerPerformanceOnly ? "Outbound Dialer Team Performance Details" : "Outbound Reporting"}
+                  </h1>
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-sky-400/20 text-sky-200 border border-sky-400/30">
+                    SDR &amp; Dialer Telemetry
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-sky-100/80 mt-1">
+                  {isDialerPerformanceOnly ? "Detailed cold calling velocity, runway capacity, and team conversion metrics." : "Comprehensive outbound engagement, dialer burn rate, and call outcome analytics."}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button onClick={fetchData} variant="outline" size="sm" disabled={isRefreshing || loading} className="bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-sm text-xs font-semibold h-9 rounded-xl transition-all cursor-pointer">
+                <RefreshCw className={`mr-2 h-3.5 w-3.5 text-sky-300 ${isRefreshing || loading ? 'animate-spin' : ''}`} />
+                {isRefreshing ? 'Refreshing...' : 'Refresh Data'}
+              </Button>
+            </div>
           </header>
           
           <StatusOutcomeBanner />
 
           <Collapsible defaultOpen={false}>
-              <Card id="step-outbound-filters">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4 sm:px-6">
-                <div className="flex items-center gap-2"><Filter className="h-5 w-5 text-muted-foreground" /><CardTitle className="text-lg font-bold leading-none">Filters</CardTitle></div>
+              <Card id="step-outbound-filters" className="border-slate-200/80 bg-white shadow-sm rounded-2xl overflow-hidden">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 py-3.5 px-5 bg-slate-50/60 border-b border-slate-100">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                    <Filter className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <CardTitle className="text-sm font-bold text-slate-800 leading-none">Outbound Report Filters</CardTitle>
+                    <p className="text-[11px] text-slate-500 mt-0.5">Filter dialer assignments, campaigns, territories, and engagement windows</p>
+                  </div>
+                </div>
                 <div className="flex items-center gap-2">
-                    <Button onClick={fetchData} variant="outline" size="sm" disabled={isRefreshing || loading}>
-                        <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing || loading ? 'animate-spin' : ''}`} />
-                        {isRefreshing ? 'Refreshing...' : 'Refresh Data'}
-                    </Button>
-                    <CollapsibleTrigger asChild><Button variant="ghost" size="sm"><SlidersHorizontal className="h-4 w-4" /> Toggle Filters</Button></CollapsibleTrigger>
+                    <CollapsibleTrigger asChild>
+                      <Button variant="outline" size="sm" className="h-8 text-xs font-semibold border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg cursor-pointer">
+                        <SlidersHorizontal className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" /> Toggle Filters
+                      </Button>
+                    </CollapsibleTrigger>
                 </div>
             </CardHeader>
             <CollapsibleContent>
-                <CardContent className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 items-end">
+                <CardContent className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 items-end">
                     <div className="space-y-2"><Label>Assigned To (Dialer)</Label><MultiSelectCombobox options={dialerOptionsUI} selected={filters.dialerAssigned} onSelectedChange={(val) => handleFilterChange('dialerAssigned', val)} placeholder="Select users..." /></div>
                     <div className="space-y-2"><Label>Account Manager</Label><MultiSelectCombobox options={amOptions} selected={filters.appointmentAssignedTo} onSelectedChange={(val) => handleFilterChange('appointmentAssignedTo', val)} placeholder="Select AMs..." /></div>
                     {!isFranchiseeRole && (
@@ -3262,25 +3292,29 @@ export default function ReportsClientPage({
 
             {/* Daily Actioned Leads by Dialers (users with role user) */}
             {(!visibleSections || visibleSections.includes('daily-dialer')) && (
-            <Card className="mt-6 border shadow-sm">
-                <CardHeader className="pb-4">
+            <Card className="mt-6 border border-slate-200/80 bg-white rounded-2xl overflow-hidden shadow-sm">
+                <CardHeader className="py-4 px-5 bg-slate-50/50 border-b border-slate-100">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div>
-                            <CardTitle className="flex items-center gap-2 text-xl">
-                                <CalendarCheck className="h-5 w-5 text-[#095c7b]" />
-                                <span>Daily Dialer Lead Activity</span>
-                                <SectionHelp content="Daily volume of unique leads called by dialer team members. Shows daily call breakdown per agent over time." />
-                            </CardTitle>
-                            <CardDescription className="mt-1">
-                                Track how many unique leads were called by dialers on a daily basis.
-                            </CardDescription>
+                        <div className="flex items-start gap-2.5">
+                            <div className="p-2 rounded-xl bg-[#095c7b]/10 text-[#095c7b] shrink-0 mt-0.5">
+                                <CalendarCheck className="h-5 w-5" />
+                            </div>
+                            <div>
+                                <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
+                                    <span>Daily Dialer Lead Activity</span>
+                                    <SectionHelp content="Daily volume of unique leads called by dialer team members. Shows daily call breakdown per agent over time." />
+                                </CardTitle>
+                                <CardDescription className="text-xs text-slate-500 mt-0.5">
+                                    Track how many unique leads were called by dialers on a daily basis.
+                                </CardDescription>
+                            </div>
                         </div>
                         <div className="flex items-center gap-2 flex-wrap">
-                            <div className="bg-muted p-1 rounded-lg flex items-center gap-1 border">
+                            <div className="bg-slate-100 p-1 rounded-xl flex items-center gap-1 border border-slate-200">
                                 <Button
                                     variant={dailyMetricMode === 'unique' ? 'secondary' : 'ghost'}
                                     size="sm"
-                                    className="h-7 text-xs font-medium px-2.5"
+                                    className={cn("h-7 text-xs font-semibold px-2.5 rounded-lg", dailyMetricMode === 'unique' && "bg-white text-[#095c7b] shadow-2xs")}
                                     onClick={() => setDailyMetricMode('unique')}
                                 >
                                     Unique Leads
@@ -3288,18 +3322,18 @@ export default function ReportsClientPage({
                                 <Button
                                     variant={dailyMetricMode === 'actions' ? 'secondary' : 'ghost'}
                                     size="sm"
-                                    className="h-7 text-xs font-medium px-2.5"
+                                    className={cn("h-7 text-xs font-semibold px-2.5 rounded-lg", dailyMetricMode === 'actions' && "bg-white text-[#095c7b] shadow-2xs")}
                                     onClick={() => setDailyMetricMode('actions')}
                                 >
                                     Total Actions
                                 </Button>
                             </div>
 
-                            <div className="bg-muted p-1 rounded-lg flex items-center gap-1 border">
+                            <div className="bg-slate-100 p-1 rounded-xl flex items-center gap-1 border border-slate-200">
                                 <Button
                                     variant={dailyViewMode === 'chart' ? 'secondary' : 'ghost'}
                                     size="sm"
-                                    className="h-7 text-xs font-medium px-2.5"
+                                    className={cn("h-7 text-xs font-semibold px-2.5 rounded-lg", dailyViewMode === 'chart' && "bg-white text-[#095c7b] shadow-2xs")}
                                     onClick={() => setDailyViewMode('chart')}
                                 >
                                     <BarChart3 className="h-3.5 w-3.5 mr-1" /> Chart
@@ -3307,7 +3341,7 @@ export default function ReportsClientPage({
                                 <Button
                                     variant={dailyViewMode === 'table' ? 'secondary' : 'ghost'}
                                     size="sm"
-                                    className="h-7 text-xs font-medium px-2.5"
+                                    className={cn("h-7 text-xs font-semibold px-2.5 rounded-lg", dailyViewMode === 'table' && "bg-white text-[#095c7b] shadow-2xs")}
                                     onClick={() => setDailyViewMode('table')}
                                 >
                                     <Layers className="h-3.5 w-3.5 mr-1" /> Table
@@ -3317,7 +3351,7 @@ export default function ReportsClientPage({
                             <Button 
                                 variant="outline" 
                                 size="sm"
-                                className="h-8 text-xs"
+                                className="h-8 text-xs font-semibold rounded-xl border-slate-200 bg-white text-[#095c7b] hover:bg-[#095c7b]/5 cursor-pointer"
                                 onClick={() => {
                                     const exportData = stats.dailyActioned.chartData.map(row => {
                                         const item: Record<string, any> = {
@@ -3340,43 +3374,48 @@ export default function ReportsClientPage({
                     </div>
 
                     {/* Top Summary Cards */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 mt-4 pt-4 border-t">
-                        <div className="bg-muted/40 rounded-lg p-3 border">
-                            <p className="text-xs text-muted-foreground font-medium">Total Leads Actioned</p>
-                            <p className="text-xl font-bold text-[#095c7b] mt-0.5">{stats.dailyActioned.totalActionedLeadsPeriod}</p>
-                            <p className="text-[10px] text-muted-foreground mt-0.5">Across selected date range</p>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5 mt-4 pt-4 border-t border-slate-200/70">
+                        <div className="relative bg-white rounded-xl p-3.5 pt-4 border border-slate-200/80 shadow-2xs overflow-hidden">
+                            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] to-sky-500" />
+                            <p className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Total Leads Actioned</p>
+                            <p className="text-xl font-extrabold tabular-nums text-[#095c7b] mt-1">{stats.dailyActioned.totalActionedLeadsPeriod}</p>
+                            <p className="text-[10px] text-slate-400 mt-0.5">Across selected date range</p>
                         </div>
-                        <div className="bg-muted/40 rounded-lg p-3 border">
-                            <p className="text-xs text-muted-foreground font-medium">Avg Daily Leads / Active Day</p>
-                            <p className="text-xl font-bold text-indigo-600 mt-0.5">{stats.dailyActioned.avgDailyLeadsActioned}</p>
-                            <p className="text-[10px] text-muted-foreground mt-0.5">Average leads per active day</p>
+                        <div className="relative bg-white rounded-xl p-3.5 pt-4 border border-slate-200/80 shadow-2xs overflow-hidden">
+                            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-indigo-500 to-violet-500" />
+                            <p className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Avg Daily Leads / Active Day</p>
+                            <p className="text-xl font-extrabold tabular-nums text-indigo-600 mt-1">{stats.dailyActioned.avgDailyLeadsActioned}</p>
+                            <p className="text-[10px] text-slate-400 mt-0.5">Average leads per active day</p>
                         </div>
                         <div 
-                            className="bg-amber-500/10 hover:bg-amber-500/20 transition-colors rounded-lg p-3 border border-amber-500/30 cursor-pointer flex flex-col justify-between"
+                            className="relative bg-amber-50/60 hover:bg-amber-100/60 transition-all rounded-xl p-3.5 pt-4 border border-amber-200 cursor-pointer flex flex-col justify-between shadow-2xs overflow-hidden"
                             onClick={() => setTrialDrilldown({
                                 title: "Stale Leads (>56 Business Hours Idle)",
                                 leads: stats.staleLeadsList
                             })}
                         >
+                            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 to-orange-500" />
                             <div className="flex items-center justify-between">
-                                <p className="text-xs text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1">
+                                <p className="text-[10px] uppercase tracking-wider text-amber-800 font-bold flex items-center gap-1">
                                     <span>Stale Leads</span>
                                     <SectionHelp content="Leads in a non-closed status where a user with role 'user' has previously interacted, but no manual activity or email by a user with role 'user' has been logged for > 56 business hours (7 working days, 9am-5pm Mon-Fri Sydney time)." />
                                 </p>
-                                <AlertCircle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                <AlertCircle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
                             </div>
-                            <p className="text-xl font-bold text-amber-600 dark:text-amber-400 mt-0.5">{stats.staleLeadsCount}</p>
-                            <p className="text-[10px] text-amber-700/80 dark:text-amber-400/80 mt-0.5 underline">Click to view idle leads</p>
+                            <p className="text-xl font-extrabold tabular-nums text-amber-700 mt-1">{stats.staleLeadsCount}</p>
+                            <p className="text-[10px] text-amber-700 font-semibold mt-0.5 underline">Click to view idle leads →</p>
                         </div>
-                        <div className="bg-muted/40 rounded-lg p-3 border">
-                            <p className="text-xs text-muted-foreground font-medium">Top Active Dialer</p>
-                            <p className="text-xl font-bold text-emerald-600 mt-0.5 truncate">{stats.dailyActioned.topDialerName}</p>
-                            <p className="text-[10px] text-muted-foreground mt-0.5">{stats.dailyActioned.maxActionedCount} total actioned leads</p>
+                        <div className="relative bg-white rounded-xl p-3.5 pt-4 border border-slate-200/80 shadow-2xs overflow-hidden">
+                            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-500" />
+                            <p className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Top Active Dialer</p>
+                            <p className="text-xl font-extrabold text-emerald-600 mt-1 truncate">{stats.dailyActioned.topDialerName}</p>
+                            <p className="text-[10px] text-slate-400 mt-0.5 tabular-nums">{stats.dailyActioned.maxActionedCount} total actioned leads</p>
                         </div>
-                        <div className="bg-muted/40 rounded-lg p-3 border">
-                            <p className="text-xs text-muted-foreground font-medium">Active Dialers</p>
-                            <p className="text-xl font-bold text-purple-600 mt-0.5">{stats.dailyActioned.activeDialersCount}</p>
-                            <p className="text-[10px] text-muted-foreground mt-0.5">Dialers with activity</p>
+                        <div className="relative bg-white rounded-xl p-3.5 pt-4 border border-slate-200/80 shadow-2xs overflow-hidden">
+                            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-purple-500 to-fuchsia-500" />
+                            <p className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Active Dialers</p>
+                            <p className="text-xl font-extrabold tabular-nums text-purple-600 mt-1">{stats.dailyActioned.activeDialersCount}</p>
+                            <p className="text-[10px] text-slate-400 mt-0.5">Dialers with activity</p>
                         </div>
                     </div>
                 </CardHeader>
@@ -3517,30 +3556,34 @@ export default function ReportsClientPage({
 
             {/* Lead Burn Rate & Management Pipeline Capacity */}
             {(!visibleSections || visibleSections.includes('burn-rate')) && (
-            <Card className="mt-6 border shadow-sm">
-                <CardHeader className="pb-4">
+            <Card className="mt-6 border border-slate-200/80 bg-white rounded-2xl overflow-hidden shadow-sm">
+                <CardHeader className="py-4 px-5 bg-slate-50/50 border-b border-slate-100">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div>
-                            <CardTitle className="flex items-center gap-2 text-xl font-bold">
-                                <Flame className="h-5 w-5 text-orange-500" />
-                                <span>Lead Burn Rate & Management Pipeline Capacity</span>
-                                <SectionHelp content={
-                                    <div className="space-y-2 text-left">
-                                        <p className="font-semibold text-foreground">Lead Burn Rate & Runway</p>
-                                        <p><strong>Burn Rate:</strong> The rate at which unique leads are being called (calls made or initiated) by each user over a daily, weekly, or monthly period.</p>
-                                        <p><strong>Pipeline Runway:</strong> Calculated as <code className="bg-muted px-1 py-0.5 rounded">Un-called Lead Pool ÷ Daily Burn Rate</code>. Alerts management when a dialer is running out of leads to call.</p>
-                                        <p><strong>Top-Up Recommendation:</strong> Suggested count of new leads to inject to maintain a healthy 10-day dialing queue.</p>
-                                    </div>
-                                } />
-                            </CardTitle>
-                            <CardDescription>Calculates lead dialing velocity per user (strictly based on calls made / initiated) and predicts pipeline exhaustion to guide management lead injection.</CardDescription>
+                        <div className="flex items-start gap-2.5">
+                            <div className="p-2 rounded-xl bg-orange-50 text-orange-600 shrink-0 mt-0.5">
+                                <Flame className="h-5 w-5" />
+                            </div>
+                            <div>
+                                <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
+                                    <span>Lead Burn Rate &amp; Management Pipeline Capacity</span>
+                                    <SectionHelp content={
+                                        <div className="space-y-2 text-left">
+                                            <p className="font-semibold text-foreground">Lead Burn Rate &amp; Runway</p>
+                                            <p><strong>Burn Rate:</strong> The rate at which unique leads are being called (calls made or initiated) by each user over a daily, weekly, or monthly period.</p>
+                                            <p><strong>Pipeline Runway:</strong> Calculated as <code className="bg-muted px-1 py-0.5 rounded">Un-called Lead Pool ÷ Daily Burn Rate</code>. Alerts management when a dialer is running out of leads to call.</p>
+                                            <p><strong>Top-Up Recommendation:</strong> Suggested count of new leads to inject to maintain a healthy 10-day dialing queue.</p>
+                                        </div>
+                                    } />
+                                </CardTitle>
+                                <CardDescription className="text-xs text-slate-500 mt-0.5">Calculates lead dialing velocity per user (strictly based on calls made / initiated) and predicts pipeline exhaustion to guide management lead injection.</CardDescription>
+                            </div>
                         </div>
                         <div className="flex items-center gap-2 self-start sm:self-auto">
-                            <div className="flex items-center bg-muted p-1 rounded-lg border text-xs">
+                            <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
                                 <Button
                                     variant={burnRateTimeframe === 'daily' ? 'secondary' : 'ghost'}
                                     size="sm"
-                                    className="h-7 text-xs px-3 font-medium"
+                                    className={cn("h-7 text-xs px-3 font-semibold rounded-lg", burnRateTimeframe === 'daily' && "bg-white text-[#095c7b] shadow-2xs")}
                                     onClick={() => setBurnRateTimeframe('daily')}
                                 >
                                     Daily
@@ -3548,7 +3591,7 @@ export default function ReportsClientPage({
                                 <Button
                                     variant={burnRateTimeframe === 'weekly' ? 'secondary' : 'ghost'}
                                     size="sm"
-                                    className="h-7 text-xs px-3 font-medium"
+                                    className={cn("h-7 text-xs px-3 font-semibold rounded-lg", burnRateTimeframe === 'weekly' && "bg-white text-[#095c7b] shadow-2xs")}
                                     onClick={() => setBurnRateTimeframe('weekly')}
                                 >
                                     Weekly
@@ -3556,14 +3599,14 @@ export default function ReportsClientPage({
                                 <Button
                                     variant={burnRateTimeframe === 'monthly' ? 'secondary' : 'ghost'}
                                     size="sm"
-                                    className="h-7 text-xs px-3 font-medium"
+                                    className={cn("h-7 text-xs px-3 font-semibold rounded-lg", burnRateTimeframe === 'monthly' && "bg-white text-[#095c7b] shadow-2xs")}
                                     onClick={() => setBurnRateTimeframe('monthly')}
                                 >
                                     Monthly
                                 </Button>
                             </div>
-                            <Button variant="outline" size="sm" onClick={() => handleExportChartData(stats.burnRateLeaderboard, 'lead_burn_rate_capacity')}>
-                                <Download className="h-4 w-4 mr-2" /> Export Table
+                            <Button variant="outline" size="sm" className="h-8 text-xs font-semibold rounded-xl border-slate-200 bg-white text-[#095c7b] hover:bg-[#095c7b]/5 cursor-pointer" onClick={() => handleExportChartData(stats.burnRateLeaderboard, 'lead_burn_rate_capacity')}>
+                                <Download className="h-3.5 w-3.5 mr-1.5" /> Export Table
                             </Button>
                         </div>
                     </div>
@@ -3687,23 +3730,26 @@ export default function ReportsClientPage({
 
             {/* Outbound Dialer Performance Detailed Report */}
             {(!visibleSections || visibleSections.includes('team-performance')) && (
-            <Card className="mt-6">
-                <CardHeader>
+            <Card className="mt-6 border border-slate-200/80 bg-white rounded-2xl overflow-hidden shadow-sm">
+                <CardHeader className="py-4 px-5 bg-slate-50/50 border-b border-slate-100">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <CardTitle className="flex items-center gap-1.5">
+                        <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
+                            <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                                <User className="h-4 w-4" />
+                            </div>
                             <span>Outbound Dialer Team Performance Details</span>
                             <SectionHelp content="Detailed cold calling performance report. 'Un-actioned Pipeline' (leads yet to be actioned), 'Active Pipeline' (in-process actioned leads), 'Lost Pipeline' (marked as lost), and 'Signed Customers' (converted to signed) sum to 100% of assigned dialer leads." />
                         </CardTitle>
-                        <div className="flex items-center gap-3">
-                            <div className="inline-flex items-center bg-[#eee8df] dark:bg-slate-800 p-1 rounded-full border border-[#e2d8ca] dark:border-slate-700 shadow-inner">
+                        <div className="flex items-center gap-3 flex-wrap">
+                            <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200/80 flex-wrap gap-0.5">
                                 <button
                                     type="button"
                                     onClick={() => setTeamPerformanceTimeframe('filtered')}
                                     className={cn(
-                                        "px-4 py-1 text-xs font-semibold rounded-full transition-all duration-150",
+                                        "px-3 py-1 text-xs font-semibold rounded-lg transition-all duration-150 cursor-pointer",
                                         teamPerformanceTimeframe === 'filtered'
-                                            ? "bg-[#aa6c38] text-white shadow-sm"
-                                            : "text-[#23423b] dark:text-slate-300 hover:text-black hover:bg-black/5"
+                                            ? "bg-[#095c7b] text-white shadow-2xs"
+                                            : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
                                     )}
                                 >
                                     Filtered Range
@@ -3712,10 +3758,10 @@ export default function ReportsClientPage({
                                     type="button"
                                     onClick={() => setTeamPerformanceTimeframe('yesterday')}
                                     className={cn(
-                                        "px-4 py-1 text-xs font-semibold rounded-full transition-all duration-150",
+                                        "px-3 py-1 text-xs font-semibold rounded-lg transition-all duration-150 cursor-pointer",
                                         teamPerformanceTimeframe === 'yesterday'
-                                            ? "bg-[#aa6c38] text-white shadow-sm"
-                                            : "text-[#23423b] dark:text-slate-300 hover:text-black hover:bg-black/5"
+                                            ? "bg-[#095c7b] text-white shadow-2xs"
+                                            : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
                                     )}
                                 >
                                     Yesterday
@@ -3724,10 +3770,10 @@ export default function ReportsClientPage({
                                     type="button"
                                     onClick={() => setTeamPerformanceTimeframe('today')}
                                     className={cn(
-                                        "px-4 py-1 text-xs font-semibold rounded-full transition-all duration-150",
+                                        "px-3 py-1 text-xs font-semibold rounded-lg transition-all duration-150 cursor-pointer",
                                         teamPerformanceTimeframe === 'today'
-                                            ? "bg-[#aa6c38] text-white shadow-sm"
-                                            : "text-[#23423b] dark:text-slate-300 hover:text-black hover:bg-black/5"
+                                            ? "bg-[#095c7b] text-white shadow-2xs"
+                                            : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
                                     )}
                                 >
                                     Today
@@ -3736,10 +3782,10 @@ export default function ReportsClientPage({
                                     type="button"
                                     onClick={() => setTeamPerformanceTimeframe('last-week')}
                                     className={cn(
-                                        "px-4 py-1 text-xs font-semibold rounded-full transition-all duration-150",
+                                        "px-3 py-1 text-xs font-semibold rounded-lg transition-all duration-150 cursor-pointer",
                                         teamPerformanceTimeframe === 'last-week'
-                                            ? "bg-[#aa6c38] text-white shadow-sm"
-                                            : "text-[#23423b] dark:text-slate-300 hover:text-black hover:bg-black/5"
+                                            ? "bg-[#095c7b] text-white shadow-2xs"
+                                            : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
                                     )}
                                 >
                                     Last Week
@@ -3748,10 +3794,10 @@ export default function ReportsClientPage({
                                     type="button"
                                     onClick={() => setTeamPerformanceTimeframe('this-week')}
                                     className={cn(
-                                        "px-4 py-1 text-xs font-semibold rounded-full transition-all duration-150",
+                                        "px-3 py-1 text-xs font-semibold rounded-lg transition-all duration-150 cursor-pointer",
                                         teamPerformanceTimeframe === 'this-week'
-                                            ? "bg-[#aa6c38] text-white shadow-sm"
-                                            : "text-[#23423b] dark:text-slate-300 hover:text-black hover:bg-black/5"
+                                            ? "bg-[#095c7b] text-white shadow-2xs"
+                                            : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
                                     )}
                                 >
                                     This Week
@@ -3760,15 +3806,15 @@ export default function ReportsClientPage({
                                     type="button"
                                     onClick={() => setTeamPerformanceTimeframe('monthly')}
                                     className={cn(
-                                        "px-4 py-1 text-xs font-semibold rounded-full transition-all duration-150",
+                                        "px-3 py-1 text-xs font-semibold rounded-lg transition-all duration-150 cursor-pointer",
                                         teamPerformanceTimeframe === 'monthly'
-                                            ? "bg-[#aa6c38] text-white shadow-sm"
-                                            : "text-[#23423b] dark:text-slate-300 hover:text-black hover:bg-black/5"
+                                            ? "bg-[#095c7b] text-white shadow-2xs"
+                                            : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
                                     )}
                                 >
                                     Monthly
                                 </button>
-                            </div>                            <Button variant="outline" size="sm" onClick={() => {
+                            </div>                            <Button variant="outline" size="sm" className="h-8 text-xs font-semibold rounded-xl border-slate-200 bg-white text-[#095c7b] hover:bg-[#095c7b]/5 cursor-pointer" onClick={() => {
                                 const exportableData = [...stats.teamPerformanceData, stats.teamPerformanceTotals].map(d => ({
                                     'Agent / Dialer': d.name,
                                     'Calls Made': d['Total Engagement'],

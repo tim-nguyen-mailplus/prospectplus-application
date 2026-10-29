@@ -87,14 +87,19 @@ export function NotificationCenter() {
     return (
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
-                <Button variant="ghost" size="icon" className="relative text-sidebar-accent hover:text-sidebar-hover-foreground">
-                    <Bell className="h-6 w-6" strokeWidth={2.5} />
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
+                    className="relative h-9 w-9 rounded-xl text-white/85 hover:text-white hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#eaf143] transition-colors"
+                >
+                    <Bell className={cn("h-[18px] w-[18px] transition-transform", unreadCount > 0 && "text-[#eaf143]")} strokeWidth={2} aria-hidden="true" />
                     {unreadCount > 0 && (
                         <Badge 
                             variant="destructive" 
-                            className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 rounded-full border-2 border-background animate-in zoom-in"
+                            className="absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1 text-[10px] font-bold flex items-center justify-center rounded-full border-2 border-[#095c7b] animate-in zoom-in"
                         >
-                            {unreadCount}
+                            {unreadCount > 99 ? '99+' : unreadCount}
                         </Badge>
                     )}
                 </Button>

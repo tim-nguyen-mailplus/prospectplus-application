@@ -500,25 +500,25 @@ const StatCard = ({
   return (
     <Card 
       className={cn(
-        "group relative overflow-hidden shadow-xs transition-all duration-300 hover:-translate-y-1 hover:shadow-md",
+        "group relative overflow-hidden rounded-2xl shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md",
         styles.card,
         onClick && "cursor-pointer active:scale-[0.99]", 
         className
       )} 
       onClick={onClick}
     >
-      <div className={cn("absolute top-0 left-0 right-0 h-1.5 transition-all duration-500 group-hover:h-2 opacity-95 group-hover:opacity-100", styles.topBar)} />
+      <div className={cn("absolute top-0 left-0 right-0 h-1 transition-all duration-500 group-hover:h-1.5 opacity-95 group-hover:opacity-100", styles.topBar)} />
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 pt-4">
-        <CardTitle className={cn("text-xs flex items-center gap-1.5", styles.title)}>
+        <CardTitle className={cn("text-[11px] uppercase tracking-wider flex items-center gap-1.5", styles.title)}>
           <span>{title}</span>
           {helpContent && <SectionHelp content={helpContent} />}
         </CardTitle>
-        <div className={cn("p-2 rounded-xl transition-all duration-300 group-hover:scale-110 group-hover:rotate-3", styles.iconBg, styles.iconHover)}>
+        <div className={cn("p-2 rounded-xl transition-all duration-300 group-hover:scale-105", styles.iconBg, styles.iconHover)}>
           <Icon className="h-4 w-4" />
         </div>
       </CardHeader>
       <CardContent className="pb-4">
-        <div className={cn("text-2xl font-bold tracking-tight", styles.value)}>
+        <div className={cn("text-2xl font-extrabold tabular-nums tracking-tight", styles.value)}>
           {typeof value === 'number' ? (
             <AnimatedNumber value={value} />
           ) : typeof value === 'string' && !isNaN(Number(value)) ? (
@@ -527,7 +527,7 @@ const StatCard = ({
             value
           )}
         </div>
-        {description && <p className={cn("text-xs mt-1", styles.description)}>{description}</p>}
+        {description && <p className={cn("text-[11px] mt-1", styles.description)}>{description}</p>}
       </CardContent>
     </Card>
   );
@@ -1733,30 +1733,33 @@ export default function RevenueAnalysisClient() {
 
   return (
     <div className="p-4 md:p-6 space-y-6 max-w-[1600px] mx-auto min-h-screen">
-      {/* Header */}
-      <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#095c7b]/10 pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-[#095c7b]/10 rounded-lg text-[#095c7b]">
-              <DollarSign className="h-6 w-6" />
+      {/* Executive Hero Header Banner */}
+      <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-[#095c7b] to-slate-900 text-white p-5 sm:p-6 rounded-2xl shadow-xl border border-white/10">
+        <div className="flex items-start sm:items-center gap-3.5">
+          <div className="p-3 bg-white/10 rounded-xl backdrop-blur-md border border-white/15 shadow-inner shrink-0">
+            <DollarSign className="h-6 w-6 text-emerald-300" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Revenue Analysis</h1>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-emerald-400/20 text-emerald-200 border border-emerald-400/30">
+                Pipeline &amp; Realized MRR Intelligence
+              </span>
             </div>
-            <div>
-              <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#095c7b]">Revenue Analysis</h1>
-              <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-                Comprehensive pipeline MRR distributions, high-value deals, signed customer realizations, and lost revenue diagnostics.
-              </p>
-            </div>
+            <p className="text-xs sm:text-sm text-sky-100/80 mt-1">
+              Comprehensive pipeline MRR distributions, high-value deals, signed customer realizations, and lost revenue diagnostics.
+            </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button className="bg-[#095c7b] hover:bg-[#095c7b]/90 text-white text-xs h-9 font-medium shadow-sm">
-                <Download className="mr-2 h-4 w-4" /> Export CSV Reports <ChevronDown className="ml-1 h-3.5 w-3.5" />
+              <Button variant="outline" className="bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-sm text-xs h-9 font-semibold shadow-sm rounded-xl cursor-pointer">
+                <Download className="mr-2 h-3.5 w-3.5 text-sky-300" /> Export CSV Reports <ChevronDown className="ml-1.5 h-3.5 w-3.5 text-sky-200" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-64">
-              <DropdownMenuItem onClick={handleExportRevenueAnalysisCSV} className="font-semibold text-[#095c7b]">
+            <DropdownMenuContent align="end" className="w-64 rounded-xl border-slate-200 shadow-lg">
+              <DropdownMenuItem onClick={handleExportRevenueAnalysisCSV} className="font-semibold text-[#095c7b] cursor-pointer">
                 <Download className="mr-2 h-4 w-4 text-[#095c7b]" /> Export Complete Revenue Analysis
               </DropdownMenuItem>
               <DropdownMenuSeparator />
@@ -1790,25 +1793,30 @@ export default function RevenueAnalysisClient() {
       <StatusOutcomeBanner className="mb-4" />
 
       {/* Filter Bar */}
-      <Card className="border-[#095c7b]/10 shadow-sm bg-white/80 backdrop-blur-sm">
-        <CardHeader className="flex flex-row items-center justify-between pb-2">
-          <div className="flex items-center gap-2 text-[#095c7b]">
-            <Filter className="h-4 w-4" />
-            <CardTitle className="text-sm font-semibold">Filtering &amp; Date Parameters</CardTitle>
+      <Card className="border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden">
+        <CardHeader className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 py-3.5 px-5 bg-slate-50/60 border-b border-slate-100">
+          <div className="flex items-center gap-2.5 text-[#095c7b]">
+            <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+              <Filter className="h-4 w-4" />
+            </div>
+            <div>
+              <CardTitle className="text-sm font-bold text-slate-800 leading-none">Filtering &amp; Date Parameters</CardTitle>
+              <p className="text-[11px] text-slate-500 mt-0.5">Slice pipeline and realized revenue by milestone dates, account manager, or origin bucket</p>
+            </div>
           </div>
           {/* Quick Date Presets */}
-          <div className="flex items-center gap-1 flex-wrap">
-            <Button variant="ghost" size="sm" onClick={() => setDatePreset('today')} className="h-7 text-[11px] px-2 text-slate-600 hover:text-[#095c7b]">Today</Button>
-            <Button variant="ghost" size="sm" onClick={() => setDatePreset('yesterday')} className="h-7 text-[11px] px-2 text-slate-600 hover:text-[#095c7b]">Yesterday</Button>
-            <Button variant="ghost" size="sm" onClick={() => setDatePreset('this_week')} className="h-7 text-[11px] px-2 text-slate-600 hover:text-[#095c7b]">This Week</Button>
-            <Button variant="ghost" size="sm" onClick={() => setDatePreset('last_week')} className="h-7 text-[11px] px-2 text-slate-600 hover:text-[#095c7b]">Last Week</Button>
-            <Button variant="ghost" size="sm" onClick={() => setDatePreset('this_month')} className="h-7 text-[11px] px-2 text-slate-600 hover:text-[#095c7b]">This Month</Button>
-            <Button variant="ghost" size="sm" onClick={() => setDatePreset('last_month')} className="h-7 text-[11px] px-2 text-slate-600 hover:text-[#095c7b]">Last Month</Button>
-            <Button variant="ghost" size="sm" onClick={() => setDatePreset('this_year')} className="h-7 text-[11px] px-2 text-slate-600 hover:text-[#095c7b]">This Year</Button>
-            <Button variant="ghost" size="sm" onClick={() => setDatePreset('all')} className="h-7 text-[11px] px-2 text-slate-600 hover:text-[#095c7b]">All Time</Button>
+          <div className="flex items-center gap-1 flex-wrap bg-white p-1 rounded-xl border border-slate-200/80 shadow-2xs">
+            <Button variant="ghost" size="sm" onClick={() => setDatePreset('today')} className="h-7 text-[11px] px-2.5 rounded-lg text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/5 font-medium cursor-pointer">Today</Button>
+            <Button variant="ghost" size="sm" onClick={() => setDatePreset('yesterday')} className="h-7 text-[11px] px-2.5 rounded-lg text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/5 font-medium cursor-pointer">Yesterday</Button>
+            <Button variant="ghost" size="sm" onClick={() => setDatePreset('this_week')} className="h-7 text-[11px] px-2.5 rounded-lg text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/5 font-medium cursor-pointer">This Week</Button>
+            <Button variant="ghost" size="sm" onClick={() => setDatePreset('last_week')} className="h-7 text-[11px] px-2.5 rounded-lg text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/5 font-medium cursor-pointer">Last Week</Button>
+            <Button variant="ghost" size="sm" onClick={() => setDatePreset('this_month')} className="h-7 text-[11px] px-2.5 rounded-lg text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/5 font-medium cursor-pointer">This Month</Button>
+            <Button variant="ghost" size="sm" onClick={() => setDatePreset('last_month')} className="h-7 text-[11px] px-2.5 rounded-lg text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/5 font-medium cursor-pointer">Last Month</Button>
+            <Button variant="ghost" size="sm" onClick={() => setDatePreset('this_year')} className="h-7 text-[11px] px-2.5 rounded-lg text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/5 font-medium cursor-pointer">This Year</Button>
+            <Button variant="ghost" size="sm" onClick={() => setDatePreset('all')} className="h-7 text-[11px] px-2.5 rounded-lg text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/5 font-medium cursor-pointer">All Time</Button>
           </div>
         </CardHeader>
-        <CardContent className="space-y-4 pt-2">
+        <CardContent className="p-5 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 items-end">
             {/* Search Input */}
             <div className="space-y-1.5">
@@ -2195,10 +2203,10 @@ export default function RevenueAnalysisClient() {
       </div>
 
       {/* Visual Breakdown Bars */}
-      <div className="space-y-2 bg-white/60 p-4 rounded-xl border border-[#095c7b]/10 backdrop-blur-sm shadow-xs">
-        <div className="flex items-center justify-between pb-1">
-          <span className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Pipeline Distribution</span>
-          <span className="text-xs text-slate-500 font-medium">{displayedLeads.length} total leads</span>
+      <div className="space-y-3 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+        <div className="flex items-center justify-between pb-1 border-b border-slate-100">
+          <span className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Pipeline Distribution Breakdown</span>
+          <Badge variant="secondary" className="text-xs font-bold tabular-nums bg-slate-100 text-slate-700">{displayedLeads.length} total leads</Badge>
         </div>
         {/* Status Breakdown */}
         <StatusBreakdownBar 
@@ -2252,21 +2260,21 @@ export default function RevenueAnalysisClient() {
       </div>
 
       {/* Main 4 Core Charts (2x2 Grid) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* 1. Pipeline Value by Status */}
-        <Card className="border-[#095c7b]/10 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <Card className="border-slate-200/80 bg-white rounded-2xl overflow-hidden shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100">
             <div>
-              <CardTitle className="text-base text-[#095c7b] flex items-center gap-1.5">
+              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5">
                 <span>Pipeline Value by Status</span>
                 <SectionHelp content="Sum of monthly recurring revenue (MRR) grouped by current pipeline status for active open leads (excludes Signed and Lost)." />
               </CardTitle>
-              <CardDescription className="text-xs">Distribution of active pipeline MRR across lead statuses.</CardDescription>
+              <CardDescription className="text-xs text-slate-500 mt-0.5">Distribution of active pipeline MRR across lead statuses.</CardDescription>
             </div>
             <Button 
               variant="outline" 
               size="sm" 
-              className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5 h-8"
+              className="text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 h-8 rounded-xl bg-white cursor-pointer"
               onClick={() => exportCustomDataToCsv(statusChartData.map(d => ({ 'Status': d.status, 'Lead Count': d.leadCount, 'Pipeline MRR ($)': d.value.toFixed(2) })), 'pipeline_value_by_status')}
             >
               <Download className="mr-1.5 h-3.5 w-3.5" /> Export CSV
@@ -2330,19 +2338,19 @@ export default function RevenueAnalysisClient() {
         </Card>
 
         {/* 2. Pipeline Value by Lead Type */}
-        <Card className="border-[#095c7b]/10 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <Card className="border-slate-200/80 bg-white rounded-2xl overflow-hidden shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100">
             <div>
-              <CardTitle className="text-base text-[#095c7b] flex items-center gap-1.5">
+              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5">
                 <span>Pipeline Value by Lead Type</span>
                 <SectionHelp content="Distribution of monthly recurring revenue (MRR) across lead types for active open leads (excludes Signed and Lost)." />
               </CardTitle>
-              <CardDescription className="text-xs">Distribution of active pipeline MRR across lead types.</CardDescription>
+              <CardDescription className="text-xs text-slate-500 mt-0.5">Distribution of active pipeline MRR across lead types.</CardDescription>
             </div>
             <Button 
               variant="outline" 
               size="sm" 
-              className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5 h-8"
+              className="text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 h-8 rounded-xl bg-white cursor-pointer"
               onClick={() => exportCustomDataToCsv(leadTypeChartData.map(d => ({ 'Lead Type': d.type, 'Lead Count': d.leadCount, 'Pipeline MRR ($)': d.value.toFixed(2) })), 'pipeline_value_by_lead_type')}
             >
               <Download className="mr-1.5 h-3.5 w-3.5" /> Export CSV
@@ -2402,19 +2410,19 @@ export default function RevenueAnalysisClient() {
         </Card>
 
         {/* 3. Pipeline Value by Lead Bucket */}
-        <Card className="border-[#095c7b]/10 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <Card className="border-slate-200/80 bg-white rounded-2xl overflow-hidden shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100">
             <div>
-              <CardTitle className="text-base text-[#095c7b] flex items-center gap-1.5">
+              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5">
                 <span>Pipeline Value by Lead Bucket</span>
                 <SectionHelp content="Distribution of monthly recurring revenue across pipeline buckets for active open leads (excludes Signed and Lost)." />
               </CardTitle>
-              <CardDescription className="text-xs">Distribution of active pipeline MRR across lead buckets.</CardDescription>
+              <CardDescription className="text-xs text-slate-500 mt-0.5">Distribution of active pipeline MRR across lead buckets.</CardDescription>
             </div>
             <Button 
               variant="outline" 
               size="sm" 
-              className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5 h-8"
+              className="text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 h-8 rounded-xl bg-white cursor-pointer"
               onClick={() => exportCustomDataToCsv(bucketChartData.map(d => ({ 'Bucket': d.bucket, 'Lead Count': d.leadCount, 'Pipeline MRR ($)': d.value.toFixed(2) })), 'pipeline_value_by_bucket')}
             >
               <Download className="mr-1.5 h-3.5 w-3.5" /> Export CSV
@@ -2479,19 +2487,19 @@ export default function RevenueAnalysisClient() {
         </Card>
 
         {/* 4. Pipeline Value by Account Manager */}
-        <Card className="border-[#095c7b]/10 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <Card className="border-slate-200/80 bg-white rounded-2xl overflow-hidden shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100">
             <div>
-              <CardTitle className="text-base text-[#095c7b] flex items-center gap-1.5">
+              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5">
                 <span>Pipeline Value by Account Manager</span>
                 <SectionHelp content="Distribution of monthly recurring revenue across assigned Account Managers for active open leads (excludes Signed and Lost)." />
               </CardTitle>
-              <CardDescription className="text-xs">Distribution of active pipeline MRR across assigned Account Managers.</CardDescription>
+              <CardDescription className="text-xs text-slate-500 mt-0.5">Distribution of active pipeline MRR across assigned Account Managers.</CardDescription>
             </div>
             <Button 
               variant="outline" 
               size="sm" 
-              className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5 h-8"
+              className="text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 h-8 rounded-xl bg-white cursor-pointer"
               onClick={() => exportCustomDataToCsv(amChartData.map(d => ({ 'Account Manager': d.am, 'Lead Count': d.leadCount, 'Pipeline MRR ($)': d.value.toFixed(2) })), 'pipeline_value_by_am')}
             >
               <Download className="mr-1.5 h-3.5 w-3.5" /> Export CSV
@@ -2554,34 +2562,37 @@ export default function RevenueAnalysisClient() {
 
 
       {/* Quote Sent Revenue & Opportunities Analysis Section (Blue / Sky) */}
-      <Card className="border border-[#095c7b]/30 shadow-sm bg-gradient-to-b from-white to-sky-50/20">
-        <CardHeader className="border-b border-[#095c7b]/15 pb-4">
+      <Card className="border border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden relative">
+        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] via-sky-500 to-cyan-500" />
+        <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-              <CardTitle className="text-lg text-[#095c7b] flex items-center gap-2 font-bold">
-                <Send className="h-5 w-5 text-[#095c7b]" />
+              <CardTitle className="text-base text-slate-900 flex items-center gap-2 font-bold">
+                <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                  <Send className="h-4 w-4" />
+                </div>
                 <span>Quote Sent Revenue &amp; Opportunities Analysis</span>
               </CardTitle>
-              <CardDescription className="text-slate-600 mt-0.5 text-xs">
+              <CardDescription className="text-slate-500 mt-0.5 text-xs">
                 Breakdown of active pipeline leads with quotes sent out and quoted potential MRR (excluding leads converted to Signed or marked as Lost).
               </CardDescription>
             </div>
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-3 shrink-0 flex-wrap">
               <Button 
                 variant="outline" 
                 size="sm" 
-                className="text-xs text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/10 h-8"
+                className="text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 h-8 rounded-xl bg-white cursor-pointer"
                 onClick={() => exportCustomDataToCsv(quotesSentLeadsData.quoteList.map(q => ({ 'Company': q.companyName, 'Status': q.status, 'Account Type': q.accountType, 'Origin Bucket': q.originBucket, 'AM': q.accountManager, 'Lead Type': q.leadType, 'Quoted MRR ($)': q.quotedMrr.toFixed(2), 'Date Quote Sent': q.dateQuoteSent })), 'quote_sent_revenue_analysis')}
               >
                 <Download className="mr-1.5 h-3.5 w-3.5" /> Export Quoted CSV
               </Button>
-              <div className="bg-[#095c7b]/10 px-3 py-1.5 rounded-lg border border-[#095c7b]/20 text-right">
+              <div className="bg-sky-50/80 px-3 py-1.5 rounded-xl border border-sky-200/80 text-right">
                 <div className="text-[10px] uppercase font-bold text-[#095c7b] tracking-wider">Quotes Sent</div>
-                <div className="text-base font-extrabold text-[#095c7b]">{quotesSentLeadsData.totalQuoteCount}</div>
+                <div className="text-base font-extrabold tabular-nums text-[#095c7b]">{quotesSentLeadsData.totalQuoteCount}</div>
               </div>
-              <div className="bg-[#095c7b]/10 px-3 py-1.5 rounded-lg border border-[#095c7b]/20 text-right">
+              <div className="bg-sky-50/80 px-3 py-1.5 rounded-xl border border-sky-200/80 text-right">
                 <div className="text-[10px] uppercase font-bold text-[#095c7b] tracking-wider">Total Quoted MRR</div>
-                <div className="text-base font-extrabold text-[#095c7b]">
+                <div className="text-base font-extrabold tabular-nums text-[#095c7b]">
                   ${quotesSentLeadsData.totalQuotedMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
               </div>
@@ -2794,34 +2805,37 @@ export default function RevenueAnalysisClient() {
       </Card>
 
       {/* Signed Revenue & Customers Analysis Section (Emerald) */}
-      <Card className="border border-emerald-200/70 shadow-sm bg-gradient-to-b from-white to-emerald-50/20">
-        <CardHeader className="border-b border-emerald-100 pb-4">
+      <Card className="border border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden relative">
+        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-500" />
+        <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-              <CardTitle className="text-lg text-emerald-950 flex items-center gap-2 font-bold">
-                <CheckCircle className="h-5 w-5 text-emerald-600" />
+              <CardTitle className="text-base text-slate-900 flex items-center gap-2 font-bold">
+                <div className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600">
+                  <CheckCircle className="h-4 w-4" />
+                </div>
                 <span>Signed Revenue &amp; Customers Analysis</span>
               </CardTitle>
-              <CardDescription className="text-slate-600 mt-0.5 text-xs">
+              <CardDescription className="text-slate-500 mt-0.5 text-xs">
                 Breakdown of won leads, signed customers, and realized MRR, categorized by Bucket, Lead Type, and Account Manager.
               </CardDescription>
             </div>
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-3 shrink-0 flex-wrap">
               <Button 
                 variant="outline" 
                 size="sm" 
-                className="text-xs text-emerald-800 border-emerald-300 hover:bg-emerald-100/50 h-8"
+                className="text-xs font-semibold text-emerald-800 border-emerald-200 hover:bg-emerald-50 h-8 rounded-xl bg-white cursor-pointer"
                 onClick={() => exportCustomDataToCsv(signedLeadsData.signedList.map(s => ({ 'Company': s.companyName, 'Status': s.status, 'Account Type': s.accountType, 'Origin Bucket': s.originBucket, 'AM': s.accountManager, 'Lead Type': s.leadType, 'Date SCF Accepted': s.dateScfAccepted, 'Date Signed Up': s.dateSignedUp, 'Signed MRR ($)': s.signedMrr.toFixed(2) })), 'signed_revenue_analysis')}
               >
                 <Download className="mr-1.5 h-3.5 w-3.5" /> Export Signed CSV
               </Button>
-              <div className="bg-emerald-100/80 px-3 py-1.5 rounded-lg border border-emerald-200 text-right">
+              <div className="bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200 text-right">
                 <div className="text-[10px] uppercase font-bold text-emerald-800 tracking-wider">Signed Customers</div>
-                <div className="text-base font-extrabold text-emerald-950">{signedLeadsData.totalSignedCount}</div>
+                <div className="text-base font-extrabold tabular-nums text-emerald-950">{signedLeadsData.totalSignedCount}</div>
               </div>
-              <div className="bg-emerald-100/80 px-3 py-1.5 rounded-lg border border-emerald-200 text-right">
+              <div className="bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200 text-right">
                 <div className="text-[10px] uppercase font-bold text-emerald-800 tracking-wider">Total Signed MRR</div>
-                <div className="text-base font-extrabold text-emerald-700">
+                <div className="text-base font-extrabold tabular-nums text-emerald-700">
                   ${signedLeadsData.totalSignedMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
               </div>
@@ -3064,34 +3078,37 @@ export default function RevenueAnalysisClient() {
       </Card>
 
       {/* Lost Revenue & Churned Leads Analysis Section (Rose) */}
-      <Card className="border border-rose-200/70 shadow-sm bg-gradient-to-b from-white to-rose-50/20">
-        <CardHeader className="border-b border-rose-100 pb-4">
+      <Card className="border border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden relative">
+        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-rose-500 to-red-600" />
+        <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-              <CardTitle className="text-lg text-rose-950 flex items-center gap-2 font-bold">
-                <TrendingUp className="h-5 w-5 text-rose-600 rotate-180" />
+              <CardTitle className="text-base text-slate-900 flex items-center gap-2 font-bold">
+                <div className="p-1.5 rounded-lg bg-rose-50 text-rose-600">
+                  <TrendingUp className="h-4 w-4 rotate-180" />
+                </div>
                 <span>Lost Revenue &amp; Churned Leads Analysis</span>
               </CardTitle>
-              <CardDescription className="text-slate-600 mt-0.5 text-xs">
+              <CardDescription className="text-slate-500 mt-0.5 text-xs">
                 Breakdown of leads marked Lost and lost MRR, categorized by Bucket, Lead Type, and Account Manager.
               </CardDescription>
             </div>
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-3 shrink-0 flex-wrap">
               <Button 
                 variant="outline" 
                 size="sm" 
-                className="text-xs text-rose-800 border-rose-300 hover:bg-rose-100/50 h-8"
+                className="text-xs font-semibold text-rose-800 border-rose-200 hover:bg-rose-50 h-8 rounded-xl bg-white cursor-pointer"
                 onClick={() => exportCustomDataToCsv(lostLeadsData.lostList.map(l => ({ 'Company': l.companyName, 'AM': l.accountManager, 'Bucket': l.bucket, 'Lead Type': l.leadType, 'Status': l.status, 'Lost MRR ($)': l.lostMrr.toFixed(2), 'Date Entered': l.dateEntered })), 'lost_revenue_analysis')}
               >
                 <Download className="mr-1.5 h-3.5 w-3.5" /> Export Lost CSV
               </Button>
-              <div className="bg-rose-100/80 px-3 py-1.5 rounded-lg border border-rose-200 text-right">
+              <div className="bg-rose-50 px-3 py-1.5 rounded-xl border border-rose-200 text-right">
                 <div className="text-[10px] uppercase font-bold text-rose-800 tracking-wider">Total Lost Leads</div>
-                <div className="text-base font-extrabold text-rose-950">{lostLeadsData.totalLostCount}</div>
+                <div className="text-base font-extrabold tabular-nums text-rose-950">{lostLeadsData.totalLostCount}</div>
               </div>
-              <div className="bg-rose-100/80 px-3 py-1.5 rounded-lg border border-rose-200 text-right">
+              <div className="bg-rose-50 px-3 py-1.5 rounded-xl border border-rose-200 text-right">
                 <div className="text-[10px] uppercase font-bold text-rose-800 tracking-wider">Total Lost MRR</div>
-                <div className="text-base font-extrabold text-rose-700">
+                <div className="text-base font-extrabold tabular-nums text-rose-700">
                   ${lostLeadsData.totalLostMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
               </div>
