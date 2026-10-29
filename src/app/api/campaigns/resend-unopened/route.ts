@@ -362,13 +362,18 @@ export async function POST(request: Request) {
 
     // 4. Send loop
     for (const parentDel of targetsToResend) {
-      const targetDocId = parentDel.leadId || parentDel.franchiseeId;
+      const targetDocId = parentDel.leadId || parentDel.companyId || parentDel.franchiseeId;
       let targetDocData: any = {};
+      let resolvedColName: 'leads' | 'companies' | 'franchisees' =
+        parentDel.sourceCollection || (targetAudience === 'franchisees' ? 'franchisees' : targetAudience === 'companies' ? 'companies' : 'leads');
 
       if (targetDocId) {
         try {
-          const colName = targetAudience === 'franchisees' ? 'franchisees' : 'leads';
-          const tDoc = await db.collection(colName).doc(targetDocId).get();
+          let tDoc = await db.collection(resolvedColName).doc(targetDocId).get();
+          if (!tDoc.exists && resolvedColName === 'leads') {
+            tDoc = await db.collection('companies').doc(targetDocId).get();
+            if (tDoc.exists) resolvedColName = 'companies';
+          }
           if (tDoc.exists) {
             targetDocData = tDoc.data() || {};
           }
@@ -548,8 +553,10 @@ export async function POST(request: Request) {
         parentDeliveryId: parentDel.id,
         waveNumber: nextWave,
         isResend: true,
-        leadId: targetAudience === 'leads' ? targetDocId : null,
-        franchiseeId: targetAudience === 'franchisees' ? targetDocId : null,
+        leadId: resolvedColName !== 'franchisees' ? targetDocId : null,
+        companyId: resolvedColName === 'companies' ? targetDocId : null,
+        sourceCollection: resolvedColName,
+        franchiseeId: resolvedColName === 'franchisees' ? targetDocId : null,
         contactId: parentDel.contactId || null,
         leadEmail: parentDel.leadEmail,
         leadName: parentDel.leadName,
@@ -566,11 +573,10 @@ export async function POST(request: Request) {
         unsubscribedAt: null
       });
 
-      // Log activity on lead or franchisee timeline
+      // Log activity on lead, company, or franchisee timeline
       if (targetDocId) {
         try {
-          const colName = targetAudience === 'franchisees' ? 'franchisees' : 'leads';
-          await db.collection(colName).doc(targetDocId).collection('activity').add({
+          await db.collection(resolvedColName).doc(targetDocId).collection('activity').add({
             type: 'Email',
             date: nowStr,
             notes: `Outbound campaign email resent (Wave ${nextWave}): '${compiledSubject}'. Status: ${status === 'bounced' ? `Bounced${isRealBounced ? ` (Error: ${errorMessage})` : ' (Hard)'}` : 'Delivered (Outlook MailPlus network)'}.`,
@@ -585,7 +591,7 @@ export async function POST(request: Request) {
             recipient: parentDel.leadEmail,
             status,
             campaignId
-          }, colName as 'leads' | 'companies' | 'franchisees');
+          }, resolvedColName);
         } catch (actErr) {
           console.error(`[Resend Engine] Error logging activity for target ${targetDocId}:`, actErr);
         }

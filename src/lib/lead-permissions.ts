@@ -571,4 +571,32 @@ export function canManageSpecialCustomers(
   return false;
 }
 
+export function canDeleteCustomerInvoice(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (!userProfile) return false;
+  if (isSuperAdmin) return true;
+  if ((userProfile as any)?.superAdmin || (userProfile as any)?.isSuperAdmin) return true;
+  if (userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)) return true;
+
+  const roleLower = (userProfile.activeRole || userProfile.defaultRole || userProfile.role || '')
+    .toLowerCase()
+    .trim();
+  const allowedAdminRoles = ['admin', 'superadmin', 'super user'];
+
+  if (allowedAdminRoles.includes(roleLower)) {
+    return true;
+  }
+
+  const assignedRoles = (userProfile.assignedRoles || []).map((r) =>
+    String(r).toLowerCase().trim()
+  );
+  if (assignedRoles.some((r) => allowedAdminRoles.includes(r))) {
+    return true;
+  }
+
+  return false;
+}
+
 

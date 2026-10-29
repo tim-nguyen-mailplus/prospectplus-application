@@ -27,16 +27,24 @@ export default function CampaignsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 p-6 max-w-7xl mx-auto min-h-screen">
-      <div>
-        <h1 className="text-3xl font-normal tracking-tight text-slate-800">
-          Campaigns & Queues
-        </h1>
-        <p className="text-xs text-muted-foreground mt-1">
-          Design, schedule, segment, and dispatch outbound bulk marketing campaigns
-        </p>
-      </div>
-      <div className="border rounded-xl bg-white p-6 shadow-sm">
+    <div className="min-h-screen bg-[#d0dfcd]">
+      <div className="flex flex-col gap-6 p-6 max-w-7xl mx-auto">
+        <div className="bg-white rounded-xl border border-slate-200/80 px-6 py-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#095c7b]/10 text-[#095c7b]">
+                Outbound Marketing Hub
+              </span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 mt-1">
+              Campaigns &amp; Queues
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 mt-1">
+              Design, segment, schedule, and dispatch targeted email and SMS campaigns to leads, signed customers, and franchisees.
+            </p>
+          </div>
+        </div>
+
         <CampaignScheduler />
       </div>
     </div>

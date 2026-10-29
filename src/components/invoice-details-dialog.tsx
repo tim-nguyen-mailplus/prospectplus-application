@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -10,15 +10,20 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Printer, ExternalLink, Download, FileText, Building2 } from 'lucide-react';
+import { Printer, ExternalLink, Download, FileText, Building2, Trash2, Loader2 } from 'lucide-react';
 import type { Invoice } from '@/lib/types';
 import { safeFormatDate, getInvoiceLineItems } from '@/lib/utils';
 import { format, addDays } from 'date-fns';
+import { useAuth } from '@/hooks/use-auth';
+import { canDeleteCustomerInvoice } from '@/lib/lead-permissions';
+import { deleteCompanyInvoiceFromFirebase } from '@/services/firebase';
+import { useToast } from '@/hooks/use-toast';
 
 interface InvoiceDetailsDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   invoice: Invoice | null;
+  companyId?: string;
   companyName?: string;
   companyAbn?: string;
   companyAddress?: {
@@ -34,18 +39,34 @@ interface InvoiceDetailsDialogProps {
     [key: string]: any;
   };
   franchiseeName?: string;
+  onInvoiceDeleted?: (invoiceId: string) => void;
 }
 
 export function InvoiceDetailsDialog({
   isOpen,
   onOpenChange,
   invoice,
+  companyId,
   companyName,
   companyAbn,
   companyAddress,
   franchiseeName,
+  onInvoiceDeleted,
 }: InvoiceDetailsDialogProps) {
   const printRef = useRef<HTMLDivElement>(null);
+  const { userProfile, isSuperAdmin } = useAuth();
+  const { toast } = useToast();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const canDelete = canDeleteCustomerInvoice(userProfile, isSuperAdmin);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setConfirmDelete(false);
+      setIsDeleting(false);
+    }
+  }, [isOpen, invoice?.id]);
 
   if (!invoice) return null;
 
@@ -117,6 +138,53 @@ export function InvoiceDetailsDialog({
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDeleteInvoice = async () => {
+    if (!canDelete || isDeleting) return;
+    const targetInvId = String(
+      invoice.id || invoice.documentId || invoice.invoiceDocumentID || invoice.invoiceInternalID || ''
+    ).trim();
+    if (!targetInvId) return;
+
+    const targetCompId =
+      companyId ||
+      (invoice as any).companyId ||
+      (invoice as any).leadId ||
+      (invoice as any).customerId ||
+      'any';
+
+    setIsDeleting(true);
+    try {
+      const res = await deleteCompanyInvoiceFromFirebase(
+        targetCompId,
+        targetInvId,
+        userProfile?.uid
+      );
+      if (res.success) {
+        toast({
+          title: 'Invoice Deleted',
+          description: `Invoice #${invoiceId} has been removed from the database.`,
+        });
+        setConfirmDelete(false);
+        onInvoiceDeleted?.(targetInvId);
+        onOpenChange(false);
+      } else {
+        toast({
+          title: 'Failed to Delete Invoice',
+          description: res.error || `Could not delete invoice #${invoiceId}.`,
+          variant: 'destructive',
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Error Deleting Invoice',
+        description: err?.message || 'An unexpected error occurred.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
@@ -307,7 +375,7 @@ export function InvoiceDetailsDialog({
         </div>
 
         <DialogFooter className="flex flex-col sm:flex-row items-center justify-between gap-2 border-t pt-4 no-print">
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <Button 
               type="button" 
               variant="outline" 
@@ -324,6 +392,54 @@ export function InvoiceDetailsDialog({
                   <ExternalLink className="h-4 w-4" /> NetSuite Link
                 </a>
               </Button>
+            )}
+
+            {canDelete && (
+              confirmDelete ? (
+                <div className="inline-flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-md px-2 py-1">
+                  <span className="text-[11px] font-semibold text-rose-800">
+                    Delete #{invoiceId}?
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={isDeleting}
+                    onClick={handleDeleteInvoice}
+                    className="h-6 px-2.5 text-[11px] font-bold"
+                  >
+                    {isDeleting ? (
+                      <>
+                        <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                        Deleting...
+                      </>
+                    ) : (
+                      'Confirm Delete'
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={isDeleting}
+                    onClick={() => setConfirmDelete(false)}
+                    className="h-6 px-2 text-[11px] text-slate-600 hover:text-slate-900"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setConfirmDelete(true)}
+                  className="gap-1.5 text-xs font-semibold text-rose-600 border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Invoice
+                </Button>
+              )
             )}
           </div>
 

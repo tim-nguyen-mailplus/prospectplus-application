@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,7 +25,7 @@ export function QuickTaskDialog({
   defaultTitle = "",
   leadId,
   companyName,
-  onTaskCreated,
+  onTaskCreated
 }: QuickTaskDialogProps) {
   const { user } = useAuth();
   const [title, setTitle] = useState(defaultTitle || "Follow up on query results");
@@ -36,6 +36,12 @@ export function QuickTaskDialog({
   });
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setTitle(defaultTitle || "Follow up on query results");
+    }
+  }, [isOpen, defaultTitle]);
 
   const handleCreate = async () => {
     if (!title.trim()) {
@@ -54,15 +60,15 @@ export function QuickTaskDialog({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${idToken}`,
+          Authorization: `Bearer ${idToken}`
         },
         body: JSON.stringify({
           title: title.trim(),
           dueDate,
           leadId,
           companyName,
-          notes: notes.trim(),
-        }),
+          notes: notes.trim()
+        })
       });
 
       const data = await res.json();
@@ -80,10 +86,10 @@ export function QuickTaskDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-[440px] bg-white border border-border">
+      <DialogContent className="sm:max-w-[440px] bg-white border border-slate-200">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-base font-serif text-slate-800">
-            <CheckCircle className="h-5 w-5 text-[#095c7b]" />
+          <DialogTitle className="flex items-center gap-2 text-base font-serif text-slate-900">
+            <CheckCircle className="h-5 w-5 text-[#095c7b]" aria-hidden="true" />
             Create Quick CRM Task
           </DialogTitle>
         </DialogHeader>
@@ -104,20 +110,20 @@ export function QuickTaskDialog({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Call lead regarding contract renewal"
-              className="text-sm bg-[#FFFDF6]"
+              className="text-sm bg-white border-slate-200 focus-visible:ring-[#095c7b]"
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="task-duedate" className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-              <Calendar className="h-3.5 w-3.5 text-slate-500" /> Due Date
+              <Calendar className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" /> Due Date
             </Label>
             <Input
               id="task-duedate"
               type="date"
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
-              className="text-sm bg-[#FFFDF6]"
+              className="text-sm bg-white border-slate-200 focus-visible:ring-[#095c7b]"
             />
           </div>
 
@@ -131,13 +137,13 @@ export function QuickTaskDialog({
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Add any specific context or follow-up instructions..."
               rows={3}
-              className="text-sm bg-[#FFFDF6]"
+              className="text-sm bg-white border-slate-200 focus-visible:ring-[#095c7b]"
             />
           </div>
         </div>
 
         <DialogFooter className="gap-2 sm:gap-0">
-          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={loading}>
+          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={loading} className="cursor-pointer">
             Cancel
           </Button>
           <Button
@@ -145,9 +151,9 @@ export function QuickTaskDialog({
             size="sm"
             onClick={handleCreate}
             disabled={loading}
-            className="bg-[#095c7b] hover:bg-[#07475f] text-white"
+            className="bg-[#095c7b] hover:bg-[#07475f] text-white cursor-pointer"
           >
-            {loading ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}
+            {loading ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" aria-hidden="true" /> : null}
             Create Task
           </Button>
         </DialogFooter>

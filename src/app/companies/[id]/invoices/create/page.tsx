@@ -248,6 +248,30 @@ export default function CreateCompanyInvoicePage() {
     [company, activeMonth, toast]
   );
 
+  const handleInvoiceDeleted = useCallback(() => {
+    if (!company) return;
+    setExistingMonthInvoice(null);
+    setCustomerQueue((prev) => {
+      const updated = prev.map((item) =>
+        item.id === company.id ? { ...item, isInvoiced: false } : item
+      );
+      try {
+        const rawStored = sessionStorage.getItem(INVOICING_QUEUE_STORAGE_KEY);
+        const parsed = rawStored ? JSON.parse(rawStored) : {};
+        sessionStorage.setItem(
+          INVOICING_QUEUE_STORAGE_KEY,
+          JSON.stringify({
+            ...parsed,
+            billingMonth: activeMonth,
+            customers: updated,
+            updatedAt: Date.now(),
+          })
+        );
+      } catch {}
+      return updated;
+    });
+  }, [company, activeMonth]);
+
   if (authLoading || loadingPermissions || loading) {
     return (
       <div className="flex h-screen items-center justify-center bg-[#d0dfcd]">
@@ -285,6 +309,7 @@ export default function CreateCompanyInvoicePage() {
         router.push(returnPath);
       }}
       onInvoiceCreated={handleInvoiceCreated}
+      onInvoiceDeleted={handleInvoiceDeleted}
     />
   );
 }

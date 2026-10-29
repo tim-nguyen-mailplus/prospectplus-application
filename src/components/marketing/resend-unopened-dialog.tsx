@@ -45,7 +45,7 @@ interface EligibleRecipient {
 interface ResendPreviewData {
   campaignId: string;
   campaignName: string;
-  targetAudience: 'leads' | 'franchisees';
+  targetAudience: 'leads' | 'companies' | 'leads_and_companies' | 'franchisees';
   originalSubject: string;
   currentWave: number;
   nextWave: number;

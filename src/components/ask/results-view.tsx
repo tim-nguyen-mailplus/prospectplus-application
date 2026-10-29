@@ -1,16 +1,27 @@
 "use client";
 
-import React, { useState, useEffect, useId } from "react";
+import React, { useState, useMemo, useId } from "react";
 import Papa from "papaparse";
-import Link from "next/link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import {
-  Download, ExternalLink, HelpCircle, ChevronDown, ChevronRight,
-  RefreshCw, Copy, Truck, Package, Clock, PlusCircle, CheckCircle2,
-  FileText, Share2, Sparkles, Lightbulb, BarChart3, Table as TableIcon, Eye
+  Download,
+  Copy,
+  PlusCircle,
+  CheckCircle2,
+  FileText,
+  Share2,
+  Sparkles,
+  Lightbulb,
+  BarChart3,
+  Table as TableIcon,
+  Eye,
+  Filter,
+  Search,
+  Database
 } from "lucide-react";
 import { getStatusColor } from "@/lib/status-colors";
 import { toast } from "sonner";
@@ -29,10 +40,79 @@ interface ResultsViewProps {
   humanSummary: string;
   insights?: string;
   spec?: any;
+  questionText?: string;
   suggestedFollowUps?: string[];
   onFollowUpClick?: (query: string) => void;
   onTeachAiClick?: (question: string) => void;
   userName?: string;
+}
+
+const CURRENCY_FIELDS = new Set([
+  "invoiceTotal",
+  "originalMRR",
+  "newMRR",
+  "savedMRR",
+  "mrrDelta",
+  "avg3MonthInvoiceMRR",
+  "basePrice",
+  "salesPriceExcGst",
+  "salesPriceIncGst",
+  "purchasePriceExcGst",
+  "package_price",
+  "order_total_price",
+  "rate",
+  "ampoRate",
+  "pmpoRate",
+  "packageRate"
+]);
+
+function formatColumnHeader(col: string): string {
+  const map: Record<string, string> = {
+    companyName: "Company",
+    customerStatus: "Status",
+    lpoName: "LPO Name",
+    lpoOwnerName: "Owner",
+    lpoTier: "Tier",
+    linkStatus: "Link Status",
+    isConverted: "Converted",
+    linkedFranchiseeName: "Franchisee",
+    accountManagerAssigned: "Account Manager",
+    dialerAssigned: "Dialer",
+    salesRepAssigned: "Sales Rep",
+    dateLeadEntered: "Date Entered",
+    followUpDate: "Follow Up",
+    invoiceDocumentID: "Invoice #",
+    invoiceDate: "Invoice Date",
+    invoiceTotal: "Total ($)",
+    invoiceStatus: "Status",
+    invoiceType: "Type",
+    syncedWithNetSuite: "NS Synced",
+    requestType: "Request Type",
+    cancellationTheme: "Theme",
+    originalMRR: "Orig MRR",
+    savedMRR: "Saved MRR",
+    mrrDelta: "MRR Delta",
+    effectiveDate: "Effective Date",
+    requestedDate: "Requested",
+    netsuiteItemName: "Service Name",
+    basePrice: "Base Price",
+    salesPriceExcGst: "Price (Ex GST)",
+    salesPriceIncGst: "Price (Inc GST)",
+    territoryRaw: "Territory",
+    ticketNumber: "Ticket #",
+    customerCompany: "Customer",
+    trackingIdentifier: "Barcode",
+    enquiryType: "Enquiry Type",
+    assignedUser: "Assignee",
+    quoteSent: "Quote Sent",
+    inTrial: "In Trial",
+    signed: "Signed"
+  };
+  if (map[col]) return map[col];
+  return col
+    .replace(/_/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 export function ResultsView({
@@ -45,22 +125,38 @@ export function ResultsView({
   humanSummary,
   insights,
   spec,
+  questionText,
   suggestedFollowUps = [],
   onFollowUpClick,
   onTeachAiClick,
-  userName = "Prospect+ User",
+  userName = "Prospect+ User"
 }: ResultsViewProps) {
   const [viewMode, setViewMode] = useState<"chart" | "table">(
     intent === "aggregate" && chartType !== "table" ? "chart" : "table"
   );
+  const [tableFilter, setTableFilter] = useState("");
   const [selectedRecord, setSelectedRecord] = useState<any>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [taskModalOpen, setTaskModalOpen] = useState(false);
-  const [taskDefaultData, setTaskDefaultData] = useState<{ leadId?: string; companyName?: string; defaultTitle?: string }>({});
+  const [taskDefaultData, setTaskDefaultData] = useState<{
+    leadId?: string;
+    companyName?: string;
+    defaultTitle?: string;
+  }>({});
   const [pdfExporting, setPdfExporting] = useState(false);
 
   const containerUniqueId = useId().replace(/:/g, "_");
   const chartCaptureId = `chart_capture_${containerUniqueId}`;
+
+  const filteredRows = useMemo(() => {
+    if (!tableFilter.trim()) return rows;
+    const q = tableFilter.toLowerCase();
+    return rows.filter((r) =>
+      Object.values(r).some(
+        (v) => v !== null && v !== undefined && typeof v !== "object" && String(v).toLowerCase().includes(q)
+      )
+    );
+  }, [rows, tableFilter]);
 
   const handleExportCSV = () => {
     if (!rows || rows.length === 0) {
@@ -82,9 +178,9 @@ export function ResultsView({
 
   const handleCopyExcelTsv = () => {
     if (!rows || rows.length === 0) return;
-    const cols = columns.length > 0 ? columns : Object.keys(rows[0]).filter(k => k !== "id");
+    const cols = columns.length > 0 ? columns : Object.keys(rows[0]).filter((k) => k !== "id");
     const headerRow = cols.join("\t");
-    const dataRows = rows.map(r => cols.map(c => String(r[c] ?? "")).join("\t"));
+    const dataRows = rows.map((r) => cols.map((c) => String(r[c] ?? "")).join("\t"));
     const tsv = [headerRow, ...dataRows].join("\n");
     navigator.clipboard.writeText(tsv);
     toast.success("Copied table to clipboard for Excel / Google Sheets!");
@@ -93,19 +189,31 @@ export function ResultsView({
   const handleCopySlackEmail = () => {
     const lines = [
       `*${spec?.humanSummary || humanSummary}*`,
-      insights ? `💡 _Takeaway:_ ${insights}` : "",
+      insights ? `Takeaway: ${insights}` : "",
       "",
-      intent === "count" ? `*Total Count:* ${value}` : "",
+      intent === "count" ? `*Result:* ${typeof value === "number" ? value.toLocaleString() : value}` : "",
       intent === "aggregate" && typeof value === "object"
-        ? Object.entries(value).map(([k, v]) => `• *${k}:* ${v}`).join("\n")
+        ? Object.entries(value)
+            .map(([k, v]) => `• *${k}:* ${typeof v === "number" ? v.toLocaleString() : v}`)
+            .join("\n")
         : "",
       intent === "list"
         ? `*Top Records (${Math.min(rows.length, 5)} of ${rows.length}):*\n` +
-          rows.slice(0, 5).map(r => `• ${r.companyName || r.name || r.id} (${r.customerStatus || r.status || "Active"})`).join("\n")
+          rows
+            .slice(0, 5)
+            .map(
+              (r) =>
+                `• ${r.companyName || r.lpoName || r.name || r.id} (${
+                  r.customerStatus || r.status || "Active"
+                })`
+            )
+            .join("\n")
         : "",
       "",
       `_Generated via Prospect+ AI on ${new Date().toLocaleDateString("en-AU")}_`
-    ].filter(Boolean).join("\n");
+    ]
+      .filter(Boolean)
+      .join("\n");
 
     navigator.clipboard.writeText(lines);
     toast.success("Formatted summary copied for Slack / Email!");
@@ -122,7 +230,7 @@ export function ResultsView({
         elementIdToCapture: viewMode === "chart" ? chartCaptureId : undefined,
         rows,
         columns,
-        userName,
+        userName
       });
       toast.success("Branded PDF Report downloaded!");
     } catch {
@@ -140,9 +248,11 @@ export function ResultsView({
   const openTaskDialog = (row?: any) => {
     const target = row || (rows && rows.length > 0 ? rows[0] : null);
     setTaskDefaultData({
-      leadId: target?.id,
-      companyName: target?.companyName || target?.name,
-      defaultTitle: target ? `Follow up with ${target.companyName || target.name || "contact"}` : "Follow up on query results",
+      leadId: target?.leadId || target?.id,
+      companyName: target?.companyName || target?.lpoName || target?.name,
+      defaultTitle: target
+        ? `Follow up with ${target.companyName || target.lpoName || target.name || "contact"}`
+        : "Follow up on query results"
     });
     setTaskModalOpen(true);
   };
@@ -151,13 +261,28 @@ export function ResultsView({
     if (!spec) return null;
     const items: React.ReactNode[] = [];
 
+    items.push(
+      <div
+        key="collection"
+        className="inline-flex items-center gap-1 bg-[#095c7b]/10 border border-[#095c7b]/25 px-2 py-0.5 rounded text-[11px] font-semibold text-[#095c7b]"
+      >
+        <Database className="h-3 w-3" aria-hidden="true" />
+        <span className="font-mono">{spec.collection}</span>
+      </div>
+    );
+
     if (spec.filters && spec.filters.length > 0) {
       spec.filters.forEach((f: any, idx: number) => {
         items.push(
-          <div key={`filter-${idx}`} className="inline-flex items-center gap-1 bg-[#095c7b]/5 border border-[#095c7b]/20 px-2 py-0.5 rounded text-[11px] font-medium text-slate-700">
+          <div
+            key={`filter-${idx}`}
+            className="inline-flex items-center gap-1 bg-white border border-slate-200 px-2 py-0.5 rounded text-[11px] font-medium text-slate-700"
+          >
             <span className="font-mono text-[#095c7b]">{f.field}</span>
-            <span className="text-slate-400 font-mono text-[9px]">{f.op}</span>
-            <span className="font-semibold text-slate-800">"{String(f.value)}"</span>
+            <span className="text-slate-400 font-mono text-[10px]">{f.op}</span>
+            <span className="font-semibold text-slate-900">
+              {Array.isArray(f.value) ? f.value.join(" | ") : `"${String(f.value)}"`}
+            </span>
           </div>
         );
       });
@@ -165,36 +290,62 @@ export function ResultsView({
 
     if (spec.dateRange) {
       items.push(
-        <div key="daterange" className="inline-flex items-center gap-1 bg-[#095c7b]/5 border border-[#095c7b]/20 px-2 py-0.5 rounded text-[11px] font-medium text-slate-700">
+        <div
+          key="daterange"
+          className="inline-flex items-center gap-1 bg-white border border-slate-200 px-2 py-0.5 rounded text-[11px] font-medium text-slate-700"
+        >
           <span className="font-mono text-[#095c7b]">{spec.dateRange.field}</span>
-          <span className="text-slate-400 font-mono text-[9px]">range</span>
-          <span className="font-semibold text-slate-800">"{spec.dateRange.from || spec.dateRange.to}"</span>
+          <span className="text-slate-400 font-mono text-[10px]">range</span>
+          <span className="font-semibold text-slate-900">
+            &ldquo;{spec.dateRange.from || spec.dateRange.to}&rdquo;
+          </span>
         </div>
       );
     }
 
-    if (items.length === 0) return null;
+    if (spec.aggregateOp === "am_stage_breakdown") {
+      items.push(
+        <div
+          key="am_stages"
+          className="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded text-[11px] font-semibold text-emerald-800"
+        >
+          <span>STAGES:</span>
+          <span className="font-mono">Quote Sent | In Trial | Signed</span>
+        </div>
+      );
+    } else if (spec.aggregateOp && spec.aggregateOp !== "count" && spec.aggregateField) {
+      items.push(
+        <div
+          key="aggop"
+          className="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded text-[11px] font-semibold text-emerald-800"
+        >
+          <span className="uppercase">{spec.aggregateOp}</span>
+          <span className="font-mono">({spec.aggregateField})</span>
+        </div>
+      );
+    }
 
     return (
-      <div className="flex flex-wrap items-center gap-1.5 bg-[#FFFDF6] border border-border/80 rounded-lg p-2.5 text-xs">
-        <span className="text-[#1A3D33] font-semibold flex items-center gap-1 text-[11px]">
-          🔍 Query Scope:
+      <div className="flex flex-wrap items-center gap-1.5 bg-slate-50/90 border border-slate-200/80 rounded-lg p-2 text-xs">
+        <span className="text-slate-600 font-semibold flex items-center gap-1 text-[11px] mr-1">
+          <Filter className="h-3 w-3 text-[#095c7b]" aria-hidden="true" />
+          Query Scope:
         </span>
-        <div className="flex flex-wrap gap-1">{items}</div>
+        <div className="flex flex-wrap gap-1.5">{items}</div>
       </div>
     );
   };
 
   return (
-    <div className="flex flex-col gap-3.5 w-full">
+    <div className="flex flex-col gap-3 w-full">
       {/* 1. Executive Insight Takeaway */}
       {insights && (
-        <div className="flex items-start gap-2.5 bg-gradient-to-r from-[#095c7b]/10 via-teal-500/5 to-transparent border border-[#095c7b]/20 rounded-xl p-3 text-xs text-slate-800">
+        <div className="flex items-start gap-2.5 bg-gradient-to-r from-[#095c7b]/8 via-teal-500/5 to-transparent border border-[#095c7b]/20 rounded-xl p-3 text-xs text-slate-800">
           <div className="p-1 rounded-md bg-[#095c7b] text-white shrink-0 mt-0.5">
-            <Sparkles className="h-3.5 w-3.5" />
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
           </div>
           <div className="flex-1 leading-relaxed">
-            <strong className="text-[#095c7b] font-semibold">AI Executive Insight:</strong> {insights}
+            <strong className="text-[#095c7b] font-semibold">Executive Takeaway:</strong> {insights}
           </div>
         </div>
       )}
@@ -203,22 +354,22 @@ export function ResultsView({
       {renderBreakdown()}
 
       {/* 3. Action Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 rounded-xl p-2.5">
-        {/* Left: View Mode Toggle (for aggregate results) */}
-        {intent === "aggregate" && (
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200/90 rounded-xl p-2">
+        {/* Left: View Mode Toggle (for aggregate results) or Quick Search (for list results) */}
+        {intent === "aggregate" ? (
           <div className="flex items-center gap-1 bg-white border border-slate-200 p-0.5 rounded-lg shadow-2xs">
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={() => setViewMode("chart")}
-              className={`h-7 px-2.5 text-xs rounded-md font-medium transition ${
+              className={`h-7 px-2.5 text-xs rounded-md font-medium transition cursor-pointer ${
                 viewMode === "chart"
                   ? "bg-[#095c7b] text-white font-semibold shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <BarChart3 className="h-3.5 w-3.5 mr-1" />
+              <BarChart3 className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
               Chart
             </Button>
             <Button
@@ -226,16 +377,28 @@ export function ResultsView({
               variant="ghost"
               size="sm"
               onClick={() => setViewMode("table")}
-              className={`h-7 px-2.5 text-xs rounded-md font-medium transition ${
+              className={`h-7 px-2.5 text-xs rounded-md font-medium transition cursor-pointer ${
                 viewMode === "table"
                   ? "bg-[#095c7b] text-white font-semibold shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <TableIcon className="h-3.5 w-3.5 mr-1" />
+              <TableIcon className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
               Table
             </Button>
           </div>
+        ) : intent === "list" && rows.length > 5 ? (
+          <div className="relative w-48 sm:w-60">
+            <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <Input
+              value={tableFilter}
+              onChange={(e) => setTableFilter(e.target.value)}
+              placeholder={`Filter ${rows.length} rows...`}
+              className="h-7 pl-8 text-xs bg-white border-slate-200 focus-visible:ring-[#095c7b]"
+            />
+          </div>
+        ) : (
+          <div />
         )}
 
         {/* Right: Export & CRM Actions */}
@@ -245,10 +408,10 @@ export function ResultsView({
             variant="outline"
             size="sm"
             onClick={handleExportCSV}
-            className="h-7 px-2.5 text-xs bg-white hover:bg-slate-100 text-slate-700 border-slate-200 gap-1 font-medium shadow-2xs"
+            className="h-7 px-2.5 text-xs bg-white hover:bg-slate-100 text-slate-700 border-slate-200 gap-1 font-medium shadow-2xs cursor-pointer"
             title="Download full CSV"
           >
-            <Download className="h-3.5 w-3.5 text-slate-500" />
+            <Download className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
             CSV
           </Button>
 
@@ -257,11 +420,11 @@ export function ResultsView({
             variant="outline"
             size="sm"
             onClick={handleCopyExcelTsv}
-            className="h-7 px-2.5 text-xs bg-white hover:bg-slate-100 text-slate-700 border-slate-200 gap-1 font-medium shadow-2xs"
+            className="h-7 px-2.5 text-xs bg-white hover:bg-slate-100 text-slate-700 border-slate-200 gap-1 font-medium shadow-2xs cursor-pointer"
             title="Copy as Excel table to clipboard"
           >
-            <Copy className="h-3.5 w-3.5 text-slate-500" />
-            Excel Copy
+            <Copy className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            Excel
           </Button>
 
           <Button
@@ -269,11 +432,11 @@ export function ResultsView({
             variant="outline"
             size="sm"
             onClick={handleCopySlackEmail}
-            className="h-7 px-2.5 text-xs bg-white hover:bg-slate-100 text-slate-700 border-slate-200 gap-1 font-medium shadow-2xs"
+            className="h-7 px-2.5 text-xs bg-white hover:bg-slate-100 text-slate-700 border-slate-200 gap-1 font-medium shadow-2xs cursor-pointer"
             title="Copy formatted summary for Slack or Email"
           >
-            <Share2 className="h-3.5 w-3.5 text-slate-500" />
-            Email/Slack
+            <Share2 className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            Summary
           </Button>
 
           <Button
@@ -282,10 +445,10 @@ export function ResultsView({
             size="sm"
             onClick={handleExportPdf}
             disabled={pdfExporting}
-            className="h-7 px-2.5 text-xs bg-white hover:bg-slate-100 text-slate-700 border-slate-200 gap-1 font-medium shadow-2xs"
+            className="h-7 px-2.5 text-xs bg-white hover:bg-slate-100 text-slate-700 border-slate-200 gap-1 font-medium shadow-2xs cursor-pointer"
             title="Generate branded executive PDF report"
           >
-            <FileText className="h-3.5 w-3.5 text-[#095c7b]" />
+            <FileText className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
             {pdfExporting ? "PDF..." : "PDF Report"}
           </Button>
 
@@ -293,9 +456,9 @@ export function ResultsView({
             type="button"
             size="sm"
             onClick={() => openTaskDialog()}
-            className="h-7 px-2.5 text-xs bg-[#095c7b] hover:bg-[#07475f] text-white gap-1 font-medium shadow-2xs"
+            className="h-7 px-2.5 text-xs bg-[#095c7b] hover:bg-[#07475f] text-white gap-1 font-medium shadow-2xs cursor-pointer"
           >
-            <CheckCircle2 className="h-3.5 w-3.5" />
+            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
             New Task
           </Button>
 
@@ -304,11 +467,11 @@ export function ResultsView({
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => onTeachAiClick(spec?.humanSummary || humanSummary)}
-              className="h-7 px-2 text-xs text-amber-600 hover:text-amber-700 hover:bg-amber-50 gap-1 font-medium"
-              title="Teach AI / Correct this interpretation"
+              onClick={() => onTeachAiClick(questionText || spec?.humanSummary || humanSummary)}
+              className="h-7 px-2 text-xs text-amber-700 hover:text-amber-800 hover:bg-amber-50 gap-1 font-semibold cursor-pointer"
+              title="Teach AI / Correct this query interpretation"
             >
-              <Lightbulb className="h-3.5 w-3.5" />
+              <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
               Correct AI
             </Button>
           )}
@@ -317,103 +480,206 @@ export function ResultsView({
 
       {/* 4. Main Data Rendering (Count, Chart, or Table) */}
       {intent === "count" ? (
-        <Card className="max-w-xs bg-white border-border shadow-xs">
-          <CardHeader className="pb-1 pt-3 px-4 border-b border-border/40">
-            <CardTitle className="text-[11px] text-muted-foreground uppercase tracking-wider font-semibold">
-              Total Count
+        <Card className="max-w-xs bg-white border-slate-200 shadow-2xs">
+          <CardHeader className="pb-1 pt-3 px-4 border-b border-slate-100">
+            <CardTitle className="text-[11px] text-slate-500 uppercase tracking-wider font-bold">
+              {spec?.aggregateOp && spec.aggregateOp !== "count" && spec.aggregateField
+                ? `${spec.aggregateOp.toUpperCase()} (${spec.aggregateField})`
+                : "Total Records"}
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-3 px-4 pb-4">
-            <div className="text-4xl font-bold text-[#095c7b] font-sans">{value}</div>
+            <div className="text-4xl font-bold text-[#095c7b] font-mono">
+              {typeof value === "number"
+                ? CURRENCY_FIELDS.has(spec?.aggregateField)
+                  ? `$${value.toLocaleString()}`
+                  : value.toLocaleString()
+                : value}
+            </div>
           </CardContent>
         </Card>
       ) : intent === "aggregate" && viewMode === "chart" ? (
         <div id={chartCaptureId}>
           <AskChartView
             data={rows}
-            title={spec?.groupBy ? `Grouped by ${spec.groupBy}` : "Data Breakdown"}
-            defaultChartType={chartType === "pie" ? "pie" : "bar"}
+            title={
+              spec?.groupBy
+                ? `Grouped by ${formatColumnHeader(spec.groupBy)}${
+                    spec.aggregateOp && spec.aggregateOp !== "count" && spec.aggregateField
+                      ? ` — ${spec.aggregateOp.toUpperCase()}(${spec.aggregateField})`
+                      : ""
+                  }`
+                : "Data Breakdown"
+            }
+            defaultChartType={chartType === "pie" ? "pie" : chartType === "line" ? "line" : "bar"}
             onCategoryClick={(category) => {
               if (onFollowUpClick) {
-                onFollowUpClick(`Show records where ${spec?.groupBy || "status"} is "${category}"`);
+                onFollowUpClick(`Show ${collection} where ${spec?.groupBy || "status"} is "${category}"`);
               }
             }}
           />
         </div>
       ) : (
         /* Data Table View */
-        <div className="border border-border/80 rounded-xl overflow-hidden bg-white shadow-2xs">
+        <div className="border border-slate-200/90 rounded-xl overflow-hidden bg-white shadow-2xs">
           <div className="overflow-x-auto max-h-96">
             <Table>
-              <TableHeader className="bg-slate-50 sticky top-0 z-10">
+              <TableHeader className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200">
                 <TableRow>
-                  {columns.slice(0, 6).map((col) => (
-                    <TableHead key={col} className="text-slate-700 font-semibold text-xs capitalize py-2.5">
-                      {col}
+                  {(intent === "aggregate"
+                    ? rows.some((r) => typeof r.quoteSent === "number")
+                      ? ["group", "quoteSent", "inTrial", "signed", "count"]
+                      : ["group", "count"]
+                    : columns.slice(0, 7)
+                  ).map((col, idx) => (
+                    <TableHead
+                      key={col}
+                      className="text-slate-700 font-bold text-[11px] uppercase tracking-wider py-2.5 whitespace-nowrap"
+                    >
+                      {intent === "aggregate"
+                        ? col === "group"
+                          ? formatColumnHeader(spec?.groupBy || "Group")
+                          : col === "count" && rows.some((r) => typeof r.quoteSent === "number")
+                          ? "Total"
+                          : col === "count"
+                          ? columns[1] || "Count"
+                          : formatColumnHeader(col)
+                        : formatColumnHeader(col)}
                     </TableHead>
                   ))}
-                  <TableHead className="text-right text-xs font-semibold text-slate-700 py-2.5">Action</TableHead>
+                  {intent === "list" && (
+                    <TableHead className="text-right text-[11px] uppercase tracking-wider font-bold text-slate-700 py-2.5">
+                      Inspect
+                    </TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((row, rIdx) => {
-                  const statusVal = row.customerStatus || row.status;
-                  const isHot = row.totalScore && row.totalScore >= 80;
-
-                  return (
-                    <TableRow
-                      key={rIdx}
-                      onClick={() => openRecordPreview(row)}
-                      className="cursor-pointer hover:bg-slate-50/80 transition border-border/60 text-xs"
+                {filteredRows.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={8}
+                      className="text-center py-8 text-xs text-slate-400"
                     >
-                      {columns.slice(0, 6).map((col) => {
-                        const val = row[col];
-                        const isStatusCol = col === "customerStatus" || col === "status";
+                      No matching records found for this query.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filteredRows.map((row, rIdx) => {
+                    const isAmStageRow =
+                      intent === "aggregate" && typeof row.quoteSent === "number";
+                    const displayCols =
+                      intent === "aggregate"
+                        ? isAmStageRow
+                          ? ["group", "quoteSent", "inTrial", "signed", "count"]
+                          : ["group", "count"]
+                        : columns.slice(0, 7);
 
-                        return (
-                          <TableCell key={col} className="py-2.5 font-medium text-slate-800">
-                            {isStatusCol && val ? (
-                              <Badge className={`${getStatusColor(val)} border px-2 py-0.2 text-[11px] font-semibold`}>
-                                {val}
-                              </Badge>
-                            ) : typeof val === "boolean" ? (
-                              val ? "Yes" : "No"
-                            ) : typeof val === "number" ? (
-                              <span className="font-mono">{val}</span>
-                            ) : (
-                              String(val ?? "-")
-                            )}
+                    return (
+                      <TableRow
+                        key={row.id || rIdx}
+                        onClick={() => intent === "list" && openRecordPreview(row)}
+                        className={`${
+                          intent === "list" ? "cursor-pointer" : ""
+                        } hover:bg-[#095c7b]/4 transition border-slate-200/60 text-xs`}
+                      >
+                        {displayCols.map((col) => {
+                          const val = row[col];
+                          const isStatusCol =
+                            col === "customerStatus" ||
+                            col === "status" ||
+                            col === "invoiceStatus" ||
+                            col === "appointmentStatus";
+
+                          return (
+                            <TableCell key={col} className="py-2.5 font-medium text-slate-800 max-w-[240px] truncate">
+                              {isStatusCol && val ? (
+                                <Badge className={`${getStatusColor(val)} border px-2 py-0.5 text-[11px] font-semibold`}>
+                                  {val}
+                                </Badge>
+                              ) : isAmStageRow && col === "quoteSent" ? (
+                                <Badge
+                                  variant="outline"
+                                  className="bg-sky-50 text-sky-800 border-sky-200 font-mono font-semibold text-xs px-2 py-0.5"
+                                >
+                                  {Number(val || 0).toLocaleString()}
+                                </Badge>
+                              ) : isAmStageRow && col === "inTrial" ? (
+                                <Badge
+                                  variant="outline"
+                                  className="bg-amber-50 text-amber-800 border-amber-200 font-mono font-semibold text-xs px-2 py-0.5"
+                                >
+                                  {Number(val || 0).toLocaleString()}
+                                </Badge>
+                              ) : isAmStageRow && col === "signed" ? (
+                                <Badge
+                                  variant="outline"
+                                  className="bg-emerald-50 text-emerald-800 border-emerald-200 font-mono font-semibold text-xs px-2 py-0.5"
+                                >
+                                  {Number(val || 0).toLocaleString()}
+                                </Badge>
+                              ) : typeof val === "boolean" ? (
+                                <Badge
+                                  variant="outline"
+                                  className={`text-[10px] font-semibold ${
+                                    val
+                                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                      : "bg-slate-50 text-slate-500 border-slate-200"
+                                  }`}
+                                >
+                                  {val ? "Yes" : "No"}
+                                </Badge>
+                              ) : typeof val === "number" ? (
+                                <span className="font-mono font-semibold text-slate-900">
+                                  {CURRENCY_FIELDS.has(col) ||
+                                  (intent === "aggregate" &&
+                                    col === "count" &&
+                                    CURRENCY_FIELDS.has(spec?.aggregateField))
+                                    ? `$${val.toLocaleString()}`
+                                    : val.toLocaleString()}
+                                </span>
+                              ) : (
+                                String(val ?? "-")
+                              )}
+                            </TableCell>
+                          );
+                        })}
+
+                        {intent === "list" && (
+                          <TableCell
+                            className="py-2.5 text-right font-medium"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => openRecordPreview(row)}
+                                aria-label="Preview record details"
+                                className="h-7 w-7 p-0 text-slate-500 hover:text-[#095c7b] hover:bg-[#095c7b]/10 cursor-pointer"
+                                title="Quick Preview"
+                              >
+                                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => openTaskDialog(row)}
+                                aria-label="Create task for record"
+                                className="h-7 w-7 p-0 text-slate-500 hover:text-[#095c7b] hover:bg-[#095c7b]/10 cursor-pointer"
+                                title="Create Task"
+                              >
+                                <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                            </div>
                           </TableCell>
-                        );
-                      })}
-
-                      <TableCell className="py-2.5 text-right font-medium" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => openRecordPreview(row)}
-                            className="h-6 w-6 p-0 text-slate-400 hover:text-[#095c7b]"
-                            title="Quick Preview"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => openTaskDialog(row)}
-                            className="h-6 w-6 p-0 text-slate-400 hover:text-[#095c7b]"
-                            title="Create Task"
-                          >
-                            <PlusCircle className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
+                        )}
+                      </TableRow>
+                    );
+                  })
+                )}
               </TableBody>
             </Table>
           </div>
@@ -423,15 +689,15 @@ export function ResultsView({
       {/* 5. Suggested Follow-Up Chips */}
       {suggestedFollowUps && suggestedFollowUps.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          <span className="text-[11px] font-semibold text-slate-400 mr-1 flex items-center gap-1">
-            <Sparkles className="h-3 w-3 text-[#095c7b]" /> Next Actions:
+          <span className="text-[11px] font-bold text-slate-500 mr-1 flex items-center gap-1">
+            <Sparkles className="h-3 w-3 text-[#095c7b]" aria-hidden="true" /> Follow-up:
           </span>
           {suggestedFollowUps.map((prompt, i) => (
             <button
               key={i}
               type="button"
               onClick={() => onFollowUpClick && onFollowUpClick(prompt)}
-              className="text-xs bg-white hover:bg-[#095c7b]/10 text-slate-700 hover:text-[#095c7b] border border-slate-200/80 px-2.5 py-1 rounded-full font-medium transition flex items-center gap-1 shadow-2xs"
+              className="text-xs bg-white hover:bg-[#095c7b]/10 text-slate-700 hover:text-[#095c7b] border border-slate-200 hover:border-[#095c7b]/30 px-2.5 py-1 rounded-full font-medium transition flex items-center gap-1 shadow-2xs cursor-pointer"
             >
               {prompt} &rarr;
             </button>

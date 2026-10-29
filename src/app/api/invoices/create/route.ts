@@ -6,10 +6,117 @@ import { normalizeFrequencyDays } from '@/lib/australian-state-holidays';
 import { ALLOWED_CUSTOMER_INVOICING_EMAILS } from '@/lib/constants';
 import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog';
 import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
+import { getInvoiceLineItems } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 
 const db = getFirestore(adminApp);
+
+const EXCLUDED_CUSTOMER_INVOICING_LINE_ITEMS = new Set([
+  'resource',
+  'resources',
+  'service invoice',
+  'standard service',
+]);
+
+function isServiceInvoiceType(typeVal?: any): boolean {
+  const raw = String(typeVal || '').trim().toLowerCase();
+  if (!raw || raw === '- none -') return true;
+  if (
+    raw === 'mp products' ||
+    raw === 'mp product' ||
+    raw.includes('mp products') ||
+    raw.includes('product') ||
+    raw.includes('adhoc') ||
+    raw.includes('consumable')
+  ) {
+    return false;
+  }
+  return raw === 'service' || raw === 'service invoice' || raw === 'standard service' || raw.includes('service');
+}
+
+function isExcludedServiceInvoiceRecord(invData: any): boolean {
+  if (!invData || typeof invData !== 'object') return true;
+  if (!isServiceInvoiceType(invData.invoiceType || invData.type || invData.invoice_type)) {
+    return true;
+  }
+
+  const lineItems = getInvoiceLineItems(invData);
+  if (lineItems.length === 0) {
+    return true;
+  }
+
+  const hasExcludedNormalized = lineItems.some((item) => {
+    const name = String(item.service || '').trim().toLowerCase();
+    return EXCLUDED_CUSTOMER_INVOICING_LINE_ITEMS.has(name);
+  });
+  if (hasExcludedNormalized) {
+    return true;
+  }
+
+  const rawItems =
+    invData.items ??
+    invData.lineItems ??
+    invData.invoiceItems ??
+    invData.lines ??
+    invData.itemLines;
+  if (Array.isArray(rawItems)) {
+    for (const raw of rawItems) {
+      if (!raw || typeof raw !== 'object') continue;
+      const candidates = [
+        raw.service,
+        raw.itemName,
+        raw.item,
+        raw.name,
+        raw.description,
+        raw.serviceName,
+        raw.product,
+        raw.lineItem,
+        raw.title,
+      ];
+      for (const c of candidates) {
+        if (!c) continue;
+        if (EXCLUDED_CUSTOMER_INVOICING_LINE_ITEMS.has(String(c).trim().toLowerCase())) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+function parseDateToYearMonth(dStr?: string | null): string {
+  if (!dStr) return '';
+  const clean = String(dStr).trim();
+  if (!clean) return '';
+  if (/^\d{4}-\d{2}$/.test(clean)) return clean;
+  if (/^\d{4}-\d{2}-\d{2}/.test(clean)) return clean.slice(0, 7);
+  if (clean.includes('/')) {
+    const parts = clean.split('/');
+    if (parts.length === 3) {
+      const m = parts[1].padStart(2, '0');
+      const y = parts[2].length === 2 ? `20${parts[2]}` : parts[2];
+      if (/^\d{4}$/.test(y) && /^\d{2}$/.test(m)) return `${y}-${m}`;
+    }
+  }
+  const parsed = new Date(clean);
+  if (!isNaN(parsed.getTime())) {
+    return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}`;
+  }
+  return '';
+}
+
+function extractInvoiceYearMonths(invData: any): string[] {
+  const months = new Set<string>();
+  for (const field of ['billingMonth', 'periodStartDate', 'periodEndDate', 'invoiceDate', 'tranDate']) {
+    if (invData?.[field]) {
+      const ym = parseDateToYearMonth(String(invData[field]));
+      if (ym) months.add(ym);
+    }
+  }
+  return Array.from(months);
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -228,7 +335,97 @@ export async function POST(req: NextRequest) {
 
     console.log('🚀 [API /api/invoices/create] Resolved Line Items for NetSuite:', resolvedLines);
 
-    // 4. Dispatch to NetSuite API Proxy (customerId matches companyId)
+    // 4. Resolve Target Company Document in Firestore & Billing Month BEFORE dispatching to NetSuite
+    let resolvedCompanyDocId = companyId;
+    let companyDocRef = db.collection('companies').doc(companyId);
+    let companyDocSnap = await companyDocRef.get();
+
+    if (!companyDocSnap.exists) {
+      // Try searching by internalid or customerEntityId
+      let querySnap = await db.collection('companies').where('internalid', '==', companyId).limit(1).get();
+      if (querySnap.empty && !isNaN(Number(companyId))) {
+        querySnap = await db.collection('companies').where('internalid', '==', Number(companyId)).limit(1).get();
+      }
+      if (querySnap.empty) {
+        querySnap = await db.collection('companies').where('customerEntityId', '==', String(customerId)).limit(1).get();
+      }
+
+      if (!querySnap.empty) {
+        resolvedCompanyDocId = querySnap.docs[0].id;
+        companyDocRef = db.collection('companies').doc(resolvedCompanyDocId);
+        companyDocSnap = querySnap.docs[0];
+      } else {
+        // Check leads collection
+        const leadDocRef = db.collection('leads').doc(companyId);
+        const leadDocSnap = await leadDocRef.get();
+        if (leadDocSnap.exists) {
+          resolvedCompanyDocId = companyId;
+          companyDocRef = leadDocRef;
+        }
+      }
+    }
+
+    const resolvedBillingMonth =
+      parseDateToYearMonth(periodStartDate) ||
+      parseDateToYearMonth(periodEndDate) ||
+      parseDateToYearMonth(invoiceDate) ||
+      new Date().toISOString().slice(0, 7);
+
+    // 4b. Prevent creating multiple service invoices for the same customer in the same billing month
+    if (isServiceInvoiceType(invoiceType)) {
+      const candidateRefs = [
+        companyDocRef.collection('invoices'),
+        ...(companyId && companyId !== resolvedCompanyDocId
+          ? [db.collection('companies').doc(companyId).collection('invoices')]
+          : []),
+      ];
+
+      for (const invCollectionRef of candidateRefs) {
+        try {
+          const existingSnap = await invCollectionRef.get();
+          for (const docSnap of existingSnap.docs) {
+            const invData = { id: docSnap.id, ...docSnap.data() };
+            if (isExcludedServiceInvoiceRecord(invData)) continue;
+
+            const invMonths = extractInvoiceYearMonths(invData);
+            if (invMonths.includes(resolvedBillingMonth)) {
+              const existingInvoiceId = String(
+                (invData as any).invoiceDocumentID ||
+                  (invData as any).documentId ||
+                  docSnap.id
+              ).trim();
+              const [yr, mo] = resolvedBillingMonth.split('-').map(Number);
+              const monthLabel =
+                yr && mo
+                  ? new Date(yr, mo - 1, 1).toLocaleString('en-AU', {
+                      month: 'long',
+                      year: 'numeric',
+                    })
+                  : resolvedBillingMonth;
+
+              console.warn(
+                `⚠️ [API /api/invoices/create] Blocked duplicate service invoice for customer ${resolvedCompanyDocId} in ${resolvedBillingMonth} (existing invoice #${existingInvoiceId})`
+              );
+
+              return NextResponse.json(
+                {
+                  success: false,
+                  alreadyInvoiced: true,
+                  existingInvoiceId,
+                  billingMonth: resolvedBillingMonth,
+                  error: `A service invoice (#${existingInvoiceId}) has already been created for this customer for ${monthLabel}. Users cannot create multiple service invoices for the same month.`,
+                },
+                { status: 409 }
+              );
+            }
+          }
+        } catch (dupCheckErr) {
+          console.warn('[API /api/invoices/create] Duplicate invoice check warning:', dupCheckErr);
+        }
+      }
+    }
+
+    // 5. Dispatch to NetSuite API Proxy (customerId matches companyId)
     // NOTE: NetSuite API does NOT accept the fuel surcharge line item; it is strictly excluded from netSuitePayload.lines
     const targetCustomerId = String(companyId || customerId).trim();
 
@@ -277,36 +474,6 @@ export async function POST(req: NextRequest) {
     }
 
     const { invoiceId, lpoInvoiceId, invoiceCustomerId, resolvedCustomerId } = netSuiteRes;
-
-    // 4. Resolve Target Company Document in Firestore
-    let resolvedCompanyDocId = companyId;
-    let companyDocRef = db.collection('companies').doc(companyId);
-    let companyDocSnap = await companyDocRef.get();
-
-    if (!companyDocSnap.exists) {
-      // Try searching by internalid or customerEntityId
-      let querySnap = await db.collection('companies').where('internalid', '==', companyId).limit(1).get();
-      if (querySnap.empty && !isNaN(Number(companyId))) {
-        querySnap = await db.collection('companies').where('internalid', '==', Number(companyId)).limit(1).get();
-      }
-      if (querySnap.empty) {
-        querySnap = await db.collection('companies').where('customerEntityId', '==', String(customerId)).limit(1).get();
-      }
-
-      if (!querySnap.empty) {
-        resolvedCompanyDocId = querySnap.docs[0].id;
-        companyDocRef = db.collection('companies').doc(resolvedCompanyDocId);
-        companyDocSnap = querySnap.docs[0];
-      } else {
-        // Check leads collection
-        const leadDocRef = db.collection('leads').doc(companyId);
-        const leadDocSnap = await leadDocRef.get();
-        if (leadDocSnap.exists) {
-          resolvedCompanyDocId = companyId;
-          companyDocRef = leadDocRef;
-        }
-      }
-    }
 
     // Calculate total invoice amount (excluding fuel surcharge line item, which is added explicitly below if included)
     const linesTotal = nonFuelLines.reduce((acc: number, l: any) => {
@@ -484,32 +651,6 @@ export async function POST(req: NextRequest) {
         console.warn('Failed to calculate invoice due date in API:', err);
       }
     }
-
-    // Resolve billingMonth (YYYY-MM) from periodStartDate or invoiceDate
-    let resolvedBillingMonth = '';
-    const parseDateToYearMonth = (dStr?: string | null): string => {
-      if (!dStr) return '';
-      const clean = String(dStr).trim();
-      // Check DD/MM/YYYY
-      if (clean.includes('/')) {
-        const parts = clean.split('/');
-        if (parts.length === 3) {
-          const m = parts[1].padStart(2, '0');
-          const y = parts[2].length === 2 ? `20${parts[2]}` : parts[2];
-          if (/^\d{4}$/.test(y) && /^\d{2}$/.test(m)) return `${y}-${m}`;
-        }
-      }
-      // Check YYYY-MM-DD or YYYY-MM
-      if (/^\d{4}-\d{2}/.test(clean)) {
-        return clean.slice(0, 7);
-      }
-      const parsed = new Date(clean);
-      if (!isNaN(parsed.getTime())) {
-        return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}`;
-      }
-      return '';
-    };
-    resolvedBillingMonth = parseDateToYearMonth(periodStartDate) || parseDateToYearMonth(periodEndDate) || parseDateToYearMonth(invoiceDate) || new Date().toISOString().slice(0, 7);
 
     const firestoreInvoiceDoc = {
       id: String(invoiceId),

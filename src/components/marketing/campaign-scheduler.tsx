@@ -25,7 +25,7 @@ interface Campaign {
   id?: string;
   name: string;
   campaignType?: 'email' | 'sms' | 'container';
-  targetAudience?: 'leads' | 'franchisees';
+  targetAudience?: 'leads' | 'companies' | 'leads_and_companies' | 'franchisees';
   templateId?: string;
   smsMessage?: string;
   templateName?: string;
@@ -80,6 +80,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const [searchCampaignName, setSearchCampaignName] = useState('');
   const [filterDateSentFrom, setFilterDateSentFrom] = useState('');
   const [filterDateSentTo, setFilterDateSentTo] = useState('');
+  const [filterTab, setFilterTab] = useState<'all' | 'email' | 'sms' | 'queued' | 'sent' | 'container'>('all');
+  const [showPoolPreview, setShowPoolPreview] = useState(false);
 
   const getCampaignSentDateStr = (c: Campaign): string | undefined => {
     if (c.sentAt) return c.sentAt;
@@ -97,9 +99,26 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     return `${year}-${month}-${day}`;
   };
 
+  const campaignStats = useMemo(() => {
+    const total = campaigns.length;
+    const emailCount = campaigns.filter(c => (c.campaignType || 'email') === 'email').length;
+    const smsCount = campaigns.filter(c => c.campaignType === 'sms').length;
+    const containerCount = campaigns.filter(c => c.campaignType === 'container').length;
+    const sentCount = campaigns.filter(c => c.status === 'sent').length;
+    const queuedCount = campaigns.filter(c => c.status === 'queued').length;
+    const totalRecipientsReached = campaigns.reduce((acc, c) => acc + (c.metrics?.sent || 0), 0);
+    return { total, emailCount, smsCount, containerCount, sentCount, queuedCount, totalRecipientsReached };
+  }, [campaigns]);
+
   const filteredCampaigns = useMemo(() => {
     const query = searchCampaignName.trim().toLowerCase();
     return campaigns.filter(c => {
+      if (filterTab === 'email' && (c.campaignType || 'email') !== 'email') return false;
+      if (filterTab === 'sms' && c.campaignType !== 'sms') return false;
+      if (filterTab === 'container' && c.campaignType !== 'container') return false;
+      if (filterTab === 'queued' && c.status !== 'queued') return false;
+      if (filterTab === 'sent' && c.status !== 'sent') return false;
+
       if (query) {
         const matchesName = (c.name || '').toLowerCase().includes(query);
         const matchesSourceCampaign = (c.audienceFilters?.customerCampaign || '').toLowerCase().includes(query);
@@ -132,9 +151,9 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
       return true;
     });
-  }, [campaigns, searchCampaignName, filterDateSentFrom, filterDateSentTo]);
+  }, [campaigns, searchCampaignName, filterDateSentFrom, filterDateSentTo, filterTab]);
 
-  const hasActiveTableFilters = Boolean(searchCampaignName.trim() || filterDateSentFrom || filterDateSentTo);
+  const hasActiveTableFilters = Boolean(searchCampaignName.trim() || filterDateSentFrom || filterDateSentTo || filterTab !== 'all');
 
   // Library associations choices
   const [allJourneys, setAllJourneys] = useState<{ id: string; name: string }[]>([]);
@@ -191,7 +210,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     return groups;
   }, [templates, campaigns]);
   const [campaignType, setCampaignType] = useState<'email' | 'sms' | 'container'>('email');
-  const [targetAudience, setTargetAudience] = useState<'leads' | 'franchisees'>('leads');
+  const [targetAudience, setTargetAudience] = useState<'leads' | 'companies' | 'leads_and_companies' | 'franchisees'>('leads');
   const [smsMessage, setSmsMessage] = useState('');
   const [senderType, setSenderType] = useState<'default' | 'sales_rep'>('default');
   const [senderName, setSenderName] = useState('MailPlus Outbound Marketing');
@@ -425,6 +444,34 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     }
   };
 
+  const normalizeAccountStatus = (d: any, isCompanyDoc = false): string => {
+    const raw = String(d?.status || d?.customerStatus || '').trim();
+    const lower = raw.toLowerCase();
+    if (
+      lower === 'won' ||
+      lower === 'signed' ||
+      lower === 'signed customer' ||
+      lower === 'customer' ||
+      lower.startsWith('customer-signed') ||
+      lower.startsWith('customer - signed')
+    ) {
+      return 'Signed';
+    }
+    if (
+      lower === 'lost customer' ||
+      lower === 'cancelled' ||
+      lower.startsWith('customer-lost') ||
+      lower.startsWith('customer - lost') ||
+      lower.startsWith('customer-cancelled')
+    ) {
+      return 'Lost Customer';
+    }
+    if (isCompanyDoc && !raw) {
+      return 'Signed';
+    }
+    return raw;
+  };
+
   const scanUniqueLeadFields = async () => {
     try {
       // 1. First scan franchisees collection to build ID <-> Name lookup maps
@@ -461,31 +508,38 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       setFranchiseeIdToName(idToNameMap);
       setFranchiseeNameToIds(nameToIdsMap);
 
-      // 2. Scan leads collection
-      const snap = await getDocs(collection(firestore, 'leads'));
+      // 2. Scan both leads and companies collections
+      const [leadsSnap, companiesSnap] = await Promise.all([
+        getDocs(collection(firestore, 'leads')),
+        getDocs(collection(firestore, 'companies')).catch(() => ({ docs: [] } as any))
+      ]);
       const camps = new Set<string>();
       const dialers = new Set<string>();
       const mLists = new Set<string>();
-      const statuses = new Set<string>();
+      const statuses = new Set<string>(['Signed']);
 
-      snap.docs.forEach(doc => {
-        const d = doc.data();
+      const processDoc = (docSnap: any, isCompanyDoc: boolean) => {
+        const d = docSnap.data();
         if (d.campaign || d.customerCampaign) camps.add(d.campaign || d.customerCampaign);
         if (d.dialerAssigned) dialers.add(d.dialerAssigned);
-        if (d.franchisee) {
-          const rawFran = String(d.franchisee).trim();
+        const rawFranVal = d.franchisee || d.franchiseeName;
+        if (rawFranVal) {
+          const rawFran = String(rawFranVal).trim();
           if (idToNameMap[rawFran]) {
             franNames.add(idToNameMap[rawFran]);
           } else if (!/^\d+$/.test(rawFran)) {
             franNames.add(rawFran);
           }
         }
-        if (d.status) statuses.add(d.status);
-        if (d.customerStatus) statuses.add(d.customerStatus);
+        const normStatus = normalizeAccountStatus(d, isCompanyDoc);
+        if (normStatus) statuses.add(normStatus);
         if (d.marketingLists && Array.isArray(d.marketingLists)) {
           d.marketingLists.forEach((l: string) => mLists.add(l));
         }
-      });
+      };
+
+      leadsSnap.docs.forEach((doc: any) => processDoc(doc, false));
+      companiesSnap.docs.forEach((doc: any) => processDoc(doc, true));
 
       // Filter out any pure numeric strings and empty strings, sort alphabetically
       const cleanFranchisees = Array.from(franNames)
@@ -505,7 +559,6 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const calculateAudienceSize = async () => {
     setCalculatingRecipients(true);
     try {
-      const leadsSnap = await getDocs(collection(firestore, 'leads'));
       const suppressionSnap = await getDocs(collection(firestore, 'marketing_suppression_list'));
       const suppressed = new Set(suppressionSnap.docs.map(doc => doc.id.toLowerCase().trim()));
 
@@ -556,48 +609,82 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           }
         });
       } else {
-        // 1. Pre-filter leads to avoid querying contacts for skipped ones
-        const matchedLeads = leadsSnap.docs.filter(doc => {
+        const normalizedFilterStatus =
+          filterLeadStatus === 'all'
+            ? 'all'
+            : normalizeAccountStatus({ status: filterLeadStatus }, false);
+
+        // Determine which collections to query based on targetAudience & status filter
+        const shouldQueryLeads =
+          targetAudience === 'leads' ||
+          targetAudience === 'leads_and_companies' ||
+          (targetAudience === 'companies' && (normalizedFilterStatus === 'all' || normalizedFilterStatus === 'Signed'));
+
+        const shouldQueryCompanies =
+          targetAudience === 'companies' ||
+          targetAudience === 'leads_and_companies' ||
+          (targetAudience === 'leads' && (normalizedFilterStatus === 'Signed' || normalizedFilterStatus === 'Lost Customer'));
+
+        const [leadsSnap, companiesSnap] = await Promise.all([
+          shouldQueryLeads ? getDocs(collection(firestore, 'leads')) : Promise.resolve({ docs: [] } as any),
+          shouldQueryCompanies ? getDocs(collection(firestore, 'companies')) : Promise.resolve({ docs: [] } as any),
+        ]);
+
+        const candidateDocs: { doc: any; sourceCollection: 'leads' | 'companies'; isCompanyDoc: boolean }[] = [
+          ...leadsSnap.docs.map((doc: any) => ({ doc, sourceCollection: 'leads' as const, isCompanyDoc: false })),
+          ...companiesSnap.docs.map((doc: any) => ({ doc, sourceCollection: 'companies' as const, isCompanyDoc: true })),
+        ];
+
+        // 1. Pre-filter records to avoid querying contacts for skipped ones
+        const matchedRecords = candidateDocs.filter(({ doc, isCompanyDoc }) => {
           const lead = doc.data();
+          const normStatus = normalizeAccountStatus(lead, isCompanyDoc);
+
+          // If specifically targeting 'companies' (Signed Customers) and no status filter set, only include Signed records
+          if (targetAudience === 'companies' && normalizedFilterStatus === 'all') {
+            if (normStatus !== 'Signed') return false;
+          }
+
           if (filterCampaign !== 'all' && (lead.campaign || lead.customerCampaign) !== filterCampaign) return false;
           if (filterSalesRep !== 'all' && lead.salesRepAssigned !== filterSalesRep) return false;
           if (filterDialer !== 'all' && lead.dialerAssigned !== filterDialer) return false;
           if (filterFranchisee !== 'all') {
-            const leadFran = String(lead.franchisee || '').trim();
+            const leadFran = String(lead.franchisee || lead.franchiseeName || '').trim();
             const leadFranName = franchiseeIdToName[leadFran] || leadFran;
             const filterFranIds = franchiseeNameToIds[filterFranchisee] || [];
-            const matches = 
-              leadFran.toLowerCase() === filterFranchisee.toLowerCase() || 
+            const matches =
+              leadFran.toLowerCase() === filterFranchisee.toLowerCase() ||
               leadFranName.toLowerCase() === filterFranchisee.toLowerCase() ||
               filterFranIds.includes(leadFran);
             if (!matches) return false;
           }
           if (filterMarketingList !== 'all' && (!lead.marketingLists || !lead.marketingLists.includes(filterMarketingList))) return false;
-          if (filterLeadStatus !== 'all') {
-            const currentStatus = lead.status || lead.customerStatus;
-            if (currentStatus !== filterLeadStatus) return false;
+          if (normalizedFilterStatus !== 'all') {
+            if (normStatus.toLowerCase() !== normalizedFilterStatus.toLowerCase()) return false;
           }
           return true;
         });
 
-        // 2. Fetch all contacts in parallel
+        // 2. Fetch all contacts in parallel from the appropriate collection ('leads' or 'companies')
         const contactsResults = await Promise.all(
-          matchedLeads.map(async (doc) => {
+          matchedRecords.map(async ({ doc, sourceCollection }) => {
             const lead = doc.data();
             const leadId = doc.id;
             try {
-              const contactsSnap = await getDocs(collection(firestore, 'leads', leadId, 'contacts'));
+              const contactsSnap = await getDocs(collection(firestore, sourceCollection, leadId, 'contacts'));
               return { leadId, lead, contactsSnap };
             } catch (e) {
-              console.error('Error fetching contacts for lead:', leadId, e);
+              console.error(`Error fetching contacts for ${sourceCollection}/${leadId}:`, e);
               return { leadId, lead, contactsSnap: { empty: true, docs: [] } as any };
             }
           })
         );
 
-        // 3. Aggregate results
+        // 3. Aggregate results (deduplicating by email so records in both leads & companies aren't double-counted)
+        const seenEmails = new Set<string>();
         for (const { lead, contactsSnap } of contactsResults) {
           const contacts: { email: string; name: string }[] = [];
+          const displayCompanyName = lead.companyName || lead.company || lead.name || lead.customerName || 'Unknown Company';
 
           if (contactsSnap && !contactsSnap.empty) {
             contactsSnap.docs.forEach((cDoc: any) => {
@@ -605,35 +692,41 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
               if (c.email && c.sendEmail !== 'no' && !c.optedOut) {
                 contacts.push({
                   email: c.email.toLowerCase().trim(),
-                  name: c.name || lead.companyName || 'Customer'
+                  name: c.name || displayCompanyName || 'Customer'
                 });
               }
             });
-          } else {
-            const email = lead.customerServiceEmail;
-            if (email) {
+          }
+
+          if (contacts.length === 0) {
+            const fallbackEmail = lead.customerServiceEmail || lead.email || lead.contactEmail || lead.primaryEmail;
+            if (fallbackEmail) {
               contacts.push({
-                email: email.toLowerCase().trim(),
-                name: lead.companyName || 'Customer'
+                email: String(fallbackEmail).toLowerCase().trim(),
+                name: lead.mainContact || lead.contactName || displayCompanyName || 'Customer'
               });
             }
           }
 
           contacts.forEach(({ email, name }) => {
+            if (!email || seenEmails.has(email)) return;
+            seenEmails.add(email);
+
             const isSuppressed = suppressed.has(email);
             if (isSuppressed) {
               suppressedCount++;
             } else {
               matchedCount++;
             }
+            const rawFran = String(lead.franchisee || lead.franchiseeName || '').trim();
             tempRecipients.push({
               email,
               name,
-              companyName: lead.companyName || 'Unknown Company',
-              prospectPlusId: lead.prospectPlusId || lead.id || '',
+              companyName: displayCompanyName,
+              prospectPlusId: lead.prospectPlusId || lead.customerEntityId || lead.entityId || lead.id || '',
               salesRep: lead.salesRepAssigned || 'Unassigned',
               dialer: lead.dialerAssigned || 'Unassigned',
-              franchisee: lead.franchisee || 'Unassigned',
+              franchisee: franchiseeIdToName[rawFran] || rawFran || 'Unassigned',
               isSuppressed
             });
           });
@@ -1121,6 +1214,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setFilterMarketingList('all');
     setFilterLeadStatus('all');
     setHasCalculated(false);
+    setShowPoolPreview(false);
     setRecipientsList([]);
     setSelectedJourneyIds([]);
     setSelectedEmailTemplateIds([]);
@@ -1128,709 +1222,971 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h2 className="text-xl font-medium tracking-tight">Campaign Automations</h2>
-          <p className="text-xs text-muted-foreground">Queue, segments, and dispatch outbound marketing campaigns</p>
+    <div className="space-y-5">
+      {/* Executive KPI Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">Total Campaigns</span>
+            <span className="text-2xl font-bold text-slate-900 mt-0.5 block">{campaignStats.total}</span>
+            <span className="text-[11px] text-slate-500 mt-1 block">
+              {campaignStats.emailCount} Email · {campaignStats.smsCount} SMS · {campaignStats.containerCount} Container
+            </span>
+          </div>
+          <div className="h-10 w-10 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
+            <Mail className="h-5 w-5" aria-hidden="true" />
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {campaigns.some(c => c.status === 'queued' && (!c.scheduledAt || new Date(c.scheduledAt) <= new Date())) && (
-            <Button
-              variant="outline"
-              onClick={handleRunScheduledQueue}
-              disabled={processingScheduled}
-              className="border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 gap-2 font-medium"
-              title="Dispatch campaigns in queue whose scheduled time has arrived"
-            >
-              {processingScheduled ? (
-                <Loader2 className="h-4 w-4 animate-spin text-amber-600" />
-              ) : (
-                <Clock className="h-4 w-4 text-amber-600" />
-              )}
-              Process Due Queue ({campaigns.filter(c => c.status === 'queued' && (!c.scheduledAt || new Date(c.scheduledAt) <= new Date())).length})
-            </Button>
-          )}
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">Completed Dispatches</span>
+            <span className="text-2xl font-bold text-emerald-700 mt-0.5 block">{campaignStats.sentCount}</span>
+            <span className="text-[11px] text-slate-500 mt-1 block">
+              Active &amp; delivered blasts
+            </span>
+          </div>
+          <div className="h-10 w-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+            <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+          </div>
+        </div>
 
-          <Button 
-            variant="outline" 
-            onClick={() => setIsTestDialogOpen(true)}
-            className="border-purple-200 text-purple-700 hover:bg-purple-50 gap-2"
-          >
-            <TestTube className="h-4 w-4 text-purple-600" /> Send Test Email / SMS
-          </Button>
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">Scheduled Queue</span>
+            <span className="text-2xl font-bold text-amber-600 mt-0.5 block">{campaignStats.queuedCount}</span>
+            <span className="text-[11px] text-slate-500 mt-1 block">
+              Awaiting scheduled trigger
+            </span>
+          </div>
+          <div className="h-10 w-10 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+            <Clock className="h-5 w-5" aria-hidden="true" />
+          </div>
+        </div>
 
-          <Dialog open={isOpen} onOpenChange={(open) => { setIsOpen(open); if(!open) resetForm(); }}>
-            <DialogTrigger asChild>
-              <Button className="bg-primary hover:bg-primary/90 text-primary-foreground gap-2">
-                <Plus className="h-4 w-4" /> Create Campaign
-              </Button>
-            </DialogTrigger>
-          <DialogContent className="max-w-3xl overflow-y-auto max-h-[90vh]">
-            <form onSubmit={handleScheduleSubmit}>
-              <DialogHeader>
-                <DialogTitle>{editingCampaign ? 'Edit Outbound Marketing Campaign' : 'Setup Outbound Marketing Campaign'}</DialogTitle>
-                <DialogDescription>
-                  Configure Microsoft Outlook-authenticated communications. Follow spam act compliance strictly.
-                </DialogDescription>
-              </DialogHeader>
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">Total Reach</span>
+            <span className="text-2xl font-bold text-[#095c7b] mt-0.5 block">{campaignStats.totalRecipientsReached.toLocaleString()}</span>
+            <span className="text-[11px] text-slate-500 mt-1 block">
+              Cumulative recipients dispatched
+            </span>
+          </div>
+          <div className="h-10 w-10 rounded-lg bg-sky-50 text-[#095c7b] flex items-center justify-center shrink-0">
+            <Users className="h-5 w-5" aria-hidden="true" />
+          </div>
+        </div>
+      </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-6 border-y my-4">
-                {/* Left Form: Details */}
-                <div className="space-y-4">
-                  <h3 className="font-semibold text-sm text-slate-800 border-b pb-1">1. Envelope Setup</h3>
-                  
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-slate-600">Campaign Type</label>
-                    <Select value={campaignType} onValueChange={(val: 'email' | 'sms' | 'container') => setCampaignType(val)}>
-                      <SelectTrigger className="bg-slate-50">
-                        <SelectValue placeholder="Select type..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="email">Email</SelectItem>
-                        <SelectItem value="sms">SMS</SelectItem>
-                        <SelectItem value="container">Library / Container (No Send)</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
+      {/* Main Action & Filter Bar Card */}
+      <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 pb-4 border-b border-slate-100">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight text-slate-900">Campaign Automations</h2>
+            <p className="text-xs text-slate-500">Queue, segment, and dispatch outbound marketing communications across Leads, Signed Customers, and Franchisees</p>
+          </div>
 
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-slate-600">Campaign Identifier</label>
-                    <Input 
-                      placeholder="e.g. Q2 Outbound Welcome Blast"
-                      value={campaignName}
-                      onChange={(e) => setCampaignName(e.target.value)}
-                    />
-                  </div>
-
-                  {campaignType === 'email' && (
-                    <>
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium text-slate-600">Sender Identity</label>
-                        <Select value={senderType} onValueChange={(val: 'default' | 'sales_rep') => setSenderType(val)}>
-                          <SelectTrigger className="bg-slate-50">
-                            <SelectValue placeholder="Select sender source..." />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="default">Use Default Address (specified below)</SelectItem>
-                            <SelectItem value="sales_rep">Dynamic Assigned Sales Rep (Lee, Kerina, Luke)</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-
-                      {senderType === 'sales_rep' && (
-                        <p className="text-[10px] text-slate-500 leading-tight bg-slate-100 p-2.5 rounded-lg border border-slate-200">
-                          <strong>Dynamic Mailbox Routing:</strong> Outbound emails will route dynamically from the mailbox matching the lead's assigned sales rep (e.g. <code>lee.russell@mailplus.com.au</code>). If unassigned or other, the fallback credentials below are used.
-                        </p>
-                      )}
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="space-y-1">
-                          <label className="text-xs font-medium text-slate-600">
-                            {senderType === 'sales_rep' ? 'Fallback Display Name' : 'Sender Display Name'}
-                          </label>
-                          <Input 
-                            placeholder="e.g. MailPlus Sales"
-                            value={senderName}
-                            onChange={(e) => setSenderName(e.target.value)}
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label className="text-xs font-medium text-slate-600">
-                            {senderType === 'sales_rep' ? 'Fallback Reply-To Email' : 'Reply-To Address'}
-                          </label>
-                          <Input 
-                            placeholder="e.g. info@mailplus.com.au"
-                            value={replyToEmail}
-                            onChange={(e) => setReplyToEmail(e.target.value)}
-                            className={!replyToEmail.endsWith('@mailplus.com.au') ? 'border-destructive text-destructive' : ''}
-                          />
-                          {!replyToEmail.endsWith('@mailplus.com.au') && (
-                            <span className="text-[10px] text-destructive font-semibold">Must match @mailplus.com.au domain</span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium text-slate-600 font-semibold">Email Template</label>
-                        <Select value={selectedTemplateId} onValueChange={handleTemplateChange}>
-                          <SelectTrigger className="bg-slate-50">
-                            <SelectValue placeholder="Select email layout..." />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {groupedTemplates.map(group => (
-                              <SelectGroup key={group.campaignId}>
-                                <SelectLabel className="font-bold text-[10px] uppercase text-slate-400 bg-slate-100/50 px-2 py-1">
-                                  {group.campaignName}
-                                </SelectLabel>
-                                {group.templates.map(t => (
-                                  <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
-                                ))}
-                              </SelectGroup>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-
-                      {selectedTemplateId && (() => {
-                        const tmpl = templates.find(t => t.id === selectedTemplateId);
-                        const body = tmpl?.body || '';
-                        const hasContactUpdateLink =
-                          body.includes('franchisee_contact_update_link') ||
-                          body.includes('Franchisee.ContactUpdateLink') ||
-                          body.includes('contact_update_url') ||
-                          body.includes('contact_update_link') ||
-                          body.includes('update_link');
-                        if (targetAudience === 'franchisees') {
-                          if (hasContactUpdateLink) {
-                            return (
-                              <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-md text-[11px] flex items-start gap-2">
-                                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                                <div>
-                                  <strong>Franchisee Update Link Detected:</strong> When sent, each franchisee receives an individualized, encrypted 14-day token. Clicking the button opens their Contact &amp; 2FA Update Page.
-                                </div>
-                              </div>
-                            );
-                          } else {
-                            return (
-                              <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-md text-[11px] flex items-start gap-2">
-                                <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                                <div>
-                                  <strong>Notice:</strong> This template does not currently contain the Franchisee Contact Update button (<code>{'{{franchisee_contact_update_link}}'}</code>). Edit the template in Email Templates to insert the Contact Update button if you want franchisees to update their details.
-                                </div>
-                              </div>
-                            );
-                          }
-                        }
-                        return null;
-                      })()}
-
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium text-slate-600">Subject Line</label>
-                        <Input 
-                          placeholder="Email subject..."
-                          value={subjectLine}
-                          onChange={(e) => setSubjectLine(e.target.value)}
-                        />
-                      </div>
-                    </>
-                  )}
-
-                  {campaignType === 'sms' && (
-                    <>
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium text-slate-600 font-semibold flex items-center justify-between">
-                          <span>SMS Template (Optional)</span>
-                          <span className="text-[10px] text-muted-foreground font-normal">Auto-fills body copy</span>
-                        </label>
-                        <Select 
-                          value={selectedSmsTemplateId} 
-                          onValueChange={(val) => {
-                            setSelectedSmsTemplateId(val === 'custom' ? '' : val);
-                            const selectedTmpl = allSmsTemplates.find(t => t.id === val);
-                            if (selectedTmpl && selectedTmpl.body) {
-                              setSmsMessage(selectedTmpl.body);
-                            }
-                          }}
-                        >
-                          <SelectTrigger className="bg-slate-50">
-                            <SelectValue placeholder="Select SMS template (or custom)..." />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="custom">Custom Message (No Template)</SelectItem>
-                            {allSmsTemplates.map(t => (
-                              <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium text-slate-600 font-semibold">SMS Message Body</label>
-                        <textarea 
-                          className="flex min-h-[120px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 resize-none"
-                          placeholder="Enter SMS copy here..."
-                          value={smsMessage}
-                          onChange={(e) => setSmsMessage(e.target.value)}
-                        />
-                      </div>
-                    </>
-                  )}
-
-                  {campaignType !== 'container' && (
-                    <div className="pt-2 border-t mt-3">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => openTestModalForCampaign(campaignType)}
-                        className="text-xs gap-1.5 border-purple-200 text-purple-700 hover:bg-purple-50 w-full"
-                      >
-                        <TestTube className="h-3.5 w-3.5" /> Send Quick Test {campaignType === 'email' ? 'Email' : 'SMS'}
-                      </Button>
-                    </div>
-                  )}
-
-                  {campaignType === 'container' && (
-                    <div className="bg-slate-100 p-4 rounded-lg border border-slate-200 text-xs text-slate-600 leading-relaxed font-medium">
-                      This campaign is created purely as a container/library to group nurture journeys, email templates, and SMS templates. No live delivery will be dispatched.
-                    </div>
-                  )}
-                </div>
-
-                {/* Right Form: Targeting & Segment */}
-                {campaignType === 'container' ? (
-                  <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 flex flex-col justify-center items-center text-center p-6 gap-3">
-                    <div className="p-3 bg-blue-100 rounded-full text-blue-600">
-                      <Folder className="h-6 w-6" />
-                    </div>
-                    <h4 className="font-semibold text-sm text-slate-800">Library / Container Mode</h4>
-                    <p className="text-xs text-slate-500 max-w-[280px]">
-                      This campaign acts as an asset container for library organization. Use it to link nurture journeys and templates.
-                    </p>
-                  </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {campaigns.some(c => c.status === 'queued' && (!c.scheduledAt || new Date(c.scheduledAt) <= new Date())) && (
+              <Button
+                variant="outline"
+                onClick={handleRunScheduledQueue}
+                disabled={processingScheduled}
+                className="border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 gap-2 font-medium h-9 text-xs cursor-pointer"
+                title="Dispatch campaigns in queue whose scheduled time has arrived"
+              >
+                {processingScheduled ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-amber-600" />
                 ) : (
-                  <div className="space-y-4 bg-slate-50 p-4 rounded-xl border border-slate-100 flex flex-col justify-between">
-                    <div>
-                      <h3 className="font-semibold text-sm text-slate-800 border-b pb-1 flex items-center gap-1.5 mb-3">
-                        <ListFilter className="h-4 w-4 text-blue-500" /> 2. Target Segmentation
-                      </h3>
+                  <Clock className="h-4 w-4 text-amber-600" />
+                )}
+                Process Due Queue ({campaigns.filter(c => c.status === 'queued' && (!c.scheduledAt || new Date(c.scheduledAt) <= new Date())).length})
+              </Button>
+            )}
 
-                      <div className="grid grid-cols-2 gap-3 mb-4">
-                        <div className="space-y-1 col-span-2">
-                          <label className="text-[10px] uppercase font-bold text-slate-500">Target Audience</label>
-                          <Select value={targetAudience} onValueChange={(val: 'leads' | 'franchisees') => setTargetAudience(val)}>
-                            <SelectTrigger className="bg-white text-xs h-9">
-                              <SelectValue placeholder="Select audience..." />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="leads">Leads & Customers</SelectItem>
-                              <SelectItem value="franchisees">Franchisees</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
+            <Button 
+              variant="outline" 
+              onClick={() => setIsTestDialogOpen(true)}
+              className="border-purple-200 bg-white text-purple-700 hover:bg-purple-50 gap-2 h-9 text-xs cursor-pointer"
+            >
+              <TestTube className="h-4 w-4 text-purple-600" /> Send Test Email / SMS
+            </Button>
 
-                        {targetAudience === 'leads' && (
-                          <div className="space-y-1">
-                            <label className="text-[10px] uppercase font-bold text-slate-500">Source Campaign</label>
-                            <Select value={filterCampaign} onValueChange={setFilterCampaign}>
-                              <SelectTrigger className="bg-white text-xs h-9">
-                                <SelectValue placeholder="All Campaigns" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="all">All Campaigns</SelectItem>
-                                {uniqueCampaigns.map(c => (
-                                  <SelectItem key={c} value={c}>{c}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+            <Dialog open={isOpen} onOpenChange={(open) => { setIsOpen(open); if(!open) resetForm(); }}>
+              <DialogTrigger asChild>
+                <Button className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-2 h-9 text-xs font-medium shadow-sm cursor-pointer">
+                  <Plus className="h-4 w-4" /> Create Campaign
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-4xl bg-white p-0 overflow-hidden border border-slate-200 shadow-2xl sm:rounded-2xl">
+                <form onSubmit={handleScheduleSubmit} className="flex flex-col max-h-[90vh]">
+                  <DialogHeader className="px-6 py-4 bg-slate-900 text-white border-b border-slate-800 shrink-0">
+                    <div className="flex items-center gap-2.5">
+                      <div className="h-8 w-8 rounded-lg bg-[#095c7b] flex items-center justify-center text-white shrink-0">
+                        <Send className="h-4 w-4" aria-hidden="true" />
+                      </div>
+                      <div>
+                        <DialogTitle className="text-base font-semibold text-white">
+                          {editingCampaign ? 'Edit Outbound Marketing Campaign' : 'Setup Outbound Marketing Campaign'}
+                        </DialogTitle>
+                        <DialogDescription className="text-xs text-slate-300 mt-0.5">
+                          Configure Microsoft Outlook-authenticated communications. Follow Spam Act compliance strictly.
+                        </DialogDescription>
+                      </div>
+                    </div>
+                  </DialogHeader>
+
+                  <div className="overflow-y-auto px-6 py-5 space-y-5 flex-1 bg-white">
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                      {/* Left Column: 1. Envelope Setup (5 cols) */}
+                      <div className="lg:col-span-5 bg-slate-50/70 p-4 rounded-xl border border-slate-200/80 space-y-4 flex flex-col justify-between">
+                        <div className="space-y-3.5">
+                          <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                            <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2">
+                              <span className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-[#095c7b] text-white text-[11px] font-bold">1</span>
+                              Envelope Setup
+                            </h3>
+                            <span className="text-[10px] font-medium text-slate-500 uppercase tracking-wider">Channel &amp; Identity</span>
                           </div>
-                        )}
 
-                        <div className="space-y-1">
-                          <label className="text-[10px] uppercase font-bold text-slate-500">Assigned Sales Rep</label>
-                          <Select value={filterSalesRep} onValueChange={setFilterSalesRep}>
-                            <SelectTrigger className="bg-white text-xs h-9">
-                              <SelectValue placeholder="All Reps" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="all">All Sales Reps</SelectItem>
-                              {salesReps.map(r => (
-                                <SelectItem key={r.name} value={r.name}>{r.name}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-
-                        {targetAudience === 'leads' && (
-                          <>
-                            <div className="space-y-1">
-                              <label className="text-[10px] uppercase font-bold text-slate-500">Dialer Assigned</label>
-                              <Select value={filterDialer} onValueChange={setFilterDialer}>
-                                <SelectTrigger className="bg-white text-xs h-9">
-                                  <SelectValue placeholder="All Dialers" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="all">All Dialers</SelectItem>
-                                  {uniqueDialers.map(d => (
-                                    <SelectItem key={d} value={d}>{d}</SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                          {/* Segmented Campaign Type Selector */}
+                          <div className="space-y-1.5">
+                            <label className="text-[11px] font-semibold text-slate-700">Campaign Type</label>
+                            <div className="grid grid-cols-3 gap-1.5 bg-slate-200/70 p-1 rounded-lg">
+                              <button
+                                type="button"
+                                onClick={() => setCampaignType('email')}
+                                className={`py-1.5 px-2 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                                  campaignType === 'email'
+                                    ? 'bg-white text-[#095c7b] shadow-sm font-semibold'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                                Email
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCampaignType('sms')}
+                                className={`py-1.5 px-2 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                                  campaignType === 'sms'
+                                    ? 'bg-white text-purple-700 shadow-sm font-semibold'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                                SMS
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCampaignType('container')}
+                                className={`py-1.5 px-2 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                                  campaignType === 'container'
+                                    ? 'bg-white text-slate-900 shadow-sm font-semibold'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                <Folder className="h-3.5 w-3.5" aria-hidden="true" />
+                                Container
+                              </button>
                             </div>
+                          </div>
 
-                            {!isFranchisee && (
+                          <div className="space-y-1">
+                            <label className="text-[11px] font-semibold text-slate-700">Campaign Identifier</label>
+                            <Input 
+                              placeholder="e.g. Q2 Outbound Welcome Blast"
+                              value={campaignName}
+                              onChange={(e) => setCampaignName(e.target.value)}
+                              className="bg-white h-9 text-xs"
+                            />
+                          </div>
+
+                          {campaignType === 'email' && (
+                            <>
                               <div className="space-y-1">
-                                <label className="text-[10px] uppercase font-bold text-slate-500">Franchisee</label>
-                                <Select value={filterFranchisee} onValueChange={setFilterFranchisee}>
-                                  <SelectTrigger className="bg-white text-xs h-9">
-                                    <SelectValue placeholder="All Franchisees" />
+                                <label className="text-[11px] font-semibold text-slate-700">Sender Identity</label>
+                                <Select value={senderType} onValueChange={(val: 'default' | 'sales_rep') => setSenderType(val)}>
+                                  <SelectTrigger className="bg-white h-9 text-xs">
+                                    <SelectValue placeholder="Select sender source..." />
                                   </SelectTrigger>
                                   <SelectContent>
-                                    <SelectItem value="all">All Franchisees</SelectItem>
-                                    {uniqueFranchisees.map(f => (
-                                      <SelectItem key={f} value={f}>{f}</SelectItem>
+                                    <SelectItem value="default">Use Default Address (specified below)</SelectItem>
+                                    <SelectItem value="sales_rep">Dynamic Assigned Sales Rep (Lee, Kerina, Luke)</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+
+                              {senderType === 'sales_rep' && (
+                                <p className="text-[11px] text-slate-600 leading-relaxed bg-sky-50/80 p-2.5 rounded-lg border border-sky-200/80">
+                                  <strong className="text-slate-800">Dynamic Mailbox Routing:</strong> Outbound emails route from the mailbox matching the account&apos;s assigned sales rep (e.g. <code>lee.russell@mailplus.com.au</code>), with fallback credentials below.
+                                </p>
+                              )}
+
+                              <div className="space-y-2.5">
+                                <div className="space-y-1">
+                                  <label className="text-[11px] font-semibold text-slate-700">
+                                    {senderType === 'sales_rep' ? 'Fallback Display Name' : 'Sender Display Name'}
+                                  </label>
+                                  <Input 
+                                    placeholder="e.g. MailPlus Outbound Marketing"
+                                    value={senderName}
+                                    onChange={(e) => setSenderName(e.target.value)}
+                                    className="bg-white h-9 text-xs"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[11px] font-semibold text-slate-700">
+                                    {senderType === 'sales_rep' ? 'Fallback Reply-To Email' : 'Reply-To Address'}
+                                  </label>
+                                  <Input 
+                                    placeholder="e.g. marketing@mailplus.com.au"
+                                    value={replyToEmail}
+                                    onChange={(e) => setReplyToEmail(e.target.value)}
+                                    className={`bg-white h-9 text-xs ${!replyToEmail.endsWith('@mailplus.com.au') ? 'border-destructive text-destructive' : ''}`}
+                                  />
+                                  {!replyToEmail.endsWith('@mailplus.com.au') && (
+                                    <span className="text-[10px] text-destructive font-semibold block">Must match @mailplus.com.au domain</span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-semibold text-slate-700">Email Template</label>
+                                <Select value={selectedTemplateId} onValueChange={handleTemplateChange}>
+                                  <SelectTrigger className="bg-white h-9 text-xs">
+                                    <SelectValue placeholder="Select email layout..." />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {groupedTemplates.map(group => (
+                                      <SelectGroup key={group.campaignId}>
+                                        <SelectLabel className="font-bold text-[10px] uppercase text-slate-400 bg-slate-100/50 px-2 py-1">
+                                          {group.campaignName}
+                                        </SelectLabel>
+                                        {group.templates.map(t => (
+                                          <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
+                                        ))}
+                                      </SelectGroup>
                                     ))}
                                   </SelectContent>
                                 </Select>
                               </div>
-                            )}
 
-                            <div className="space-y-1">
-                              <label className="text-[10px] uppercase font-bold text-slate-500">Marketing List</label>
-                              <Select value={filterMarketingList} onValueChange={setFilterMarketingList}>
-                                <SelectTrigger className="bg-white text-xs h-9">
-                                  <SelectValue placeholder="All Lists" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="all">All Marketing Lists</SelectItem>
-                                  {uniqueMarketingLists.map(l => (
-                                    <SelectItem key={l} value={l}>{l}</SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
+                              {selectedTemplateId && (() => {
+                                const tmpl = templates.find(t => t.id === selectedTemplateId);
+                                const body = tmpl?.body || '';
+                                const hasContactUpdateLink =
+                                  body.includes('franchisee_contact_update_link') ||
+                                  body.includes('Franchisee.ContactUpdateLink') ||
+                                  body.includes('contact_update_url') ||
+                                  body.includes('contact_update_link') ||
+                                  body.includes('update_link');
+                                if (targetAudience === 'franchisees') {
+                                  if (hasContactUpdateLink) {
+                                    return (
+                                      <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-md text-[11px] flex items-start gap-2">
+                                        <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                                        <div>
+                                          <strong>Franchisee Update Link Detected:</strong> When sent, each franchisee receives an individualized, encrypted 14-day token. Clicking the button opens their Contact &amp; 2FA Update Page.
+                                        </div>
+                                      </div>
+                                    );
+                                  } else {
+                                    return (
+                                      <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-md text-[11px] flex items-start gap-2">
+                                        <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                                        <div>
+                                          <strong>Notice:</strong> This template does not currently contain the Franchisee Contact Update button (<code>{'{{franchisee_contact_update_link}}'}</code>).
+                                        </div>
+                                      </div>
+                                    );
+                                  }
+                                }
+                                return null;
+                              })()}
 
-                            <div className="space-y-1">
-                              <label className="text-[10px] uppercase font-bold text-slate-500">Lead/Customer Status</label>
-                              <Select value={filterLeadStatus} onValueChange={setFilterLeadStatus}>
-                                <SelectTrigger className="bg-white text-xs h-9">
-                                  <SelectValue placeholder="All Statuses" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="all">All Statuses</SelectItem>
-                                  {uniqueLeadStatuses.map(s => (
-                                    <SelectItem key={s} value={s}>{s === 'Won' ? 'Signed' : s}</SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                          </>
-                        )}
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-semibold text-slate-700">Subject Line</label>
+                                <Input 
+                                  placeholder="Email subject..."
+                                  value={subjectLine}
+                                  onChange={(e) => setSubjectLine(e.target.value)}
+                                  className="bg-white h-9 text-xs"
+                                />
+                              </div>
+                            </>
+                          )}
 
-                        {targetAudience === 'franchisees' && (
-                          <>
-                            <div className="space-y-1">
-                              <label className="text-[10px] uppercase font-bold text-slate-500">Target Franchisees</label>
-                              <MultiSelectCombobox
-                                options={uniqueFranchisees.map(f => ({ label: f, value: f }))}
-                                selected={filterSelectedFranchisees}
-                                onSelectedChange={setFilterSelectedFranchisees}
-                                placeholder="All Franchisees"
-                                className="bg-white text-xs min-h-9"
-                              />
+                          {campaignType === 'sms' && (
+                            <>
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-semibold text-slate-700 flex items-center justify-between">
+                                  <span>SMS Template (Optional)</span>
+                                  <span className="text-[10px] text-slate-500 font-normal">Auto-fills body copy</span>
+                                </label>
+                                <Select 
+                                  value={selectedSmsTemplateId} 
+                                  onValueChange={(val) => {
+                                    setSelectedSmsTemplateId(val === 'custom' ? '' : val);
+                                    const selectedTmpl = allSmsTemplates.find(t => t.id === val);
+                                    if (selectedTmpl && selectedTmpl.body) {
+                                      setSmsMessage(selectedTmpl.body);
+                                    }
+                                  }}
+                                >
+                                  <SelectTrigger className="bg-white h-9 text-xs">
+                                    <SelectValue placeholder="Select SMS template (or custom)..." />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="custom">Custom Message (No Template)</SelectItem>
+                                    {allSmsTemplates.map(t => (
+                                      <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-semibold text-slate-700">SMS Message Body</label>
+                                <textarea 
+                                  className="flex min-h-[120px] w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-xs shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-none"
+                                  placeholder="Enter SMS copy here..."
+                                  value={smsMessage}
+                                  onChange={(e) => setSmsMessage(e.target.value)}
+                                />
+                              </div>
+                            </>
+                          )}
+
+                          {campaignType === 'container' && (
+                            <div className="bg-white p-3.5 rounded-lg border border-slate-200 text-xs text-slate-600 leading-relaxed">
+                              This campaign is created purely as a container/library to group nurture journeys, email templates, and SMS templates. No live delivery will be dispatched.
                             </div>
-                            
-                            <div className="space-y-1">
-                              <label className="text-[10px] uppercase font-bold text-slate-500">State Filter</label>
-                              <Select value={filterFranchiseeState} onValueChange={setFilterFranchiseeState}>
-                                <SelectTrigger className="bg-white text-xs h-9">
-                                  <SelectValue placeholder="All States" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="all">All States</SelectItem>
-                                  <SelectItem value="NSW">NSW</SelectItem>
-                                  <SelectItem value="VIC">VIC</SelectItem>
-                                  <SelectItem value="QLD">QLD</SelectItem>
-                                  <SelectItem value="WA">WA</SelectItem>
-                                  <SelectItem value="SA">SA</SelectItem>
-                                  <SelectItem value="TAS">TAS</SelectItem>
-                                  <SelectItem value="ACT">ACT</SelectItem>
-                                  <SelectItem value="NT">NT</SelectItem>
-                                </SelectContent>
-                              </Select>
-                            </div>
-                          </>
+                          )}
+                        </div>
+
+                        {campaignType !== 'container' && (
+                          <div className="pt-3 border-t border-slate-200/80 mt-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => openTestModalForCampaign(campaignType)}
+                              className="text-xs gap-1.5 border-purple-200 bg-white text-purple-700 hover:bg-purple-50 w-full h-9 font-medium cursor-pointer"
+                            >
+                              <TestTube className="h-3.5 w-3.5" /> Send Quick Test {campaignType === 'email' ? 'Email' : 'SMS'}
+                            </Button>
+                          </div>
                         )}
                       </div>
-                    </div>
 
-                    {/* Reactive Audience Size Calculator */}
-                    <div className="bg-white rounded-lg p-3 border space-y-2">
-                      <span className="text-xs font-semibold text-slate-600 block">Recipient Delivery Pool</span>
-                      {!hasCalculated && !calculatingRecipients ? (
-                        <div className="flex flex-col items-center justify-center p-4 border border-dashed rounded-lg bg-slate-50/50 gap-2">
-                          <span className="text-xs text-slate-500 text-center">Recipient list not loaded yet. Apply filters first.</span>
-                          <Button 
-                            type="button" 
-                            size="sm" 
-                            variant="secondary" 
-                            onClick={calculateAudienceSize}
-                            className="text-xs h-8"
-                          >
-                            Preview Delivery Pool
-                          </Button>
-                        </div>
-                      ) : calculatingRecipients ? (
-                        <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground py-4 border border-dashed rounded-lg bg-slate-50/50">
-                          <Loader2 className="h-4 w-4 animate-spin text-blue-500" />
-                          <span>Calculating audience...</span>
+                      {/* Right Column: 2. Target Segmentation (7 cols) */}
+                      {campaignType === 'container' ? (
+                        <div className="lg:col-span-7 bg-slate-50/70 p-6 rounded-xl border border-slate-200/80 flex flex-col justify-center items-center text-center gap-3">
+                          <div className="p-3 bg-blue-100 rounded-full text-blue-600">
+                            <Folder className="h-6 w-6" />
+                          </div>
+                          <h4 className="font-semibold text-sm text-slate-800">Library / Container Mode</h4>
+                          <p className="text-xs text-slate-500 max-w-[300px]">
+                            This campaign acts as an asset container for library organization. Use Step 4 below to link nurture journeys and templates.
+                          </p>
                         </div>
                       ) : (
-                        <div className="space-y-3">
-                          <div className="grid grid-cols-3 gap-2 text-center animate-in fade-in duration-200">
-                            <div className="bg-blue-50/50 p-2 rounded-md border border-blue-100">
-                              <span className="text-[9px] uppercase font-bold text-blue-600 block">Matched Pool</span>
-                              <span className="text-base font-bold text-blue-700">{scannedRecipients + scannedSuppressed}</span>
+                        <div className="lg:col-span-7 bg-slate-50/70 p-4 rounded-xl border border-slate-200/80 flex flex-col justify-between space-y-4">
+                          <div className="space-y-3.5">
+                            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                              <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2">
+                                <span className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-[#095c7b] text-white text-[11px] font-bold">2</span>
+                                Target Segmentation
+                              </h3>
+                              {(filterCampaign !== 'all' || filterSalesRep !== 'all' || filterDialer !== 'all' || filterFranchisee !== 'all' || filterMarketingList !== 'all' || filterLeadStatus !== 'all' || filterSelectedFranchisees.length > 0 || filterFranchiseeState !== 'all') && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setFilterCampaign('all');
+                                    setFilterSalesRep('all');
+                                    setFilterDialer('all');
+                                    setFilterFranchisee('all');
+                                    setFilterMarketingList('all');
+                                    setFilterLeadStatus(targetAudience === 'companies' ? 'Signed' : 'all');
+                                    setFilterSelectedFranchisees([]);
+                                    setFilterFranchiseeState('all');
+                                  }}
+                                  className="text-[11px] text-[#095c7b] hover:underline font-medium flex items-center gap-1 cursor-pointer"
+                                >
+                                  <X className="h-3 w-3" /> Reset Filters
+                                </button>
+                              )}
                             </div>
-                            <div className="bg-amber-50/50 p-2 rounded-md border border-amber-100">
-                              <span className="text-[9px] uppercase font-bold text-amber-600 block">Suppressed</span>
-                              <span className="text-base font-bold text-amber-700">{scannedSuppressed}</span>
+
+                            {/* Quick-Select Audience Pills */}
+                            <div className="space-y-1.5">
+                              <label className="text-[11px] font-semibold text-slate-700">Target Audience Pool</label>
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                                {[
+                                  { id: 'leads', label: 'Leads Only', sub: 'Prospects' },
+                                  { id: 'companies', label: 'Signed Customers', sub: 'Companies' },
+                                  { id: 'leads_and_companies', label: 'Leads & Customers', sub: 'Combined Pool' },
+                                  { id: 'franchisees', label: 'Franchisees', sub: 'Network' },
+                                ].map((aud) => {
+                                  const active = targetAudience === aud.id;
+                                  return (
+                                    <button
+                                      key={aud.id}
+                                      type="button"
+                                      onClick={() => {
+                                        const nextVal = aud.id as 'leads' | 'companies' | 'leads_and_companies' | 'franchisees';
+                                        setTargetAudience(nextVal);
+                                        if (nextVal === 'companies') {
+                                          setFilterLeadStatus('Signed');
+                                        } else if (targetAudience === 'companies' && filterLeadStatus === 'Signed') {
+                                          setFilterLeadStatus('all');
+                                        }
+                                      }}
+                                      className={`text-left px-2.5 py-2 rounded-lg border transition-all cursor-pointer ${
+                                        active
+                                          ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-sm'
+                                          : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                                      }`}
+                                    >
+                                      <span className="text-[11px] font-semibold block leading-tight">{aud.label}</span>
+                                      <span className={`text-[10px] block mt-0.5 ${active ? 'text-sky-100' : 'text-slate-400'}`}>{aud.sub}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
                             </div>
-                            <div className="bg-emerald-50 p-2 rounded-md border border-emerald-100">
-                              <span className="text-[9px] uppercase font-bold text-emerald-600 block">Net Volume</span>
-                              <span className="text-base font-bold text-emerald-700">{scannedRecipients}</span>
+
+                            {/* Filter Dropdowns Grid */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                              {targetAudience !== 'franchisees' && (
+                                <div className="space-y-1">
+                                  <label className="text-[11px] font-semibold text-slate-700">Source Campaign</label>
+                                  <Select value={filterCampaign} onValueChange={setFilterCampaign}>
+                                    <SelectTrigger className="bg-white text-xs h-9">
+                                      <SelectValue placeholder="All Campaigns" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="all">All Campaigns</SelectItem>
+                                      {uniqueCampaigns.map(c => (
+                                        <SelectItem key={c} value={c}>{c}</SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                              )}
+
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-semibold text-slate-700">Assigned Sales Rep</label>
+                                <Select value={filterSalesRep} onValueChange={setFilterSalesRep}>
+                                  <SelectTrigger className="bg-white text-xs h-9">
+                                    <SelectValue placeholder="All Reps" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="all">All Sales Reps</SelectItem>
+                                    {salesReps.map(r => (
+                                      <SelectItem key={r.name} value={r.name}>{r.name}</SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+
+                              {targetAudience !== 'franchisees' && (
+                                <>
+                                  <div className="space-y-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Dialer Assigned</label>
+                                    <Select value={filterDialer} onValueChange={setFilterDialer}>
+                                      <SelectTrigger className="bg-white text-xs h-9">
+                                        <SelectValue placeholder="All Dialers" />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        <SelectItem value="all">All Dialers</SelectItem>
+                                        {uniqueDialers.map(d => (
+                                          <SelectItem key={d} value={d}>{d}</SelectItem>
+                                        ))}
+                                      </SelectContent>
+                                    </Select>
+                                  </div>
+
+                                  {!isFranchisee && (
+                                    <div className="space-y-1">
+                                      <label className="text-[11px] font-semibold text-slate-700">Franchisee Territory</label>
+                                      <Select value={filterFranchisee} onValueChange={setFilterFranchisee}>
+                                        <SelectTrigger className="bg-white text-xs h-9">
+                                          <SelectValue placeholder="All Franchisees" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                          <SelectItem value="all">All Franchisees</SelectItem>
+                                          {uniqueFranchisees.map(f => (
+                                            <SelectItem key={f} value={f}>{f}</SelectItem>
+                                          ))}
+                                        </SelectContent>
+                                      </Select>
+                                    </div>
+                                  )}
+
+                                  <div className="space-y-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Marketing List</label>
+                                    <Select value={filterMarketingList} onValueChange={setFilterMarketingList}>
+                                      <SelectTrigger className="bg-white text-xs h-9">
+                                        <SelectValue placeholder="All Lists" />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        <SelectItem value="all">All Marketing Lists</SelectItem>
+                                        {uniqueMarketingLists.map(l => (
+                                          <SelectItem key={l} value={l}>{l}</SelectItem>
+                                        ))}
+                                      </SelectContent>
+                                    </Select>
+                                  </div>
+
+                                  <div className="space-y-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Lead / Customer Status</label>
+                                    <Select value={filterLeadStatus} onValueChange={setFilterLeadStatus}>
+                                      <SelectTrigger className="bg-white text-xs h-9">
+                                        <SelectValue placeholder="All Statuses" />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        <SelectItem value="all">All Statuses</SelectItem>
+                                        {uniqueLeadStatuses.map(s => (
+                                          <SelectItem key={s} value={s}>{s === 'Won' ? 'Signed' : s}</SelectItem>
+                                        ))}
+                                      </SelectContent>
+                                    </Select>
+                                  </div>
+                                </>
+                              )}
+
+                              {targetAudience === 'franchisees' && (
+                                <>
+                                  <div className="space-y-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">Target Franchisees</label>
+                                    <MultiSelectCombobox
+                                      options={uniqueFranchisees.map(f => ({ label: f, value: f }))}
+                                      selected={filterSelectedFranchisees}
+                                      onSelectedChange={setFilterSelectedFranchisees}
+                                      placeholder="All Franchisees"
+                                      className="bg-white text-xs min-h-9"
+                                    />
+                                  </div>
+                                  
+                                  <div className="space-y-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">State Filter</label>
+                                    <Select value={filterFranchiseeState} onValueChange={setFilterFranchiseeState}>
+                                      <SelectTrigger className="bg-white text-xs h-9">
+                                        <SelectValue placeholder="All States" />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        <SelectItem value="all">All States</SelectItem>
+                                        <SelectItem value="NSW">NSW</SelectItem>
+                                        <SelectItem value="VIC">VIC</SelectItem>
+                                        <SelectItem value="QLD">QLD</SelectItem>
+                                        <SelectItem value="WA">WA</SelectItem>
+                                        <SelectItem value="SA">SA</SelectItem>
+                                        <SelectItem value="TAS">TAS</SelectItem>
+                                        <SelectItem value="ACT">ACT</SelectItem>
+                                        <SelectItem value="NT">NT</SelectItem>
+                                      </SelectContent>
+                                    </Select>
+                                  </div>
+                                </>
+                              )}
                             </div>
                           </div>
-                          <div className="flex gap-2">
-                            <Button 
-                              type="button" 
-                              size="sm" 
-                              variant="outline" 
-                              onClick={calculateAudienceSize} 
-                              className="w-full text-[11px] h-8"
-                            >
-                              Recalculate
-                            </Button>
-                            <Button 
-                              type="button" 
-                              size="sm" 
-                              variant="secondary" 
-                              onClick={exportPoolToCSV} 
-                              className="w-full text-[11px] h-8 gap-1"
-                              disabled={recipientsList.length === 0}
-                            >
-                              Export Pool (CSV)
-                            </Button>
+
+                          {/* Reactive Audience Size Calculator & Inline Pool Preview */}
+                          <div className="bg-white rounded-xl p-3.5 border border-slate-200/90 shadow-xs space-y-3">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                                <Users className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                                Recipient Delivery Pool
+                              </span>
+                              {hasCalculated && recipientsList.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setShowPoolPreview(prev => !prev)}
+                                  className="text-[11px] font-semibold text-[#095c7b] hover:underline flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Eye className="h-3 w-3" />
+                                  {showPoolPreview ? 'Hide Recipients' : `Inspect Pool (${recipientsList.length})`}
+                                </button>
+                              )}
+                            </div>
+
+                            {!hasCalculated && !calculatingRecipients ? (
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 border border-dashed border-slate-300 rounded-lg bg-slate-50/70 gap-3">
+                                <div className="space-y-0.5">
+                                  <span className="text-xs font-medium text-slate-700 block">Audience pool not calculated yet</span>
+                                  <span className="text-[11px] text-slate-500 block">Click calculate to verify matching leads &amp; signed customers before dispatch.</span>
+                                </div>
+                                <Button 
+                                  type="button" 
+                                  size="sm" 
+                                  onClick={calculateAudienceSize}
+                                  className="text-xs h-8 bg-[#095c7b] hover:bg-[#074b64] text-white shrink-0 cursor-pointer"
+                                >
+                                  Calculate Delivery Pool
+                                </Button>
+                              </div>
+                            ) : calculatingRecipients ? (
+                              <div className="flex items-center justify-center gap-2 text-xs text-slate-600 py-5 border border-dashed rounded-lg bg-slate-50/50">
+                                <Loader2 className="h-4 w-4 animate-spin text-[#095c7b]" />
+                                <span className="font-medium">Scanning matching accounts &amp; contacts...</span>
+                              </div>
+                            ) : (
+                              <div className="space-y-3">
+                                <div className="grid grid-cols-3 gap-2.5 text-center animate-in fade-in duration-200">
+                                  <div className="bg-sky-50/70 p-2.5 rounded-lg border border-sky-200/70">
+                                    <span className="text-[10px] uppercase font-bold text-[#095c7b] block tracking-wider">Matched Pool</span>
+                                    <span className="text-lg font-bold text-slate-900">{scannedRecipients + scannedSuppressed}</span>
+                                  </div>
+                                  <div className="bg-amber-50/70 p-2.5 rounded-lg border border-amber-200/70">
+                                    <span className="text-[10px] uppercase font-bold text-amber-700 block tracking-wider">Suppressed</span>
+                                    <span className="text-lg font-bold text-amber-800">{scannedSuppressed}</span>
+                                  </div>
+                                  <div className="bg-emerald-50/80 p-2.5 rounded-lg border border-emerald-200/80">
+                                    <span className="text-[10px] uppercase font-bold text-emerald-700 block tracking-wider">Net Volume</span>
+                                    <span className="text-lg font-bold text-emerald-800">{scannedRecipients}</span>
+                                  </div>
+                                </div>
+
+                                {showPoolPreview && recipientsList.length > 0 && (
+                                  <div className="border border-slate-200 rounded-lg overflow-hidden bg-white max-h-44 overflow-y-auto">
+                                    <table className="w-full text-left border-collapse text-[11px]">
+                                      <thead className="bg-slate-100 border-b border-slate-200 sticky top-0">
+                                        <tr className="text-[10px] font-bold uppercase text-slate-600">
+                                          <th className="py-1.5 px-2.5">Company</th>
+                                          <th className="py-1.5 px-2.5">Recipient Email</th>
+                                          <th className="py-1.5 px-2.5">Franchisee</th>
+                                          <th className="py-1.5 px-2.5 text-right">Status</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-slate-100">
+                                        {recipientsList.slice(0, 100).map((r, idx) => (
+                                          <tr key={`${r.email}-${idx}`} className="hover:bg-slate-50">
+                                            <td className="py-1.5 px-2.5 font-medium text-slate-800 truncate max-w-[140px]" title={r.companyName}>
+                                              {r.companyName}
+                                            </td>
+                                            <td className="py-1.5 px-2.5 text-slate-600 truncate max-w-[160px]" title={r.email}>
+                                              {r.email}
+                                            </td>
+                                            <td className="py-1.5 px-2.5 text-slate-500 truncate max-w-[110px]">
+                                              {r.franchisee}
+                                            </td>
+                                            <td className="py-1.5 px-2.5 text-right">
+                                              <span className={`inline-flex px-1.5 py-0.5 rounded text-[9px] font-semibold ${
+                                                r.isSuppressed ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
+                                              }`}>
+                                                {r.isSuppressed ? 'Suppressed' : 'Active'}
+                                              </span>
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                )}
+
+                                <div className="flex gap-2">
+                                  <Button 
+                                    type="button" 
+                                    size="sm" 
+                                    variant="outline" 
+                                    onClick={calculateAudienceSize} 
+                                    className="flex-1 text-xs h-8 gap-1.5 bg-white cursor-pointer"
+                                  >
+                                    <RefreshCw className="h-3 w-3" /> Recalculate
+                                  </Button>
+                                  <Button 
+                                    type="button" 
+                                    size="sm" 
+                                    variant="secondary" 
+                                    onClick={exportPoolToCSV} 
+                                    className="flex-1 text-xs h-8 gap-1.5 cursor-pointer"
+                                    disabled={recipientsList.length === 0}
+                                  >
+                                    <FileDown className="h-3.5 w-3.5" /> Export Pool (CSV)
+                                  </Button>
+                                </div>
+                              </div>
+                            )}
+                            {hasCalculated && scannedSuppressed > 0 && (
+                              <span className="text-[10px] text-amber-700 flex items-center gap-1 mt-1 font-medium">
+                                <ShieldAlert className="h-3 w-3 shrink-0" /> Suppressed emails are automatically excluded from live dispatch.
+                              </span>
+                            )}
                           </div>
                         </div>
                       )}
-                      {hasCalculated && scannedSuppressed > 0 && (
-                        <span className="text-[10px] text-amber-600 flex items-center gap-1 mt-1 font-medium">
-                          <ShieldAlert className="h-3 w-3 shrink-0" /> Suppressed emails automatically excluded from delivery pool.
-                        </span>
+                    </div>
+
+                    {/* Step 3: Schedule Option */}
+                    {campaignType !== 'container' && (
+                      <div className="bg-slate-50/70 p-4 rounded-xl border border-slate-200/80 space-y-3">
+                        <h3 className="font-semibold text-sm text-slate-900 border-b border-slate-200 pb-2 flex items-center gap-2">
+                          <span className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-[#095c7b] text-white text-[11px] font-bold">3</span>
+                          Schedule Option
+                        </h3>
+                        
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className={`flex items-center gap-3 p-3 rounded-lg border text-xs cursor-pointer transition-all ${
+                            schedulingType === 'instant'
+                              ? 'bg-white border-[#095c7b] ring-1 ring-[#095c7b]/20 shadow-xs'
+                              : 'bg-white/70 border-slate-200 hover:border-slate-300'
+                          }`}>
+                            <input 
+                              type="radio" 
+                              name="sched" 
+                              checked={schedulingType === 'instant'}
+                              onChange={() => setSchedulingType('instant')}
+                              className="accent-[#095c7b]"
+                            />
+                            <div>
+                              <span className="font-semibold text-slate-900 block">Instant Send</span>
+                              <span className="text-[11px] text-slate-500">Compile and dispatch immediately upon confirmation</span>
+                            </div>
+                          </label>
+
+                          <label className={`flex items-center gap-3 p-3 rounded-lg border text-xs cursor-pointer transition-all ${
+                            schedulingType === 'scheduled'
+                              ? 'bg-white border-[#095c7b] ring-1 ring-[#095c7b]/20 shadow-xs'
+                              : 'bg-white/70 border-slate-200 hover:border-slate-300'
+                          }`}>
+                            <input 
+                              type="radio" 
+                              name="sched" 
+                              checked={schedulingType === 'scheduled'}
+                              onChange={() => setSchedulingType('scheduled')}
+                              className="accent-[#095c7b]"
+                            />
+                            <div>
+                              <span className="font-semibold text-slate-900 block">Scheduled Send</span>
+                              <span className="text-[11px] text-slate-500">Queue campaign for a future date and time trigger</span>
+                            </div>
+                          </label>
+                        </div>
+
+                        {schedulingType === 'scheduled' && (
+                          <div className="flex flex-wrap gap-4 pt-2 animate-in slide-in-from-top-1 duration-200">
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-bold text-slate-600 uppercase">Send Date</label>
+                              <Input 
+                                type="date"
+                                value={scheduledDate}
+                                onChange={(e) => setScheduledDate(e.target.value)}
+                                className="bg-white text-xs h-9 w-44"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-bold text-slate-600 uppercase">Send Time</label>
+                              <Input 
+                                type="time"
+                                value={scheduledTime}
+                                onChange={(e) => setScheduledTime(e.target.value)}
+                                className="bg-white text-xs h-9 w-36"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Step 4: Linked Library Elements */}
+                    <div className="bg-slate-50/70 p-4 rounded-xl border border-slate-200/80 space-y-3">
+                      <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                        <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2">
+                          <span className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-slate-600 text-white text-[11px] font-bold">
+                            {campaignType === 'container' ? '2' : '4'}
+                          </span>
+                          Linked Library Elements <span className="text-xs font-normal text-slate-500">(Optional)</span>
+                        </h3>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Associate nurture journeys, email templates, or SMS templates with this campaign to organize your library assets.
+                      </p>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-semibold text-slate-700">Linked Nurture Journeys</label>
+                          <MultiSelectCombobox
+                            options={allJourneys.map(j => ({ label: j.name, value: j.id }))}
+                            selected={selectedJourneyIds}
+                            onSelectedChange={setSelectedJourneyIds}
+                            placeholder="Link Nurture Journeys..."
+                            className="bg-white text-xs min-h-9"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-semibold text-slate-700">Linked Email Templates</label>
+                          <MultiSelectCombobox
+                            options={templates.map(t => ({ label: t.name, value: t.id }))}
+                            selected={selectedEmailTemplateIds}
+                            onSelectedChange={setSelectedEmailTemplateIds}
+                            placeholder="Link Email Templates..."
+                            className="bg-white text-xs min-h-9"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-semibold text-slate-700">Linked SMS Templates</label>
+                          <MultiSelectCombobox
+                            options={allSmsTemplates.map(s => ({ label: s.name, value: s.id }))}
+                            selected={selectedSmsTemplateIds}
+                            onSelectedChange={setSelectedSmsTemplateIds}
+                            placeholder="Link SMS Templates..."
+                            className="bg-white text-xs min-h-9"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <DialogFooter className="px-6 py-4 bg-slate-50 border-t border-slate-200 shrink-0 flex items-center justify-between">
+                    <Button 
+                      type="button" 
+                      variant="outline" 
+                      onClick={() => setIsOpen(false)}
+                      className="bg-white cursor-pointer"
+                    >
+                      Cancel
+                    </Button>
+                    <Button 
+                      type="submit" 
+                      disabled={submitting || (campaignType !== 'container' && (!hasCalculated || scannedRecipients === 0))}
+                      className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-2 cursor-pointer"
+                    >
+                      {submitting ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" /> Saving...
+                        </>
+                      ) : campaignType === 'container' ? (
+                        <>
+                          <Save className="h-4 w-4" /> {editingCampaign ? 'Update Container' : 'Save Container'}
+                        </>
+                      ) : schedulingType === 'instant' ? (
+                        <>
+                          <Send className="h-4 w-4" /> Dispatch Now {hasCalculated && scannedRecipients > 0 ? `(${scannedRecipients})` : ''}
+                        </>
+                      ) : (
+                        <>
+                          <CalendarIcon className="h-4 w-4" /> Lock In Schedule {hasCalculated && scannedRecipients > 0 ? `(${scannedRecipients})` : ''}
+                        </>
                       )}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Step 3: Scheduling */}
-              {campaignType !== 'container' && (
-                <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-3 mb-6">
-                  <h3 className="font-semibold text-sm text-slate-800 border-b pb-1 flex items-center gap-1.5">
-                    <Clock className="h-4 w-4 text-blue-500" /> 3. Schedule Option
-                  </h3>
-                  
-                  <div className="flex gap-4">
-                    <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
-                      <input 
-                        type="radio" 
-                        name="sched" 
-                        checked={schedulingType === 'instant'}
-                        onChange={() => setSchedulingType('instant')}
-                        className="accent-primary"
-                      />
-                      Instant Send (Immediate dispatch queue)
-                    </label>
-
-                    <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
-                      <input 
-                        type="radio" 
-                        name="sched" 
-                        checked={schedulingType === 'scheduled'}
-                        onChange={() => setSchedulingType('scheduled')}
-                        className="accent-primary"
-                      />
-                      Scheduled Send (Future trigger)
-                    </label>
-                  </div>
-
-                  {schedulingType === 'scheduled' && (
-                    <div className="flex gap-4 pt-2 animate-in slide-in-from-top-1 duration-200">
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase">Send Date</label>
-                        <Input 
-                          type="date"
-                          value={scheduledDate}
-                          onChange={(e) => setScheduledDate(e.target.value)}
-                          className="bg-white text-xs h-9 w-40"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase">Send Time</label>
-                        <Input 
-                          type="time"
-                          value={scheduledTime}
-                          onChange={(e) => setScheduledTime(e.target.value)}
-                          className="bg-white text-xs h-9 w-32"
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Step 4: Linked Library Elements */}
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-3 mb-6">
-                <h3 className="font-semibold text-sm text-slate-800 border-b pb-1 flex items-center gap-1.5">
-                  <Plus className="h-4 w-4 text-blue-500" /> Linked Library Elements (Optional)
-                </h3>
-                <p className="text-[11px] text-muted-foreground">
-                  Associate nurture journeys, email templates, or SMS templates with this campaign to organize your library assets.
-                </p>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-                  <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-slate-500">Linked Nurture Journeys</label>
-                    <MultiSelectCombobox
-                      options={allJourneys.map(j => ({ label: j.name, value: j.id }))}
-                      selected={selectedJourneyIds}
-                      onSelectedChange={setSelectedJourneyIds}
-                      placeholder="Link Nurture Journeys..."
-                      className="bg-white text-xs min-h-9"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-slate-500">Linked Email Templates</label>
-                    <MultiSelectCombobox
-                      options={templates.map(t => ({ label: t.name, value: t.id }))}
-                      selected={selectedEmailTemplateIds}
-                      onSelectedChange={setSelectedEmailTemplateIds}
-                      placeholder="Link Email Templates..."
-                      className="bg-white text-xs min-h-9"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-slate-500">Linked SMS Templates</label>
-                    <MultiSelectCombobox
-                      options={allSmsTemplates.map(s => ({ label: s.name, value: s.id }))}
-                      selected={selectedSmsTemplateIds}
-                      onSelectedChange={setSelectedSmsTemplateIds}
-                      placeholder="Link SMS Templates..."
-                      className="bg-white text-xs min-h-9"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <DialogFooter>
-                <Button 
-                  type="button" 
-                  variant="outline" 
-                  onClick={() => setIsOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button 
-                  type="submit" 
-                  disabled={submitting || (campaignType !== 'container' && (!hasCalculated || scannedRecipients === 0))}
-                  className="bg-primary hover:bg-primary/90 text-primary-foreground gap-2"
-                >
-                  {submitting ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" /> Saving...
-                    </>
-                  ) : campaignType === 'container' ? (
-                    <>
-                      <Save className="h-4 w-4" /> {editingCampaign ? 'Update Container' : 'Save Container'}
-                    </>
-                  ) : schedulingType === 'instant' ? (
-                    <>
-                      <Send className="h-4 w-4" /> Dispatch Now
-                    </>
-                  ) : (
-                    <>
-                      <CalendarIcon className="h-4 w-4" /> Lock In Schedule
-                    </>
-                  )}
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
-      </div>
-    </div>
-
-      {/* Filter Controls */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 bg-slate-50/80 p-3.5 rounded-xl border border-slate-200/80">
-        <div className="flex flex-col sm:flex-row sm:items-end gap-3 flex-1">
-          <div className="flex-1 max-w-sm space-y-1">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              Campaign Name
-            </label>
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <Input
-                placeholder="Filter by campaign name..."
-                value={searchCampaignName}
-                onChange={(e) => setSearchCampaignName(e.target.value)}
-                className="pl-8 pr-8 h-9 text-xs bg-white"
-              />
-              {searchCampaignName && (
-                <button
-                  type="button"
-                  onClick={() => setSearchCampaignName('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  title="Clear campaign name filter"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
           </div>
-
-          <div className="space-y-1">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              Date Sent
-            </label>
-            <Input
-              type="date"
-              value={filterDateSentFrom}
-              onChange={(e) => setFilterDateSentFrom(e.target.value)}
-              className="h-9 text-xs bg-white w-full sm:w-40"
-              title="Filter by Date Sent (or start of date range)"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              To Date (Optional)
-            </label>
-            <Input
-              type="date"
-              value={filterDateSentTo}
-              onChange={(e) => setFilterDateSentTo(e.target.value)}
-              className="h-9 text-xs bg-white w-full sm:w-40"
-              title="Optional end date for Date Sent range"
-            />
-          </div>
-
-          {hasActiveTableFilters && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setSearchCampaignName('');
-                setFilterDateSentFrom('');
-                setFilterDateSentTo('');
-              }}
-              className="h-9 px-3 text-xs text-slate-600 hover:text-slate-900 gap-1.5"
-            >
-              <X className="h-3.5 w-3.5" /> Clear Filters
-            </Button>
-          )}
         </div>
 
-        <div className="text-xs text-muted-foreground font-medium shrink-0">
-          Showing <span className="font-semibold text-slate-700">{filteredCampaigns.length}</span> of{' '}
-          <span className="font-semibold text-slate-700">{campaigns.length}</span> campaign{campaigns.length === 1 ? '' : 's'}
+        {/* Quick-Filter Category Tabs */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: 'all', label: `All (${campaignStats.total})` },
+            { id: 'email', label: `Email (${campaignStats.emailCount})` },
+            { id: 'sms', label: `SMS (${campaignStats.smsCount})` },
+            { id: 'queued', label: `Scheduled (${campaignStats.queuedCount})` },
+            { id: 'sent', label: `Sent (${campaignStats.sentCount})` },
+            { id: 'container', label: `Containers (${campaignStats.containerCount})` },
+          ].map(tab => {
+            const active = filterTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilterTab(tab.id as any)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[#095c7b] text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Search & Date Filter Controls */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 bg-slate-50/70 p-3.5 rounded-xl border border-slate-200/70">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3 flex-1">
+            <div className="flex-1 max-w-sm space-y-1">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Campaign Name
+              </label>
+              <div className="relative">
+                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Input
+                  placeholder="Filter by campaign name or source..."
+                  value={searchCampaignName}
+                  onChange={(e) => setSearchCampaignName(e.target.value)}
+                  className="pl-8 pr-8 h-9 text-xs bg-white"
+                />
+                {searchCampaignName && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchCampaignName('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    title="Clear campaign name filter"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Date Sent
+              </label>
+              <Input
+                type="date"
+                value={filterDateSentFrom}
+                onChange={(e) => setFilterDateSentFrom(e.target.value)}
+                className="h-9 text-xs bg-white w-full sm:w-40"
+                title="Filter by Date Sent (or start of date range)"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                To Date (Optional)
+              </label>
+              <Input
+                type="date"
+                value={filterDateSentTo}
+                onChange={(e) => setFilterDateSentTo(e.target.value)}
+                className="h-9 text-xs bg-white w-full sm:w-40"
+                title="Optional end date for Date Sent range"
+              />
+            </div>
+
+            {hasActiveTableFilters && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setSearchCampaignName('');
+                  setFilterDateSentFrom('');
+                  setFilterDateSentTo('');
+                  setFilterTab('all');
+                }}
+                className="h-9 px-3 text-xs text-slate-600 hover:text-slate-900 gap-1.5 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" /> Clear Filters
+              </Button>
+            )}
+          </div>
+
+          <div className="text-xs text-slate-500 font-medium shrink-0">
+            Showing <span className="font-semibold text-slate-800">{filteredCampaigns.length}</span> of{' '}
+            <span className="font-semibold text-slate-800">{campaigns.length}</span> campaign{campaigns.length === 1 ? '' : 's'}
+          </div>
         </div>
       </div>
 
       {/* Campaigns Queue Table */}
-      <Card className="bg-card">
+      <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl overflow-hidden">
         <CardContent className="p-0">
           {loading ? (
             <div className="flex h-40 items-center justify-center">
@@ -1839,7 +2195,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           ) : campaigns.length === 0 ? (
             <div className="flex flex-col h-40 items-center justify-center p-6 text-center text-muted-foreground gap-2">
               <MailOpen className="h-8 w-8 opacity-40" />
-              <span className="text-sm">No campaigns configured yet. Click 'Create Campaign' to start.</span>
+              <span className="text-sm">No campaigns configured yet. Click &apos;Create Campaign&apos; to start.</span>
             </div>
           ) : filteredCampaigns.length === 0 ? (
             <div className="flex flex-col h-40 items-center justify-center p-6 text-center text-muted-foreground gap-2">
@@ -1853,8 +2209,9 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                   setSearchCampaignName('');
                   setFilterDateSentFrom('');
                   setFilterDateSentTo('');
+                  setFilterTab('all');
                 }}
-                className="text-xs h-8 mt-1"
+                className="text-xs h-8 mt-1 cursor-pointer"
               >
                 Reset Filters
               </Button>
@@ -1863,7 +2220,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50 border-b text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <tr className="bg-slate-50/90 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                     <th className="p-4">Campaign Name</th>
                     <th className="p-4">Type / Content</th>
                     <th className="p-4">Audience Criteria</th>
@@ -1874,11 +2231,13 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                     <th className="p-4 text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y text-xs">
+                <tbody className="divide-y divide-slate-100 text-xs bg-white">
                   {filteredCampaigns.map(c => {
                     const filters = c.audienceFilters || {};
                     const filterChips = [];
                     if (c.targetAudience === 'franchisees') filterChips.push('Audience: Franchisees');
+                    else if (c.targetAudience === 'companies') filterChips.push('Audience: Signed Customers');
+                    else if (c.targetAudience === 'leads_and_companies') filterChips.push('Audience: Leads & Customers');
                     if (filters.customerCampaign) filterChips.push(`Campaign: ${filters.customerCampaign}`);
                     if (filters.salesRepAssigned) filterChips.push(`Rep: ${filters.salesRepAssigned}`);
                     if (filters.dialerAssigned) filterChips.push(`Dialer: ${filters.dialerAssigned}`);
@@ -1891,23 +2250,30 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                     const validSentDate = parsedSentDate && !isNaN(parsedSentDate.getTime()) ? parsedSentDate : null;
 
                     return (
-                      <tr key={c.id} className="hover:bg-slate-50/50">
-                        <td className="p-4 font-medium text-xs text-slate-700">
-                          {c.name}
-                          {c.campaignType === 'sms' && (
-                            <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-purple-100 text-purple-800">
-                              SMS
-                            </span>
-                          )}
-                          {c.campaignType === 'container' && (
-                            <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-blue-100 text-blue-800">
-                              Container
-                            </span>
-                          )}
+                      <tr key={c.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="p-4 font-semibold text-xs text-slate-800">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span>{c.name}</span>
+                            {(c.campaignType || 'email') === 'email' && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-sky-50 text-[#095c7b] border border-sky-200/60">
+                                Email
+                              </span>
+                            )}
+                            {c.campaignType === 'sms' && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-purple-100 text-purple-800">
+                                SMS
+                              </span>
+                            )}
+                            {c.campaignType === 'container' && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                                Container
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="p-4 text-xs text-slate-600 font-medium">
                           {c.campaignType === 'sms' ? (
-                            <div className="max-w-[150px] truncate" title={c.smsMessage}>
+                            <div className="max-w-[180px] truncate" title={c.smsMessage}>
                               {c.smsMessage || 'SMS Content'}
                             </div>
                           ) : c.campaignType === 'container' ? (
@@ -1929,7 +2295,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                             c.templateName || 'Unknown Template'
                           )}
                         </td>
-                        <td className="p-4 max-w-[200px]">
+                        <td className="p-4 max-w-[240px]">
                           {c.campaignType === 'container' ? (
                             <span className="text-slate-400 italic">N/A (Container Mode)</span>
                           ) : filterChips.length === 0 ? (
@@ -1937,7 +2303,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                           ) : (
                             <div className="flex flex-wrap gap-1">
                               {filterChips.map(chip => (
-                                <span key={chip} className="bg-slate-100 border text-[9px] px-1.5 py-0.5 rounded font-medium text-slate-600">
+                                <span key={chip} className="bg-slate-100 border border-slate-200/80 text-[10px] px-2 py-0.5 rounded-md font-medium text-slate-700">
                                   {chip}
                                 </span>
                               ))}
@@ -1948,7 +2314,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                           {c.campaignType === 'container' ? (
                             <span className="text-slate-400 italic">No dispatch</span>
                           ) : c.schedulingType === 'instant' ? (
-                            'Instant Delivery'
+                            <span className="text-slate-700 font-medium">Instant Delivery</span>
                           ) : (
                             <div className="flex flex-col gap-0.5">
                               <span className="font-medium text-slate-700">Scheduled Trigger</span>
@@ -1963,10 +2329,10 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                             <span className="text-slate-400 italic">N/A</span>
                           ) : validSentDate ? (
                             <div className="flex flex-col gap-0.5">
-                              <span className="font-medium text-slate-700">
+                              <span className="font-medium text-slate-800">
                                 {validSentDate.toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' })}
                               </span>
-                              <span className="text-[10px] text-muted-foreground">
+                              <span className="text-[10px] text-slate-500">
                                 {validSentDate.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' })}
                               </span>
                             </div>
@@ -1978,18 +2344,18 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                           {c.campaignType === 'container' ? (
                             <span className="text-slate-400 italic font-normal">N/A</span>
                           ) : c.status === 'sent' ? (
-                            <div className="flex items-center gap-1">
-                              <CheckCircle className="h-3.5 w-3.5 text-emerald-500" />
-                              <span>{c.metrics?.sent} Recipient(s)</span>
+                            <div className="flex items-center gap-1.5">
+                              <CheckCircle className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                              <span>{c.metrics?.sent ?? 0} Recipient(s)</span>
                             </div>
                           ) : c.status === 'sending' ? (
-                            <span className="text-blue-500 animate-pulse">Dispatching...</span>
+                            <span className="text-blue-600 animate-pulse">Dispatching...</span>
                           ) : (
                             <span className="text-slate-400 italic font-normal">Pending dispatch</span>
                           )}
                         </td>
                         <td className="p-4 text-center">
-                          <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${
                             c.status === 'sent' || c.status === 'active' ? 'bg-emerald-100 text-emerald-800' :
                             c.status === 'sending' ? 'bg-blue-100 text-blue-800' :
                             c.status === 'queued' ? 'bg-amber-100 text-amber-800' :
@@ -2006,7 +2372,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                 size="icon"
                                 variant="ghost"
                                 disabled={dispatchingId === c.id}
-                                className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 cursor-pointer"
                                 onClick={(e) => handleDispatchCampaign(c, e)}
                                 title={c.status === 'sent' ? 'Re-dispatch Campaign' : c.status === 'sending' ? 'Currently marked sending - Click to force re-dispatch' : 'Dispatch Campaign Now'}
                               >
@@ -2021,7 +2387,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                               <Button
                                 size="icon"
                                 variant="ghost"
-                                className="h-8 w-8 text-[#095c7b] hover:text-[#074b64] hover:bg-sky-50"
+                                className="h-8 w-8 text-[#095c7b] hover:text-[#074b64] hover:bg-sky-50 cursor-pointer"
                                 onClick={(e) => { e.stopPropagation(); setResendCampaignId(c.id!); }}
                                 title="Resend to Unopened Recipients"
                               >
@@ -2031,7 +2397,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                             <Button
                               size="icon"
                               variant="ghost"
-                              className="h-8 w-8 text-slate-500 hover:text-primary hover:bg-slate-100"
+                              className="h-8 w-8 text-slate-500 hover:text-primary hover:bg-slate-100 cursor-pointer"
                               onClick={(e) => { e.stopPropagation(); handleEditCampaign(c); }}
                               title="Edit Campaign"
                             >
@@ -2040,8 +2406,9 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                             <Button
                               size="icon"
                               variant="ghost"
-                              className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
                               onClick={(e) => handleDelete(c.id!, e)}
+                              title="Delete Campaign"
                             >
                               <Trash2 className="h-4 w-4" />
                             </Button>
@@ -2059,25 +2426,25 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
       {/* Send Test Email or SMS Dialog */}
       <Dialog open={isTestDialogOpen} onOpenChange={setIsTestDialogOpen}>
-        <DialogContent className="max-w-xl">
+        <DialogContent className="max-w-xl bg-white border border-slate-200 shadow-xl sm:rounded-2xl">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-slate-800">
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
               <TestTube className="h-5 w-5 text-purple-600" />
               Send Test Email or SMS
             </DialogTitle>
-            <DialogDescription className="text-xs">
+            <DialogDescription className="text-xs text-slate-500">
               Manually enter recipient details to send an instant test message to your inbox or phone.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-3">
             {/* Toggle Test Type */}
-            <div className="flex bg-slate-100 p-1 rounded-lg border">
+            <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-200">
               <button
                 type="button"
                 onClick={() => setTestType('email')}
-                className={`flex-1 py-1.5 text-xs font-semibold rounded-md flex items-center justify-center gap-2 transition-colors ${
-                  testType === 'email' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                className={`flex-1 py-1.5 text-xs font-semibold rounded-md flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                  testType === 'email' ? 'bg-white text-[#095c7b] shadow-xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Mail className="h-3.5 w-3.5" /> Email Test
@@ -2085,8 +2452,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
               <button
                 type="button"
                 onClick={() => setTestType('sms')}
-                className={`flex-1 py-1.5 text-xs font-semibold rounded-md flex items-center justify-center gap-2 transition-colors ${
-                  testType === 'sms' ? 'bg-white text-purple-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                className={`flex-1 py-1.5 text-xs font-semibold rounded-md flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                  testType === 'sms' ? 'bg-white text-purple-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Smartphone className="h-3.5 w-3.5" /> SMS Test
@@ -2096,7 +2463,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
             {testType === 'email' ? (
               <div className="space-y-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-700">Recipient Email Address</label>
+                  <label className="text-xs font-semibold text-slate-700">Recipient Email Address</label>
                   <Input
                     type="email"
                     placeholder="e.g. yourname@mailplus.com.au"
@@ -2107,7 +2474,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-700 font-semibold">Select Email Template</label>
+                  <label className="text-xs font-semibold text-slate-700">Select Email Template</label>
                   <Select
                     value={testSelectedEmailTemplateId}
                     onValueChange={(val) => {
@@ -2131,7 +2498,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-700">Subject Line</label>
+                  <label className="text-xs font-semibold text-slate-700">Subject Line</label>
                   <Input
                     placeholder="Test subject..."
                     value={testEmailSubject}
@@ -2141,7 +2508,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-700">Email HTML Content</label>
+                  <label className="text-xs font-semibold text-slate-700">Email HTML Content</label>
                   <textarea
                     className="w-full min-h-[100px] p-2 text-xs font-mono border rounded-md bg-slate-50 resize-y"
                     value={testEmailBody}
@@ -2153,7 +2520,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
             ) : (
               <div className="space-y-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-700">Recipient Mobile Number</label>
+                  <label className="text-xs font-semibold text-slate-700">Recipient Mobile Number</label>
                   <Input
                     type="tel"
                     placeholder="e.g. 0412 345 678 or +61412345678"
@@ -2164,7 +2531,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-700 font-semibold">Select SMS Template</label>
+                  <label className="text-xs font-semibold text-slate-700">Select SMS Template</label>
                   <Select
                     value={testSelectedSmsTemplateId}
                     onValueChange={(val) => {
@@ -2187,7 +2554,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-700">SMS Message Body</label>
+                  <label className="text-xs font-semibold text-slate-700">SMS Message Body</label>
                   <textarea
                     className="w-full min-h-[100px] p-2 text-xs border rounded-md bg-white resize-y"
                     value={testSmsBody}
@@ -2200,14 +2567,14 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsTestDialogOpen(false)} size="sm">
+            <Button variant="outline" onClick={() => setIsTestDialogOpen(false)} size="sm" className="cursor-pointer">
               Cancel
             </Button>
             <Button
               size="sm"
               disabled={sendingTest}
               onClick={testType === 'email' ? handleSendTestEmail : handleSendTestSms}
-              className="bg-purple-600 hover:bg-purple-700 text-white gap-2"
+              className="bg-purple-600 hover:bg-purple-700 text-white gap-2 cursor-pointer"
             >
               {sendingTest ? (
                 <>

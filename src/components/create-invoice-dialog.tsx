@@ -103,7 +103,13 @@ import {
   saveCustomerInvoiceTemplate,
   deleteCustomerInvoiceTemplate
 } from '@/services/customer-invoice-template-service';
-import { getAllFranchisees, isMpProductsInvoice } from '@/services/firebase';
+import {
+  getAllFranchisees,
+  extractInvoiceYearMonth,
+  getInvoiceForCompanyByMonth,
+  isExcludedCustomerInvoicingInvoice,
+  deleteCompanyInvoiceFromFirebase,
+} from '@/services/firebase';
 import { 
   calculateServiceWorkingDays, 
   normalizeState, 
@@ -116,6 +122,7 @@ import {
   AVAILABLE_EXTRAS as DEFAULT_EXTRAS,
   resolveServiceCatalogItem,
   canCreateCustomerInvoice,
+  canDeleteCustomerInvoice,
   isSecureCashParentAllowedService,
   SECURE_CASH_PARENT_ALLOWED_SERVICES,
   ServiceCatalogItem,
@@ -144,6 +151,24 @@ function getInvoiceBillingMonth(dateStr: string): string {
     }
   }
   return format(new Date(), 'MMMM yyyy');
+}
+
+function getInvoiceBillingYearMonth(dateStr?: string, fallbackYm?: string): string {
+  if (dateStr) {
+    const clean = String(dateStr).trim();
+    if (/^\d{4}-\d{2}$/.test(clean)) return clean;
+    if (/^\d{4}-\d{2}-\d{2}/.test(clean)) return clean.slice(0, 7);
+    const parts = clean.split('/');
+    if (parts.length === 3) {
+      const m = parts[1].padStart(2, '0');
+      const y = parts[2].length === 2 ? `20${parts[2]}` : parts[2];
+      if (/^\d{4}$/.test(y) && /^\d{2}$/.test(m)) return `${y}-${m}`;
+    }
+  }
+  if (fallbackYm && /^\d{4}-\d{2}$/.test(fallbackYm.trim())) {
+    return fallbackYm.trim();
+  }
+  return format(new Date(), 'yyyy-MM');
 }
 
 interface InvoiceLineDraft {
@@ -177,6 +202,7 @@ export interface CreateInvoiceWorkbenchProps {
   onOpenChange?: (open: boolean) => void;
   company: Partial<Lead> & { id: string };
   onInvoiceCreated?: (invoiceId: string) => void;
+  onInvoiceDeleted?: (invoiceId: string) => void;
   onTemplateChanged?: (hasTemplate: boolean) => void;
   isStandalonePage?: boolean;
   onCancel?: () => void;
@@ -345,6 +371,7 @@ export function CreateInvoiceWorkbench({
   onOpenChange = () => {},
   company,
   onInvoiceCreated,
+  onInvoiceDeleted,
   onTemplateChanged,
   isStandalonePage = false,
   onCancel,
@@ -357,6 +384,9 @@ export function CreateInvoiceWorkbench({
 }: CreateInvoiceWorkbenchProps) {
   const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
+  const canDeleteInvoice = canDeleteCustomerInvoice(userProfile, isSuperAdmin);
+  const [isDeletingSubmittedInvoice, setIsDeletingSubmittedInvoice] = useState<boolean>(false);
+  const [deletedInvoiceOverride, setDeletedInvoiceOverride] = useState<boolean>(false);
 
   // Track if invoice has been submitted in this session or already exists for the billing month
   const [submittedInvoiceId, setSubmittedInvoiceId] = useState<string | null>(null);
@@ -405,22 +435,66 @@ export function CreateInvoiceWorkbench({
     setIsAutoAdvancing(false);
   };
 
+  // Billing period state
+  const [periodPreset, setPeriodPreset] = useState<'lastMonth' | 'thisMonth' | 'custom'>('lastMonth');
+  const [startDateStr, setStartDateStr] = useState<string>('');
+  const [endDateStr, setEndDateStr] = useState<string>('');
+  const [invoiceDateStr, setInvoiceDateStr] = useState<string>('');
+  const [fetchedMonthInvoice, setFetchedMonthInvoice] = useState<any | null>(null);
+
+  const activeBillingYearMonth = useMemo(() => {
+    return getInvoiceBillingYearMonth(
+      startDateStr || endDateStr || invoiceDateStr,
+      initialBillingMonth
+    );
+  }, [startDateStr, endDateStr, invoiceDateStr, initialBillingMonth]);
+
   useEffect(() => {
     setIsAutoAdvancing(false);
+    setDeletedInvoiceOverride(false);
     return () => {
       if (autoAdvanceTimerRef.current) {
         clearTimeout(autoAdvanceTimerRef.current);
         autoAdvanceTimerRef.current = null;
       }
     };
-  }, [company?.id]);
+  }, [company?.id, activeBillingYearMonth]);
+
+  // Dynamically check Firestore if this customer already has a service invoice for the selected billing month
+  useEffect(() => {
+    if (!open || !company?.id || !activeBillingYearMonth) {
+      setFetchedMonthInvoice(null);
+      return;
+    }
+
+    let isMounted = true;
+    getInvoiceForCompanyByMonth(company.id, activeBillingYearMonth)
+      .then(({ monthInvoice }) => {
+        if (!isMounted) return;
+        setFetchedMonthInvoice(monthInvoice || null);
+      })
+      .catch(() => {
+        if (isMounted) setFetchedMonthInvoice(null);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [open, company?.id, activeBillingYearMonth]);
 
   const validExistingMonthInvoice = useMemo(() => {
-    if (!existingMonthInvoice || isMpProductsInvoice(existingMonthInvoice)) {
-      return null;
+    if (deletedInvoiceOverride) return null;
+    if (existingMonthInvoice && !isExcludedCustomerInvoicingInvoice(existingMonthInvoice)) {
+      const yms = extractInvoiceYearMonth(existingMonthInvoice);
+      if (yms.length === 0 || yms.includes(activeBillingYearMonth)) {
+        return existingMonthInvoice;
+      }
     }
-    return existingMonthInvoice;
-  }, [existingMonthInvoice]);
+    if (fetchedMonthInvoice && !isExcludedCustomerInvoicingInvoice(fetchedMonthInvoice)) {
+      return fetchedMonthInvoice;
+    }
+    return null;
+  }, [existingMonthInvoice, fetchedMonthInvoice, activeBillingYearMonth, deletedInvoiceOverride]);
 
   useEffect(() => {
     if (validExistingMonthInvoice) {
@@ -433,9 +507,62 @@ export function CreateInvoiceWorkbench({
     } else {
       setSubmittedInvoiceId(null);
     }
-  }, [company?.id, validExistingMonthInvoice]);
+  }, [company?.id, activeBillingYearMonth, validExistingMonthInvoice, deletedInvoiceOverride]);
 
   const isInvoiceLocked = Boolean(submittedInvoiceId || validExistingMonthInvoice);
+
+  const handleDeleteLockedInvoice = async () => {
+    if (!canDeleteInvoice || isDeletingSubmittedInvoice) return;
+    const targetId = String(
+      submittedInvoiceId ||
+        validExistingMonthInvoice?.id ||
+        validExistingMonthInvoice?.documentId ||
+        validExistingMonthInvoice?.invoiceDocumentID ||
+        ''
+    ).trim();
+    if (!targetId) return;
+
+    const confirmed = window.confirm(
+      `Are you sure you want to permanently delete invoice #${targetId} for ${
+        company.companyName || 'this customer'
+      }?`
+    );
+    if (!confirmed) return;
+
+    cancelPendingAutoAdvance();
+    setIsDeletingSubmittedInvoice(true);
+    try {
+      const res = await deleteCompanyInvoiceFromFirebase(
+        company.id,
+        validExistingMonthInvoice?.id || validExistingMonthInvoice?.documentId || targetId,
+        userProfile?.uid || user?.uid
+      );
+      if (res.success) {
+        setDeletedInvoiceOverride(true);
+        setFetchedMonthInvoice(null);
+        setSubmittedInvoiceId(null);
+        onInvoiceDeleted?.(targetId);
+        toast({
+          title: 'Invoice Deleted',
+          description: `Invoice #${targetId} has been deleted from the database. You can now submit a new invoice.`,
+        });
+      } else {
+        toast({
+          title: 'Failed to Delete Invoice',
+          description: res.error || `Could not delete invoice #${targetId}.`,
+          variant: 'destructive',
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Error Deleting Invoice',
+        description: err?.message || 'An unexpected error occurred.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsDeletingSubmittedInvoice(false);
+    }
+  };
 
   // Customer Queue Navigation Helpers
   const currentQueueIndex = useMemo(() => {
@@ -545,12 +672,6 @@ export function CreateInvoiceWorkbench({
   // Dynamic services from Firestore 'services' collection
   const [catalogItems, setCatalogItems] = useState<ServiceCatalogItem[]>(STANDARD_NETSUITE_SERVICES);
   const [loadingServices, setLoadingServices] = useState<boolean>(false);
-
-  // Billing period state
-  const [periodPreset, setPeriodPreset] = useState<'lastMonth' | 'thisMonth' | 'custom'>('lastMonth');
-  const [startDateStr, setStartDateStr] = useState<string>('');
-  const [endDateStr, setEndDateStr] = useState<string>('');
-  const [invoiceDateStr, setInvoiceDateStr] = useState<string>('');
 
   // Role permissions for managing invoice terms (Admin & Finance only)
   const isAdmin = userProfile?.activeRole === 'admin' || userProfile?.role === 'admin' || isSuperAdmin;
@@ -2231,6 +2352,35 @@ export function CreateInvoiceWorkbench({
 
     setSubmitting(true);
 
+    // Pre-flight check: ensure no service invoice already exists for this customer in the target billing month
+    try {
+      const targetYearMonth = getInvoiceBillingYearMonth(startDateStr || endDateStr || invoiceDateStr, initialBillingMonth);
+      if (company?.id && targetYearMonth) {
+        const { monthInvoice } = await getInvoiceForCompanyByMonth(company.id, targetYearMonth);
+        if (monthInvoice && !isExcludedCustomerInvoicingInvoice(monthInvoice)) {
+          const existingId = String(
+            monthInvoice.invoiceDocumentID || monthInvoice.documentId || monthInvoice.id || ''
+          ).trim();
+          setFetchedMonthInvoice(monthInvoice);
+          setDeletedInvoiceOverride(false);
+          if (existingId) {
+            setSubmittedInvoiceId(existingId);
+          }
+          const dupMsg = `A service invoice (#${existingId || 'existing'}) has already been created for ${company.companyName || 'this customer'} for ${currentBillingMonth}. Users cannot create multiple service invoices for the same month.`;
+          setErrorMessage(dupMsg);
+          toast({
+            title: 'Service Invoice Already Exists',
+            description: dupMsg,
+            variant: 'destructive',
+          });
+          setSubmitting(false);
+          return;
+        }
+      }
+    } catch (preCheckErr) {
+      console.warn('[CreateInvoice] Pre-flight duplicate check warning:', preCheckErr);
+    }
+
     const targetCustomerId = String(company.id || customerId).trim();
 
     // =========================================================================
@@ -2566,6 +2716,11 @@ export function CreateInvoiceWorkbench({
           fullResponse: data
         });
 
+        if (data?.alreadyInvoiced && data?.existingInvoiceId) {
+          setDeletedInvoiceOverride(false);
+          setSubmittedInvoiceId(String(data.existingInvoiceId));
+        }
+
         const errorMsg = data.error || 'Failed to create invoice in NetSuite.';
         setErrorMessage(errorMsg);
         setErrorDetails({
@@ -2576,7 +2731,7 @@ export function CreateInvoiceWorkbench({
         });
 
         toast({
-          title: 'Invoice Creation Failed',
+          title: data?.alreadyInvoiced ? 'Service Invoice Already Exists' : 'Invoice Creation Failed',
           description: errorMsg,
           variant: 'destructive'
         });
@@ -3671,6 +3826,28 @@ export function CreateInvoiceWorkbench({
                 >
                   Next Customer
                   <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                </Button>
+              )}
+              {canDeleteInvoice && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isDeletingSubmittedInvoice}
+                  onClick={handleDeleteLockedInvoice}
+                  className="border-rose-300 bg-white text-rose-600 hover:bg-rose-50 hover:text-rose-700 font-semibold text-xs h-9 px-3 gap-1.5"
+                >
+                  {isDeletingSubmittedInvoice ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Deleting...
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete Invoice
+                    </>
+                  )}
                 </Button>
               )}
               {onCompleteMonthlyInvoicing && (
@@ -5718,7 +5895,29 @@ export function CreateInvoiceWorkbench({
                     <Lock className="w-3.5 h-3.5 text-emerald-700" />
                     Locked (#{submittedInvoiceId})
                   </Badge>
-                  {onCompleteMonthlyInvoicing && (
+                  {canDeleteInvoice && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isDeletingSubmittedInvoice}
+                  onClick={handleDeleteLockedInvoice}
+                  className="border-rose-300 bg-white text-rose-600 hover:bg-rose-50 hover:text-rose-700 font-semibold text-xs h-9 px-3 gap-1.5"
+                >
+                  {isDeletingSubmittedInvoice ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Deleting...
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete Invoice
+                    </>
+                  )}
+                </Button>
+              )}
+              {onCompleteMonthlyInvoicing && (
                     <Button
                       type="button"
                       size="sm"

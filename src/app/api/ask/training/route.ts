@@ -34,10 +34,17 @@ export async function GET(request: NextRequest) {
         customInstructions: '',
         defaultChartType: 'bar',
         bookmarkedQueries: [
-          { id: '1', label: '🔥 My Hot Leads', queryText: 'Show my hot leads this week', icon: 'Flame' },
-          { id: '2', label: '📊 Leads by Status', queryText: 'Count leads by status', icon: 'BarChart' },
-          { id: '3', label: '🧾 Invoices Last Month', queryText: 'Show invoices from last month', icon: 'Receipt' },
-          { id: '4', label: '🚚 LocalMile Active', queryText: 'Show LocalMile customers with terms accepted', icon: 'Truck' },
+          {
+            id: '1',
+            label: 'AM Stage Breakdown',
+            queryText: 'Show leads per account manager based on quote sent, in trial, and signed this month',
+            icon: 'BarChart3'
+          },
+          { id: '2', label: 'My Hot Leads', queryText: 'Show my hot leads', icon: 'Flame' },
+          { id: '3', label: 'Leads by Status', queryText: 'Count leads by customerStatus', icon: 'BarChart3' },
+          { id: '4', label: 'Invoices Last Month', queryText: 'Show invoices from last month', icon: 'Receipt' },
+          { id: '5', label: 'LPO+ Pipeline', queryText: 'Count lpo_leads by status', icon: 'Building2' },
+          { id: '6', label: 'CS Service Changes', queryText: 'Show pending cs_requests', icon: 'ShieldAlert' },
         ],
         customVocabulary: [],
         corrections: []

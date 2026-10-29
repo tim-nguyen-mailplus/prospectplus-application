@@ -1,15 +1,14 @@
-"use client"
+"use client";
 
 import React, { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/hooks/use-auth";
-import { Sparkles, X, Send, Loader2, MessageSquare, Info } from "lucide-react";
+import { Sparkles, X, Send, MessageSquare, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ResultsView } from "@/components/ask/results-view";
 import { ALLOWED_ASK_UIDS } from "@/lib/constants";
 import { AiThinkingWave } from "@/components/ai-thinking-wave";
 import { CopyButton } from "@/components/ui/copy-button";
-
 
 interface Message {
   id: string;
@@ -28,7 +27,7 @@ export function AskChatbot() {
     {
       id: "welcome",
       sender: "bot",
-      text: "Hello! I am your Ask Prospect+ AI database assistant. Ask me about leads, invoices, services, products, bucket history transitions, tickets, or franchisee territories."
+      text: "Hello! I am your Ask Prospect+ AI database assistant. Ask me about leads, LPO+ network, CS requests, invoices, services, products, tickets, or franchisee territories."
     }
   ]);
 
@@ -44,8 +43,8 @@ export function AskChatbot() {
 
   const isAllowed = ALLOWED_ASK_UIDS.includes(user.uid);
 
-  const handleSend = async () => {
-    const trimmed = question.trim();
+  const handleSend = async (overrideQuestion?: string) => {
+    const trimmed = (overrideQuestion ?? question).trim();
     if (!trimmed || loading) return;
 
     const userMsgId = Math.random().toString();
@@ -55,8 +54,16 @@ export function AskChatbot() {
       text: trimmed
     };
 
-    setMessages(prev => [...prev, newUserMsg]);
-    setQuestion("");
+    const lastBotMsg = [...messages].reverse().find((m) => m.sender === "bot" && m.result?.spec);
+    const previousSpec = lastBotMsg?.result?.spec || null;
+    const conversationHistory = messages.map((m) => ({
+      sender: m.sender,
+      text: m.text,
+      humanSummary: m.result?.humanSummary
+    }));
+
+    setMessages((prev) => [...prev, newUserMsg]);
+    if (!overrideQuestion) setQuestion("");
     setLoading(true);
 
     try {
@@ -65,41 +72,48 @@ export function AskChatbot() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${idToken}`
+          Authorization: `Bearer ${idToken}`
         },
-        body: JSON.stringify({ question: trimmed })
+        body: JSON.stringify({
+          question: trimmed,
+          conversationHistory,
+          previousSpec
+        })
       });
 
       const data = await res.json();
-      
+
       const botMsgId = Math.random().toString();
-      if (!res.ok) {
-        setMessages(prev => [...prev, {
-          id: botMsgId,
-          sender: "bot",
-          error: data.error || "Failed to query database."
-        }]);
-      } else if (data.error) {
-        setMessages(prev => [...prev, {
-          id: botMsgId,
-          sender: "bot",
-          error: data.error
-        }]);
+      if (!res.ok || data.error) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: botMsgId,
+            sender: "bot",
+            error: data.error || "Failed to query database."
+          }
+        ]);
       } else {
-        setMessages(prev => [...prev, {
-          id: botMsgId,
-          sender: "bot",
-          text: data.humanSummary,
-          result: data
-        }]);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: botMsgId,
+            sender: "bot",
+            text: data.humanSummary,
+            result: data
+          }
+        ]);
       }
     } catch (err: any) {
       console.error("Chatbot query error:", err);
-      setMessages(prev => [...prev, {
-        id: Math.random().toString(),
-        sender: "bot",
-        error: err.message || "An unexpected error occurred."
-      }]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Math.random().toString(),
+          sender: "bot",
+          error: err.message || "An unexpected error occurred."
+        }
+      ]);
     } finally {
       setLoading(false);
     }
@@ -115,72 +129,78 @@ export function AskChatbot() {
           )}
           <Button
             onClick={() => setIsOpen(!isOpen)}
-            className={`relative h-14 w-14 rounded-full shadow-xl flex items-center justify-center transition-all duration-300 border-none ${
-              isOpen 
-                ? "bg-rose-600 hover:bg-rose-700 text-white" 
+            aria-label={isOpen ? "Close Ask Prospect+ Assistant" : "Open Ask Prospect+ Assistant"}
+            className={`relative h-14 w-14 rounded-full shadow-xl flex items-center justify-center transition-all duration-300 border-none cursor-pointer ${
+              isOpen
+                ? "bg-rose-600 hover:bg-rose-700 text-white"
                 : "bg-[#095c7b] hover:bg-[#07475f] text-white"
             }`}
           >
-            {isOpen ? <X className="h-6 w-6" /> : <Sparkles className="h-6 w-6 animate-pulse" />}
+            {isOpen ? (
+              <X className="h-6 w-6" aria-hidden="true" />
+            ) : (
+              <Sparkles className="h-6 w-6 animate-pulse" aria-hidden="true" />
+            )}
           </Button>
         </div>
       </div>
 
       {/* Slide-out Drawer Container */}
       <div
-        className={`hidden md:flex fixed top-0 right-0 h-full w-[450px] max-w-[90vw] bg-white border-l border-border shadow-2xl z-40 transition-transform duration-300 ease-in-out flex-col ${
+        className={`hidden md:flex fixed top-0 right-0 h-full w-[480px] max-w-[90vw] bg-white border-l border-slate-200 shadow-2xl z-40 transition-transform duration-300 ease-in-out flex-col ${
           isOpen ? "translate-x-0" : "translate-x-full"
         }`}
       >
         {/* Header */}
-        <div className="p-4 border-b border-border/80 bg-gradient-to-r from-[#095c7b] to-[#103d39] text-white flex items-center justify-between shrink-0 shadow-xs">
+        <div className="p-4 border-b border-slate-200 bg-gradient-to-r from-[#095c7b] to-[#103d39] text-white flex items-center justify-between shrink-0 shadow-xs">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-white/10 backdrop-blur-xs">
-              <Sparkles className="h-5 w-5 text-[#eaf143] animate-pulse" />
+              <Sparkles className="h-5 w-5 text-[#eaf143]" aria-hidden="true" />
             </div>
             <div>
               <h3 className="font-serif font-semibold text-base leading-tight">Ask Prospect+ Assistant</h3>
-              <p className="text-[10px] text-sky-200">AI Database Insights & Pipeline Intelligence</p>
+              <p className="text-[10px] text-sky-200">34 Live Collections • Natural-Language Analytics</p>
             </div>
           </div>
-          <button 
-            onClick={() => setIsOpen(false)} 
-            className="text-white/80 hover:text-white transition p-1 rounded-lg hover:bg-white/10"
+          <button
+            type="button"
+            onClick={() => setIsOpen(false)}
+            aria-label="Close drawer"
+            className="text-white/80 hover:text-white transition p-1 rounded-lg hover:bg-white/10 cursor-pointer"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Content Panel */}
-        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 bg-slate-50/80">
+        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 bg-[#d0dfcd]/45">
           {!isAllowed ? (
-            /* Coming Soon Screen */
-            <div className="flex-grow flex flex-col items-center justify-center text-center p-6 gap-4 animate-in fade-in-50 duration-300">
-              <div className="h-16 w-16 rounded-full bg-[#095c7b]/10 flex items-center justify-center text-[#095c7b]">
-                <MessageSquare className="h-8 w-8 animate-pulse" />
+            <div className="flex-grow flex flex-col items-center justify-center text-center p-6 gap-4">
+              <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs flex flex-col items-center gap-3">
+                <div className="h-14 w-14 rounded-full bg-[#095c7b]/10 flex items-center justify-center text-[#095c7b]">
+                  <MessageSquare className="h-7 w-7" aria-hidden="true" />
+                </div>
+                <h4 className="font-serif font-bold text-slate-800 text-lg">Ask Chatbot (Private Beta)</h4>
+                <p className="text-slate-600 text-xs max-w-xs leading-relaxed">
+                  This feature is currently in private beta testing for selected user accounts.
+                </p>
               </div>
-              <h4 className="font-serif font-bold text-slate-800 text-lg">Ask Chatbot (Private Beta)</h4>
-              <p className="text-slate-500 text-sm max-w-xs leading-relaxed">
-                This feature is currently in private beta testing for selected user accounts. We will activate it on your account soon!
-              </p>
             </div>
           ) : (
-            /* Allowed Chat Screen */
             <>
-              {messages.map(msg => (
-                <div 
+              {messages.map((msg) => (
+                <div
                   key={msg.id}
-                  className={`flex flex-col gap-1.5 animate-in fade-in-50 slide-in-from-bottom-2 duration-300 ${
+                  className={`flex flex-col gap-1.5 ${
                     msg.sender === "user" ? "items-end" : "items-start"
                   }`}
                 >
-                  {/* Chat bubble text */}
                   {msg.text && (
-                    <div 
+                    <div
                       className={`group/msg relative max-w-[85%] p-3 rounded-2xl text-sm leading-relaxed shadow-xs transition-all ${
-                        msg.sender === "user" 
-                          ? "bg-gradient-to-r from-[#095c7b] to-[#103d39] text-white rounded-br-none" 
-                          : "bg-white border border-slate-200/80 text-slate-700 rounded-bl-none shadow-xs"
+                        msg.sender === "user"
+                          ? "bg-gradient-to-r from-[#095c7b] to-[#103d39] text-white rounded-br-none"
+                          : "bg-white border border-slate-200 text-slate-800 rounded-bl-none shadow-2xs"
                       }`}
                     >
                       <div>{msg.text}</div>
@@ -192,25 +212,27 @@ export function AskChatbot() {
                     </div>
                   )}
 
-                  {/* Errors */}
                   {msg.error && (
-                    <div className="max-w-[85%] p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl rounded-bl-none text-xs leading-relaxed flex items-start gap-2 shadow-xs animate-in fade-in-50">
-                      <Info className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                    <div className="max-w-[85%] p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl rounded-bl-none text-xs leading-relaxed flex items-start gap-2 shadow-2xs">
+                      <Info className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" aria-hidden="true" />
                       <div>{msg.error}</div>
                     </div>
                   )}
 
-                  {/* Embedded Results Panel */}
                   {msg.result && (
-                    <div className="w-full mt-2 max-w-full overflow-hidden bg-white border border-slate-200 rounded-2xl p-3 shadow-xs animate-in fade-in-50 duration-300">
+                    <div className="w-full mt-1 max-w-full overflow-hidden bg-white border border-slate-200 rounded-2xl p-3 shadow-2xs">
                       <ResultsView
                         collection={msg.result.spec.collection}
                         intent={msg.result.spec.intent}
                         rows={msg.result.rows}
                         columns={msg.result.columns}
                         value={msg.result.value}
+                        chartType={msg.result.chartType}
                         humanSummary={msg.result.humanSummary}
+                        insights={msg.result.insights}
                         spec={msg.result.spec}
+                        suggestedFollowUps={msg.result.suggestedFollowUps}
+                        onFollowUpClick={(q) => handleSend(q)}
                       />
                     </div>
                   )}
@@ -228,31 +250,32 @@ export function AskChatbot() {
           )}
         </div>
 
-
         {/* Input Bar */}
         {isAllowed && (
-          <div className="p-3 border-t border-border bg-white shrink-0">
+          <div className="p-3 border-t border-slate-200 bg-white shrink-0">
             <div className="flex items-center gap-2">
               <Input
                 value={question}
-                onChange={e => setQuestion(e.target.value)}
+                onChange={(e) => setQuestion(e.target.value)}
                 placeholder="Ask your query (e.g. 'Show my hot leads')"
-                className="flex-1 bg-slate-50 border-border focus-visible:ring-[#095c7b] text-sm h-10"
-                onKeyDown={e => {
+                className="flex-1 bg-slate-50 border-slate-200 focus-visible:ring-[#095c7b] text-sm h-10"
+                onKeyDown={(e) => {
                   if (e.key === "Enter") handleSend();
                 }}
                 disabled={loading}
               />
               <Button
-                onClick={handleSend}
+                type="button"
+                onClick={() => handleSend()}
                 disabled={loading || !question.trim()}
-                className="bg-[#095c7b] hover:bg-[#07475f] text-white shrink-0 h-10 w-10 p-0 rounded-lg flex items-center justify-center"
+                aria-label="Send query"
+                className="bg-[#095c7b] hover:bg-[#07475f] text-white shrink-0 h-10 w-10 p-0 rounded-lg flex items-center justify-center cursor-pointer"
               >
-                <Send className="h-4 w-4" />
+                <Send className="h-4 w-4" aria-hidden="true" />
               </Button>
             </div>
-            <div className="text-[10px] text-center text-muted-foreground mt-2 font-medium">
-              Mapping fields & query limits enforced.
+            <div className="text-[10px] text-center text-slate-400 mt-1.5 font-medium">
+              34 collections & role-based security rules active
             </div>
           </div>
         )}

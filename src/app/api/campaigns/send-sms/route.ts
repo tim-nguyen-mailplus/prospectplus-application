@@ -115,63 +115,145 @@ export async function executeSmsCampaignSend(
     // 2. Fetch targets based on filters
     const targetAudience = campaignData.targetAudience || 'leads';
     const filters = campaignData.audienceFilters || {};
-    let targetQuery: any;
+
+    const normalizeAccountStatus = (d: any, isCompanyDoc = false): string => {
+      const raw = String(d?.status || d?.customerStatus || '').trim();
+      const lower = raw.toLowerCase();
+      if (
+        lower === 'won' ||
+        lower === 'signed' ||
+        lower === 'signed customer' ||
+        lower === 'customer' ||
+        lower.startsWith('customer-signed') ||
+        lower.startsWith('customer - signed')
+      ) {
+        return 'Signed';
+      }
+      if (
+        lower === 'lost customer' ||
+        lower === 'cancelled' ||
+        lower.startsWith('customer-lost') ||
+        lower.startsWith('customer - lost') ||
+        lower.startsWith('customer-cancelled')
+      ) {
+        return 'Lost Customer';
+      }
+      if (isCompanyDoc && !raw) {
+        return 'Signed';
+      }
+      return raw;
+    };
+
+    const targetDocs: any[] = [];
 
     if (targetAudience === 'franchisees') {
-      targetQuery = db.collection('franchisees');
+      let targetQuery: any = db.collection('franchisees');
       if (filters.salesRepAssigned) {
         targetQuery = targetQuery.where('salesRepAssigned', '==', filters.salesRepAssigned);
       }
-    } else {
-      targetQuery = db.collection('leads');
-      if (filters.dialerAssigned) {
-        targetQuery = targetQuery.where('dialerAssigned', '==', filters.dialerAssigned);
-      }
-      if (filters.franchisee) {
-        targetQuery = targetQuery.where('franchisee', '==', filters.franchisee);
-      }
-      if (filters.salesRepAssigned) {
-        targetQuery = targetQuery.where('salesRepAssigned', '==', filters.salesRepAssigned);
-      }
-      if (filters.customerCampaign) {
-        targetQuery = targetQuery.where('campaign', '==', filters.customerCampaign);
-      }
-    }
-
-    const targetSnapshotRaw = await targetQuery.get();
-
-    // In-memory filtering for complex fields
-    const targetDocs = targetSnapshotRaw.docs.filter((docSnap: any) => {
-      const docData = docSnap.data();
-      if (targetAudience === 'franchisees') {
+      const targetSnapshotRaw = await targetQuery.get();
+      targetSnapshotRaw.docs.forEach((docSnap: any) => {
+        const docData = docSnap.data();
         if (filters.selectedFranchisees && filters.selectedFranchisees.length > 0) {
           const selNames = filters.selectedFranchisees.map((s: string) => s.toLowerCase().trim());
           const docName = (docData.name || '').toLowerCase().trim();
           const docId = String(docSnap.id || '').trim();
           const internalId = docData.internalId ? String(docData.internalId).trim() : '';
 
-          const isMatched = selNames.includes(docName) || 
-            filters.selectedFranchisees.includes(docId) || 
+          const isMatched =
+            selNames.includes(docName) ||
+            filters.selectedFranchisees.includes(docId) ||
             (internalId && filters.selectedFranchisees.includes(internalId));
 
-          if (!isMatched) return false;
+          if (!isMatched) return;
         }
         if (filters.state) {
           const territories = docData.territoryJson || [];
           const hasState = territories.some((t: any) => t.state?.toUpperCase() === filters.state.toUpperCase());
-          if (!hasState) return false;
+          if (!hasState) return;
         }
-      } else {
-        if (filters.marketingList) {
-          if (!docData.marketingLists || !docData.marketingLists.includes(filters.marketingList)) return false;
-        }
-        if (filters.leadStatus) {
-          const currentStatus = docData.status || docData.customerStatus;
-          if (currentStatus !== filters.leadStatus) return false;
-        }
+        targetDocs.push(docSnap);
+      });
+    } else {
+      const idToNameMap: Record<string, string> = {};
+      const nameToIdsMap: Record<string, string[]> = {};
+      try {
+        const franSnap = await db.collection('franchisees').get();
+        franSnap.docs.forEach(fDoc => {
+          const fData = fDoc.data();
+          const name = (fData?.name || '').trim();
+          if (name) {
+            const docId = fDoc.id;
+            const internalId = fData?.internalId ? String(fData.internalId).trim() : '';
+            const franchiseeId = fData?.franchiseeId ? String(fData.franchiseeId).trim() : '';
+            if (docId) idToNameMap[docId] = name;
+            if (internalId) idToNameMap[internalId] = name;
+            if (franchiseeId) idToNameMap[franchiseeId] = name;
+
+            const existingIds = nameToIdsMap[name] || [];
+            if (docId && !existingIds.includes(docId)) existingIds.push(docId);
+            if (internalId && !existingIds.includes(internalId)) existingIds.push(internalId);
+            if (franchiseeId && !existingIds.includes(franchiseeId)) existingIds.push(franchiseeId);
+            nameToIdsMap[name] = existingIds;
+          }
+        });
+      } catch (fErr) {
+        console.warn('Franchisee lookup error in SMS campaign send:', fErr);
       }
-      return true;
-    });
+
+      const normalizedFilterStatus = filters.leadStatus
+        ? normalizeAccountStatus({ status: filters.leadStatus }, false)
+        : 'all';
+
+      const shouldQueryLeads =
+        targetAudience === 'leads' ||
+        targetAudience === 'leads_and_companies' ||
+        (targetAudience === 'companies' && (normalizedFilterStatus === 'all' || normalizedFilterStatus === 'Signed'));
+
+      const shouldQueryCompanies =
+        targetAudience === 'companies' ||
+        targetAudience === 'leads_and_companies' ||
+        (targetAudience === 'leads' && (normalizedFilterStatus === 'Signed' || normalizedFilterStatus === 'Lost Customer'));
+
+      const [leadsSnap, companiesSnap] = await Promise.all([
+        shouldQueryLeads ? db.collection('leads').get() : Promise.resolve({ docs: [] } as any),
+        shouldQueryCompanies ? db.collection('companies').get() : Promise.resolve({ docs: [] } as any),
+      ]);
+
+      const rawCandidates: { docSnap: any; isCompanyDoc: boolean }[] = [
+        ...leadsSnap.docs.map((docSnap: any) => ({ docSnap, isCompanyDoc: false })),
+        ...companiesSnap.docs.map((docSnap: any) => ({ docSnap, isCompanyDoc: true })),
+      ];
+
+      rawCandidates.forEach(({ docSnap, isCompanyDoc }) => {
+        const docData = docSnap.data();
+        const normStatus = normalizeAccountStatus(docData, isCompanyDoc);
+
+        if (targetAudience === 'companies' && normalizedFilterStatus === 'all') {
+          if (normStatus !== 'Signed') return;
+        }
+        if (filters.customerCampaign && (docData.campaign || docData.customerCampaign) !== filters.customerCampaign) return;
+        if (filters.salesRepAssigned && docData.salesRepAssigned !== filters.salesRepAssigned) return;
+        if (filters.dialerAssigned && docData.dialerAssigned !== filters.dialerAssigned) return;
+        if (filters.franchisee) {
+          const leadFran = String(docData.franchisee || docData.franchiseeName || '').trim();
+          const leadFranName = idToNameMap[leadFran] || leadFran;
+          const filterFranIds = nameToIdsMap[filters.franchisee] || [];
+          const matches =
+            leadFran.toLowerCase() === filters.franchisee.toLowerCase() ||
+            leadFranName.toLowerCase() === filters.franchisee.toLowerCase() ||
+            filterFranIds.includes(leadFran);
+          if (!matches) return;
+        }
+        if (filters.marketingList) {
+          if (!docData.marketingLists || !docData.marketingLists.includes(filters.marketingList)) return;
+        }
+        if (normalizedFilterStatus !== 'all') {
+          if (normStatus.toLowerCase() !== normalizedFilterStatus.toLowerCase()) return;
+        }
+        targetDocs.push(docSnap);
+      });
+    }
 
     // Check suppression list
     const suppressionSnap = await db.collection('marketing_suppression_list').get();
@@ -207,12 +289,15 @@ export async function executeSmsCampaignSend(
     }
 
     const tasks: PreparedSmsTask[] = [];
+    const seenPhonesInRun = new Set<string>();
 
     // Compile recipients & templates beforehand
     for (const docSnap of targetDocs) {
       const docId = docSnap.id;
       const docData = docSnap.data();
-      const companyName = targetAudience === 'franchisees' ? (docData.name || 'Unknown Company') : (docData.companyName || 'Unknown Company');
+      const companyName = targetAudience === 'franchisees'
+        ? (docData.name || 'Unknown Company')
+        : (docData.companyName || docData.company || docData.name || docData.customerName || 'Unknown Company');
       const salesRepAssigned = docData.salesRepAssigned || 'Sales Representative';
 
       const recipients: { email: string; name: string; phone: string; contactId?: string }[] = [];
@@ -245,17 +330,19 @@ export async function executeSmsCampaignSend(
             const cData = contactDoc.data();
             const email = cData.email;
             const phone = cData.phone || cData.mobile;
-            const name = cData.name || 'Valued Customer';
+            const name = cData.name || companyName || 'Valued Customer';
             
             if (phone && cData.sendEmail !== 'no' && !cData.optedOut) {
               recipients.push({ email: email || '', name, phone, contactId: contactDoc.id });
             }
           });
-        } else {
-          const phone = docData.customerPhone || docData.mobile;
-          const email = docData.customerServiceEmail;
+        }
+
+        if (recipients.length === 0) {
+          const phone = docData.customerPhone || docData.mobile || docData.phone || docData.contactPhone;
+          const email = docData.customerServiceEmail || docData.email || docData.contactEmail || docData.primaryEmail;
           if (phone) {
-            recipients.push({ email: email || '', name: docData.companyName || 'Valued Customer', phone });
+            recipients.push({ email: email || '', name: docData.mainContact || docData.contactName || companyName || 'Valued Customer', phone });
           }
         }
       }
@@ -263,6 +350,11 @@ export async function executeSmsCampaignSend(
       for (const rec of recipients) {
         const emailLower = (rec.email || '').toLowerCase().trim();
         const cleanPhone = (rec.phone || '').replace(/\D/g, '');
+
+        if (!cleanPhone || seenPhonesInRun.has(cleanPhone)) {
+          continue;
+        }
+        seenPhonesInRun.add(cleanPhone);
 
         if (emailLower && suppressedEmails.has(emailLower)) {
           totalSkipped++;

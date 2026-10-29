@@ -33,7 +33,9 @@ import {
   CalendarOff,
   UserCheck,
   Layers,
-  DollarSign
+  DollarSign,
+  Trash2,
+  Loader2
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -53,9 +55,16 @@ import {
   getAllCompanyInvoicesFromFirebase,
   resolveInvoicesForMonthFromGrouped,
   extractInvoiceYearMonth,
+  hasExcludedCustomerInvoicingLineItems,
+  deleteCompanyInvoiceFromFirebase,
   getAllFranchisees,
 } from '@/services/firebase';
-import { isSignedOrWonCompany, isFranchiseeRole, canFranchiseeAccessLead } from '@/lib/lead-permissions';
+import {
+  isSignedOrWonCompany,
+  isFranchiseeRole,
+  canFranchiseeAccessLead,
+  canDeleteCustomerInvoice,
+} from '@/lib/lead-permissions';
 import { resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
 import { useAuth } from '@/hooks/use-auth';
 import type { Lead, Invoice } from '@/lib/types';
@@ -138,6 +147,7 @@ export function CustomerInvoicingClient() {
   const { toast } = useToast();
   const { userProfile, isSuperAdmin } = useAuth();
   const isFranchisee = isFranchiseeRole(userProfile) && !isSuperAdmin;
+  const canDeleteInvoice = canDeleteCustomerInvoice(userProfile, isSuperAdmin);
 
   // Billing month state (respects ?month=YYYY-MM query param or defaults via 1st 2 weeks rule)
   const defaultMonthInfo = useMemo(() => getDefaultBillingMonth(), []);
@@ -186,6 +196,77 @@ export function CustomerInvoicingClient() {
   const [createInvoiceCompany, setCreateInvoiceCompany] = useState<Lead | null>(null);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [selectedInvoiceCompany, setSelectedInvoiceCompany] = useState<Lead | null>(null);
+  const [deletingInvoiceKey, setDeletingInvoiceKey] = useState<string | null>(null);
+
+  const removeInvoiceFromGroupedState = useCallback((companyId: string | undefined, deletedInvoiceId: string) => {
+    const cleanTarget = String(deletedInvoiceId || '').trim().replace(/^#/, '');
+    if (!cleanTarget) return;
+
+    setGroupedInvoices((prev) => {
+      const next = { ...prev };
+      const keys = companyId && next[companyId] ? [companyId] : Object.keys(next);
+      for (const cid of keys) {
+        if (!Array.isArray(next[cid])) continue;
+        next[cid] = next[cid].filter((inv) => {
+          const candidates = [
+            inv.id,
+            inv.documentId,
+            inv.invoiceDocumentID,
+            inv.invoiceInternalID,
+          ].map((v) => String(v || '').trim().replace(/^#/, ''));
+          return !candidates.includes(cleanTarget);
+        });
+      }
+      return next;
+    });
+  }, []);
+
+  const handleQuickDeleteInvoice = useCallback(
+    async (company: Lead, inv: Invoice) => {
+      if (!canDeleteInvoice) return;
+      const docId = String(
+        inv.invoiceDocumentID || inv.documentId || inv.id || inv.invoiceInternalID || ''
+      ).trim();
+      if (!docId) return;
+
+      const confirmed = window.confirm(
+        `Are you sure you want to permanently delete invoice #${docId} for ${company.companyName || 'this customer'}?`
+      );
+      if (!confirmed) return;
+
+      const key = `${company.id}_${docId}`;
+      setDeletingInvoiceKey(key);
+      try {
+        const res = await deleteCompanyInvoiceFromFirebase(
+          company.id,
+          inv.id || inv.documentId || docId,
+          userProfile?.uid
+        );
+        if (res.success) {
+          removeInvoiceFromGroupedState(company.id, inv.id || inv.documentId || docId);
+          toast({
+            title: 'Invoice Deleted',
+            description: `Invoice #${docId} for ${company.companyName} has been deleted.`,
+          });
+        } else {
+          toast({
+            title: 'Failed to Delete Invoice',
+            description: res.error || `Could not delete invoice #${docId}.`,
+            variant: 'destructive',
+          });
+        }
+      } catch (err: any) {
+        toast({
+          title: 'Error Deleting Invoice',
+          description: err?.message || 'An unexpected error occurred.',
+          variant: 'destructive',
+        });
+      } finally {
+        setDeletingInvoiceKey(null);
+      }
+    },
+    [canDeleteInvoice, userProfile?.uid, removeInvoiceFromGroupedState, toast]
+  );
 
   // Filter state
   const [filters, setFilters] = useState<FilterState>({
@@ -459,6 +540,7 @@ export function CustomerInvoicingClient() {
     return baseFilteredCompanies.filter((c) => {
       const companyInvs = groupedInvoices[c.id] || [];
       return companyInvs.some((inv) => {
+        if (hasExcludedCustomerInvoicingLineItems(inv)) return false;
         if (!extractInvoiceYearMonth(inv).includes(selectedMonth)) return false;
         const t = normalizeInvoiceTypeLabel(
           inv.invoiceType || (inv as any).type || (inv as any).invoice_type
@@ -482,6 +564,7 @@ export function CustomerInvoicingClient() {
     for (const c of baseFilteredCompanies) {
       const companyInvs = groupedInvoices[c.id] || [];
       for (const inv of companyInvs) {
+        if (hasExcludedCustomerInvoicingLineItems(inv)) continue;
         if (!extractInvoiceYearMonth(inv).includes(selectedMonth)) continue;
         const typeLabel = normalizeInvoiceTypeLabel(
           inv.invoiceType || (inv as any).type || (inv as any).invoice_type
@@ -1684,7 +1767,6 @@ export function CustomerInvoicingClient() {
                     const lastInvoice =
                       monthInvoice ||
                       lastInvoicesMap[company.id] ||
-                      groupedInvoices[company.id]?.[0] ||
                       null;
                     const isInvoicedForMonth = Boolean(monthInvoice);
                     const reconciledDisposition = reconciliationByCompanyId[company.id];
@@ -1979,6 +2061,22 @@ export function CustomerInvoicingClient() {
                                 <Eye className="h-3.5 w-3.5 mr-1.5 text-emerald-700" />
                                 View Submitted
                               </Button>
+                              {canDeleteInvoice && monthInvoice && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={deletingInvoiceKey === `${company.id}_${monthInvoiceDocId}`}
+                                  onClick={() => handleQuickDeleteInvoice(company, monthInvoice)}
+                                  className="h-8 w-8 p-0 border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 shrink-0"
+                                  title={`Delete Invoice #${monthInvoiceDocId} (Admin)`}
+                                >
+                                  {deletingInvoiceKey === `${company.id}_${monthInvoiceDocId}` ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  )}
+                                </Button>
+                              )}
                             </div>
                           ) : (
                             <Button
@@ -2117,9 +2215,13 @@ export function CustomerInvoicingClient() {
             }
           }}
           invoice={selectedInvoice}
+          companyId={selectedInvoiceCompany?.id}
           companyName={selectedInvoiceCompany?.companyName}
           companyAbn={selectedInvoiceCompany?.abn}
           companyAddress={selectedInvoiceCompany?.address}
+          onInvoiceDeleted={(deletedId) => {
+            removeInvoiceFromGroupedState(selectedInvoiceCompany?.id, deletedId);
+          }}
         />
       )}
 

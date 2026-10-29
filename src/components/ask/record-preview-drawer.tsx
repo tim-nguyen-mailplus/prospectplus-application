@@ -1,12 +1,16 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
-  ExternalLink, Phone, Mail, MapPin, Building2, User,
-  Calendar, CheckCircle2, Clock, Sparkles, Loader2, ShieldCheck, DollarSign
+  ExternalLink,
+  Phone,
+  Mail,
+  MapPin,
+  CheckCircle2,
+  Database
 } from "lucide-react";
 import Link from "next/link";
 import { getStatusColor } from "@/lib/status-colors";
@@ -24,45 +28,75 @@ export function RecordPreviewDrawer({
   onClose,
   record,
   collection,
-  onOpenTaskModal,
+  onOpenTaskModal
 }: RecordPreviewDrawerProps) {
   if (!record) return null;
 
-  const recordName = record.companyName || record.name || record.ticketNumber || record.code || "Record Details";
+  const recordName =
+    record.companyName ||
+    record.lpoName ||
+    record.netsuiteItemName ||
+    record.fullName ||
+    record.franchiseeName ||
+    record.name ||
+    record.title ||
+    record.ticketNumber ||
+    record.code ||
+    "Record Details";
+
   const recordId = record.id;
 
   const getRecordHref = () => {
     if (collection === "leads") return `/leads/${recordId}`;
     if (collection === "companies") return `/companies/${recordId}`;
     if (collection === "tickets") return `/admin/tickets/${recordId}`;
+    if (collection === "lpo_leads") return `/lpo-leads`;
+    if (collection === "franchisees") return `/franchisees`;
+    if (record.leadId) return `/leads/${record.leadId}`;
     return null;
   };
 
-  const statusColor = record.customerStatus || record.status
-    ? getStatusColor(record.customerStatus || record.status)
+  const statusText = record.customerStatus || record.status || record.appointmentStatus || record.invoiceStatus;
+  const statusColor = statusText
+    ? getStatusColor(statusText)
     : "bg-slate-100 text-slate-800";
+
+  const franchiseeText = record.franchisee || record.franchiseeName || record.linkedFranchiseeName || record.franchisee_name;
+  const phoneText = record.phone || record.customerPhone || record.contactPhone || record.mobile;
+  const emailText = record.email || record.customerServiceEmail || record.customerEmail || record.contactEmail || record.leadEmail;
+
+  // Gather scalar fields for property inspection
+  const detailEntries = Object.entries(record).filter(
+    ([k, v]) =>
+      v !== undefined &&
+      v !== null &&
+      v !== "" &&
+      typeof v !== "object" &&
+      !["id", "companyName", "name", "customerStatus", "status"].includes(k)
+  );
 
   return (
     <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full sm:max-w-md bg-white overflow-y-auto p-6 flex flex-col gap-5">
-        <SheetHeader className="pb-3 border-b border-border/60">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold px-2 py-0.5 rounded bg-[#095c7b]/10 text-[#095c7b] uppercase tracking-wider">
-              {collection.toUpperCase()} PREVIEW
+      <SheetContent className="w-full sm:max-w-md bg-white overflow-y-auto p-6 flex flex-col gap-5 border-l border-slate-200">
+        <SheetHeader className="pb-3 border-b border-slate-200/80">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#095c7b]/10 text-[#095c7b] uppercase tracking-wider font-mono flex items-center gap-1">
+              <Database className="h-3 w-3" aria-hidden="true" />
+              {collection}
             </span>
-            {(record.customerStatus || record.status) && (
+            {statusText && (
               <Badge className={`${statusColor} border px-2 py-0.5 text-xs font-semibold`}>
-                {record.customerStatus || record.status}
+                {statusText}
               </Badge>
             )}
           </div>
           <SheetTitle className="text-xl font-bold font-serif text-slate-900 pt-1 text-left">
             {recordName}
           </SheetTitle>
-          {record.franchisee && (
+          {franchiseeText && (
             <SheetDescription className="text-xs text-slate-500 text-left flex items-center gap-1">
-              <MapPin className="h-3.5 w-3.5 text-slate-400" />
-              Territory: <strong className="text-slate-700">{record.franchisee}</strong>
+              <MapPin className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              Territory: <strong className="text-slate-700">{franchiseeText}</strong>
             </SheetDescription>
           )}
         </SheetHeader>
@@ -70,9 +104,9 @@ export function RecordPreviewDrawer({
         {/* Action Header Links */}
         <div className="flex items-center gap-2">
           {getRecordHref() && (
-            <Button asChild size="sm" className="bg-[#095c7b] hover:bg-[#07475f] text-white flex-1 text-xs gap-1.5">
+            <Button asChild size="sm" className="bg-[#095c7b] hover:bg-[#07475f] text-white flex-1 text-xs gap-1.5 cursor-pointer">
               <Link href={getRecordHref()!} target="_blank">
-                <ExternalLink className="h-3.5 w-3.5" />
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 Open Full CRM Record
               </Link>
             </Button>
@@ -83,121 +117,164 @@ export function RecordPreviewDrawer({
               variant="outline"
               size="sm"
               onClick={() => onOpenTaskModal(record)}
-              className="text-xs border-border hover:bg-slate-50 flex items-center gap-1.5"
+              className="text-xs border-slate-200 hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer"
             >
-              <CheckCircle2 className="h-3.5 w-3.5 text-[#095c7b]" />
+              <CheckCircle2 className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
               New Task
             </Button>
           )}
         </div>
 
         {/* Key Metrics / Score Card */}
-        {(record.totalScore !== undefined || record.jobCount !== undefined || record.invoiceTotal !== undefined) && (
-          <div className="grid grid-cols-2 gap-2 bg-[#FFFDF6] border border-border/80 rounded-xl p-3 text-xs">
+        {(record.totalScore !== undefined ||
+          record.jobCount !== undefined ||
+          record.invoiceTotal !== undefined ||
+          record.originalMRR !== undefined ||
+          record.savedMRR !== undefined ||
+          record.basePrice !== undefined ||
+          record.salesPriceExcGst !== undefined ||
+          record.bucket) && (
+          <div className="grid grid-cols-2 gap-2.5 bg-slate-50 border border-slate-200/90 rounded-xl p-3 text-xs">
             {record.totalScore !== undefined && (
               <div className="flex flex-col">
                 <span className="text-[11px] text-slate-500">Lead Score</span>
-                <span className="text-lg font-bold text-[#095c7b]">{record.totalScore}</span>
+                <span className="text-lg font-bold font-mono text-[#095c7b]">{record.totalScore}</span>
               </div>
             )}
             {record.jobCount !== undefined && (
               <div className="flex flex-col">
                 <span className="text-[11px] text-slate-500">LocalMile Jobs</span>
-                <span className="text-lg font-bold text-slate-800">{record.jobCount}</span>
+                <span className="text-lg font-bold font-mono text-slate-800">{record.jobCount}</span>
               </div>
             )}
             {record.invoiceTotal !== undefined && (
               <div className="flex flex-col">
                 <span className="text-[11px] text-slate-500">Invoice Total</span>
-                <span className="text-lg font-bold text-emerald-600">${record.invoiceTotal}</span>
+                <span className="text-lg font-bold font-mono text-emerald-700">
+                  ${Number(record.invoiceTotal).toLocaleString()}
+                </span>
+              </div>
+            )}
+            {record.originalMRR !== undefined && (
+              <div className="flex flex-col">
+                <span className="text-[11px] text-slate-500">Original MRR</span>
+                <span className="text-lg font-bold font-mono text-slate-800">
+                  ${Number(record.originalMRR).toLocaleString()}
+                </span>
+              </div>
+            )}
+            {record.savedMRR !== undefined && (
+              <div className="flex flex-col">
+                <span className="text-[11px] text-slate-500">Saved MRR</span>
+                <span className="text-lg font-bold font-mono text-emerald-700">
+                  ${Number(record.savedMRR).toLocaleString()}
+                </span>
+              </div>
+            )}
+            {record.basePrice !== undefined && (
+              <div className="flex flex-col">
+                <span className="text-[11px] text-slate-500">Base Price</span>
+                <span className="text-lg font-bold font-mono text-[#095c7b]">
+                  ${Number(record.basePrice).toLocaleString()}
+                </span>
+              </div>
+            )}
+            {record.salesPriceExcGst !== undefined && (
+              <div className="flex flex-col">
+                <span className="text-[11px] text-slate-500">Price (Ex GST)</span>
+                <span className="text-lg font-bold font-mono text-[#095c7b]">
+                  ${Number(record.salesPriceExcGst).toLocaleString()}
+                </span>
               </div>
             )}
             {record.bucket && (
               <div className="flex flex-col">
                 <span className="text-[11px] text-slate-500">Pipeline Bucket</span>
-                <span className="text-xs font-semibold text-slate-700 capitalize">{record.bucket}</span>
+                <span className="text-xs font-semibold font-mono text-slate-800">{record.bucket}</span>
               </div>
             )}
           </div>
         )}
 
         {/* Contact & Location Info */}
-        <div className="flex flex-col gap-3 text-xs">
-          <div className="font-semibold text-slate-800 uppercase tracking-wider text-[11px] border-b border-border/40 pb-1">
-            Contact & Address Details
-          </div>
-
-          {record.phone && (
-            <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-100">
-              <span className="text-slate-500 flex items-center gap-1.5">
-                <Phone className="h-3.5 w-3.5 text-slate-400" /> Phone
-              </span>
-              <a href={`tel:${record.phone}`} className="font-semibold text-[#095c7b] hover:underline">
-                {record.phone}
-              </a>
+        {(phoneText || emailText || record.city || record.state || record.suburb) && (
+          <div className="flex flex-col gap-2.5 text-xs">
+            <div className="font-bold text-slate-700 uppercase tracking-wider text-[11px] border-b border-slate-200/70 pb-1">
+              Contact & Location
             </div>
-          )}
 
-          {record.email && (
-            <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-100">
-              <span className="text-slate-500 flex items-center gap-1.5">
-                <Mail className="h-3.5 w-3.5 text-slate-400" /> Email
-              </span>
-              <a href={`mailto:${record.email}`} className="font-semibold text-[#095c7b] hover:underline truncate max-w-[200px]">
-                {record.email}
-              </a>
-            </div>
-          )}
-
-          {(record.address || record.city || record.state) && (
-            <div className="flex items-start justify-between p-2 rounded-lg bg-slate-50 border border-slate-100">
-              <span className="text-slate-500 flex items-center gap-1.5 shrink-0">
-                <MapPin className="h-3.5 w-3.5 text-slate-400" /> Address
-              </span>
-              <span className="font-medium text-slate-800 text-right">
-                {[record.address, record.city, record.state, record.postalCode || record.postcode].filter(Boolean).join(", ")}
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* Timestamps & Key History */}
-        <div className="flex flex-col gap-2 text-xs">
-          <div className="font-semibold text-slate-800 uppercase tracking-wider text-[11px] border-b border-border/40 pb-1">
-            Timeline & Dates
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 text-[11px]">
-            {record.dateLeadEntered && (
-              <div className="p-2 rounded bg-slate-50">
-                <span className="text-slate-400 block">Entered:</span>
-                <span className="font-semibold text-slate-700">{String(record.dateLeadEntered).slice(0, 10)}</span>
+            {phoneText && (
+              <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+                <span className="text-slate-500 flex items-center gap-1.5">
+                  <Phone className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" /> Phone
+                </span>
+                <a href={`tel:${phoneText}`} className="font-semibold font-mono text-[#095c7b] hover:underline">
+                  {phoneText}
+                </a>
               </div>
             )}
-            {record.lastContactedDate && (
-              <div className="p-2 rounded bg-slate-50">
-                <span className="text-slate-400 block">Last Contact:</span>
-                <span className="font-semibold text-slate-700">{String(record.lastContactedDate).slice(0, 10)}</span>
+
+            {emailText && (
+              <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+                <span className="text-slate-500 flex items-center gap-1.5">
+                  <Mail className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" /> Email
+                </span>
+                <a
+                  href={`mailto:${emailText}`}
+                  className="font-semibold text-[#095c7b] hover:underline truncate max-w-[220px]"
+                >
+                  {emailText}
+                </a>
               </div>
             )}
-            {record.followUpDate && (
-              <div className="p-2 rounded bg-slate-50">
-                <span className="text-slate-400 block">Follow Up:</span>
-                <span className="font-semibold text-slate-700">{String(record.followUpDate).slice(0, 10)}</span>
-              </div>
-            )}
-            {record.quoteSentAt && (
-              <div className="p-2 rounded bg-slate-50">
-                <span className="text-slate-400 block">Quote Sent:</span>
-                <span className="font-semibold text-slate-700">{String(record.quoteSentAt).slice(0, 10)}</span>
+
+            {(record.street || record.city || record.suburb || record.state || record.postcode || record.zip) && (
+              <div className="flex items-start justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+                <span className="text-slate-500 flex items-center gap-1.5 shrink-0">
+                  <MapPin className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" /> Location
+                </span>
+                <span className="font-medium text-slate-800 text-right">
+                  {[
+                    typeof record.address === "string" ? record.address : record.street,
+                    record.city || record.suburb,
+                    record.state,
+                    record.postcode || record.zip || record.postCode
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                </span>
               </div>
             )}
           </div>
-        </div>
+        )}
 
-        {/* Full Details Property List */}
-        <div className="flex flex-col gap-2 text-xs mt-auto pt-4 border-t border-border/40">
-          <span className="text-[11px] text-slate-400">Record ID: <code className="font-mono text-[10px] text-slate-600">{record.id}</code></span>
+        {/* Full Record Fields Inspector */}
+        {detailEntries.length > 0 && (
+          <div className="flex flex-col gap-2 text-xs">
+            <div className="font-bold text-slate-700 uppercase tracking-wider text-[11px] border-b border-slate-200/70 pb-1">
+              Record Attributes ({detailEntries.length})
+            </div>
+            <div className="grid grid-cols-1 gap-1.5 max-h-64 overflow-y-auto pr-1">
+              {detailEntries.slice(0, 24).map(([key, val]) => (
+                <div
+                  key={key}
+                  className="flex items-center justify-between gap-3 py-1.5 px-2.5 rounded-md bg-slate-50/80 border border-slate-200/60 text-[11px]"
+                >
+                  <span className="font-mono text-slate-500 truncate">{key}</span>
+                  <span className="font-medium text-slate-800 text-right truncate max-w-[200px]">
+                    {typeof val === "boolean" ? (val ? "Yes" : "No") : String(val)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Record ID Footer */}
+        <div className="flex flex-col gap-2 text-xs mt-auto pt-3 border-t border-slate-200/70">
+          <span className="text-[11px] text-slate-400">
+            Document ID: <code className="font-mono text-[10px] text-slate-600">{record.id}</code>
+          </span>
         </div>
       </SheetContent>
     </Sheet>

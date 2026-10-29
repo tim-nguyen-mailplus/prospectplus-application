@@ -5,7 +5,7 @@
  */
 import { app, firestore } from '@/lib/firebase';
 import { getAuth } from 'firebase/auth';
-import { getSydneyISOString } from '@/lib/utils';
+import { getSydneyISOString, getInvoiceLineItems } from '@/lib/utils';
 import type { Lead, LeadStatus, Address, TaggedAddress, Contact, Activity, EmailRecord, Note, Transcript, TranscriptAnalysis, UserProfile, Task, DiscoveryData, Appointment, AppointmentStatus, Review, ReviewCategory, Invoice, SavedRoute, StorableRoute, ServiceSelection, CheckinQuestion, VisitNote, Upsell, DailyDeployment, FieldSalesSchedule, MapLead, CompanyInsight, LeadTerritoryAudit } from '@/lib/types';
 import { collection, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, query, where, limit, collectionGroup, orderBy, writeBatch, startAfter, documentId, Query, FieldPath, increment, deleteField, arrayUnion, arrayRemove, onSnapshot, serverTimestamp } from 'firebase/firestore';
 import { prospectWebsiteTool as aiProspectWebsiteTool } from '@/ai/flows/prospect-website-tool';
@@ -4382,6 +4382,74 @@ function isMpProductsInvoice(invData: any): boolean {
     );
 }
 
+const EXCLUDED_CUSTOMER_INVOICING_LINE_ITEMS = new Set([
+    'resource',
+    'resources',
+    'service invoice',
+    'standard service',
+]);
+
+function hasExcludedCustomerInvoicingLineItems(invData: any): boolean {
+    if (!invData || typeof invData !== 'object') return false;
+
+    const lineItems = getInvoiceLineItems(invData);
+
+    // When an invoice has no line items at all, InvoiceDetailsDialog renders a fallback
+    // line item using `invoice.invoiceType || 'Standard Service'` (e.g. "Service Invoice" with Details "-").
+    if (lineItems.length === 0) {
+        return true;
+    }
+
+    // Check if any parsed line item matches the excluded line items ("Resource", "Service Invoice", etc.)
+    const hasExcludedNormalizedItem = lineItems.some((item) => {
+        const name = String(item.service || '').trim().toLowerCase();
+        return EXCLUDED_CUSTOMER_INVOICING_LINE_ITEMS.has(name);
+    });
+    if (hasExcludedNormalizedItem) {
+        return true;
+    }
+
+    // Also inspect raw items array directly in case itemName/item/description was stored under another key
+    const rawItems =
+        invData.items ??
+        invData.lineItems ??
+        invData.invoiceItems ??
+        invData.lines ??
+        invData.itemLines;
+    if (Array.isArray(rawItems)) {
+        for (const raw of rawItems) {
+            if (!raw || typeof raw !== 'object') continue;
+            const candidates = [
+                raw.service,
+                raw.itemName,
+                raw.item,
+                raw.name,
+                raw.description,
+                raw.serviceName,
+                raw.product,
+                raw.lineItem,
+                raw.title,
+            ];
+            for (const c of candidates) {
+                if (!c) continue;
+                const clean = String(c).trim().toLowerCase();
+                if (EXCLUDED_CUSTOMER_INVOICING_LINE_ITEMS.has(clean)) {
+                    return true;
+                }
+            }
+        }
+    }
+
+    return false;
+}
+
+function isExcludedCustomerInvoicingInvoice(invData: any): boolean {
+    if (!invData) return true;
+    if (isMpProductsInvoice(invData)) return true;
+    if (hasExcludedCustomerInvoicingLineItems(invData)) return true;
+    return false;
+}
+
 function parseInvoiceTimestamp(inv: any): number {
     if (!inv) return 0;
     const raw = inv.invoiceDate || inv.tranDate || inv.periodEndDate || inv.createdAt || inv.updatedAt;
@@ -4472,7 +4540,7 @@ function resolveInvoicesForMonthFromGrouped(
 
     for (const companyId of companyIds) {
         const docsList = (groupedInvoices[companyId] || []).filter(
-            (inv) => !isMpProductsInvoice(inv)
+            (inv) => !isExcludedCustomerInvoicingInvoice(inv)
         );
         const lastInvoice = docsList[0] || null;
         const monthInvoice =
@@ -4497,8 +4565,8 @@ async function getInvoiceForCompanyByMonth(companyId: string, yearMonth: string)
 
         const docsList: Invoice[] = snap.docs
             .map(docSnap => mapDocToInvoice(docSnap))
-            // Exclude invoices where the type is "MP Products" so they are not included or blocking service invoicing
-            .filter(inv => !isMpProductsInvoice(inv))
+            // Exclude MP Products and invoices with excluded line items ("Resource", "Service Invoice") so they do not mark a customer as invoice completed
+            .filter(inv => !isExcludedCustomerInvoicingInvoice(inv))
             .sort((a, b) => {
                 const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
                 if (diff !== 0) return diff;
@@ -4563,25 +4631,17 @@ async function getLastInvoiceForCompany(companyId: string): Promise<Invoice | nu
     if (!companyId) return null;
     try {
         const invoicesRef = collection(firestore, 'companies', companyId, 'invoices');
-        const q = query(invoicesRef, orderBy('invoiceDate', 'desc'), limit(1));
-        const snap = await getDocs(q);
+        const snap = await getDocs(query(invoicesRef, limit(50)));
         if (snap.empty) return null;
-        const docSnap = snap.docs[0];
-        const data = sanitizeData(docSnap.data() || {});
-        return {
-            id: docSnap.id,
-            documentId: docSnap.id,
-            invoiceDocumentID: data.invoiceDocumentID || docSnap.id,
-            invoiceInternalID: data.invoiceInternalID || '',
-            invoiceDate: data.invoiceDate || '',
-            invoiceTotal: data.invoiceTotal != null ? data.invoiceTotal : '0.00',
-            invoiceType: data.invoiceType || 'Service Invoice',
-            invoiceURL: data.invoiceURL || '',
-            invoiceStatus: data.invoiceStatus || data.status || 'Paid In Full',
-            syncedWithNetSuite: data.syncedWithNetSuite !== undefined ? Boolean(data.syncedWithNetSuite) : true,
-            items: Array.isArray(data.items) ? data.items : [],
-            ...data
-        } as Invoice;
+        const docsList: Invoice[] = snap.docs
+            .map(docSnap => mapDocToInvoice(docSnap))
+            .filter(inv => !isExcludedCustomerInvoicingInvoice(inv))
+            .sort((a, b) => {
+                const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
+                if (diff !== 0) return diff;
+                return String(b.id || '').localeCompare(String(a.id || ''));
+            });
+        return docsList[0] || null;
     } catch (error) {
         console.error(`Failed to fetch last invoice for company ${companyId}:`, error);
         return null;
@@ -4607,16 +4667,110 @@ async function getLastInvoicesForCompanies(companyIds: string[]): Promise<Record
     return results;
 }
 
+async function deleteCompanyInvoiceFromFirebase(
+    companyId: string | undefined | null,
+    invoiceId: string,
+    requestorUid?: string
+): Promise<{ success: boolean; deletedCount: number; error?: string }> {
+    const cleanInvoiceId = String(invoiceId || '').trim().replace(/^#/, '');
+    if (!cleanInvoiceId) {
+        return { success: false, deletedCount: 0, error: 'Missing invoiceId' };
+    }
+
+    const cleanLower = cleanInvoiceId.toLowerCase();
+    const resolvedUid = requestorUid || getAuth(app).currentUser?.uid || '';
+    const targetCompanyId = String(companyId || 'any').trim() || 'any';
+    let deletedCount = 0;
+
+    // 1. Delete via server API endpoint (handles Admin SDK + in-memory subcollection scan)
+    try {
+        const res = await fetch(
+            `/api/companies/${encodeURIComponent(targetCompanyId)}/invoices/${encodeURIComponent(
+                cleanInvoiceId
+            )}?requestorUid=${encodeURIComponent(resolvedUid)}`,
+            {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ requestorUid: resolvedUid }),
+            }
+        );
+        const data = await res.json().catch(() => null);
+        if (res.status === 403) {
+            return {
+                success: false,
+                deletedCount: 0,
+                error: data?.message || 'Forbidden: Only Admins and Superadmins can delete invoices.',
+            };
+        }
+        if (res.ok && data?.success) {
+            deletedCount += Number(data.deletedCount || 1);
+            return { success: true, deletedCount };
+        }
+    } catch (apiErr) {
+        console.warn('API invoice delete fallback warning:', apiErr);
+    }
+
+    // 2. Fallback: ensure deletion via client SDK without field queries (avoids FAILED_PRECONDITION index errors)
+    if (companyId && companyId !== 'any') {
+        for (const colName of ['companies', 'leads'] as const) {
+            try {
+                const subRef = collection(firestore, colName, companyId, 'invoices');
+                const directRef = doc(subRef, cleanInvoiceId);
+                const directSnap = await getDoc(directRef);
+                if (directSnap.exists()) {
+                    await deleteDoc(directRef);
+                    deletedCount++;
+                }
+
+                const allSnap = await getDocs(subRef);
+                for (const d of allSnap.docs) {
+                    const data = d.data() || {};
+                    const candidates = [
+                        d.id,
+                        data.invoiceDocumentID,
+                        data.invoiceInternalID,
+                        data.documentId,
+                        data.invoiceNum,
+                        data.id,
+                    ];
+                    const isMatch = candidates.some(
+                        (c) => c != null && String(c).replace(/^#/, '').trim().toLowerCase() === cleanLower
+                    );
+                    if (isMatch) {
+                        await deleteDoc(d.ref);
+                        deletedCount++;
+                    }
+                }
+            } catch {
+                // Ignore client SDK errors if already deleted by server
+            }
+        }
+    }
+
+    if (deletedCount === 0) {
+        return {
+            success: false,
+            deletedCount: 0,
+            error: `Invoice #${cleanInvoiceId} could not be found or deleted.`,
+        };
+    }
+
+    return { success: true, deletedCount };
+}
+
 export { 
     computeIsAiEnriched,
     extractInvoiceYearMonth,
     isMpProductsInvoice,
+    hasExcludedCustomerInvoicingLineItems,
+    isExcludedCustomerInvoicingInvoice,
     getAllCompanyInvoicesFromFirebase,
     resolveInvoicesForMonthFromGrouped,
     getInvoiceForCompanyByMonth,
     getInvoicesForCompaniesByMonth,
     getLastInvoiceForCompany,
     getLastInvoicesForCompanies,
+    deleteCompanyInvoiceFromFirebase,
     bulkUpdateDialerAssignmentDate,
     createMultiFranchiseeChildLead,
     setupMultiFranchiseeArchitecture,

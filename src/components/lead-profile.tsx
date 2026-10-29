@@ -12201,10 +12201,25 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         isOpen={!!selectedInvoice}
         onOpenChange={(open) => !open && setSelectedInvoice(null)}
         invoice={selectedInvoice}
+        companyId={lead.id}
         companyName={lead.companyName}
         companyAbn={lead.abn}
         companyAddress={lead.address || (lead as any).customerAddress}
         franchiseeName={lead.franchisee || (lead as any).franchiseeName}
+        onInvoiceDeleted={(deletedId) => {
+          const clean = String(deletedId || '').trim().replace(/^#/, '');
+          setInvoices((prev) =>
+            prev.filter((inv) => {
+              const candidates = [
+                inv.id,
+                inv.documentId,
+                inv.invoiceDocumentID,
+                inv.invoiceInternalID,
+              ].map((v) => String(v || '').trim().replace(/^#/, ''));
+              return !candidates.includes(clean);
+            })
+          );
+        }}
       />
     )}
 

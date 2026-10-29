@@ -1,93 +1,299 @@
 import { z } from 'zod';
 
 export const ALLOWED_COLLECTIONS = [
-  'leads', 'companies', 'users', 'franchisees', 'tickets', 'packages',
-  'appointments', 'activity', 'tasks', 'visitnotes', 'contacts',
-  'cancellations', 'routes', 'scfs', 'campaigns', 'checkins',
-  'invoices', 'services', 'products', 'buckethistory', 'leadhistory'
+  'leads',
+  'companies',
+  'users',
+  'franchisees',
+  'tickets',
+  'packages',
+  'appointments',
+  'activity',
+  'tasks',
+  'visitnotes',
+  'visits',
+  'contacts',
+  'cancellations',
+  'cs_requests',
+  'onboardingRequests',
+  'routes',
+  'daily_area_logs',
+  'field_sales_schedules',
+  'scfs',
+  'campaigns',
+  'marketing_campaigns',
+  'campaign_deliveries',
+  'checkins',
+  'invoices',
+  'services',
+  'products',
+  'buckethistory',
+  'leadhistory',
+  'lpo_leads',
+  'partner_locations',
+  'operators',
+  'franchise_prospects',
+  'franchisee_presales',
+  'app_tickets',
+  'operations_tickets',
+  'it_tickets',
+  'unassigned_calls',
+  'dialingSessions',
+  'daily_call_audits',
+  'daily_sales_snapshots',
+  'enrichment_jobs',
+  'lead_export_batches',
+  'notes',
+  'emails',
+  'transcripts'
 ] as const;
 
 export const COLLECTION_FIELDS = {
   leads: [
-    'customerStatus', 'bucket', 'dialerAssigned', 'accountManagerAssigned', 'salesRepAssigned',
-    'fieldRepAssigned', 'customerSuccessAssigned', 'franchisee', 'companyName', 'leadType',
-    'totalScore', 'dateLeadEntered', 'lastProspected', 'lastContactedDate', 'followUpDate',
-    'quoteSentAt', 'signedUpAt', 'cancellationdate', 'customerSource', 'cancellationRequested',
-    'state', 'city', 'lpoPlusOpportunity', 'localMileTermsAccepted', 'jobCount', 'localMileNudgeCount',
-    'cancellationTheme', 'cancellationReason', 'cancellationCategory', 'attemptCount', 'totalCalls',
-    'csCalled', 'csCallCount', 'lastCsOutcome', 'aiScore', 'behavioralScore', 'velocityScore'
+    'customerStatus', 'status', 'statusReason', 'bucket', 'dialerAssigned',
+    'accountManagerAssigned', 'salesRepAssigned', 'fieldRepAssigned',
+    'customerSuccessAssigned', 'franchisee', 'franchiseeName', 'franchisee_id',
+    'companyName', 'leadType', 'accountType', 'specialCustomerType',
+    'totalScore', 'aiScore', 'behavioralScore', 'velocityScore', 'demographicScore',
+    'dateLeadEntered', 'lastProspected', 'lastContactedDate', 'lastActivityDate',
+    'followUpDate', 'quoteSentAt', 'signedUpAt', 'scfAcceptedAt', 'trialStartedAt',
+    'cancellationdate', 'cancellationDate', 'customerSource', 'leadSource', 'source',
+    'marketingChannel', 'campaign', 'customerCampaign', 'cancellationRequested',
+    'serviceChangeRequested', 'state', 'city', 'zip', 'street',
+    'industryCategory', 'industrySubCategory', 'industry', 'abn',
+    'prospectPlusId', 'customerEntityId', 'entityId', 'internalid', 'salesRecordInternalId',
+    'lpoPlusOpportunity', 'lpoPlusStatus', 'localMileTermsAccepted',
+    'hasCreatedJob', 'jobCount', 'localMileNudgeCount', 'hasShipMateJob', 'shipMateJobCount',
+    'cancellationTheme', 'cancellationReason', 'cancellationCategory',
+    'attemptCount', 'totalCalls', 'csCalled', 'csCallCount', 'lastCsOutcome',
+    'isAiEnriched', 'enrichedAt', 'enrichedBy', 'shopifyDetected', 'ecommercePlatform',
+    'xeroDetected', 'hasParcelShipping', 'hasMultipleBranches', 'totalBranchCount',
+    'isDuplicate', 'isPriority', 'fieldSales', 'isExported', 'exportedToCompany',
+    'createdBy', 'createdByName', 'importedByName', 'mpexInvoicingCycle', 'rate'
   ],
   companies: [
-    'companyName', 'franchisee', 'dialerAssigned', 'accountManagerAssigned',
-    'salesRepAssigned', 'fieldRepAssigned', 'customerSuccessAssigned', 'franchisee_id',
-    'entityId', 'netsuiteId', 'abn', 'industry'
+    'companyName', 'customerStatus', 'status', 'bucket', 'franchisee', 'franchisee_id',
+    'dialerAssigned', 'accountManagerAssigned', 'salesRepAssigned', 'fieldRepAssigned',
+    'customerSuccessAssigned', 'customerSalesRep', 'entityId', 'customerEntityId',
+    'internalid', 'netsuiteId', 'salesRecordInternalId', 'prospectPlusId', 'abn',
+    'industryCategory', 'industrySubCategory', 'customerIndustryCategory', 'industry',
+    'accountType', 'specialCustomerType', 'state', 'city', 'zip', 'street',
+    'customerSource', 'customerCampaign', 'dateLeadEntered', 'updatedAt',
+    'hasCreatedJob', 'firstJobCreatedAt', 'hasShipMateJob', 'shipMateJobCount',
+    'lastShipMateJobCreatedAt', 'lastShipMateJobScheduledDate', 'mpexInvoicingCycle',
+    'partnerLocationId', 'partnerLocationName', 'parentLeadId',
+    'lpoPlusOpportunity', 'cancellationRequested', 'netsuiteLeadStatus',
+    'customerServiceEmail', 'customerEmail', 'customerPhone', 'websiteUrl'
   ],
   users: [
-    'activeRole', 'assignedRoles', 'email', 'firstName', 'lastName', 'displayName', 'franchisee'
+    'activeRole', 'defaultRole', 'assignedRoles', 'email', 'personalEmail',
+    'firstName', 'lastName', 'displayName', 'name', 'franchisee', 'franchiseeId',
+    'franchiseeInternalId', 'franchiseeRole', 'typeOfOwner', 'disabled',
+    'mobileNumber', 'phoneNumber', 'mobileVerified', 'contactDetailsConfirmed',
+    'linkedSalesRep', 'linkedBDR', 'lastLoginDateStr', 'createdAt'
   ],
   franchisees: [
-    'name', 'territory'
+    'name', 'territory', 'territoryRaw', 'internalId', 'mainContact', 'email',
+    'personalEmail', 'mobile', 'isCompanyOwned', 'commissionRate', 'salesRepAssigned',
+    'mpExpressActivated', 'mpStarTrackActivated', 'nominatedPostOffice',
+    'nominatedPostOfficeText', 'activeProjects', 'linkedUserEmail', 'currentOwnerUserId',
+    'adminFee', 'headOfficeFee', 'marketingFee', 'updatedAt'
   ],
   tickets: [
     'ticketNumber', 'trackingIdentifier', 'connoteNumber', 'customerCompany',
-    'enquiryType', 'status', 'priority', 'assignee', 'createdAt', 'updatedAt'
+    'customerName', 'customerEmail', 'customerPhone', 'customerAccountNumber',
+    'customerTier', 'enquiryType', 'issueCategory', 'status', 'currentStatus',
+    'priority', 'assignee', 'assignedUser', 'franchisee', 'raisedBy', 'source',
+    'isMasterCase', 'freightSafeEligible', 'followUpDate', 'createdViaWebsiteApi',
+    'createdAt', 'updatedAt'
   ],
   packages: [
-    'code', 'order_number', 'sync_date', 'latest_scan_at',
-    'customer_name', 'franchisee_name', 'real_time_status.status',
-    'connote_number', 'connote_numbers'
+    'code', 'order_number', 'sync_date', 'latest_scan_at', 'order_date', 'manifested_at',
+    'customer_name', 'customerInternalId', 'franchisee_name', 'real_time_status.status',
+    'is_delivered', 'delivery_speed', 'sendle_service_product', 'connote_number',
+    'connote_numbers', 'invoiceId', 'invoiceNumber', 'package_price', 'order_total_price',
+    'order_total_startrack_price', 'weight', 'length', 'width', 'height', 'updated_at'
   ],
   appointments: [
-    'duedate', 'starttime', 'assignedTo', 'appointmentDate', 'appointmentStatus',
-    'revisit', 'leadId', 'dialerAssigned', 'amId', 'amName', 'type', 'createdAt', 'companyName'
+    'duedate', 'starttime', 'endtime', 'assignedTo', 'appointmentDate', 'appointmentStatus',
+    'revisit', 'leadId', 'dialerAssigned', 'amId', 'amName', 'type', 'createdAt',
+    'companyName', 'franchisee', 'franchiseeName', 'userName', 'internalid'
   ],
   activity: [
-    'type', 'date', 'duration', 'notes', 'author', 'aircallStatus', 'event',
-    'leadId', 'companyName', 'isCustomerSuccess', 'syncedWithNetSuite'
+    'type', 'date', 'duration', 'notes', 'author', 'email', 'aircallStatus',
+    'telephonyProvider', 'direction', 'event', 'leadId', 'companyName',
+    'franchisee', 'isCustomerSuccess', 'syncedWithNetSuite'
   ],
   tasks: [
-    'title', 'dueDate', 'isCompleted', 'createdAt', 'completedAt', 'author', 'dialerAssigned',
-    'leadId', 'companyName'
+    'title', 'dueDate', 'isCompleted', 'createdAt', 'completedAt', 'author',
+    'dialerAssigned', 'durationMinutes', 'leadId', 'companyName', 'franchisee'
   ],
   visitnotes: [
-    'content', 'capturedBy', 'capturedByUid', 'createdAt', 'status', 'leadId', 'companyName', 'franchisee'
+    'content', 'capturedBy', 'capturedByUid', 'createdAt', 'status', 'leadId',
+    'companyName', 'franchisee', 'scheduledDate', 'scheduledTime', 'websiteUrl'
+  ],
+  visits: [
+    'companyName', 'businessType', 'capturedBy', 'capturedByUid', 'contactPerson',
+    'decisionMaker', 'franchisee', 'note', 'outcome', 'scheduledDate', 'scheduledTime',
+    'status', 'createdAt'
   ],
   contacts: [
-    'name', 'firstName', 'title', 'email', 'phone', 'isPrimary', 'isAccountsPayable',
-    'accessToLocalMile', 'accessToShipMate', 'companyName', 'leadId', 'franchisee'
+    'name', 'firstName', 'lastName', 'title', 'email', 'phone', 'isPrimary',
+    'isAccountsPayable', 'accessToLocalMile', 'accessToShipMate', 'shipmateStatus',
+    'accountActivated', 'createPasswordEmailSent', 'syncedWithNetSuite',
+    'companyName', 'leadId', 'franchisee'
   ],
   cancellations: [
-    'companyName', 'leadId', 'cancellationReason', 'cancellationTheme', 'status',
-    'saveStrategy', 'requestedDate', 'cancellationDate', 'processedBy', 'franchisee'
+    'companyName', 'leadId', 'prospectPlusId', 'netsuiteId', 'cancellationReason',
+    'cancellationTheme', 'cancellationCategory', 'cancellationWhy', 'status',
+    'saveStrategy', 'requestedDate', 'cancellationDate', 'trueServiceCancellationDate',
+    'serviceCancelledOnDate', 'serviceCancelledBy', 'processedBy', 'processedAt',
+    'requestedBy', 'capturedBy', 'franchisee', 'isSignedCustomer',
+    'originalMRR', 'avg3MonthInvoiceMRR', 'source', 'createdAt'
+  ],
+  cs_requests: [
+    'companyName', 'leadId', 'prospectPlusId', 'netsuiteId', 'requestType',
+    'status', 'franchisee', 'cancellationType', 'cancellationTheme',
+    'cancellationCategory', 'cancellationReason', 'cancellationWhy',
+    'cancellationDate', 'trueServiceCancellationDate', 'effectiveDate',
+    'saveStrategy', 'savedDate', 'serviceChangeCategories', 'originalMRR',
+    'newMRR', 'savedMRR', 'mrrDelta', 'serviceAdded', 'serviceDeleted',
+    'serviceFrequencyChanged', 'serviceRateChanged', 'cancelledByFranchisee',
+    'isFranchiseeCancelled', 'isScheduledFuture', 'requestedBy', 'capturedBy',
+    'processedBy', 'requestedDate', 'processedAt', 'createdAt', 'callsCount', 'source'
+  ],
+  onboardingRequests: [
+    'companyName', 'leadId', 'companyId', 'contactName', 'contactEmail', 'contactPhone',
+    'status', 'priority', 'assignedToName', 'assignedToUid', 'requestedByName',
+    'requestedByUid', 'requestedAt', 'completedAt', 'completedByName', 'cancelledAt',
+    'cancellationReason', 'isLpoPlus', 'preferredTimeframe', 'createdAt', 'updatedAt'
   ],
   routes: [
-    'userName', 'userId', 'name', 'scheduledDate', 'status', 'totalDistance', 'totalDuration', 'createdAt'
+    'userName', 'userId', 'name', 'scheduledDate', 'status', 'totalDistance',
+    'totalDuration', 'startPoint', 'endPoint', 'travelMode', 'createdAt'
+  ],
+  daily_area_logs: [
+    'userName', 'userId', 'area', 'date', 'startTime', 'createdAt'
+  ],
+  field_sales_schedules: [
+    'userName', 'userId', 'weekStarting', 'startTime', 'endTime', 'updatedAt', 'notes'
   ],
   scfs: [
-    'leadId', 'contactId', 'status', 'startDate', 'createdAt', 'acceptedAt', 'createdBy',
-    'createdByName', 'createdByEmail', 'bankLocationName'
+    'leadId', 'companyName', 'franchisee', 'contactId', 'status', 'accountType',
+    'acceptanceType', 'startDate', 'effectiveDate', 'createdAt', 'acceptedAt',
+    'updatedAt', 'createdBy', 'createdByName', 'createdByEmail', 'signerName',
+    'signerEmail', 'isManualScf', 'isRetention', 'retentionStrategy',
+    'termsAccepted', 'bankLocationName'
   ],
   campaigns: [
-    'name', 'status', 'subject', 'recipient', 'sender', 'sentAt', 'campaignId'
+    'name', 'status', 'campaignType', 'subject', 'subjectLine', 'recipient',
+    'sender', 'senderEmail', 'senderName', 'sentAt', 'scheduledAt', 'createdAt', 'campaignId'
+  ],
+  marketing_campaigns: [
+    'name', 'status', 'campaignType', 'subjectLine', 'senderEmail', 'senderName',
+    'senderType', 'schedulingType', 'sentAt', 'scheduledAt', 'dispatchStartedAt',
+    'createdAt', 'updatedAt', 'templateId'
+  ],
+  campaign_deliveries: [
+    'campaignId', 'campaignName', 'companyName', 'leadId', 'leadName', 'leadEmail',
+    'leadPhone', 'status', 'subject', 'type', 'trackingCategory', 'isNurture',
+    'sentAt', 'openedAt', 'clickedAt', 'notifyUserEmail'
   ],
   checkins: [
-    'leadId', 'userId', 'timestamp', 'eventType', 'companyName', 'repName'
+    'leadId', 'userId', 'timestamp', 'eventType', 'companyName', 'repName',
+    'capturedBy', 'franchisee', 'status', 'scheduledDate', 'createdAt'
   ],
   invoices: [
-    'invoiceDate', 'invoiceTotal', 'invoiceType', 'invoiceStatus', 'status', 'companyName',
-    'leadId', 'companyId', 'franchisee', 'documentId', 'invoiceDocumentID', 'syncedWithNetSuite'
+    'invoiceDate', 'invoiceTotal', 'invoiceType', 'invoiceStatus', 'status',
+    'companyName', 'leadId', 'companyId', 'franchisee', 'documentId',
+    'invoiceDocumentID', 'invoiceInternalID', 'syncedWithNetSuite', 'createdAt', 'updatedAt'
   ],
   services: [
-    'name', 'code', 'isActive', 'rate', 'category', 'description', 'type'
+    'name', 'netsuiteItemName', 'code', 'netsuiteItemId', 'isActive', 'rate',
+    'basePrice', 'category', 'gstApplicable', 'partnerCommissionAccount',
+    'partnerCommissionModel', 'partnerCommissionRate', 'description', 'type', 'updatedAt'
   ],
   products: [
-    'name', 'code', 'pricePlan', 'deliverySpeed', 'isActive', 'rate', 'category', 'type'
+    'name', 'code', 'carrier', 'productType', 'productWeight', 'pricePlan',
+    'deliverySpeed', 'isActive', 'rate', 'salesPriceExcGst', 'salesPriceIncGst',
+    'purchasePriceExcGst', 'partnerCommissionRate', 'category', 'type', 'lastUpdatedAt'
   ],
   buckethistory: [
     'oldBucket', 'newBucket', 'date', 'author', 'leadId', 'companyName', 'reason', 'franchisee'
   ],
   leadhistory: [
     'oldBucket', 'newBucket', 'date', 'author', 'leadId', 'companyName', 'reason', 'franchisee'
+  ],
+  lpo_leads: [
+    'lpoName', 'lpoOwnerName', 'prospectPlusId', 'lpoInternalId', 'email', 'phone',
+    'lpoContactName', 'lpoContactEmail', 'lpoContactPhone', 'city', 'state', 'postcode',
+    'status', 'source', 'lpoTier', 'poLevelTier', 'salesRep', 'leadGenerator',
+    'linkStatus', 'isConverted', 'conversionStep', 'convertedAt', 'inactive',
+    'acceptedTerms', 'operatesCollectionDelivery', 'inductedByKerry',
+    'linkedFranchiseeName', 'linkedLeadId', 'linkedLeadCompanyName',
+    'linkedPartnerLocationId', 'linkedPartnerLocationName', 'companyNameFranchise',
+    'ampoRate', 'pmpoRate', 'packageRate', 'additionalBagRate', 'createdAt', 'updatedAt'
+  ],
+  partner_locations: [
+    'name', 'internalId', 'locationType', 'suburb', 'state', 'postCode',
+    'address1', 'phone', 'siteAccessCode', 'updatedAt'
+  ],
+  operators: [
+    'givenNames', 'surname', 'title', 'operatorStatus', 'employment',
+    'contactEmail', 'contactPhone', 'internalId', 'mainFranchiseeId'
+  ],
+  franchise_prospects: [
+    'fullName', 'firstName', 'lastName', 'email', 'phone', 'status',
+    'preferredState', 'preferredTerritory', 'interest', 'experience', 'employment',
+    'vehicle', 'brochureSent', 'brochureSentAt', 'linkedFranchiseeId',
+    'linkedFranchiseeName', 'presaleListingId', 'sourceApp', 'submittedAt'
+  ],
+  franchisee_presales: [
+    'franchiseeName', 'franchiseeId', 'status', 'step1Status', 'step2Status',
+    'step3Status', 'step4Status', 'createdAt', 'updatedAt'
+  ],
+  app_tickets: [
+    'title', 'description', 'type', 'status', 'platform', 'createdByName',
+    'createdByEmail', 'assignedToName', 'assignedToEmail', 'githubIssue',
+    'branchName', 'createdAt', 'updatedAt'
+  ],
+  operations_tickets: [
+    'ticketId', 'type', 'status', 'depot', 'assignee', 'raised',
+    'linkedTrackingTicket', 'description', 'createdAt'
+  ],
+  it_tickets: [
+    'ticketId', 'type', 'status', 'priority', 'raised',
+    'linkedTrackingTicket', 'description', 'createdAt'
+  ],
+  unassigned_calls: [
+    'author', 'email', 'phoneNumber', 'direction', 'duration', 'type',
+    'aircallStatus', 'event', 'callId', 'date', 'notes'
+  ],
+  dialingSessions: [
+    'userDisplayName', 'userId', 'status', 'leadsVisitedCount', 'totalLeadsCount',
+    'duration', 'startTime', 'endTime'
+  ],
+  daily_call_audits: [
+    'dateString', 'dateFormatted', 'callsCount', 'generatedAt', 'pdfFileName', 'docxFileName'
+  ],
+  daily_sales_snapshots: [
+    'date', 'leadsCreated', 'totalActivities', 'totalAppointments', 'updatedAt'
+  ],
+  enrichment_jobs: [
+    'status', 'requestorName', 'requestorEmail', 'isInbound', 'totalLeads',
+    'processedCount', 'successCount', 'failureCount', 'createdAt', 'completedAt'
+  ],
+  lead_export_batches: [
+    'batchId', 'exportedToCompany', 'exportedBy', 'leadCount', 'exportedAt', 'notes'
+  ],
+  notes: [
+    'author', 'content', 'date', 'syncedWithNetSuite', 'leadId', 'companyName', 'franchisee'
+  ],
+  emails: [
+    'subject', 'sender', 'recipient', 'status', 'sentAt', 'leadId', 'companyName', 'franchisee'
+  ],
+  transcripts: [
+    'author', 'phoneNumber', 'callId', 'date', 'content', 'leadId', 'companyName'
   ]
 } as const;
 
@@ -112,10 +318,12 @@ export const QuerySpecSchema = z.object({
   limit: z.number().default(25),
   dateRange: z.object({
     field: z.string(),
-    from: z.string().optional(), // ISO string or relative like "this_week"
+    from: z.string().optional(), // ISO string or relative like "this_week", "last_30_days"
     to: z.string().optional()
   }).optional(),
   groupBy: z.string().optional(),
+  aggregateOp: z.enum(['count', 'sum', 'avg', 'am_stage_breakdown']).optional(),
+  aggregateField: z.string().optional(),
   chartType: z.enum(['bar', 'pie', 'line', 'table', 'none']).optional(),
   humanSummary: z.string(),
   insights: z.string().optional(),
@@ -186,10 +394,8 @@ export interface AskChatSession {
   messages: AskChatMessage[];
 }
 
-
 /**
  * Validates the spec against the allow-listed fields in code.
- * Throws an error or returns false if invalid.
  */
 export function validateQuerySpec(spec: QuerySpec): boolean {
   const allowedFields = COLLECTION_FIELDS[spec.collection] as readonly string[];
@@ -226,51 +432,54 @@ export function validateQuerySpec(spec: QuerySpec): boolean {
     return false;
   }
 
+  // Validate aggregateField if provided
+  if (spec.aggregateField && !allowedFields.includes(spec.aggregateField)) {
+    console.warn(`aggregateField "${spec.aggregateField}" is not allowed in collection "${spec.collection}"`);
+    return false;
+  }
+
   return true;
 }
 
 /**
- * Verifies if the query is safe by checking if it has a temporal or scoping filter
- * for the potentially large 'leads' collection.
+ * Verifies if the query is safe by checking if it has a temporal, scoping, or indexed filter
+ * or is a bounded count/aggregate query for the 'leads' collection.
  */
 export function isQuerySpecSafe(spec: QuerySpec): boolean {
   if (spec.collection !== 'leads') return true;
 
+  // Count and aggregate queries are bounded in route.ts
+  if (spec.intent === 'count' || spec.intent === 'aggregate') return true;
+
   // Safe if dateRange is defined
   if (spec.dateRange) return true;
 
-  // Safe if there is a filter on any of the scoping fields
-  const scopingFields = [
-    'franchisee',
-    'accountManagerAssigned',
-    'dialerAssigned',
-    'salesRepAssigned',
-    'dateLeadEntered',
-    'quoteSentAt',
-    'signedUpAt',
-    'lastContactedDate',
-    'cancellationdate'
-  ];
+  // Safe if any filter is present on leads (since list queries are also capped by limit <= 1000)
+  if (spec.filters && spec.filters.length > 0) return true;
 
-  for (const filter of spec.filters) {
-    if (scopingFields.includes(filter.field)) {
-      return true;
-    }
-  }
+  // Even an unfiltered list query with a small limit (<= 100) is safe
+  if (spec.limit && spec.limit <= 100) return true;
 
   return false;
 }
 
 /**
  * Resolves date boundaries in Australia/Sydney timezone for filtering.
+ * Supports both relative range keywords AND explicit ISO dates.
  */
-export function getSydneyDateBoundaries(relativeRange: string): { from?: string; to?: string } {
-  // We resolve relative dates in Australia/Sydney timezone
+export function getSydneyDateBoundaries(
+  fromInput?: string,
+  toInput?: string
+): { from?: string; to?: string } {
   const getSydneyNow = () => {
     const formatter = new Intl.DateTimeFormat('en-US', {
       timeZone: 'Australia/Sydney',
-      year: 'numeric', month: 'numeric', day: 'numeric',
-      hour: 'numeric', minute: 'numeric', second: 'numeric'
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric'
     });
     return new Date(formatter.format(new Date()));
   };
@@ -287,7 +496,9 @@ export function getSydneyDateBoundaries(relativeRange: string): { from?: string;
     return copy;
   };
 
-  switch (relativeRange) {
+  const normalized = (fromInput || '').trim().toLowerCase().replace(/\s+/g, '_');
+
+  switch (normalized) {
     case 'today': {
       return {
         from: startOfDay(now).toISOString(),
@@ -302,12 +513,11 @@ export function getSydneyDateBoundaries(relativeRange: string): { from?: string;
         to: endOfDay(yesterday).toISOString()
       };
     }
-    case 'this_week':
-    case 'this week': {
-      // Sydney week starts Monday
-      const day = now.getDay();
-      const diff = now.getDate() - day + (day === 0 ? -6 : 1); // adjust when day is sunday
-      const monday = new Date(now.setDate(diff));
+    case 'this_week': {
+      const copy = new Date(now);
+      const day = copy.getDay();
+      const diff = copy.getDate() - day + (day === 0 ? -6 : 1);
+      const monday = new Date(copy.setDate(diff));
       const sunday = new Date(monday);
       sunday.setDate(sunday.getDate() + 6);
       return {
@@ -315,11 +525,11 @@ export function getSydneyDateBoundaries(relativeRange: string): { from?: string;
         to: endOfDay(sunday).toISOString()
       };
     }
-    case 'last_week':
-    case 'last week': {
-      const day = now.getDay();
-      const diff = now.getDate() - day + (day === 0 ? -6 : 1) - 7;
-      const monday = new Date(now.setDate(diff));
+    case 'last_week': {
+      const copy = new Date(now);
+      const day = copy.getDay();
+      const diff = copy.getDate() - day + (day === 0 ? -6 : 1) - 7;
+      const monday = new Date(copy.setDate(diff));
       const sunday = new Date(monday);
       sunday.setDate(sunday.getDate() + 6);
       return {
@@ -327,8 +537,43 @@ export function getSydneyDateBoundaries(relativeRange: string): { from?: string;
         to: endOfDay(sunday).toISOString()
       };
     }
-    case 'this_month':
-    case 'this month': {
+    case 'last_7_days':
+    case 'past_7_days': {
+      const start = new Date(now);
+      start.setDate(start.getDate() - 7);
+      return {
+        from: startOfDay(start).toISOString(),
+        to: endOfDay(now).toISOString()
+      };
+    }
+    case 'last_14_days':
+    case 'past_14_days': {
+      const start = new Date(now);
+      start.setDate(start.getDate() - 14);
+      return {
+        from: startOfDay(start).toISOString(),
+        to: endOfDay(now).toISOString()
+      };
+    }
+    case 'last_30_days':
+    case 'past_30_days': {
+      const start = new Date(now);
+      start.setDate(start.getDate() - 30);
+      return {
+        from: startOfDay(start).toISOString(),
+        to: endOfDay(now).toISOString()
+      };
+    }
+    case 'last_90_days':
+    case 'past_90_days': {
+      const start = new Date(now);
+      start.setDate(start.getDate() - 90);
+      return {
+        from: startOfDay(start).toISOString(),
+        to: endOfDay(now).toISOString()
+      };
+    }
+    case 'this_month': {
       const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
       const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
       return {
@@ -336,8 +581,7 @@ export function getSydneyDateBoundaries(relativeRange: string): { from?: string;
         to: endOfDay(lastDay).toISOString()
       };
     }
-    case 'last_month':
-    case 'last month': {
+    case 'last_month': {
       const firstDay = new Date(now.getFullYear(), now.getMonth() - 1, 1);
       const lastDay = new Date(now.getFullYear(), now.getMonth(), 0);
       return {
@@ -345,7 +589,46 @@ export function getSydneyDateBoundaries(relativeRange: string): { from?: string;
         to: endOfDay(lastDay).toISOString()
       };
     }
-    default:
-      return {};
+    case 'this_quarter': {
+      const quarterMonth = Math.floor(now.getMonth() / 3) * 3;
+      const firstDay = new Date(now.getFullYear(), quarterMonth, 1);
+      const lastDay = new Date(now.getFullYear(), quarterMonth + 3, 0);
+      return {
+        from: startOfDay(firstDay).toISOString(),
+        to: endOfDay(lastDay).toISOString()
+      };
+    }
+    case 'this_year': {
+      const firstDay = new Date(now.getFullYear(), 0, 1);
+      const lastDay = new Date(now.getFullYear(), 11, 31);
+      return {
+        from: startOfDay(firstDay).toISOString(),
+        to: endOfDay(lastDay).toISOString()
+      };
+    }
+    case 'last_year': {
+      const firstDay = new Date(now.getFullYear() - 1, 0, 1);
+      const lastDay = new Date(now.getFullYear() - 1, 11, 31);
+      return {
+        from: startOfDay(firstDay).toISOString(),
+        to: endOfDay(lastDay).toISOString()
+      };
+    }
+    default: {
+      const result: { from?: string; to?: string } = {};
+      if (fromInput) {
+        const parsedFrom = new Date(fromInput);
+        if (!isNaN(parsedFrom.getTime())) {
+          result.from = startOfDay(parsedFrom).toISOString();
+        }
+      }
+      if (toInput) {
+        const parsedTo = new Date(toInput);
+        if (!isNaN(parsedTo.getTime())) {
+          result.to = endOfDay(parsedTo).toISOString();
+        }
+      }
+      return result;
+    }
   }
 }

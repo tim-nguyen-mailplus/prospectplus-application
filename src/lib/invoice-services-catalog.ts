@@ -475,3 +475,27 @@ export function canCreateCustomerInvoice(
 
   return false;
 }
+
+/**
+ * Checks if the current user has permission to delete customer invoices.
+ * Restricted strictly to Admins and Superadmins.
+ */
+export function canDeleteCustomerInvoice(
+  userProfile: UserProfile | Partial<UserProfile> | null | undefined,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (!userProfile) return false;
+  if (isSuperAdmin) return true;
+  if ((userProfile as any)?.superAdmin || (userProfile as any)?.isSuperAdmin) return true;
+  if (userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)) return true;
+
+  const activeRole = String(userProfile.activeRole || userProfile.defaultRole || userProfile.role || '').trim().toLowerCase();
+  const assignedRoles = (userProfile.assignedRoles || []).map(r => String(r).toLowerCase().trim());
+
+  const allowedAdminRoles = ['admin', 'superadmin', 'super user'];
+
+  return (
+    allowedAdminRoles.includes(activeRole) ||
+    assignedRoles.some(r => allowedAdminRoles.includes(r))
+  );
+}

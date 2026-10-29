@@ -3167,10 +3167,19 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     isOpen={!!selectedInvoice}
                     onOpenChange={(open) => !open && setSelectedInvoice(null)}
                     invoice={selectedInvoice}
+                    companyId={company.id}
                     companyName={company.companyName}
                     companyAbn={company.abn}
                     companyAddress={company.address || (company as any).customerAddress}
                     franchiseeName={company.franchisee || (company as any).franchiseeName}
+                    onInvoiceDeleted={(deletedId) => {
+                        const clean = String(deletedId || '').trim().replace(/^#/, '');
+                        setInvoices(prev => prev.filter(inv => {
+                            const candidates = [inv.id, inv.documentId, inv.invoiceDocumentID, inv.invoiceInternalID]
+                                .map(v => String(v || '').trim().replace(/^#/, ''));
+                            return !candidates.includes(clean);
+                        }));
+                    }}
                 />
             )}
 

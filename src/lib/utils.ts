@@ -682,6 +682,7 @@ export interface NormalizedInvoiceLineItem {
   rate: number;
   qty: number;
   totalAmount: number;
+  itemDetails?: string;
 }
 
 /**
@@ -759,6 +760,7 @@ export function getInvoiceLineItems(invoice: any): NormalizedInvoiceLineItem[] {
       // 1. Service / Description / Item name
       const service = String(
         item.service ||
+        item.itemName ||
         item.item ||
         item.description ||
         item.name ||
