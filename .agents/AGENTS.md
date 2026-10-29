@@ -1,5 +1,14 @@
 # Project-scoped Rules
 
+## Page Background & UI/UX Design Rules
+
+When creating, updating, or redesigning any page or UI/UX layout in this application, you must follow this rule without exception:
+
+1. **Mandatory Light Green Page Background:**
+   * The page background color must **always** be the MailPlus brand light sage green (`#d0dfcd` / `bg-[#d0dfcd]` / `bg-background`, HSL `111 20% 84%`), and **never** off-white (`#FFFDF6`, `bg-slate-50`, `bg-gray-50`, `bg-zinc-50`, etc.).
+   * Do not override page-level wrappers (`min-h-screen`, `<main>`, full-page containers, or standalone workbenches) with `bg-slate-50`, `bg-white`, or off-white colors.
+   * Keep elevated cards, tables, modals, and form containers crisp white (`#ffffff` / `bg-white`) on top of the light green (`#d0dfcd`) page background to preserve visual hierarchy.
+
 ## Outbound Email Templates Design & Formatting Rules
 
 When creating or updating HTML email templates, you must follow these rules to ensure styling compatibility and pixel-perfect rendering across all major email providers (Gmail, Outlook, Yahoo, Hotmail, etc.):
@@ -40,3 +49,13 @@ When creating or updating HTML email templates, you must follow these rules to e
        </p>
      </td>
      ```
+
+## Page Layout & UI/UX Design Rules
+
+When creating, updating, or redesigning any page or view in the application, you must follow these rules:
+
+1. **Page Canvas Background Color (Light Sage Green `#d0dfcd`):**
+   * The page background color across the application **must always be the MailPlus light sage green** (`#d0dfcd` / Tailwind `bg-[#d0dfcd]` or transparent to inherit `body.logged-in`'s `--background: 111 20% 84%`).
+   * **Never** use off-white (`#FFFDF6`, `bg-slate-50`, `bg-slate-100`, `bg-gray-50`, or light off-white/slate gradients) as the outer page wrapper or canvas background.
+   * Content cards, panels, tables, and headers placed on top of the `#d0dfcd` canvas should use crisp white (`bg-white` or `bg-white/95`) to stand out cleanly against the light green page background.
+

@@ -2812,7 +2812,7 @@ export function CreateInvoiceWorkbench({
   if (!hasAccess) {
     if (isStandalonePage) {
       return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="min-h-screen bg-[#d0dfcd] flex items-center justify-center p-6">
           <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-6 shadow-sm text-center space-y-4">
             <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto">
               <AlertCircle className="w-6 h-6" />
@@ -2852,7 +2852,7 @@ export function CreateInvoiceWorkbench({
   if (company && !isSignedOrWonCompany(company)) {
     if (isStandalonePage) {
       return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="min-h-screen bg-[#d0dfcd] flex items-center justify-center p-6">
           <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-6 shadow-sm text-center space-y-4">
             <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto">
               <AlertCircle className="w-6 h-6" />
@@ -5419,7 +5419,7 @@ export function CreateInvoiceWorkbench({
 
   if (isStandalonePage) {
     return (
-      <div id="create-invoice-dialog-container" className="min-h-screen bg-slate-50 flex flex-col">
+      <div id="create-invoice-dialog-container" className="min-h-screen bg-[#d0dfcd] flex flex-col">
         {/* Sticky Top Command Bar */}
         <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-8 py-3 shadow-xs">
           <div className="max-w-[1700px] mx-auto flex flex-wrap items-center justify-between gap-3">
@@ -5787,7 +5787,7 @@ export function CreateInvoiceWorkbench({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent id="create-invoice-dialog-container" className="max-w-7xl w-[96vw] max-h-[94vh] overflow-y-auto p-4 sm:p-6 bg-slate-50">
+      <DialogContent id="create-invoice-dialog-container" className="max-w-7xl w-[96vw] max-h-[94vh] overflow-y-auto p-4 sm:p-6 bg-[#d0dfcd]">
         {/* Header */}
         <DialogHeader className="border-b border-slate-200 pb-3.5 bg-white -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 px-4 py-4 sm:px-6 rounded-t-lg">
           <div className="flex flex-wrap items-center justify-between gap-3">

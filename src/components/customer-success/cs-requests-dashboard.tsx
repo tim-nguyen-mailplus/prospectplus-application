@@ -62,7 +62,14 @@ import {
   Ban,
   ChevronUp,
   ChevronDown,
-  ChevronsUpDown
+  ChevronsUpDown,
+  Download,
+  RotateCcw,
+  Building2,
+  ShieldAlert,
+  Smile,
+  FileText,
+  User
 } from 'lucide-react';
 
 const REASONS = ['Price too high', 'Competitor offer', 'Service Quality issues', 'No longer needed', 'Business closed', 'Other'];
@@ -179,6 +186,8 @@ export default function CSRequestsDashboard() {
   // Filtering
   const [activeTab, setActiveTab] = useState<'all' | 'change_of_service' | 'cancellation'>('all');
   const [statusFilter, setStatusFilter] = useState<string>('Pending');
+  const [typeFilter, setTypeFilter] = useState<string>('all');
+  const [commissionOnly, setCommissionOnly] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Selected Request & Processing Modal
@@ -635,19 +644,105 @@ export default function CSRequestsDashboard() {
         if (statusFilter === 'Cancelled' && req.status !== 'Cancelled') return false;
       }
 
-      // 3. Search query
+      // 3. Cancellation / Classification Type filter
+      if (typeFilter !== 'all') {
+        const effectiveType = req.cancellationType || 'Customer';
+        if (effectiveType !== typeFilter) return false;
+      }
+
+      // 4. Commission Tracked filter
+      if (commissionOnly) {
+        const hasComm = Boolean(req.processCommission || req.isEligibleForCommission || req.isReductionTurnedCancellation);
+        if (!hasComm) return false;
+      }
+
+      // 5. Search query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const comp = (req.companyName || '').toLowerCase();
         const ns = (req.netsuiteId || '').toLowerCase();
+        const ppId = String(req.prospectPlusId || req.leadId || '').toLowerCase();
         const contact = (req.contactName || '').toLowerCase();
         const email = (req.contactEmail || '').toLowerCase();
-        return comp.includes(q) || ns.includes(q) || contact.includes(q) || email.includes(q);
+        const reason = (req.cancellationReason || req.cancellationTheme || req.notes || '').toLowerCase();
+        return comp.includes(q) || ns.includes(q) || ppId.includes(q) || contact.includes(q) || email.includes(q) || reason.includes(q);
       }
 
       return true;
     });
-  }, [requests, activeTab, statusFilter, searchQuery]);
+  }, [requests, activeTab, statusFilter, typeFilter, commissionOnly, searchQuery]);
+
+  const hasActiveFilters = Boolean(
+    activeTab !== 'all' ||
+    statusFilter !== 'Pending' ||
+    typeFilter !== 'all' ||
+    commissionOnly ||
+    searchQuery.trim()
+  );
+
+  const handleResetFilters = () => {
+    setActiveTab('all');
+    setStatusFilter('Pending');
+    setTypeFilter('all');
+    setCommissionOnly(false);
+    setSearchQuery('');
+  };
+
+  const handleExportCSV = () => {
+    if (sortedRequests.length === 0) return;
+    const headers = [
+      'Requested Date',
+      'Processed Date',
+      'Effective / Stop Date',
+      'Company Name',
+      'Prospect+ ID',
+      'NetSuite ID',
+      'Request Type',
+      'Classification Type',
+      'Commission Tracked',
+      'Status',
+      'Contact Name',
+      'Contact Email',
+      'Contact Phone',
+      'Reason / Theme / Details',
+      'Processed By'
+    ];
+    const rows = sortedRequests.map(req => {
+      const isServiceChange = req.requestType === 'change_of_service';
+      const reqDate = req.requestedDate ? new Date(req.requestedDate).toLocaleDateString('en-AU') : '';
+      const procDate = req.processedAt ? new Date(req.processedAt).toLocaleDateString('en-AU') : '';
+      const effDate = isServiceChange ? (req.effectiveDate || '') : (req.cancellationDate || '');
+      const details = isServiceChange
+        ? (req.serviceChangeCategories?.join('; ') || req.notes || '')
+        : (req.cancellationReason || req.cancellationTheme || req.notes || '');
+      const hasComm = Boolean(req.processCommission || req.isEligibleForCommission || req.isReductionTurnedCancellation);
+      return [
+        `"${reqDate}"`,
+        `"${procDate}"`,
+        `"${effDate}"`,
+        `"${(req.companyName || '').replace(/"/g, '""')}"`,
+        `"${req.prospectPlusId || req.leadId || ''}"`,
+        `"${req.netsuiteId || ''}"`,
+        `"${isServiceChange ? 'Change of Service' : 'Cancellation'}"`,
+        `"${req.cancellationType || 'Customer'}"`,
+        `"${hasComm ? 'Yes' : 'No'}"`,
+        `"${req.status || 'Pending'}"`,
+        `"${(req.contactName || '').replace(/"/g, '""')}"`,
+        `"${(req.contactEmail || '').replace(/"/g, '""')}"`,
+        `"${(req.contactPhone || '').replace(/"/g, '""')}"`,
+        `"${details.replace(/"/g, '""').replace(/\n/g, ' ')}"`,
+        `"${(req.processedBy || '').replace(/"/g, '""')}"`
+      ].join(',');
+    });
+    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `CS_Requests_${new Date().toISOString().substring(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   // Sorting state for Requests Table
   const [sortField, setSortField] = useState<string>('requestedDate');
@@ -717,8 +812,12 @@ export default function CSRequestsDashboard() {
     const serviceChanges = requests.filter(r => r.requestType === 'change_of_service').length;
     const cancellations = requests.filter(r => r.requestType === 'cancellation').length;
     const pending = requests.filter(r => r.status === 'Pending').length;
+    const saved = requests.filter(r => r.status === 'Saved').length;
+    const serviceChangesProcessed = requests.filter(r => r.status === 'Completed' || r.status === 'Service Change Processed').length;
+    const resolved = requests.filter(r => r.status !== 'Pending').length;
+    const resolutionRate = total > 0 ? Math.round((resolved / total) * 100) : 0;
 
-    return { total, serviceChanges, cancellations, pending };
+    return { total, serviceChanges, cancellations, pending, saved, serviceChangesProcessed, resolved, resolutionRate };
   }, [requests]);
 
   const handleAddEmail = (target: 'to' | 'cc', emailToAdd?: string) => {
@@ -1675,333 +1774,650 @@ export default function CSRequestsDashboard() {
   };
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto">
-      
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <ListTodo className="w-7 h-7 text-[#095c7b]" />
-            Customer Success Requests
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Manage incoming Service Change and Cancellation requests from clients and portals.
-          </p>
+    <div className="min-h-screen bg-[#d0dfcd] p-4 sm:p-6 space-y-6">
+      <div className="max-w-7xl mx-auto space-y-6">
+        
+        {/* Brand Executive Header */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white/95 backdrop-blur-sm p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="flex items-start sm:items-center gap-3.5">
+            <div className="p-3 bg-[#095c7b] text-white rounded-xl shadow-sm shrink-0">
+              <ListTodo className="w-6 h-6" aria-hidden="true" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-[#095c7b] tracking-tight">
+                  Customer Success Requests
+                </h1>
+                {stats.pending > 0 ? (
+                  <Badge className="bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs px-2.5 py-0.5 flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
+                    {stats.pending} Pending Action
+                  </Badge>
+                ) : (
+                  <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs px-2.5 py-0.5 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                    Queue Clear
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                Triage, retain, and process incoming Service Change and Cancellation requests across client portals and account profiles.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto">
+            <Button
+              onClick={fetchRequests}
+              variant="outline"
+              size="sm"
+              disabled={loading}
+              className="h-9 bg-white border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold gap-1.5 text-xs cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-[#095c7b] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              Refresh Queue
+            </Button>
+
+            <Button
+              onClick={handleExportCSV}
+              disabled={sortedRequests.length === 0}
+              size="sm"
+              className="h-9 bg-[#095c7b] hover:bg-[#07475f] text-white font-semibold gap-1.5 text-xs shadow-xs cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              Export CSV ({sortedRequests.length})
+            </Button>
+          </div>
         </div>
 
-        <Button
-          onClick={fetchRequests}
-          variant="outline"
-          size="sm"
-          className="self-start md:self-auto gap-2"
-        >
-          <RefreshCw className="w-4 h-4" />
-          Refresh Requests
-        </Button>
-      </div>
-
-      {/* Top Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="border-slate-200 shadow-sm">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase text-slate-500">Total Requests</p>
-              <h3 className="text-2xl font-bold text-slate-900 mt-1">{stats.total}</h3>
-            </div>
-            <div className="p-3 bg-slate-100 rounded-xl text-slate-600">
-              <ListTodo className="w-6 h-6" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-sky-100 bg-sky-50/40 shadow-sm">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase text-sky-700">Change of Service</p>
-              <h3 className="text-2xl font-bold text-[#095c7b] mt-1">{stats.serviceChanges}</h3>
-            </div>
-            <div className="p-3 bg-[#095c7b] text-white rounded-xl">
-              <Wrench className="w-6 h-6" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-rose-100 bg-rose-50/40 shadow-sm">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase text-rose-700">Cancellations</p>
-              <h3 className="text-2xl font-bold text-rose-900 mt-1">{stats.cancellations}</h3>
-            </div>
-            <div className="p-3 bg-rose-600 text-white rounded-xl">
-              <UserMinus className="w-6 h-6" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-amber-100 bg-amber-50/40 shadow-sm">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase text-amber-800">Pending Action</p>
-              <h3 className="text-2xl font-bold text-amber-900 mt-1">{stats.pending}</h3>
-            </div>
-            <div className="p-3 bg-amber-500 text-white rounded-xl">
-              <Clock className="w-6 h-6" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Filter Toolbar & Tabs */}
-      <Card className="border-slate-200 shadow-sm">
-        <CardHeader className="pb-4">
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-            
-            {/* Navigation Sub-Tabs */}
-            <Tabs 
-              value={activeTab} 
-              onValueChange={(val) => setActiveTab(val as any)}
-              className="w-full md:w-auto"
-            >
-              <TabsList className="bg-slate-100 p-1">
-                <TabsTrigger value="all" className="text-xs font-semibold">
-                  All Requests ({stats.total})
-                </TabsTrigger>
-                <TabsTrigger value="change_of_service" className="text-xs font-semibold">
-                  <Wrench className="w-3.5 h-3.5 mr-1.5" />
-                  Service Changes ({stats.serviceChanges})
-                </TabsTrigger>
-                <TabsTrigger value="cancellation" className="text-xs font-semibold">
-                  <UserMinus className="w-3.5 h-3.5 mr-1.5" />
-                  Cancellations ({stats.cancellations})
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-
-            {/* Search & Status Filters */}
-            <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-              <div className="relative flex-1 md:w-64">
-                <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-                <Input
-                  placeholder="Search company, ID, contact..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-9 text-xs h-9"
+        {/* Interactive KPI Stat Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          {/* Card 1: Total Requests */}
+          <Card
+            onClick={() => {
+              setActiveTab('all');
+              setStatusFilter('all');
+            }}
+            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-slate-700 hover:shadow-md ${
+              activeTab === 'all' && statusFilter === 'all'
+                ? 'bg-white ring-2 ring-[#095c7b] border-slate-300 shadow-sm'
+                : 'bg-white/95 border-slate-200/90 shadow-2xs'
+            }`}
+          >
+            <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Requests</span>
+                <div className="p-2 bg-slate-100 rounded-lg text-slate-700">
+                  <ListTodo className="w-4 h-4" aria-hidden="true" />
+                </div>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <h3 className="text-2xl font-extrabold text-slate-900 tabular-nums">{stats.total}</h3>
+                <span className="text-xs font-medium text-slate-500">All time</span>
+              </div>
+              <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                <div
+                  className="bg-slate-700 h-full rounded-full transition-all duration-500"
+                  style={{ width: '100%' }}
                 />
               </div>
+            </CardContent>
+          </Card>
 
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-[140px] text-xs h-9">
-                  <Filter className="w-3.5 h-3.5 mr-1 text-slate-400" />
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Statuses</SelectItem>
-                  <SelectItem value="Pending">Pending</SelectItem>
-                  <SelectItem value="Service Change Processed">Service Change Processed</SelectItem>
-                  <SelectItem value="Saved">Saved</SelectItem>
-                  <SelectItem value="Cancelled">Cancelled / Lost</SelectItem>
-                </SelectContent>
-              </Select>
+          {/* Card 2: Pending Action */}
+          <Card
+            onClick={() => {
+              setStatusFilter(statusFilter === 'Pending' ? 'all' : 'Pending');
+            }}
+            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-amber-500 hover:shadow-md ${
+              statusFilter === 'Pending'
+                ? 'bg-amber-50/40 ring-2 ring-amber-500 border-amber-300 shadow-sm'
+                : 'bg-white/95 border-slate-200/90 shadow-2xs'
+            }`}
+          >
+            <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">Pending Action</span>
+                <div className="p-2 bg-amber-100 text-amber-700 rounded-lg">
+                  <Clock className="w-4 h-4" aria-hidden="true" />
+                </div>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <h3 className="text-2xl font-extrabold text-amber-900 tabular-nums">{stats.pending}</h3>
+                <span className="text-xs font-medium text-amber-700">Awaiting review</span>
+              </div>
+              <div className="w-full bg-amber-100/80 h-1.5 rounded-full overflow-hidden">
+                <div
+                  className="bg-amber-500 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${stats.total > 0 ? Math.min(100, Math.round((stats.pending / stats.total) * 100)) : 0}%` }}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Card 3: Change of Service */}
+          <Card
+            onClick={() => {
+              setActiveTab(activeTab === 'change_of_service' ? 'all' : 'change_of_service');
+            }}
+            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-[#095c7b] hover:shadow-md ${
+              activeTab === 'change_of_service'
+                ? 'bg-sky-50/50 ring-2 ring-[#095c7b] border-sky-300 shadow-sm'
+                : 'bg-white/95 border-slate-200/90 shadow-2xs'
+            }`}
+          >
+            <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#095c7b]">Service Changes</span>
+                <div className="p-2 bg-sky-100 text-[#095c7b] rounded-lg">
+                  <Wrench className="w-4 h-4" aria-hidden="true" />
+                </div>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <h3 className="text-2xl font-extrabold text-[#095c7b] tabular-nums">{stats.serviceChanges}</h3>
+                <span className="text-xs font-medium text-slate-500">{stats.serviceChangesProcessed} processed</span>
+              </div>
+              <div className="w-full bg-sky-100 h-1.5 rounded-full overflow-hidden">
+                <div
+                  className="bg-[#095c7b] h-full rounded-full transition-all duration-500"
+                  style={{ width: `${stats.total > 0 ? Math.min(100, Math.round((stats.serviceChanges / stats.total) * 100)) : 0}%` }}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Card 4: Cancellations */}
+          <Card
+            onClick={() => {
+              setActiveTab(activeTab === 'cancellation' ? 'all' : 'cancellation');
+            }}
+            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-rose-600 hover:shadow-md ${
+              activeTab === 'cancellation'
+                ? 'bg-rose-50/50 ring-2 ring-rose-600 border-rose-300 shadow-sm'
+                : 'bg-white/95 border-slate-200/90 shadow-2xs'
+            }`}
+          >
+            <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700">Cancellations</span>
+                <div className="p-2 bg-rose-100 text-rose-600 rounded-lg">
+                  <UserMinus className="w-4 h-4" aria-hidden="true" />
+                </div>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <h3 className="text-2xl font-extrabold text-rose-800 tabular-nums">{stats.cancellations}</h3>
+                <span className="text-xs font-medium text-slate-500">{stats.saved} retained</span>
+              </div>
+              <div className="w-full bg-rose-100 h-1.5 rounded-full overflow-hidden">
+                <div
+                  className="bg-rose-600 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${stats.total > 0 ? Math.min(100, Math.round((stats.cancellations / stats.total) * 100)) : 0}%` }}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Card 5: Resolution & Saves */}
+          <Card
+            onClick={() => {
+              setStatusFilter(statusFilter === 'Completed' ? 'Pending' : 'Completed');
+            }}
+            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-emerald-600 hover:shadow-md ${
+              statusFilter === 'Completed' || statusFilter === 'Saved'
+                ? 'bg-emerald-50/50 ring-2 ring-emerald-600 border-emerald-300 shadow-sm'
+                : 'bg-white/95 border-slate-200/90 shadow-2xs'
+            }`}
+          >
+            <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">Resolved &amp; Saved</span>
+                <div className="p-2 bg-emerald-100 text-emerald-700 rounded-lg">
+                  <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                </div>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <h3 className="text-2xl font-extrabold text-emerald-700 tabular-nums">{stats.resolved}</h3>
+                <span className="text-xs font-semibold text-emerald-700">{stats.resolutionRate}% resolved</span>
+              </div>
+              <div className="w-full bg-emerald-100 h-1.5 rounded-full overflow-hidden">
+                <div
+                  className="bg-emerald-600 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${stats.resolutionRate}%` }}
+                />
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Filter Toolbar & Requests Table Card */}
+        <Card className="border-slate-200/90 bg-white/95 backdrop-blur-sm shadow-sm rounded-2xl overflow-hidden">
+          <CardHeader className="p-4 sm:p-5 bg-slate-50/70 border-b border-slate-100 space-y-3.5">
+            <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3.5">
+              
+              {/* Navigation Sub-Tabs */}
+              <Tabs 
+                value={activeTab} 
+                onValueChange={(val) => setActiveTab(val as any)}
+                className="w-full lg:w-auto"
+              >
+                <TabsList className="bg-slate-200/75 p-1 rounded-xl h-auto flex flex-wrap gap-1">
+                  <TabsTrigger
+                    value="all"
+                    className="text-xs font-bold px-3.5 py-1.5 rounded-lg data-[state=active]:bg-[#095c7b] data-[state=active]:text-white cursor-pointer"
+                  >
+                    All Requests ({stats.total})
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="change_of_service"
+                    className="text-xs font-bold px-3.5 py-1.5 rounded-lg data-[state=active]:bg-[#095c7b] data-[state=active]:text-white cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+                    Service Changes ({stats.serviceChanges})
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="cancellation"
+                    className="text-xs font-bold px-3.5 py-1.5 rounded-lg data-[state=active]:bg-[#095c7b] data-[state=active]:text-white cursor-pointer flex items-center gap-1.5"
+                  >
+                    <UserMinus className="w-3.5 h-3.5" aria-hidden="true" />
+                    Cancellations ({stats.cancellations})
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+
+              {/* Search, Type, Commission & Status Filters */}
+              <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+                <div className="relative flex-1 sm:w-64 min-w-[200px]">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                  <Input
+                    placeholder="Search company, ID, contact, reason..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="pl-8 pr-7 text-xs h-9 bg-white border-slate-300"
+                    aria-label="Search CS requests"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear search query"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+
+                {/* Status Filter */}
+                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                  <SelectTrigger className="w-[165px] text-xs h-9 bg-white border-slate-300 font-semibold">
+                    <Filter className="w-3.5 h-3.5 mr-1.5 text-[#095c7b] shrink-0" aria-hidden="true" />
+                    <SelectValue placeholder="Status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Status: All</SelectItem>
+                    <SelectItem value="Pending">Status: Pending ({stats.pending})</SelectItem>
+                    <SelectItem value="Completed">Status: All Resolved ({stats.resolved})</SelectItem>
+                    <SelectItem value="Service Change Processed">Service Change Processed</SelectItem>
+                    <SelectItem value="Saved">Saved (Retained)</SelectItem>
+                    <SelectItem value="Cancelled">Cancelled / Lost</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                {/* Classification Type Filter */}
+                <Select value={typeFilter} onValueChange={setTypeFilter}>
+                  <SelectTrigger className="w-[155px] text-xs h-9 bg-white border-slate-300 font-medium">
+                    <SelectValue placeholder="Type: All" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Type: All Classifications</SelectItem>
+                    <SelectItem value="Customer">Customer</SelectItem>
+                    <SelectItem value="Franchisee">Franchisee</SelectItem>
+                    <SelectItem value="Change of Entity">Change of Entity</SelectItem>
+                    <SelectItem value="Relocation">Relocation</SelectItem>
+                    <SelectItem value="Data Wash">Data Wash</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                {/* Commission Toggle */}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCommissionOnly(!commissionOnly)}
+                  className={`h-9 text-xs font-semibold gap-1.5 cursor-pointer ${
+                    commissionOnly
+                      ? 'bg-amber-100 text-amber-900 border-amber-300 hover:bg-amber-200'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <Award className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
+                  Comm.
+                </Button>
+
+                {hasActiveFilters && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleResetFilters}
+                    className="h-9 px-2.5 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 font-semibold gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    Reset
+                  </Button>
+                )}
+              </div>
+
             </div>
 
-          </div>
-        </CardHeader>
-
-        {/* Requests Table */}
-        <CardContent className="p-0">
-          {loading ? (
-            <div className="py-12 flex justify-center items-center">
-              <Loader />
+            {/* Active Filter Summary Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/60 text-xs text-slate-500">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span>
+                  Showing <strong className="text-slate-900 tabular-nums">{sortedRequests.length}</strong> of{' '}
+                  <strong className="text-slate-900 tabular-nums">{stats.total}</strong> requests
+                </span>
+                {statusFilter !== 'all' && (
+                  <Badge variant="outline" className="bg-white text-slate-700 border-slate-300 text-[11px] font-semibold">
+                    Status: {statusFilter}
+                  </Badge>
+                )}
+                {typeFilter !== 'all' && (
+                  <Badge variant="outline" className="bg-white text-slate-700 border-slate-300 text-[11px] font-semibold">
+                    Type: {typeFilter}
+                  </Badge>
+                )}
+                {commissionOnly && (
+                  <Badge variant="outline" className="bg-amber-50 text-amber-900 border-amber-300 text-[11px] font-semibold">
+                    Commission Tracked Only
+                  </Badge>
+                )}
+              </div>
+              <span className="text-[11px] text-slate-400">
+                Click any column header to sort • Click &quot;Process&quot; to action a request
+              </span>
             </div>
-          ) : filteredRequests.length === 0 ? (
-            <div className="py-12 text-center space-y-2">
-              <ListTodo className="w-10 h-10 text-slate-300 mx-auto" />
-              <h3 className="font-semibold text-slate-700 text-base">No CS Requests Found</h3>
-              <p className="text-xs text-slate-500">No matching requests for the selected filter view.</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader className="bg-slate-50">
-                  <TableRow>
-                    <SortableHeader field="requestedDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Requested Date</SortableHeader>
-                    <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company Name</SortableHeader>
-                    <SortableHeader field="requestType" currentField={sortField} direction={sortDirection} onSort={handleSort}>Request Type</SortableHeader>
-                    <SortableHeader field="details" currentField={sortField} direction={sortDirection} onSort={handleSort}>Details / Reason</SortableHeader>
-                    <SortableHeader field="contactPerson" currentField={sortField} direction={sortDirection} onSort={handleSort}>Contact Person</SortableHeader>
-                    <SortableHeader field="status" currentField={sortField} direction={sortDirection} onSort={handleSort}>Status</SortableHeader>
-                    <TableHead className="text-xs font-bold text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {sortedRequests.map((req) => {
-                    const isServiceChange = req.requestType === 'change_of_service';
-                    const formattedDate = req.requestedDate 
-                      ? new Date(req.requestedDate).toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' })
-                      : 'N/A';
+          </CardHeader>
 
-                    return (
-                      <TableRow key={req.id} className="hover:bg-slate-50/80 transition-colors">
-                        
-                        {/* Date */}
-                        <TableCell className="text-xs font-medium text-slate-600 whitespace-nowrap">
-                          {formattedDate}
-                        </TableCell>
+          {/* Requests Table */}
+          <CardContent className="p-0">
+            {loading ? (
+              <div className="py-16 flex flex-col justify-center items-center gap-3">
+                <Loader />
+                <p className="text-xs font-medium text-slate-500">Loading Customer Success requests...</p>
+              </div>
+            ) : filteredRequests.length === 0 ? (
+              <div className="py-16 text-center space-y-3 px-4">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                  <ListTodo className="w-6 h-6" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-800 text-base">No Matching CS Requests</h3>
+                  <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                    No requests match the current filter combination ({statusFilter !== 'all' ? `Status: ${statusFilter}` : 'All Statuses'}).
+                  </p>
+                </div>
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  {statusFilter === 'Pending' && stats.total > 0 && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setStatusFilter('all')}
+                      className="text-xs font-semibold border-slate-300 cursor-pointer"
+                    >
+                      View All {stats.total} Requests
+                    </Button>
+                  )}
+                  {hasActiveFilters && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleResetFilters}
+                      className="text-xs font-semibold text-[#095c7b] hover:bg-sky-50 cursor-pointer"
+                    >
+                      Reset Filters
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader className="bg-slate-50/90 border-b border-slate-200">
+                    <TableRow>
+                      <SortableHeader field="requestedDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Requested Date</SortableHeader>
+                      <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company &amp; Account IDs</SortableHeader>
+                      <SortableHeader field="requestType" currentField={sortField} direction={sortDirection} onSort={handleSort}>Request Type &amp; Classification</SortableHeader>
+                      <SortableHeader field="details" currentField={sortField} direction={sortDirection} onSort={handleSort}>Details, Schedule &amp; MRR</SortableHeader>
+                      <SortableHeader field="contactPerson" currentField={sortField} direction={sortDirection} onSort={handleSort}>Contact &amp; Capturer</SortableHeader>
+                      <SortableHeader field="status" currentField={sortField} direction={sortDirection} onSort={handleSort}>Status</SortableHeader>
+                      <TableHead className="text-xs font-bold text-[#095c7b] text-right pr-5">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody className="divide-y divide-slate-100">
+                    {sortedRequests.map((req) => {
+                      const isServiceChange = req.requestType === 'change_of_service';
+                      const isPending = req.status === 'Pending';
+                      const formattedDate = req.requestedDate 
+                        ? new Date(req.requestedDate).toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' })
+                        : 'N/A';
+                      const activeServicesList = req.updatedServices?.length
+                        ? req.updatedServices
+                        : (req.requestedServices?.length ? req.requestedServices : req.originalServices || []);
+                      const estMRR = calculateTotalMRR(activeServicesList);
 
-                        {/* Company Name & IDs */}
-                        <TableCell>
-                          <div className="flex flex-col">
-                            <Link 
-                              href={`/leads/${req.leadId}`}
-                              className="font-bold text-slate-900 text-xs hover:text-[#095c7b] hover:underline flex items-center gap-1"
-                            >
-                              {req.companyName}
-                              <ExternalLink className="w-3 h-3 text-slate-400" />
-                            </Link>
-                            <span className="text-[11px] text-slate-500 font-medium">Prospect+ ID: #{req.prospectPlusId || req.leadId}</span>
-                            {req.netsuiteId && (
-                              <span className="text-[11px] text-slate-400">NetSuite ID: #{req.netsuiteId}</span>
+                      return (
+                        <TableRow
+                          key={req.id}
+                          className={`transition-colors hover:bg-slate-50/90 ${
+                            isPending ? 'border-l-4 border-l-amber-400 bg-amber-50/10' : ''
+                          }`}
+                        >
+                          
+                          {/* Date */}
+                          <TableCell className="text-xs font-semibold text-slate-700 whitespace-nowrap py-3.5">
+                            <div>{formattedDate}</div>
+                            {req.processedAt && (
+                              <div className="text-[10.5px] font-normal text-slate-400 mt-0.5">
+                                Proc: {new Date(req.processedAt).toLocaleDateString('en-AU', { day: '2-digit', month: 'short' })}
+                              </div>
                             )}
-                          </div>
-                        </TableCell>
+                          </TableCell>
 
-                        {/* Request Type Badge */}
-                        <TableCell>
-                          <div className="flex flex-col gap-1 items-start">
-                            {isServiceChange ? (
-                              <Badge className="bg-sky-100 text-[#095c7b] border-sky-200 hover:bg-sky-200 text-[11px] font-semibold gap-1">
-                                <Wrench className="w-3 h-3" /> Change of Service
-                              </Badge>
-                            ) : (
-                              <Badge variant="destructive" className="bg-rose-100 text-rose-800 border-rose-200 hover:bg-rose-200 text-[11px] font-semibold gap-1">
-                                <UserMinus className="w-3 h-3" /> Cancellation
-                              </Badge>
-                            )}
-                            <div className="flex flex-wrap gap-1 items-center">
-                              {req.cancellationType && (
-                                <span className={`inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold border ${
+                          {/* Company Name & IDs */}
+                          <TableCell className="py-3.5">
+                            <div className="flex flex-col gap-0.5">
+                              <Link 
+                                href={`/leads/${req.leadId}`}
+                                className="font-bold text-slate-900 text-xs hover:text-[#095c7b] hover:underline inline-flex items-center gap-1 w-fit"
+                              >
+                                {req.companyName}
+                                <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+                              </Link>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold tabular-nums">
+                                  P+ #{req.prospectPlusId || req.leadId}
+                                </span>
+                                {req.netsuiteId && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 text-[#095c7b] border border-sky-200/70 text-[10px] font-semibold tabular-nums">
+                                    NS #{req.netsuiteId}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </TableCell>
+
+                          {/* Request Type Badge */}
+                          <TableCell className="py-3.5">
+                            <div className="flex flex-col gap-1.5 items-start">
+                              {isServiceChange ? (
+                                <Badge className="bg-sky-100 text-[#095c7b] border border-sky-200 hover:bg-sky-100 text-[11px] font-bold gap-1 px-2 py-0.5">
+                                  <Wrench className="w-3 h-3" aria-hidden="true" /> Change of Service
+                                </Badge>
+                              ) : (
+                                <Badge variant="destructive" className="bg-rose-100 text-rose-800 border border-rose-200 hover:bg-rose-100 text-[11px] font-bold gap-1 px-2 py-0.5">
+                                  <UserMinus className="w-3 h-3" aria-hidden="true" /> Cancellation
+                                </Badge>
+                              )}
+                              <div className="flex flex-wrap gap-1 items-center">
+                                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border ${
                                   req.cancellationType === 'Franchisee' 
                                     ? 'bg-amber-50 text-amber-800 border-amber-300' 
-                                    : 'bg-slate-50 text-slate-700 border-slate-300'
+                                    : req.cancellationType && req.cancellationType !== 'Customer'
+                                      ? 'bg-slate-100 text-slate-700 border-slate-300'
+                                      : 'bg-rose-50/70 text-rose-700 border-rose-200'
                                 }`}>
-                                  {req.cancellationType}
+                                  <span className={`h-1.5 w-1.5 rounded-full ${
+                                    req.cancellationType === 'Franchisee'
+                                      ? 'bg-amber-500'
+                                      : req.cancellationType && req.cancellationType !== 'Customer'
+                                        ? 'bg-slate-500'
+                                        : 'bg-rose-500'
+                                  }`} aria-hidden="true" />
+                                  {req.cancellationType || 'Customer'}
                                 </span>
-                              )}
-                              {(req.processCommission || req.isEligibleForCommission || req.isReductionTurnedCancellation) && (
-                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300" title="Commission Processed / Tracked">
-                                  <Award className="w-2.5 h-2.5 text-emerald-700" /> Comm.
+                                {(req.processCommission || req.isEligibleForCommission || req.isReductionTurnedCancellation) && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-300" title="Commission Processed / Tracked">
+                                    <Award className="w-2.5 h-2.5 text-amber-700" aria-hidden="true" /> Comm.
+                                  </span>
+                                )}
+                                {req.attachments && req.attachments.length > 0 && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700" title={`${req.attachments.length} attachment(s)`}>
+                                    <Paperclip className="w-2.5 h-2.5 text-[#095c7b]" aria-hidden="true" /> {req.attachments.length}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </TableCell>
+
+                          {/* Details / Summary */}
+                          <TableCell className="max-w-[260px] py-3.5">
+                            <div className="space-y-1">
+                              <div className="text-xs font-medium text-slate-800 line-clamp-2" title={req.notes || req.cancellationReason || ''}>
+                                {isServiceChange ? (
+                                  req.serviceChangeCategories && req.serviceChangeCategories.length > 0 
+                                    ? req.serviceChangeCategories.map(c => c.replace(/_/g, ' ')).join(', ')
+                                    : req.notes || 'Service updates requested'
+                                ) : (
+                                  req.cancellationReason || req.cancellationTheme || 'Cancellation requested'
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                                {estMRR > 0 && (
+                                  <span className="inline-flex items-center font-bold text-[#095c7b] bg-sky-50 border border-sky-200/70 px-1.5 py-0.2 rounded tabular-nums">
+                                    ${estMRR.toFixed(2)}/mo
+                                  </span>
+                                )}
+                                {req.effectiveDate && (
+                                  <span className="text-slate-500 font-medium">
+                                    Eff: {req.effectiveDate}
+                                  </span>
+                                )}
+                                {(req as any).isScheduledFuture && (req.status === 'Completed' || req.status === 'Service Change Processed') && (
+                                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-amber-100 text-amber-800">
+                                    Future Scheduled
+                                  </span>
+                                )}
+                                {req.cancellationDate && !isServiceChange && (
+                                  <span className="text-rose-600 font-semibold">
+                                    Stop: {req.cancellationDate}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </TableCell>
+
+                          {/* Contact Person */}
+                          <TableCell className="py-3.5">
+                            <div className="flex flex-col text-xs space-y-0.5">
+                              <span className="font-semibold text-slate-800">{req.contactName || 'Primary Contact'}</span>
+                              <span className="text-slate-500 text-[11px] truncate max-w-[180px]" title={req.contactEmail || req.contactPhone || ''}>
+                                {req.contactEmail || req.contactPhone || 'N/A'}
+                              </span>
+                              {(req.capturedBy || req.processedBy) && (
+                                <span className="text-[10px] text-slate-400">
+                                  By: {req.processedBy || req.capturedBy}
                                 </span>
                               )}
                             </div>
-                          </div>
-                        </TableCell>
+                          </TableCell>
 
-                        {/* Details / Summary */}
-                        <TableCell className="max-w-[220px]">
-                          <div className="text-xs text-slate-700 truncate">
-                            {isServiceChange ? (
-                              req.serviceChangeCategories && req.serviceChangeCategories.length > 0 
-                                ? req.serviceChangeCategories.map(c => c.replace('_', ' ')).join(', ')
-                                : req.notes || 'Service updates requested'
-                            ) : (
-                              req.cancellationReason || req.cancellationTheme || 'Cancellation requested'
-                            )}
-                          </div>
-                          {req.effectiveDate && (
-                            <div className="flex items-center gap-1 mt-0.5">
-                              <span className="text-[10px] text-slate-400">Eff: {req.effectiveDate}</span>
-                              {(req as any).isScheduledFuture && (req.status === 'Completed' || req.status === 'Service Change Processed') && (
-                                <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-semibold bg-amber-100 text-amber-800">
-                                  Future Scheduled
-                                </span>
-                              )}
-                            </div>
-                          )}
-                          {req.cancellationDate && !isServiceChange && (
-                            <div className="text-[10px] text-rose-500 font-medium">Stop: {req.cancellationDate}</div>
-                          )}
-                        </TableCell>
-
-                        {/* Contact Person */}
-                        <TableCell>
-                          <div className="flex flex-col text-xs">
-                            <span className="font-semibold text-slate-800">{req.contactName || 'Primary Contact'}</span>
-                            <span className="text-slate-400 text-[11px]">{req.contactEmail || req.contactPhone || 'N/A'}</span>
-                          </div>
-                        </TableCell>
-
-                        {/* Status Badge */}
-                        <TableCell>
-                          <Badge 
-                            variant={
-                              req.status === 'Pending' ? 'outline' : 
-                              req.status === 'Completed' || req.status === 'Service Change Processed' || req.status === 'Saved' ? 'default' : 'secondary'
-                            }
-                            className={`text-[11px] ${
-                              req.status === 'Pending' ? 'border-amber-400 text-amber-800 bg-amber-50' :
-                              req.status === 'Saved' ? 'bg-emerald-600 text-white' :
-                              req.status === 'Completed' || req.status === 'Service Change Processed' ? 'bg-sky-700 text-white' :
-                              req.status === 'Cancelled' ? 'bg-rose-600 text-white' :
-                              'bg-slate-200 text-slate-700'
-                            }`}
-                          >
-                            {req.status === 'Completed' || req.status === 'Service Change Processed' ? 'Service Change Processed' : req.status}
-                          </Badge>
-                        </TableCell>
-
-                        {/* Action Buttons */}
-                        <TableCell className="text-right whitespace-nowrap">
-                          <div className="flex items-center justify-end space-x-2">
-                            
-                            {/* Copy Public Link */}
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              title="Copy Public Request URL"
-                              onClick={() => handleCopyPublicLink(req.leadId, req.companyName)}
-                              className="h-8 px-2 text-slate-500 hover:text-[#095c7b] hover:bg-sky-50"
+                          {/* Status Badge */}
+                          <TableCell className="py-3.5">
+                            <Badge 
+                              variant={
+                                req.status === 'Pending' ? 'outline' : 
+                                req.status === 'Completed' || req.status === 'Service Change Processed' || req.status === 'Saved' ? 'default' : 'secondary'
+                              }
+                              className={`text-[11px] font-bold px-2.5 py-0.5 inline-flex items-center gap-1.5 ${
+                                req.status === 'Pending' ? 'border-amber-400 text-amber-900 bg-amber-50' :
+                                req.status === 'Saved' ? 'bg-emerald-600 text-white' :
+                                req.status === 'Completed' || req.status === 'Service Change Processed' ? 'bg-sky-700 text-white' :
+                                req.status === 'Cancelled' ? 'bg-rose-600 text-white' :
+                                'bg-slate-200 text-slate-700'
+                              }`}
                             >
-                              <Copy className="w-3.5 h-3.5" />
-                            </Button>
+                              {req.status === 'Pending' && <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />}
+                              {req.status === 'Completed' || req.status === 'Service Change Processed' ? 'Service Change Processed' : req.status}
+                            </Badge>
+                          </TableCell>
 
-                            {/* Call Contact */}
-                            {req.contactPhone && (
+                          {/* Action Buttons */}
+                          <TableCell className="text-right whitespace-nowrap py-3.5 pr-5">
+                            <div className="flex items-center justify-end gap-1.5">
+                              
+                              {/* Copy Public Link */}
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                title="Call Contact via AirCall"
-                                onClick={() => handleInitiateCall(req.contactPhone!)}
-                                className="h-8 px-2 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50"
+                                title="Copy Public Request URL"
+                                aria-label={`Copy public request URL for ${req.companyName}`}
+                                onClick={() => handleCopyPublicLink(req.leadId, req.companyName)}
+                                className="h-8 w-8 p-0 text-slate-500 hover:text-[#095c7b] hover:bg-sky-50 cursor-pointer"
                               >
-                                <Phone className="w-3.5 h-3.5" />
+                                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                               </Button>
-                            )}
 
-                            {/* Process Request Button */}
-                            <Button
-                              size="sm"
-                              onClick={() => handleOpenProcess(req)}
-                              className={`h-8 px-3 text-xs font-bold text-white ${
-                                req.status === 'Pending' 
-                                  ? 'bg-[#095c7b] hover:bg-[#07475f]' 
-                                  : 'bg-slate-700 hover:bg-slate-800'
-                              }`}
-                            >
-                              Process
-                            </Button>
+                              {/* Call Contact */}
+                              {req.contactPhone && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  title={`Call ${req.contactName || req.companyName} via AirCall`}
+                                  aria-label={`Call ${req.contactName || req.companyName}`}
+                                  onClick={() => handleInitiateCall(req.contactPhone!)}
+                                  className="h-8 w-8 p-0 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 cursor-pointer"
+                                >
+                                  <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                                </Button>
+                              )}
 
-                          </div>
-                        </TableCell>
+                              {/* Process Request Button */}
+                              <Button
+                                size="sm"
+                                onClick={() => handleOpenProcess(req)}
+                                className={`h-8 px-3.5 text-xs font-bold text-white shadow-2xs cursor-pointer ${
+                                  req.status === 'Pending' 
+                                    ? 'bg-[#095c7b] hover:bg-[#07475f]' 
+                                    : 'bg-slate-700 hover:bg-slate-800'
+                                }`}
+                              >
+                                {req.status === 'Pending' ? 'Process' : 'Review'}
+                              </Button>
 
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                            </div>
+                          </TableCell>
+
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
 
       {/* ---------------- PROCESS REQUEST MODAL ---------------- */}
       {selectedRequest && (
@@ -2047,54 +2463,77 @@ export default function CSRequestsDashboard() {
             <div className="space-y-6 py-2">
 
               {/* Request Overview Card */}
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <span className="font-semibold text-slate-500">Prospect+ ID:</span>{' '}
-                    <span className="font-bold text-slate-800">#{selectedRequest.prospectPlusId || selectedRequest.leadId}</span>
-                  </div>
-                  {selectedRequest.netsuiteId && (
-                    <div>
-                      <span className="font-semibold text-slate-500">NetSuite ID:</span>{' '}
-                      <span className="font-bold text-slate-800">#{selectedRequest.netsuiteId}</span>
-                    </div>
-                  )}
-                  <div>
-                    <span className="font-semibold text-slate-500">Person Requesting (External):</span>{' '}
-                    <span className="font-bold text-slate-800">{selectedRequest.requestedBy || selectedRequest.contactName || 'N/A'}</span>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-slate-500">Captured By (Internal Staff):</span>{' '}
-                    <span className="font-bold text-slate-800">{selectedRequest.capturedBy || selectedRequest.processedBy || 'N/A'}</span>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-slate-500">Email:</span>{' '}
-                    <span className="font-bold text-slate-800">{selectedRequest.contactEmail || 'N/A'}</span>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-slate-500">Phone:</span>{' '}
-                    <span className="font-bold text-slate-800">{selectedRequest.contactPhone || 'N/A'}</span>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-slate-500">Requested Date:</span>{' '}
-                    <span className="font-bold text-slate-800">
-                      {selectedRequest.requestedDate ? new Date(selectedRequest.requestedDate).toLocaleDateString('en-AU') : 'N/A'}
+              <div className="p-4 rounded-xl bg-gradient-to-br from-slate-50 to-sky-50/40 border border-slate-200/90 text-xs space-y-3 shadow-2xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200/70">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-800 font-bold tabular-nums">
+                      Prospect+ #{selectedRequest.prospectPlusId || selectedRequest.leadId}
                     </span>
+                    {selectedRequest.netsuiteId && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-sky-100/80 border border-sky-200 text-[#095c7b] font-bold tabular-nums">
+                        NetSuite #{selectedRequest.netsuiteId}
+                      </span>
+                    )}
+                    <Badge
+                      variant="outline"
+                      className={`text-[10.5px] font-bold ${
+                        selectedRequest.status === 'Pending'
+                          ? 'bg-amber-50 text-amber-800 border-amber-300'
+                          : selectedRequest.status === 'Saved'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                            : 'bg-slate-100 text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      {selectedRequest.status}
+                    </Badge>
+                  </div>
+                  <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5 text-[#095c7b]" aria-hidden="true" />
+                    Requested: <strong className="text-slate-800">{selectedRequest.requestedDate ? new Date(selectedRequest.requestedDate).toLocaleDateString('en-AU') : 'N/A'}</strong>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200/70 space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">External Customer Contact</span>
+                    <div className="font-bold text-slate-900">{selectedRequest.requestedBy || selectedRequest.contactName || 'N/A'}</div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+                      {selectedRequest.contactEmail && (
+                        <a href={`mailto:${selectedRequest.contactEmail}`} className="text-[#095c7b] hover:underline truncate">
+                          {selectedRequest.contactEmail}
+                        </a>
+                      )}
+                      {selectedRequest.contactPhone && (
+                        <span className="tabular-nums font-medium">{selectedRequest.contactPhone}</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200/70 space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Internal Capture &amp; Origin</span>
+                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                      <User className="w-3.5 h-3.5 text-[#095c7b]" aria-hidden="true" />
+                      {selectedRequest.capturedBy || selectedRequest.processedBy || 'Customer Online Portal'}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Source: <span className="font-medium text-slate-700">{(selectedRequest as any).source?.replace(/_/g, ' ') || 'Portal / Profile'}</span>
+                    </div>
                   </div>
                 </div>
 
                 {selectedRequest.notes && (
-                  <div className="pt-2 border-t border-slate-200">
-                    <span className="font-semibold text-slate-500 block mb-0.5">Customer Notes:</span>
-                    <p className="bg-white p-2.5 rounded border border-slate-200 text-slate-700 italic">
-                      "{selectedRequest.notes}"
+                  <div className="pt-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Customer Request Notes</span>
+                    <p className="bg-white p-2.5 rounded-lg border border-slate-200 text-slate-700 italic leading-relaxed">
+                      &ldquo;{selectedRequest.notes}&rdquo;
                     </p>
                   </div>
                 )}
 
                 {selectedRequest.attachments && selectedRequest.attachments.length > 0 && (
-                  <div className="pt-2 border-t border-slate-200">
-                    <span className="font-semibold text-slate-500 block mb-1">Uploaded Attachments ({selectedRequest.attachments.length}):</span>
+                  <div className="pt-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5">
+                      Uploaded Attachments ({selectedRequest.attachments.length})
+                    </span>
                     <div className="flex flex-wrap gap-2">
                       {selectedRequest.attachments.map((att, i) => (
                         <a
@@ -2102,11 +2541,11 @@ export default function CSRequestsDashboard() {
                           href={att.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-[#095c7b] hover:bg-sky-50 font-semibold text-xs transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-[#095c7b] hover:bg-sky-50 font-semibold text-xs transition-colors shadow-2xs"
                         >
-                          <Paperclip className="w-3.5 h-3.5" />
+                          <Paperclip className="w-3.5 h-3.5" aria-hidden="true" />
                           <span className="truncate max-w-[180px]">{att.name}</span>
-                          <ExternalLink className="w-3 h-3 text-slate-400" />
+                          <ExternalLink className="w-3 h-3 text-slate-400" aria-hidden="true" />
                         </a>
                       ))}
                     </div>

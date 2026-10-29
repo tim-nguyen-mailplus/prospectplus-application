@@ -1945,34 +1945,43 @@ export default function CancellationReportingClient() {
     );
   }
 
+  const totalActionedCustomers = Math.max(1, metrics.uniqueSavedCount + metrics.uniqueCancelledCount);
+  const customerChurnShare = Math.round((metrics.dualCustomerCount / Math.max(1, metrics.targetCustomerCount)) * 100);
+  const nonTrueShare = Math.round((metrics.dualNonTrueCount / Math.max(1, metrics.targetCustomerCount)) * 100);
+  const commissionSaveShare = metrics.uniqueSavedCount > 0 ? Math.round((metrics.reductionSavesCount / metrics.uniqueSavedCount) * 100) : 0;
+
   return (
-    <div className="p-6 h-full flex flex-col bg-[#d0dfcd] min-h-screen sidebar-nav-theme space-y-6">
+    <div className="p-4 sm:p-6 h-full flex flex-col bg-[#d0dfcd] min-h-screen sidebar-nav-theme space-y-5">
       
-      {/* Top Header */}
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white/90 p-5 rounded-2xl border border-white/60 shadow-sm">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-[#095c7b] text-white rounded-xl shadow-xs">
-              <TrendingDown className="h-6 w-6" />
-            </div>
-            <div>
-              <h1 className="text-2xl lg:text-3xl font-extrabold text-[#095c7b] tracking-tight">
+      {/* Top Executive Header */}
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white/95 backdrop-blur-sm p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+        <div className="flex items-start sm:items-center gap-3.5">
+          <div className="p-3 bg-gradient-to-br from-[#095c7b] to-[#063f54] text-white rounded-xl shadow-sm shrink-0">
+            <TrendingDown className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-[#095c7b] tracking-tight">
                 Cancellation & Retention Reporting
               </h1>
-              <p className="text-slate-600 text-xs lg:text-sm mt-0.5">
-                Graphical analytics for Cancellation Themes, Categories, Types (Customer vs Franchisee vs Entity/Relocation/Datawash), Saves distribution, and customer tables.
-              </p>
+              <Badge className="bg-emerald-50 text-emerald-800 border-emerald-200 font-bold text-xs px-2.5 py-0.5 flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                {metrics.saveRate}% Retention Rate
+              </Badge>
             </div>
+            <p className="text-slate-600 text-xs lg:text-sm mt-1">
+              Executive intelligence for Cancellation Themes, Categories, Classification Splits (Customer vs Franchisee vs Entity/Relocation/Datawash), and Retention Saves.
+            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto justify-end">
           <Button 
             variant="outline" 
             onClick={() => setShowCharts(!showCharts)}
-            className="bg-white border-slate-300 hover:bg-slate-50 gap-1.5 text-xs font-semibold text-[#095c7b]"
+            className="bg-white border-slate-200 hover:bg-slate-50 gap-1.5 text-xs font-semibold text-[#095c7b] h-9 cursor-pointer shadow-2xs"
           >
-            <BarChart2 className="h-3.5 w-3.5" />
+            <BarChart2 className="h-3.5 w-3.5" aria-hidden="true" />
             {showCharts ? 'Hide Visual Charts' : 'Show Visual Charts'}
           </Button>
 
@@ -1980,28 +1989,28 @@ export default function CancellationReportingClient() {
             variant="outline" 
             onClick={fetchRequests} 
             disabled={refreshing}
-            className="bg-white border-slate-300 hover:bg-slate-50 gap-1.5 text-xs"
+            className="bg-white border-slate-200 hover:bg-slate-50 gap-1.5 text-xs font-medium text-slate-700 h-9 cursor-pointer shadow-2xs"
           >
-            <RefreshCw className={`h-3.5 w-3.5 text-[#095c7b] ${refreshing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 text-[#095c7b] ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
             Refresh
           </Button>
 
           <Button 
             onClick={exportToCSV}
-            className="bg-[#095c7b] text-white hover:bg-[#074760] gap-1.5 text-xs shadow-xs font-medium"
+            className="bg-[#095c7b] text-white hover:bg-[#074760] gap-1.5 text-xs shadow-xs font-semibold h-9 cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5" /> Export CSV
+            <Download className="h-3.5 w-3.5" aria-hidden="true" /> Export CSV
           </Button>
         </div>
       </div>
 
       {/* TOP FILTERS SECTION (POSITIONED ON TOP SO GRAPHS & KPIS REACT INSTANTLY) */}
-      <Card className="bg-white/95 border-slate-200 shadow-sm rounded-2xl overflow-hidden">
-        <CardHeader className="py-2.5 px-4 bg-slate-50/70 border-b border-slate-100 flex flex-row items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Filter className="h-4 w-4 text-[#095c7b]" />
-            <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">Filters & Dashboard Controls</span>
-            <Badge variant="outline" className="text-[11px] bg-sky-50 text-[#095c7b] border-sky-200 font-semibold ml-1">
+      <Card className="bg-white/95 backdrop-blur-sm border-slate-200/80 shadow-sm rounded-2xl overflow-hidden">
+        <CardHeader className="py-2.5 px-4 bg-slate-50/80 border-b border-slate-100 flex flex-row items-center justify-between">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Filter className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+            <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">Filters & Cohort Controls</span>
+            <Badge variant="outline" className="text-[11px] bg-sky-50 text-[#095c7b] border-sky-200 font-semibold ml-1 tabular-nums">
               {metrics.uniqueTotalCustomers} Customers ({filteredRequests.length} Requests)
             </Badge>
           </div>
@@ -2011,39 +2020,39 @@ export default function CancellationReportingClient() {
                 variant="ghost"
                 size="sm"
                 onClick={resetFilters}
-                className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 gap-1 px-2 font-semibold"
+                className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 gap-1 px-2 font-semibold cursor-pointer"
               >
-                <RotateCcw className="h-3 w-3" /> Reset All Filters
+                <RotateCcw className="h-3 w-3" aria-hidden="true" /> Reset All Filters
               </Button>
             )}
           </div>
         </CardHeader>
         <CardContent className="p-4 space-y-3">
-          {/* Row 1: Primary Dimensions: Franchisee Multi-select, Cancellation Type, Status, Theme, Search */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+          {/* Row 1: Primary Dimensions: Franchisee, Cancellation Type, Status, Theme, Category/Why, Save Strategy, Search */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2.5">
             {/* Franchisee Multiselect Filter */}
             <Popover>
               <PopoverTrigger asChild>
                 <Button
                   variant="outline"
-                  className={`text-xs border-slate-300 font-medium justify-between px-3 h-9 gap-1.5 truncate ${
+                  className={`text-xs border-slate-200 font-medium justify-between px-3 h-9 gap-1.5 truncate cursor-pointer ${
                     selectedFranchisees.length > 0
-                      ? 'bg-blue-50/60 border-blue-300 text-[#095c7b] font-semibold'
+                      ? 'bg-sky-50/70 border-sky-300 text-[#095c7b] font-semibold'
                       : 'bg-white text-slate-700'
                   }`}
                 >
                   <div className="flex items-center gap-1.5 truncate">
-                    <Building className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                    <Building className="h-3.5 w-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
                     <span className="truncate">
                       {selectedFranchisees.length === 0
                         ? `Franchisee: All (${availableOptions.franchisees.length})`
                         : selectedFranchisees.length === 1
-                        ? `Franchisee: ${selectedFranchisees[0]}`
-                        : `Franchisees: ${selectedFranchisees.length} selected`}
+                        ? `${selectedFranchisees[0]}`
+                        : `${selectedFranchisees.length} Franchisees`}
                     </span>
                   </div>
                   {selectedFranchisees.length > 0 && (
-                    <Badge variant="secondary" className="ml-1 text-[10px] px-1.5 py-0 bg-blue-100 text-[#095c7b]">
+                    <Badge variant="secondary" className="ml-1 text-[10px] px-1.5 py-0 bg-sky-100 text-[#095c7b] tabular-nums">
                       {selectedFranchisees.length}
                     </Badge>
                   )}
@@ -2066,11 +2075,11 @@ export default function CancellationReportingClient() {
               <PopoverContent className="w-72 p-3 space-y-2.5 z-[60]" align="start">
                 <div className="flex items-center justify-between pb-1 border-b border-slate-100">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <Building className="h-3.5 w-3.5 text-[#095c7b]" />
+                    <Building className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
                     Filter Franchisees
                   </span>
                   {selectedFranchisees.length > 0 && (
-                    <span className="text-[10px] bg-blue-50 text-[#095c7b] font-bold px-1.5 py-0.5 rounded">
+                    <span className="text-[10px] bg-sky-50 text-[#095c7b] font-bold px-1.5 py-0.5 rounded tabular-nums">
                       {selectedFranchisees.length} selected
                     </span>
                   )}
@@ -2078,7 +2087,7 @@ export default function CancellationReportingClient() {
 
                 {/* Search input inside popover */}
                 <div className="relative">
-                  <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-slate-400" />
+                  <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                   <Input
                     placeholder="Search franchisees..."
                     value={franchiseeSearch}
@@ -2092,14 +2101,14 @@ export default function CancellationReportingClient() {
                   <button
                     type="button"
                     onClick={handleSelectAllFilteredFranchisees}
-                    className="text-[#095c7b] hover:underline font-semibold"
+                    className="text-[#095c7b] hover:underline font-semibold cursor-pointer"
                   >
                     Select All ({filteredFranchiseesList.length})
                   </button>
                   <button
                     type="button"
                     onClick={handleClearFilteredFranchisees}
-                    className="text-slate-500 hover:text-slate-800"
+                    className="text-slate-500 hover:text-slate-800 cursor-pointer"
                   >
                     {franchiseeSearch.trim() ? 'Clear Filtered' : 'Clear All'}
                   </button>
@@ -2123,14 +2132,14 @@ export default function CancellationReportingClient() {
                             );
                           }}
                           className={`flex items-center justify-between p-1.5 rounded cursor-pointer text-xs transition-colors ${
-                            isChecked ? 'bg-blue-50/70 font-semibold text-[#095c7b]' : 'hover:bg-slate-100 text-slate-700'
+                            isChecked ? 'bg-sky-50/70 font-semibold text-[#095c7b]' : 'hover:bg-slate-100 text-slate-700'
                           }`}
                         >
                           <div className="flex items-center gap-2 truncate">
                             <Checkbox checked={isChecked} />
                             <span className="truncate">{f}</span>
                           </div>
-                          <span className="text-[10px] text-slate-400 font-mono ml-1 shrink-0">
+                          <span className="text-[10px] text-slate-400 font-mono ml-1 shrink-0 tabular-nums">
                             {franchiseeCounts.get(f) || 0}
                           </span>
                         </div>
@@ -2143,16 +2152,31 @@ export default function CancellationReportingClient() {
 
             {/* Cancellation Type Classification Filter */}
             <Select value={cancellationTypeFilter} onValueChange={setCancellationTypeFilter}>
-              <SelectTrigger className={`text-xs border-slate-300 font-semibold h-9 ${
+              <SelectTrigger className={`text-xs border-slate-200 font-semibold h-9 ${
                 cancellationTypeFilter !== 'all' ? 'bg-rose-50/80 text-rose-800 border-rose-300' : 'bg-white text-slate-700'
               }`}>
                 <SelectValue placeholder="Type: All Types" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Type: All Cancellation Types</SelectItem>
-                <SelectItem value="CUSTOMER_CANCELLATION">🔴 Customer Cancellation Only</SelectItem>
-                <SelectItem value="FRANCHISEE">🟡 Franchisee Only</SelectItem>
-                <SelectItem value="NON_TRUE_CANCELLATION">⚪ Entity / Relocation / Datawash</SelectItem>
+                <SelectItem value="all">Type: All Classifications</SelectItem>
+                <SelectItem value="CUSTOMER_CANCELLATION">
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-rose-600 shrink-0" aria-hidden="true" />
+                    Customer Cancellation Only
+                  </span>
+                </SelectItem>
+                <SelectItem value="FRANCHISEE">
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" aria-hidden="true" />
+                    Franchisee Only
+                  </span>
+                </SelectItem>
+                <SelectItem value="NON_TRUE_CANCELLATION">
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-slate-400 shrink-0" aria-hidden="true" />
+                    Entity / Relocation / Datawash
+                  </span>
+                </SelectItem>
                 <SelectItem value="SUB_ENTITY">— Change of Entity Only</SelectItem>
                 <SelectItem value="SUB_RELOCATION">— Relocation Only</SelectItem>
                 <SelectItem value="SUB_DATAWASH">— Data Wash Only</SelectItem>
@@ -2161,52 +2185,96 @@ export default function CancellationReportingClient() {
 
             {/* Status Filter */}
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="text-xs bg-white border-slate-300 h-9">
+              <SelectTrigger className={`text-xs border-slate-200 h-9 ${
+                statusFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
+              }`}>
                 <SelectValue placeholder="Status: All" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Status: All Records ({metrics.uniqueTotalCustomers})</SelectItem>
                 <SelectItem value="Cancelled">Cancelled Only ({metrics.uniqueCancelledCount})</SelectItem>
                 <SelectItem value="Saved">Saved Only ({metrics.uniqueSavedCount})</SelectItem>
-                <SelectItem value="Service Change Processed">Service Changes Only ({metrics.uniqueServiceChangeCount})</SelectItem>
+                <SelectItem value="Service Change Processed">Service Changes ({metrics.uniqueServiceChangeCount})</SelectItem>
               </SelectContent>
             </Select>
 
             {/* Theme Filter */}
             <Select value={themeFilter} onValueChange={setThemeFilter}>
-              <SelectTrigger className="text-xs bg-white border-slate-300 h-9">
+              <SelectTrigger className={`text-xs border-slate-200 h-9 ${
+                themeFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
+              }`}>
                 <SelectValue placeholder="Theme: All" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Theme: All</SelectItem>
+                <SelectItem value="all">Theme: All Themes</SelectItem>
                 {availableOptions.themes.map(t => (
                   <SelectItem key={t} value={t}>{t}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
 
+            {/* Category / Why Filter (Newly surfaced from state!) */}
+            <Select value={whyFilter} onValueChange={setWhyFilter}>
+              <SelectTrigger className={`text-xs border-slate-200 h-9 ${
+                whyFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
+              }`}>
+                <SelectValue placeholder="Category: All" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Category: All Whys</SelectItem>
+                {availableOptions.whys.map(w => (
+                  <SelectItem key={w} value={w}>{w}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {/* Retention Strategy Filter (Newly surfaced from state!) */}
+            <Select value={strategyFilter} onValueChange={setStrategyFilter}>
+              <SelectTrigger className={`text-xs border-slate-200 h-9 ${
+                strategyFilter !== 'all' ? 'bg-emerald-50/80 text-emerald-800 border-emerald-300 font-semibold' : 'bg-white text-slate-700'
+              }`}>
+                <SelectValue placeholder="Strategy: All" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Strategy: All Saves</SelectItem>
+                {availableOptions.strategies.map(s => (
+                  <SelectItem key={s} value={s}>{s}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
             {/* Search */}
             <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" aria-hidden="true" />
               <Input
                 placeholder="Search company, contact..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-8 text-xs bg-white border-slate-300 h-9"
+                className="pl-8 pr-7 text-xs bg-white border-slate-200 h-9"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           </div>
 
           {/* Row 2: Date Filters: Date Requested, Date Processed, Effective Date, Presets & Commission */}
           <div className="flex flex-wrap items-center gap-2.5 pt-2.5 border-t border-slate-100">
             <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5 shrink-0">
-              <CalendarIcon className="h-3.5 w-3.5 text-[#095c7b]" />
+              <CalendarIcon className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
               Date Filters:
             </span>
 
             {/* Quick Date Range Preset */}
             <Select value={quickDateRange} onValueChange={handleQuickDateChange}>
-              <SelectTrigger className="w-[125px] h-8 bg-white border-slate-300 text-xs font-medium">
+              <SelectTrigger className="w-[125px] h-8 bg-white border-slate-200 text-xs font-medium">
                 <SelectValue placeholder="Preset Range" />
               </SelectTrigger>
               <SelectContent>
@@ -2221,7 +2289,7 @@ export default function CancellationReportingClient() {
 
             {/* Date Basis: Which date field quick presets bind to */}
             <Select value={dateBasis} onValueChange={(val: any) => handleDateBasisChange(val)}>
-              <SelectTrigger className="w-[145px] h-8 bg-white border-slate-300 text-xs font-semibold text-[#095c7b]">
+              <SelectTrigger className="w-[145px] h-8 bg-white border-slate-200 text-xs font-semibold text-[#095c7b]">
                 <SelectValue placeholder="Date Basis" />
               </SelectTrigger>
               <SelectContent>
@@ -2238,13 +2306,13 @@ export default function CancellationReportingClient() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className={`h-8 text-xs border-slate-300 gap-1.5 ${
+                  className={`h-8 text-xs border-slate-200 gap-1.5 cursor-pointer ${
                     requestedDateRange?.from
                       ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
                       : 'bg-white text-slate-600'
                   }`}
                 >
-                  <CalendarDays className="h-3.5 w-3.5 text-[#095c7b]" />
+                  <CalendarDays className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
                   {requestedDateRange?.from ? (
                     <div className="flex items-center gap-1">
                       <span>Requested: {format(requestedDateRange.from, 'dd MMM')} - {requestedDateRange.to ? format(requestedDateRange.to, 'dd MMM yyyy') : format(requestedDateRange.from, 'dd MMM yyyy')}</span>
@@ -2322,13 +2390,13 @@ export default function CancellationReportingClient() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className={`h-8 text-xs border-slate-300 gap-1.5 ${
+                  className={`h-8 text-xs border-slate-200 gap-1.5 cursor-pointer ${
                     processedDateRange?.from
                       ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
                       : 'bg-white text-slate-600'
                   }`}
                 >
-                  <CalendarIcon className="h-3.5 w-3.5 text-[#095c7b]" />
+                  <CalendarIcon className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
                   {processedDateRange?.from ? (
                     <div className="flex items-center gap-1">
                       <span>Processed: {format(processedDateRange.from, 'dd MMM')} - {processedDateRange.to ? format(processedDateRange.to, 'dd MMM yyyy') : format(processedDateRange.from, 'dd MMM yyyy')}</span>
@@ -2406,13 +2474,13 @@ export default function CancellationReportingClient() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className={`h-8 text-xs border-slate-300 gap-1.5 ${
+                  className={`h-8 text-xs border-slate-200 gap-1.5 cursor-pointer ${
                     effectiveDateRange?.from
                       ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
                       : 'bg-white text-slate-600'
                   }`}
                 >
-                  <CalendarDays className="h-3.5 w-3.5 text-[#095c7b]" />
+                  <CalendarDays className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
                   {effectiveDateRange?.from ? (
                     <div className="flex items-center gap-1">
                       <span>Effective: {format(effectiveDateRange.from, 'dd MMM')} - {effectiveDateRange.to ? format(effectiveDateRange.to, 'dd MMM yyyy') : format(effectiveDateRange.from, 'dd MMM yyyy')}</span>
@@ -2492,15 +2560,15 @@ export default function CancellationReportingClient() {
                   variant="outline"
                   size="sm"
                   onClick={() => setMultiRequestOnlyFilter(!multiRequestOnlyFilter)}
-                  className={`h-8 text-xs font-semibold gap-1.5 transition-all ${
+                  className={`h-8 text-xs font-semibold gap-1.5 transition-all cursor-pointer ${
                     multiRequestOnlyFilter
                       ? 'bg-amber-100 text-amber-900 border-amber-400 hover:bg-amber-200'
-                      : 'bg-white text-slate-700 hover:bg-slate-50 border-slate-300'
+                      : 'bg-white text-slate-700 hover:bg-slate-50 border-slate-200'
                   }`}
                 >
-                  <Repeat className="h-3.5 w-3.5 text-amber-600" />
+                  <Repeat className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
                   <span>Multi-Request Customers</span>
-                  <Badge className="bg-amber-200 text-amber-900 text-[10px] px-1.5 py-0 font-bold ml-0.5">
+                  <Badge className="bg-amber-200 text-amber-900 text-[10px] px-1.5 py-0 font-bold ml-0.5 tabular-nums">
                     {metrics.repeatTotalCustomersCount}
                   </Badge>
                 </Button>
@@ -2513,7 +2581,7 @@ export default function CancellationReportingClient() {
                   onCheckedChange={(checked) => setCommissionOnlyFilter(Boolean(checked))}
                 />
                 <Label htmlFor="commissionFilter" className="cursor-pointer flex items-center gap-1.5">
-                  <Award className="h-4 w-4 text-[#095c7b]" />
+                  <Award className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
                   Commission-Tracked Only
                 </Label>
               </div>
@@ -2524,7 +2592,7 @@ export default function CancellationReportingClient() {
           {hasActiveFilters && (
             <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-100 text-xs">
               <span className="text-[11px] font-bold text-slate-500 mr-1 flex items-center gap-1">
-                <Tag className="h-3 w-3 text-[#095c7b]" />
+                <Tag className="h-3 w-3 text-[#095c7b]" aria-hidden="true" />
                 Active Filters:
               </span>
 
@@ -2534,7 +2602,7 @@ export default function CancellationReportingClient() {
                   {selectedFranchisees.length <= 3 ? (
                     selectedFranchisees.map(f => (
                       <Badge key={f} variant="secondary" className="bg-sky-50 text-[#095c7b] border border-sky-200 text-[11px] gap-1 px-2 py-0.5 font-semibold">
-                        <Building className="h-3 w-3" />
+                        <Building className="h-3 w-3" aria-hidden="true" />
                         {f}
                         <X 
                           className="h-3 w-3 cursor-pointer hover:text-rose-600" 
@@ -2544,7 +2612,7 @@ export default function CancellationReportingClient() {
                     ))
                   ) : (
                     <Badge variant="secondary" className="bg-sky-50 text-[#095c7b] border border-sky-200 text-[11px] gap-1 px-2 py-0.5 font-semibold">
-                      <Building className="h-3 w-3" />
+                      <Building className="h-3 w-3" aria-hidden="true" />
                       Franchisees: {selectedFranchisees.length} selected
                       <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setSelectedFranchisees([])} />
                     </Badge>
@@ -2555,7 +2623,7 @@ export default function CancellationReportingClient() {
               {/* Multi-Request Customers Badge */}
               {multiRequestOnlyFilter && (
                 <Badge variant="secondary" className="bg-amber-50 text-amber-900 border border-amber-300 text-[11px] gap-1 px-2 py-0.5 font-bold">
-                  <Repeat className="h-3 w-3 text-amber-700" />
+                  <Repeat className="h-3 w-3 text-amber-700" aria-hidden="true" />
                   Multi-Request Customers Only ({metrics.repeatTotalCustomersCount})
                   <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setMultiRequestOnlyFilter(false)} />
                 </Badge>
@@ -2563,11 +2631,15 @@ export default function CancellationReportingClient() {
 
               {/* Cancellation Type Badge */}
               {cancellationTypeFilter !== 'all' && (
-                <Badge variant="secondary" className="bg-rose-50 text-rose-800 border border-rose-200 text-[11px] gap-1 px-2 py-0.5 font-bold">
+                <Badge variant="secondary" className="bg-rose-50 text-rose-800 border border-rose-200 text-[11px] gap-1.5 px-2 py-0.5 font-bold">
+                  <span className={`h-2 w-2 rounded-full ${
+                    (cancellationTypeFilter === 'CUSTOMER_CANCELLATION' || cancellationTypeFilter === 'TRUE_CANCELLATION') ? 'bg-rose-600' :
+                    cancellationTypeFilter === 'FRANCHISEE' ? 'bg-amber-500' : 'bg-slate-400'
+                  }`} aria-hidden="true" />
                   Type: {
-                    (cancellationTypeFilter === 'CUSTOMER_CANCELLATION' || cancellationTypeFilter === 'TRUE_CANCELLATION') ? '🔴 Customer Cancellation' :
-                    cancellationTypeFilter === 'FRANCHISEE' ? '🟡 Franchisee' :
-                    cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? '⚪ Entity / Reloc / Wash' :
+                    (cancellationTypeFilter === 'CUSTOMER_CANCELLATION' || cancellationTypeFilter === 'TRUE_CANCELLATION') ? 'Customer Cancellation' :
+                    cancellationTypeFilter === 'FRANCHISEE' ? 'Franchisee' :
+                    cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'Entity / Reloc / Wash' :
                     cancellationTypeFilter === 'SUB_ENTITY' ? 'Entity Change' :
                     cancellationTypeFilter === 'SUB_RELOCATION' ? 'Relocation' :
                     'Data Wash'
@@ -2603,7 +2675,7 @@ export default function CancellationReportingClient() {
               {/* Search Badge */}
               {searchQuery.trim() && (
                 <Badge variant="secondary" className="bg-slate-100 text-slate-700 text-[11px] gap-1 px-2 py-0.5 font-medium">
-                  Search: "{searchQuery}"
+                  Search: &ldquo;{searchQuery}&rdquo;
                   <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setSearchQuery('')} />
                 </Badge>
               )}
@@ -2624,10 +2696,26 @@ export default function CancellationReportingClient() {
                 </Badge>
               )}
 
+              {/* Category / Why Badge */}
+              {whyFilter !== 'all' && (
+                <Badge variant="secondary" className="bg-slate-100 text-slate-700 text-[11px] gap-1 px-2 py-0.5 font-medium">
+                  Category: {whyFilter}
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setWhyFilter('all')} />
+                </Badge>
+              )}
+
+              {/* Retention Strategy Badge */}
+              {strategyFilter !== 'all' && (
+                <Badge variant="secondary" className="bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] gap-1 px-2 py-0.5 font-medium">
+                  Strategy: {strategyFilter}
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setStrategyFilter('all')} />
+                </Badge>
+              )}
+
               {/* Commission Only Badge */}
               {commissionOnlyFilter && (
                 <Badge variant="secondary" className="bg-amber-50 text-amber-900 border border-amber-200 text-[11px] gap-1 px-2 py-0.5 font-medium">
-                  <Award className="h-3 w-3 text-amber-700" />
+                  <Award className="h-3 w-3 text-amber-700" aria-hidden="true" />
                   Commission Saves Only
                   <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setCommissionOnlyFilter(false)} />
                 </Badge>
@@ -2637,7 +2725,7 @@ export default function CancellationReportingClient() {
               <button
                 type="button"
                 onClick={resetFilters}
-                className="text-[11px] text-slate-400 hover:text-rose-600 font-semibold underline ml-auto"
+                className="text-[11px] text-slate-400 hover:text-rose-600 font-semibold underline ml-auto cursor-pointer"
               >
                 Clear All
               </button>
@@ -2646,118 +2734,185 @@ export default function CancellationReportingClient() {
         </CardContent>
       </Card>
 
-      {/* KPI Banner Cards */}
+      {/* Interactive KPI Banner Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
         {/* CUSTOMER CANCELLATION */}
-        <Card className="bg-white border-rose-300 border-l-6 border-l-rose-600 shadow-xs hover:shadow-md transition-shadow">
-          <CardContent className="p-3.5 flex items-center justify-between">
-            <div>
-              <Badge className="bg-rose-100 text-rose-800 border-rose-300 font-bold text-[10px] mb-1">
-                🔴 Customer Cancellation
-              </Badge>
-              <div className="flex items-baseline gap-1.5">
-                <h3 className="text-2xl font-extrabold text-rose-700">{metrics.dualCustomerCount}</h3>
-                <span className="text-xs font-semibold text-slate-500">Customers</span>
+        <Card
+          role="button"
+          tabIndex={0}
+          onClick={() => setCancellationTypeFilter(cancellationTypeFilter === 'CUSTOMER_CANCELLATION' ? 'all' : 'CUSTOMER_CANCELLATION')}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCancellationTypeFilter(cancellationTypeFilter === 'CUSTOMER_CANCELLATION' ? 'all' : 'CUSTOMER_CANCELLATION'); } }}
+          className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-rose-600 shadow-xs hover:shadow-md transition-all cursor-pointer ${
+            cancellationTypeFilter === 'CUSTOMER_CANCELLATION' ? 'ring-2 ring-rose-500 border-rose-300 bg-rose-50/30' : 'border-slate-200/80'
+          }`}
+        >
+          <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <Badge className="bg-rose-50 text-rose-800 border-rose-200 font-bold text-[10px] mb-1.5 inline-flex items-center gap-1.5 px-2 py-0.5">
+                  <span className="h-2 w-2 rounded-full bg-rose-600" aria-hidden="true" />
+                  Customer Cancellation
+                </Badge>
+                <div className="flex items-baseline gap-1.5">
+                  <h3 className="text-2xl font-extrabold text-rose-700 tabular-nums">{metrics.dualCustomerCount}</h3>
+                  <span className="text-xs font-semibold text-slate-500">Customers</span>
+                </div>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                Lost MRR: <span className="font-bold text-rose-600">${metrics.dualCustomerMRRLost.toLocaleString()}</span>
+              <div className="p-2.5 bg-rose-50 text-rose-600 rounded-xl shrink-0">
+                <ShieldAlert className="h-5 w-5" aria-hidden="true" />
+              </div>
+            </div>
+            <div>
+              <p className="text-[11px] text-slate-600 font-medium tabular-nums">
+                Lost MRR: <span className="font-bold text-rose-700">${metrics.dualCustomerMRRLost.toLocaleString()}</span>
                 {metrics.dualCustomerRequestCount > metrics.dualCustomerCount && (
-                  <span className="ml-1 text-[10px] font-semibold text-amber-700 bg-amber-50 px-1 py-0.5 rounded border border-amber-200">
-                    ({metrics.dualCustomerRequestCount} reqs • {metrics.dualCustomerRepeatCount} multi)
+                  <span className="ml-1 text-[10px] font-semibold text-amber-800 bg-amber-50 px-1 py-0.2 rounded border border-amber-200">
+                    {metrics.dualCustomerRequestCount} reqs
                   </span>
                 )}
               </p>
-            </div>
-            <div className="p-2.5 bg-rose-50 text-rose-600 rounded-xl">
-              <ShieldAlert className="h-5 w-5" />
+              <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-2">
+                <div className="bg-rose-600 h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, customerChurnShare)}%` }} />
+              </div>
             </div>
           </CardContent>
         </Card>
 
         {/* NON-TRUE CANCELLATION (ENTITY / RELOCATION / DATAWASH) */}
-        <Card className="bg-white border-slate-300 border-l-6 border-l-slate-600 shadow-xs hover:shadow-md transition-shadow">
-          <CardContent className="p-3.5 flex items-center justify-between">
-            <div>
-              <Badge className="bg-slate-100 text-slate-800 border-slate-300 font-bold text-[10px] mb-1">
-                ⚪ Entity / Relocation / Wash
-              </Badge>
-              <div className="flex items-baseline gap-1.5">
-                <h3 className="text-2xl font-extrabold text-slate-800">{metrics.dualNonTrueCount}</h3>
-                <span className="text-xs font-semibold text-slate-500">Customers</span>
+        <Card
+          role="button"
+          tabIndex={0}
+          onClick={() => setCancellationTypeFilter(cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'all' : 'NON_TRUE_CANCELLATION')}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCancellationTypeFilter(cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'all' : 'NON_TRUE_CANCELLATION'); } }}
+          className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-slate-600 shadow-xs hover:shadow-md transition-all cursor-pointer ${
+            cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'ring-2 ring-slate-600 border-slate-300 bg-slate-50/60' : 'border-slate-200/80'
+          }`}
+        >
+          <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <Badge className="bg-slate-100 text-slate-800 border-slate-300 font-bold text-[10px] mb-1.5 inline-flex items-center gap-1.5 px-2 py-0.5">
+                  <span className="h-2 w-2 rounded-full bg-slate-500" aria-hidden="true" />
+                  Entity / Reloc / Wash
+                </Badge>
+                <div className="flex items-baseline gap-1.5">
+                  <h3 className="text-2xl font-extrabold text-slate-800 tabular-nums">{metrics.dualNonTrueCount}</h3>
+                  <span className="text-xs font-semibold text-slate-500">Customers</span>
+                </div>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                E: {metrics.subEntityCount} | R: {metrics.subRelocationCount} | W: {metrics.subDatawashCount}
-                {metrics.dualNonTrueRequestCount > metrics.dualNonTrueCount && (
-                  <span className="ml-1 text-[10px] font-semibold text-slate-500">
-                    ({metrics.dualNonTrueRequestCount} reqs)
-                  </span>
-                )}
-              </p>
+              <div className="p-2.5 bg-slate-100 text-slate-700 rounded-xl shrink-0">
+                <Layers className="h-5 w-5" aria-hidden="true" />
+              </div>
             </div>
-            <div className="p-2.5 bg-slate-100 text-slate-700 rounded-xl">
-              <Layers className="h-5 w-5" />
+            <div>
+              <p className="text-[11px] text-slate-600 font-medium tabular-nums">
+                Entity: <strong>{metrics.subEntityCount}</strong> • Reloc: <strong>{metrics.subRelocationCount}</strong> • Wash: <strong>{metrics.subDatawashCount}</strong>
+              </p>
+              <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-2">
+                <div className="bg-slate-500 h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, nonTrueShare)}%` }} />
+              </div>
             </div>
           </CardContent>
         </Card>
 
         {/* TOTAL SAVED REVENUE */}
-        <Card className="bg-white border-emerald-300 border-l-6 border-l-emerald-600 shadow-xs hover:shadow-md transition-shadow">
-          <CardContent className="p-3.5 flex items-center justify-between">
+        <Card
+          role="button"
+          tabIndex={0}
+          onClick={() => setStatusFilter(statusFilter === 'Saved' ? 'all' : 'Saved')}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStatusFilter(statusFilter === 'Saved' ? 'all' : 'Saved'); } }}
+          className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-emerald-600 shadow-xs hover:shadow-md transition-all cursor-pointer ${
+            statusFilter === 'Saved' ? 'ring-2 ring-emerald-600 border-emerald-300 bg-emerald-50/30' : 'border-slate-200/80'
+          }`}
+        >
+          <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <Badge className="bg-emerald-50 text-emerald-800 border-emerald-200 font-bold text-[10px] mb-1.5 inline-flex items-center gap-1.5 px-2 py-0.5">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                  Saved Revenue
+                </Badge>
+                <h3 className="text-2xl font-extrabold text-emerald-700 tabular-nums">${metrics.totalMRRSaved.toLocaleString()}/mo</h3>
+              </div>
+              <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl shrink-0">
+                <Smile className="h-5 w-5" aria-hidden="true" />
+              </div>
+            </div>
             <div>
-              <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 font-bold text-[10px] mb-1">
-                🟢 Saved Revenue
-              </Badge>
-              <h3 className="text-2xl font-extrabold text-emerald-700">${metrics.totalMRRSaved.toLocaleString()}/mo</h3>
-              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                {metrics.uniqueSavedCount} Customers Retained
+              <p className="text-[11px] text-slate-600 font-medium tabular-nums">
+                <strong className="text-emerald-800">{metrics.uniqueSavedCount}</strong> Customers Retained
                 {metrics.totalSavedRequests > metrics.uniqueSavedCount && (
-                  <span className="ml-1 text-[10px] font-semibold text-emerald-800">
+                  <span className="ml-1 text-[10px] font-semibold text-emerald-700">
                     ({metrics.totalSavedRequests} reqs)
                   </span>
                 )}
               </p>
-            </div>
-            <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl">
-              <Smile className="h-5 w-5" />
+              <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-2">
+                <div className="bg-emerald-500 h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, Number(metrics.saveRate) || 0)}%` }} />
+              </div>
             </div>
           </CardContent>
         </Card>
 
         {/* COMMISSION SAVED REDUCTIONS */}
-        <Card className="bg-white border-amber-300 border-l-6 border-l-amber-500 shadow-xs hover:shadow-md transition-shadow">
-          <CardContent className="p-3.5 flex items-center justify-between">
-            <div>
-              <Badge className="bg-amber-100 text-amber-900 border-amber-300 font-bold text-[10px] mb-1">
-                🏆 Commission Saves
-              </Badge>
-              <div className="flex items-baseline gap-1.5">
-                <h3 className="text-2xl font-extrabold text-amber-800">{metrics.reductionSavesCount}</h3>
-                <span className="text-xs font-semibold text-slate-500">Customers</span>
+        <Card
+          role="button"
+          tabIndex={0}
+          onClick={() => setCommissionOnlyFilter(!commissionOnlyFilter)}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCommissionOnlyFilter(!commissionOnlyFilter); } }}
+          className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-amber-500 shadow-xs hover:shadow-md transition-all cursor-pointer ${
+            commissionOnlyFilter ? 'ring-2 ring-amber-500 border-amber-300 bg-amber-50/30' : 'border-slate-200/80'
+          }`}
+        >
+          <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <Badge className="bg-amber-50 text-amber-900 border-amber-200 font-bold text-[10px] mb-1.5 inline-flex items-center gap-1.5 px-2 py-0.5">
+                  <Award className="h-3 w-3 text-amber-600" aria-hidden="true" />
+                  Commission Saves
+                </Badge>
+                <div className="flex items-baseline gap-1.5">
+                  <h3 className="text-2xl font-extrabold text-amber-800 tabular-nums">{metrics.reductionSavesCount}</h3>
+                  <span className="text-xs font-semibold text-slate-500">Customers</span>
+                </div>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+              <div className="p-2.5 bg-amber-50 text-amber-600 rounded-xl shrink-0">
+                <Award className="h-5 w-5" aria-hidden="true" />
+              </div>
+            </div>
+            <div>
+              <p className="text-[11px] text-slate-600 font-medium tabular-nums">
                 Saved: <span className="font-bold text-amber-800">${metrics.reductionMRRSaved.toLocaleString()}/mo</span>
               </p>
-            </div>
-            <div className="p-2.5 bg-amber-50 text-amber-600 rounded-xl">
-              <Award className="h-5 w-5" />
+              <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-2">
+                <div className="bg-amber-500 h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, commissionSaveShare)}%` }} />
+              </div>
             </div>
           </CardContent>
         </Card>
 
         {/* SAVE RATE */}
-        <Card className="bg-white border-sky-300 border-l-6 border-l-[#095c7b] shadow-xs hover:shadow-md transition-shadow">
-          <CardContent className="p-3.5 flex items-center justify-between">
-            <div>
-              <Badge className="bg-sky-100 text-[#095c7b] border-sky-300 font-bold text-[10px] mb-1">
-                📈 Retention Rate
-              </Badge>
-              <h3 className="text-2xl font-extrabold text-[#095c7b]">{metrics.saveRate}%</h3>
-              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                {metrics.uniqueSavedCount} Saved / {metrics.uniqueSavedCount + metrics.uniqueCancelledCount} Customers
-              </p>
+        <Card className="bg-white/95 backdrop-blur-sm border-slate-200/80 border-l-4 border-l-[#095c7b] shadow-xs hover:shadow-md transition-all">
+          <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <Badge className="bg-sky-50 text-[#095c7b] border-sky-200 font-bold text-[10px] mb-1.5 inline-flex items-center gap-1.5 px-2 py-0.5">
+                  <TrendingUp className="h-3 w-3 text-[#095c7b]" aria-hidden="true" />
+                  Retention Rate
+                </Badge>
+                <h3 className="text-2xl font-extrabold text-[#095c7b] tabular-nums">{metrics.saveRate}%</h3>
+              </div>
+              <div className="p-2.5 bg-sky-50 text-[#095c7b] rounded-xl shrink-0">
+                <TrendingUp className="h-5 w-5" aria-hidden="true" />
+              </div>
             </div>
-            <div className="p-2.5 bg-sky-50 text-[#095c7b] rounded-xl">
-              <TrendingUp className="h-5 w-5" />
+            <div>
+              <p className="text-[11px] text-slate-600 font-medium tabular-nums">
+                <strong>{metrics.uniqueSavedCount}</strong> Saved / <strong>{totalActionedCustomers}</strong> Actioned
+              </p>
+              <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-2">
+                <div className="bg-[#095c7b] h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, Number(metrics.saveRate) || 0)}%` }} />
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -2833,62 +2988,77 @@ export default function CancellationReportingClient() {
 
               {/* Sub-breakdown Stats */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-3 border-t border-slate-100 text-xs">
-                <div className="bg-rose-50 p-2 rounded-lg border border-rose-100 text-center">
-                  <div className="text-[10px] text-rose-700 font-semibold">🔴 Customer</div>
-                  <div className="font-extrabold text-rose-800 text-sm">
+                <div className="bg-rose-50/80 p-2 rounded-lg border border-rose-100 text-center">
+                  <div className="text-[10px] text-rose-700 font-semibold inline-flex items-center justify-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-rose-600" aria-hidden="true" />
+                    Customer
+                  </div>
+                  <div className="font-extrabold text-rose-800 text-sm tabular-nums">
                     {metrics.dualCustomerCount} <span className="text-[10px] font-normal text-rose-600">Cust</span>
                   </div>
-                  <div className="text-[10px] text-slate-500">${metrics.dualCustomerMRRLost.toLocaleString()}</div>
+                  <div className="text-[10px] text-slate-500 tabular-nums">${metrics.dualCustomerMRRLost.toLocaleString()}</div>
                   {metrics.dualCustomerRequestCount > metrics.dualCustomerCount && (
-                    <div className="text-[9px] font-bold text-amber-700 mt-0.5">
+                    <div className="text-[9px] font-bold text-amber-700 mt-0.5 tabular-nums">
                       {metrics.dualCustomerRequestCount} reqs ({metrics.dualCustomerRepeatCount} multi)
                     </div>
                   )}
                 </div>
-                <div className="bg-amber-50 p-2 rounded-lg border border-amber-100 text-center">
-                  <div className="text-[10px] text-amber-700 font-semibold">🟡 Franchisee</div>
-                  <div className="font-extrabold text-amber-800 text-sm">
-                    {metrics.dualFranchiseeCount} <span className="text-[10px] font-normal text-amber-600">Cust</span>
+                <div className="bg-amber-50/80 p-2 rounded-lg border border-amber-100 text-center">
+                  <div className="text-[10px] text-amber-800 font-semibold inline-flex items-center justify-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
+                    Franchisee
                   </div>
-                  <div className="text-[10px] text-slate-500">${metrics.dualFranchiseeMRRLost.toLocaleString()}</div>
+                  <div className="font-extrabold text-amber-900 text-sm tabular-nums">
+                    {metrics.dualFranchiseeCount} <span className="text-[10px] font-normal text-amber-700">Cust</span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 tabular-nums">${metrics.dualFranchiseeMRRLost.toLocaleString()}</div>
                   {metrics.dualFranchiseeRequestCount > metrics.dualFranchiseeCount && (
-                    <div className="text-[9px] font-bold text-amber-700 mt-0.5">
+                    <div className="text-[9px] font-bold text-amber-700 mt-0.5 tabular-nums">
                       {metrics.dualFranchiseeRequestCount} requests
                     </div>
                   )}
                 </div>
                 <div className="bg-slate-50 p-2 rounded-lg border border-slate-200 text-center">
-                  <div className="text-[10px] text-slate-600 font-semibold">Entity Change</div>
-                  <div className="font-extrabold text-slate-800 text-sm">
+                  <div className="text-[10px] text-slate-600 font-semibold inline-flex items-center justify-center gap-1">
+                    <span className="h-1.5 w-1.5 rounded-full bg-slate-400" aria-hidden="true" />
+                    Entity Change
+                  </div>
+                  <div className="font-extrabold text-slate-800 text-sm tabular-nums">
                     {metrics.subEntityCount} <span className="text-[10px] font-normal text-slate-500">Cust</span>
                   </div>
                   <div className="text-[10px] text-slate-500">Non-True</div>
                   {metrics.subEntityRequestCount > metrics.subEntityCount && (
-                    <div className="text-[9px] font-bold text-slate-600 mt-0.5">
+                    <div className="text-[9px] font-bold text-slate-600 mt-0.5 tabular-nums">
                       {metrics.subEntityRequestCount} requests
                     </div>
                   )}
                 </div>
                 <div className="bg-slate-50 p-2 rounded-lg border border-slate-200 text-center">
-                  <div className="text-[10px] text-slate-600 font-semibold">Relocation</div>
-                  <div className="font-extrabold text-slate-800 text-sm">
+                  <div className="text-[10px] text-slate-600 font-semibold inline-flex items-center justify-center gap-1">
+                    <span className="h-1.5 w-1.5 rounded-full bg-slate-400" aria-hidden="true" />
+                    Relocation
+                  </div>
+                  <div className="font-extrabold text-slate-800 text-sm tabular-nums">
                     {metrics.subRelocationCount} <span className="text-[10px] font-normal text-slate-500">Cust</span>
                   </div>
                   <div className="text-[10px] text-slate-500">Non-True</div>
                   {metrics.subRelocationRequestCount > metrics.subRelocationCount && (
-                    <div className="text-[9px] font-bold text-slate-600 mt-0.5">
+                    <div className="text-[9px] font-bold text-slate-600 mt-0.5 tabular-nums">
                       {metrics.subRelocationRequestCount} requests
                     </div>
                   )}
                 </div>
                 <div className="bg-slate-50 p-2 rounded-lg border border-slate-200 text-center">
-                  <div className="text-[10px] text-slate-600 font-semibold">Data Wash</div>
-                  <div className="font-extrabold text-slate-800 text-sm">
+                  <div className="text-[10px] text-slate-600 font-semibold inline-flex items-center justify-center gap-1">
+                    <span className="h-1.5 w-1.5 rounded-full bg-slate-400" aria-hidden="true" />
+                    Data Wash
+                  </div>
+                  <div className="font-extrabold text-slate-800 text-sm tabular-nums">
                     {metrics.subDatawashCount} <span className="text-[10px] font-normal text-slate-500">Cust</span>
                   </div>
                   <div className="text-[10px] text-slate-500">Non-True</div>
                   {metrics.subDatawashRequestCount > metrics.subDatawashCount && (
-                    <div className="text-[9px] font-bold text-slate-600 mt-0.5">
+                    <div className="text-[9px] font-bold text-slate-600 mt-0.5 tabular-nums">
                       {metrics.subDatawashRequestCount} requests
                     </div>
                   )}
@@ -3284,17 +3454,27 @@ export default function CancellationReportingClient() {
                                 title="Click to change cancellation type"
                               >
                                 <SelectValue placeholder={currentType}>
-                                  {currentType === 'Customer' ? '🔴 Customer' :
-                                   currentType === 'Franchisee' ? '🟡 Franchisee' :
-                                   `⚪ ${currentType}`}
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <span className={`h-2 w-2 rounded-full shrink-0 ${
+                                      currentType === 'Customer' ? 'bg-rose-600' :
+                                      currentType === 'Franchisee' ? 'bg-amber-500' :
+                                      'bg-slate-400'
+                                    }`} aria-hidden="true" />
+                                    {currentType}
+                                  </span>
                                 </SelectValue>
                               </SelectTrigger>
                               <SelectContent align="start">
                                 {CANCELLATION_TYPE_OPTIONS.map(opt => (
                                   <SelectItem key={opt.value} value={opt.value} className="text-xs font-semibold">
-                                    {opt.value === 'Customer' ? '🔴 Customer' :
-                                     opt.value === 'Franchisee' ? '🟡 Franchisee' :
-                                     `⚪ ${opt.value}`}
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <span className={`h-2 w-2 rounded-full shrink-0 ${
+                                        opt.value === 'Customer' ? 'bg-rose-600' :
+                                        opt.value === 'Franchisee' ? 'bg-amber-500' :
+                                        'bg-slate-400'
+                                      }`} aria-hidden="true" />
+                                      {opt.value}
+                                    </span>
                                   </SelectItem>
                                 ))}
                               </SelectContent>
@@ -3521,8 +3701,9 @@ export default function CancellationReportingClient() {
                           {/* Commission Save? */}
                           <TableCell className="text-xs text-center">
                             {group.requests.some(req => req.isReductionTurnedCancellation) ? (
-                              <Badge className="bg-amber-100 text-amber-900 border-amber-300 font-bold text-[10px]">
-                                🏆 Commission Save
+                              <Badge className="bg-amber-100 text-amber-900 border-amber-300 font-bold text-[10px] inline-flex items-center gap-1">
+                                <Award className="h-3 w-3 text-amber-700" aria-hidden="true" />
+                                Commission Save
                               </Badge>
                             ) : (
                               <span className="text-slate-400 text-[11px]">Standard</span>
@@ -3892,10 +4073,10 @@ export default function CancellationReportingClient() {
 
         {/* TAB 4: FRANCHISEE TALLY */}
         <TabsContent value="franchisees" className="m-0 space-y-4">
-          <Card className="bg-white/95 border-slate-200 shadow-sm">
+          <Card className="bg-white/95 border-slate-200 shadow-sm overflow-hidden">
             <CardHeader>
               <CardTitle className="text-[#095c7b] text-lg font-bold flex items-center gap-2">
-                <Building className="h-5 w-5 text-[#095c7b]" /> Franchisee Cancellation & Retention Tally
+                <Building className="h-5 w-5 text-[#095c7b]" aria-hidden="true" /> Franchisee Cancellation & Retention Tally
               </CardTitle>
               <CardDescription className="text-xs">
                 Tally of unique customer accounts per Franchisee broken down by Customer Churn, Entity Change / Relocation / Datawash, Saves, and Financial impact.
@@ -3907,8 +4088,18 @@ export default function CancellationReportingClient() {
                   <TableRow>
                     <SortableHeader field="name" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort}>Franchisee</SortableHeader>
                     <SortableHeader field="total" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort} className="text-center">Total Customers</SortableHeader>
-                    <SortableHeader field="trueCount" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort} className="text-center">🔴 Customer Churn</SortableHeader>
-                    <SortableHeader field="nonTrueCount" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort} className="text-center">⚪ Entity / Reloc / Wash</SortableHeader>
+                    <SortableHeader field="trueCount" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort} className="text-center">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2 w-2 rounded-full bg-rose-600" aria-hidden="true" />
+                        Customer Churn
+                      </span>
+                    </SortableHeader>
+                    <SortableHeader field="nonTrueCount" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort} className="text-center">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2 w-2 rounded-full bg-slate-400" aria-hidden="true" />
+                        Entity / Reloc / Wash
+                      </span>
+                    </SortableHeader>
                     <SortableHeader field="savedCount" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort} className="text-center">Saves Count</SortableHeader>
                     <SortableHeader field="mrrSaved" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort} className="text-right">Retained Revenue ($)</SortableHeader>
                     <SortableHeader field="mrrLost" currentField={franchiseeSortField} direction={franchiseeSortDirection} onSort={handleFranchiseeSort} className="text-right">Lost Revenue ($)</SortableHeader>
@@ -3922,36 +4113,62 @@ export default function CancellationReportingClient() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    sortedFranchiseeData.map((f, idx) => (
-                      <TableRow key={idx} className="hover:bg-slate-50/80">
-                        <TableCell className="text-xs font-bold text-[#095c7b]">
-                          {f.name}
+                    <>
+                      {sortedFranchiseeData.map((f, idx) => (
+                        <TableRow key={idx} className="hover:bg-slate-50/80">
+                          <TableCell className="text-xs font-bold text-[#095c7b]">
+                            {f.name}
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-center text-slate-800 tabular-nums">
+                            {f.total}
+                            {f.totalRequests > f.total && (
+                              <span className="text-[10px] text-slate-400 font-normal block">
+                                ({f.totalRequests} reqs)
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-center text-rose-700 tabular-nums">
+                            {f.trueCount}
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-center text-slate-600 tabular-nums">
+                            {f.nonTrueCount}
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-center text-emerald-600 tabular-nums">
+                            {f.savedCount}
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-emerald-700 text-right tabular-nums">
+                            ${f.mrrSaved.toLocaleString()}
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-rose-600 text-right tabular-nums">
+                            ${f.mrrLost.toLocaleString()}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                      {/* Summary Total Row */}
+                      <TableRow className="bg-slate-100/90 border-t-2 border-slate-200 font-extrabold">
+                        <TableCell className="text-xs font-extrabold text-slate-900">
+                          Total ({sortedFranchiseeData.length} Franchisees)
                         </TableCell>
-                        <TableCell className="text-xs font-bold text-center text-slate-800">
-                          {f.total}
-                          {f.totalRequests > f.total && (
-                            <span className="text-[10px] text-slate-400 font-normal block">
-                              ({f.totalRequests} reqs)
-                            </span>
-                          )}
+                        <TableCell className="text-xs font-extrabold text-center text-slate-900 tabular-nums">
+                          {sortedFranchiseeData.reduce((s, f) => s + f.total, 0)}
                         </TableCell>
-                        <TableCell className="text-xs font-bold text-center text-rose-700">
-                          {f.trueCount}
+                        <TableCell className="text-xs font-extrabold text-center text-rose-700 tabular-nums">
+                          {sortedFranchiseeData.reduce((s, f) => s + f.trueCount, 0)}
                         </TableCell>
-                        <TableCell className="text-xs font-bold text-center text-slate-600">
-                          {f.nonTrueCount}
+                        <TableCell className="text-xs font-extrabold text-center text-slate-700 tabular-nums">
+                          {sortedFranchiseeData.reduce((s, f) => s + f.nonTrueCount, 0)}
                         </TableCell>
-                        <TableCell className="text-xs font-bold text-center text-emerald-600">
-                          {f.savedCount}
+                        <TableCell className="text-xs font-extrabold text-center text-emerald-700 tabular-nums">
+                          {sortedFranchiseeData.reduce((s, f) => s + f.savedCount, 0)}
                         </TableCell>
-                        <TableCell className="text-xs font-bold text-emerald-700 text-right">
-                          ${f.mrrSaved.toLocaleString()}
+                        <TableCell className="text-xs font-extrabold text-emerald-800 text-right tabular-nums">
+                          ${sortedFranchiseeData.reduce((s, f) => s + f.mrrSaved, 0).toLocaleString()}
                         </TableCell>
-                        <TableCell className="text-xs font-bold text-rose-600 text-right">
-                          ${f.mrrLost.toLocaleString()}
+                        <TableCell className="text-xs font-extrabold text-rose-700 text-right tabular-nums">
+                          ${sortedFranchiseeData.reduce((s, f) => s + f.mrrLost, 0).toLocaleString()}
                         </TableCell>
                       </TableRow>
-                    ))
+                    </>
                   )}
                 </TableBody>
               </Table>
@@ -3961,10 +4178,10 @@ export default function CancellationReportingClient() {
 
         {/* TAB 5: WEEKLY SPLIT BREAKDOWN */}
         <TabsContent value="weekly-split" className="m-0 space-y-4">
-          <Card className="bg-white/95 border-slate-200 shadow-sm">
+          <Card className="bg-white/95 border-slate-200 shadow-sm overflow-hidden">
             <CardHeader>
               <CardTitle className="text-[#095c7b] text-lg font-bold flex items-center gap-2">
-                <CalendarDays className="h-5 w-5 text-[#095c7b]" /> Weekly Split Breakdown (Filtered Period Variations)
+                <CalendarDays className="h-5 w-5 text-[#095c7b]" aria-hidden="true" /> Weekly Split Breakdown (Filtered Period Variations)
               </CardTitle>
               <CardDescription className="text-xs">
                 Compare weekly variations across the month/date range for true churn, entity/relocation/datawash, saves, and revenue impact based on unique customer accounts.
@@ -3976,8 +4193,18 @@ export default function CancellationReportingClient() {
                   <TableRow>
                     <SortableHeader field="weekLabel" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort}>Week Range</SortableHeader>
                     <SortableHeader field="total" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-center">Total Customers</SortableHeader>
-                    <SortableHeader field="trueCount" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-center">🔴 Customer Churn</SortableHeader>
-                    <SortableHeader field="nonTrueCount" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-center">⚪ Entity / Reloc / Wash</SortableHeader>
+                    <SortableHeader field="trueCount" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-center">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2 w-2 rounded-full bg-rose-600" aria-hidden="true" />
+                        Customer Churn
+                      </span>
+                    </SortableHeader>
+                    <SortableHeader field="nonTrueCount" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-center">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2 w-2 rounded-full bg-slate-400" aria-hidden="true" />
+                        Entity / Reloc / Wash
+                      </span>
+                    </SortableHeader>
                     <SortableHeader field="savedCount" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-center">Saves</SortableHeader>
                     <SortableHeader field="saveRate" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-center">Save Rate %</SortableHeader>
                     <SortableHeader field="mrrSaved" currentField={weeklySortField} direction={weeklySortDirection} onSort={handleWeeklySort} className="text-right">Saved MRR ($)</SortableHeader>
@@ -3992,39 +4219,68 @@ export default function CancellationReportingClient() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    sortedWeeklySplitData.map((w, idx) => (
-                      <TableRow key={idx} className="hover:bg-slate-50/80">
-                        <TableCell className="text-xs font-extrabold text-[#095c7b]">
-                          {w.weekLabel}
+                    <>
+                      {sortedWeeklySplitData.map((w, idx) => (
+                        <TableRow key={idx} className="hover:bg-slate-50/80">
+                          <TableCell className="text-xs font-extrabold text-[#095c7b]">
+                            {w.weekLabel}
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-center text-slate-800 tabular-nums">
+                            {w.total}
+                            {w.totalRequests > w.total && (
+                              <span className="text-[10px] text-slate-400 font-normal block">
+                                ({w.totalRequests} reqs)
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-center text-rose-700 tabular-nums">
+                            {w.trueCount}
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-center text-slate-600 tabular-nums">
+                            {w.nonTrueCount}
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-center text-emerald-600 tabular-nums">
+                            {w.savedCount}
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-center text-[#095c7b] tabular-nums">
+                            {w.saveRate}%
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-emerald-700 text-right tabular-nums">
+                            ${w.mrrSaved.toLocaleString()}
+                          </TableCell>
+                          <TableCell className="text-xs font-bold text-rose-600 text-right tabular-nums">
+                            ${w.mrrLost.toLocaleString()}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                      {/* Summary Total Row */}
+                      <TableRow className="bg-slate-100/90 border-t-2 border-slate-200 font-extrabold">
+                        <TableCell className="text-xs font-extrabold text-slate-900">
+                          Period Total ({sortedWeeklySplitData.length} Weeks)
                         </TableCell>
-                        <TableCell className="text-xs font-bold text-center text-slate-800">
-                          {w.total}
-                          {w.totalRequests > w.total && (
-                            <span className="text-[10px] text-slate-400 font-normal block">
-                              ({w.totalRequests} reqs)
-                            </span>
-                          )}
+                        <TableCell className="text-xs font-extrabold text-center text-slate-900 tabular-nums">
+                          {sortedWeeklySplitData.reduce((s, w) => s + w.total, 0)}
                         </TableCell>
-                        <TableCell className="text-xs font-bold text-center text-rose-700">
-                          {w.trueCount}
+                        <TableCell className="text-xs font-extrabold text-center text-rose-700 tabular-nums">
+                          {sortedWeeklySplitData.reduce((s, w) => s + w.trueCount, 0)}
                         </TableCell>
-                        <TableCell className="text-xs font-bold text-center text-slate-600">
-                          {w.nonTrueCount}
+                        <TableCell className="text-xs font-extrabold text-center text-slate-700 tabular-nums">
+                          {sortedWeeklySplitData.reduce((s, w) => s + w.nonTrueCount, 0)}
                         </TableCell>
-                        <TableCell className="text-xs font-bold text-center text-emerald-600">
-                          {w.savedCount}
+                        <TableCell className="text-xs font-extrabold text-center text-emerald-700 tabular-nums">
+                          {sortedWeeklySplitData.reduce((s, w) => s + w.savedCount, 0)}
                         </TableCell>
-                        <TableCell className="text-xs font-bold text-center text-[#095c7b]">
-                          {w.saveRate}%
+                        <TableCell className="text-xs font-extrabold text-center text-[#095c7b] tabular-nums">
+                          {metrics.saveRate}%
                         </TableCell>
-                        <TableCell className="text-xs font-bold text-emerald-700 text-right">
-                          ${w.mrrSaved.toLocaleString()}
+                        <TableCell className="text-xs font-extrabold text-emerald-800 text-right tabular-nums">
+                          ${sortedWeeklySplitData.reduce((s, w) => s + w.mrrSaved, 0).toLocaleString()}
                         </TableCell>
-                        <TableCell className="text-xs font-bold text-rose-600 text-right">
-                          ${w.mrrLost.toLocaleString()}
+                        <TableCell className="text-xs font-extrabold text-rose-700 text-right tabular-nums">
+                          ${sortedWeeklySplitData.reduce((s, w) => s + w.mrrLost, 0).toLocaleString()}
                         </TableCell>
                       </TableRow>
-                    ))
+                    </>
                   )}
                 </TableBody>
               </Table>
@@ -4035,10 +4291,10 @@ export default function CancellationReportingClient() {
         {/* TAB 6: AI EXECUTIVE SUMMARY */}
         <TabsContent value="ai-summary" className="m-0 space-y-4">
           <Card className="bg-white/95 border-slate-200 shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <CardTitle className="text-[#095c7b] text-lg font-extrabold flex items-center gap-2">
-                  <Bot className="h-5 w-5 text-[#095c7b]" /> Genkit AI Weekly Executive Summary
+                  <Bot className="h-5 w-5 text-[#095c7b]" aria-hidden="true" /> Genkit AI Weekly Executive Summary
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
                   Generate an AI synthesis of cancellations, retention performance, classification splits, franchisee drivers, and actionable advice.
@@ -4047,17 +4303,17 @@ export default function CancellationReportingClient() {
               <Button 
                 onClick={handleGenerateAISummary}
                 disabled={aiSummaryLoading}
-                className="bg-[#095c7b] text-white hover:bg-[#074760] text-xs gap-2 shadow-xs"
+                className="bg-[#095c7b] text-white hover:bg-[#074760] text-xs gap-2 shadow-xs cursor-pointer"
               >
-                {aiSummaryLoading ? <Loader /> : <Sparkles className="h-4 w-4 text-amber-300" />}
+                {aiSummaryLoading ? <Loader /> : <Sparkles className="h-4 w-4 text-amber-300" aria-hidden="true" />}
                 {aiSummaryLoading ? 'Analyzing Records...' : 'Generate Weekly AI Summary'}
               </Button>
             </CardHeader>
             <CardContent className="space-y-4">
               {!aiSummaryText && !aiSummaryLoading ? (
                 <div className="text-center py-12 bg-slate-50 rounded-xl border border-dashed border-slate-300 p-8 space-y-3">
-                  <Sparkles className="h-10 w-10 text-[#095c7b]/40 mx-auto" />
-                  <h4 className="font-bold text-slate-700">Click "Generate Weekly AI Summary"</h4>
+                  <Sparkles className="h-10 w-10 text-[#095c7b]/40 mx-auto" aria-hidden="true" />
+                  <h4 className="font-bold text-slate-700">Click &ldquo;Generate Weekly AI Summary&rdquo;</h4>
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
                     The AI engine will analyze all {filteredRequests.length} currently filtered cancellation items, classify Customer Churn vs Franchisee vs Change of Entity / Relocation / Data Wash, and provide executive insights.
                   </p>

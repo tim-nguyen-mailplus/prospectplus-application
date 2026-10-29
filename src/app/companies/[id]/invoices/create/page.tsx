@@ -250,7 +250,7 @@ export default function CreateCompanyInvoicePage() {
 
   if (authLoading || loadingPermissions || loading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-slate-50">
+      <div className="flex h-screen items-center justify-center bg-[#d0dfcd]">
         <Loader />
       </div>
     );

@@ -6,6 +6,9 @@ description: "UI/UX design intelligence for web, mobile, and desktop. This skill
 
 UI/UX design intelligence for web, mobile, and desktop. This skill should be used when designing, building, reviewing, or fixing interfaces, including pages, components, design systems, accessibility, interaction, responsive layout, typography, color, charts, and stack-specific UI implementation. Searchable local data: 79 searchable styles (50 active), 192 product palettes and reasoning profiles, 74 font pairings, 119 UX guidelines, 105 icons, 17 GSAP presets, 25 chart types, and 22 stacks.
 
+> **MANDATORY PROJECT RULE (MailPlus Page Background Color):**
+> Whenever updating a page or designing UI/UX in this project, the page background color **must always be the MailPlus light green (`#d0dfcd` / `bg-[#d0dfcd]` / `bg-background`, HSL `111 20% 84%`)** and **never off-white (`#FFFDF6`, `bg-slate-50`, `bg-gray-50`, etc.)**. Elevated cards, tables, and panels sit in white (`#ffffff`) on top of the `#d0dfcd` light green background.
+
 # Prerequisites
 
 The bundled scripts require Python 3 (standard library only — no third-party packages, no network access). Check if it is available:

@@ -141,6 +141,19 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
   // Form handling
   const [submitting, setSubmitting] = useState(false);
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [serviceAddError, setServiceAddError] = useState<string | null>(null);
+
+  const calculateItemMonthlyCost = (srv: ServiceSelection): number => {
+    const rate = Number(srv.rate) || 0;
+    if (!rate) return 0;
+    if (srv.frequency === 'Adhoc') return Math.round(rate * 100) / 100;
+    const days = parseFrequencyDays(srv.frequency);
+    if (days.length === 0) return Math.round(rate * 100) / 100;
+    return Math.round(rate * days.length * 4.33 * 100) / 100;
+  };
+
+  const totalEstimatedMRR = services.reduce((sum, srv) => sum + calculateItemMonthlyCost(srv), 0);
 
   useEffect(() => {
     const staffName = userProfile?.displayName || user?.displayName || user?.email || '';
@@ -269,9 +282,10 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
 
   const handleAddNewService = () => {
     if (!newServiceName.trim()) {
-      alert('Please enter a service name.');
+      setServiceAddError('Please enter a service name before adding.');
       return;
     }
+    setServiceAddError(null);
     const rateVal = parseFloat(newServiceRate);
     const newSrv: ServiceSelection = {
       id: 'custom-' + Date.now(),
@@ -292,6 +306,7 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
     if (!files || files.length === 0) return;
 
     setUploadingFile(true);
+    setFormError(null);
     try {
       const uploadedList: RequestAttachment[] = [...attachments];
       for (let i = 0; i < files.length; i++) {
@@ -309,7 +324,7 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
       }
       setAttachments(uploadedList);
     } catch (err: any) {
-      alert(`Error uploading file: ${err.message}`);
+      setFormError(`Error uploading file: ${err.message}`);
     } finally {
       setUploadingFile(false);
       if (e.target) e.target.value = '';
@@ -325,10 +340,11 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
     if (!company) return;
 
     if (!contactName.trim() || !capturedBy.trim()) {
-      alert('Please fill out both the External Contact Name (person requesting) and Internal Staff Name (person capturing).');
+      setFormError('Please fill out both the External Contact Name (person requesting) and Internal Staff Name (person capturing).');
       return;
     }
 
+    setFormError(null);
     setSubmitting(true);
     try {
       const selectedThemeObj = cancellationThemes.find((t) => t.id === selectedThemeId);
@@ -381,7 +397,7 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
 
       setSubmittedRef(data.requestId || data.cancellationId || 'REQ-' + Date.now().toString().slice(-6));
     } catch (err: any) {
-      alert(`Error submitting request: ${err.message}`);
+      setFormError(`Error submitting request: ${err.message}`);
     } finally {
       setSubmitting(false);
     }
@@ -389,10 +405,10 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
+      <div className="flex min-h-screen items-center justify-center bg-[#d0dfcd] p-4">
         <div className="flex flex-col items-center space-y-4 text-center">
           <Loader />
-          <p className="text-sm font-medium text-slate-600">Loading your account details...</p>
+          <p className="text-sm font-medium text-slate-700">Loading your account details...</p>
         </div>
       </div>
     );
@@ -400,7 +416,7 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
 
   if (error || !company) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
+      <div className="flex min-h-screen items-center justify-center bg-[#d0dfcd] p-4">
         <Card className="max-w-md w-full border-rose-200 shadow-md">
           <CardHeader className="text-center">
             <AlertCircle className="w-12 h-12 text-rose-500 mx-auto mb-2" />
@@ -421,7 +437,7 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
 
   if (submittedRef) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center p-4">
+      <div className="min-h-screen bg-[#d0dfcd] flex flex-col justify-center items-center p-4">
         <Card className="max-w-lg w-full shadow-lg border-emerald-100 bg-white overflow-hidden">
           <div className="bg-[#095c7b] p-6 text-center text-white">
             <div className="flex justify-center mb-3">
@@ -490,13 +506,13 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 py-8 px-4 sm:px-6 lg:px-8 font-sans">
+    <div className="min-h-screen bg-[#d0dfcd] py-8 px-4 sm:px-6 lg:px-8 font-sans">
       <div className="max-w-3xl mx-auto space-y-6">
         
         {/* Brand Banner Header */}
-        <div className="bg-[#095c7b] rounded-2xl p-6 sm:p-8 text-white shadow-xl flex flex-col sm:flex-row items-center justify-between gap-6">
+        <div className="bg-gradient-to-r from-[#095c7b] via-[#0b6b8e] to-[#07475f] rounded-2xl p-6 sm:p-8 text-white shadow-xl flex flex-col sm:flex-row items-center justify-between gap-6 border border-white/10">
           <div className="flex items-center space-x-4">
-            <div className="bg-white/10 p-3 rounded-xl backdrop-blur-sm border border-white/20">
+            <div className="bg-white/15 p-3 rounded-xl backdrop-blur-sm border border-white/20 shadow-inner">
               <Image 
                 src="https://lh3.googleusercontent.com/d/1hhLMkl8NmyhkhDT9jDg9AYIhbIRsjQQD" 
                 alt="MailPlus Logo" 
@@ -507,28 +523,37 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
               />
             </div>
             <div>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Service Portal</h1>
-              <p className="text-xs sm:text-sm text-cyan-100">Business logistics, made simple.</p>
+              <div className="flex items-center gap-2">
+                <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">Service Portal</h1>
+                <Badge className="bg-white/15 hover:bg-white/20 text-cyan-50 border-white/20 text-[10px] font-bold uppercase tracking-wider">
+                  Customer Care
+                </Badge>
+              </div>
+              <p className="text-xs sm:text-sm text-cyan-100 mt-0.5">Business logistics, made simple.</p>
             </div>
           </div>
 
-          <div className="sm:text-right sm:border-l sm:border-white/20 sm:pl-6 w-full sm:w-auto">
-            <p className="text-xs text-cyan-200 uppercase font-semibold">Account</p>
-            <p className="text-lg sm:text-xl font-extrabold text-white leading-tight break-words">{company.companyName}</p>
-            <div className="flex flex-wrap items-center sm:justify-end gap-x-2 text-xs text-cyan-100 mt-1">
-              <span>Prospect+ ID: <strong className="text-white">#{company.prospectPlusId || company.id}</strong></span>
+          <div className="sm:text-right sm:border-l sm:border-white/20 sm:pl-6 w-full sm:w-auto bg-black/10 sm:bg-transparent p-3.5 sm:p-0 rounded-xl">
+            <p className="text-[10px] text-cyan-200 uppercase font-bold tracking-wider">Active Account</p>
+            <p className="text-lg sm:text-xl font-extrabold text-white leading-tight break-words mt-0.5">{company.companyName}</p>
+            <div className="flex flex-wrap items-center sm:justify-end gap-2 text-xs text-cyan-100 mt-1.5">
+              <span className="bg-white/10 px-2 py-0.5 rounded font-mono text-[11px] border border-white/15">
+                P+ ID: <strong className="text-white">#{company.prospectPlusId || company.id}</strong>
+              </span>
               {company.netsuiteId && (
-                <span>• NetSuite ID: <strong className="text-white">#{company.netsuiteId}</strong></span>
+                <span className="bg-white/10 px-2 py-0.5 rounded font-mono text-[11px] border border-white/15">
+                  NS ID: <strong className="text-white">#{company.netsuiteId}</strong>
+                </span>
               )}
             </div>
           </div>
         </div>
 
         {/* Main Request Form Card */}
-        <Card className="shadow-lg border-slate-200 overflow-hidden bg-white">
-          <CardHeader className="border-b border-slate-100 bg-slate-50/50 pb-6">
-            <CardTitle className="text-xl text-[#095c7b] flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-sky-500" />
+        <Card className="shadow-xl border-slate-200/90 overflow-hidden bg-white rounded-2xl">
+          <CardHeader className="border-b border-slate-100 bg-slate-50/70 pb-6">
+            <CardTitle className="text-xl text-[#095c7b] flex items-center gap-2 font-extrabold tracking-tight">
+              <Sparkles className="w-5 h-5 text-sky-500" aria-hidden="true" />
               What would you like to request today?
             </CardTitle>
             <CardDescription className="text-slate-600">
@@ -536,22 +561,31 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
             </CardDescription>
 
             {/* Request Type Selector Buttons */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 pt-2" role="group" aria-label="Select Request Type">
               <button
                 type="button"
-                onClick={() => setRequestType('change_of_service')}
-                className={`p-4 rounded-xl border-2 text-left transition-all flex items-start space-x-3 ${
+                aria-pressed={requestType === 'change_of_service'}
+                onClick={() => {
+                  setRequestType('change_of_service');
+                  setFormError(null);
+                }}
+                className={`p-4 rounded-xl border-2 text-left transition-all cursor-pointer flex items-start space-x-3.5 ${
                   requestType === 'change_of_service'
-                    ? 'border-[#095c7b] bg-sky-50/60 shadow-sm'
-                    : 'border-slate-200 hover:border-slate-300 bg-white'
+                    ? 'border-[#095c7b] bg-sky-50/70 shadow-sm ring-2 ring-[#095c7b]/15'
+                    : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/60'
                 }`}
               >
-                <div className={`p-2.5 rounded-lg ${requestType === 'change_of_service' ? 'bg-[#095c7b] text-white' : 'bg-slate-100 text-slate-600'}`}>
-                  <Wrench className="w-6 h-6" />
+                <div className={`p-2.5 rounded-xl transition-colors shrink-0 ${requestType === 'change_of_service' ? 'bg-[#095c7b] text-white shadow-sm' : 'bg-slate-100 text-slate-600'}`}>
+                  <Wrench className="w-6 h-6" aria-hidden="true" />
                 </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base">Change of Service</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-bold text-slate-900 text-base">Change of Service</h3>
+                    {requestType === 'change_of_service' && (
+                      <Badge className="bg-[#095c7b] text-white text-[10px] px-1.5 py-0">Selected</Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                     Modify service price, frequency, add new service, or remove service.
                   </p>
                 </div>
@@ -559,19 +593,28 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
 
               <button
                 type="button"
-                onClick={() => setRequestType('cancellation')}
-                className={`p-4 rounded-xl border-2 text-left transition-all flex items-start space-x-3 ${
+                aria-pressed={requestType === 'cancellation'}
+                onClick={() => {
+                  setRequestType('cancellation');
+                  setFormError(null);
+                }}
+                className={`p-4 rounded-xl border-2 text-left transition-all cursor-pointer flex items-start space-x-3.5 ${
                   requestType === 'cancellation'
-                    ? 'border-rose-600 bg-rose-50/60 shadow-sm'
-                    : 'border-slate-200 hover:border-slate-300 bg-white'
+                    ? 'border-rose-600 bg-rose-50/70 shadow-sm ring-2 ring-rose-600/15'
+                    : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/60'
                 }`}
               >
-                <div className={`p-2.5 rounded-lg ${requestType === 'cancellation' ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
-                  <UserMinus className="w-6 h-6" />
+                <div className={`p-2.5 rounded-xl transition-colors shrink-0 ${requestType === 'cancellation' ? 'bg-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600'}`}>
+                  <UserMinus className="w-6 h-6" aria-hidden="true" />
                 </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base">Cancellation Request</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-bold text-slate-900 text-base">Cancellation Request</h3>
+                    {requestType === 'cancellation' && (
+                      <Badge className="bg-rose-600 text-white text-[10px] px-1.5 py-0">Selected</Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                     Request to pause or cancel your current MailPlus services.
                   </p>
                 </div>
@@ -582,6 +625,30 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
           <form onSubmit={handleSubmit}>
             <CardContent className="p-6 space-y-6">
 
+              {/* Accessible Form Error Banner */}
+              {formError && (
+                <div
+                  role="alert"
+                  className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex items-start justify-between gap-3 shadow-sm"
+                >
+                  <div className="flex items-start gap-2.5 text-xs sm:text-sm font-medium">
+                    <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <p className="font-bold text-rose-900">Please check your submission</p>
+                      <p className="text-rose-700 mt-0.5">{formError}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFormError(null)}
+                    aria-label="Dismiss error"
+                    className="text-rose-400 hover:text-rose-700 p-1 rounded-lg hover:bg-rose-100 transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
               {/* ---------------- CHANGE OF SERVICE FORM ---------------- */}
               {requestType === 'change_of_service' && (
                 <div className="space-y-6">
@@ -591,7 +658,7 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
                     <Label className="text-sm font-semibold text-slate-800 mb-2 block">
                       Select all change types that apply:
                     </Label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" role="group" aria-label="Change categories">
                       {[
                         { id: 'price_change', label: 'Price Change' },
                         { id: 'frequency_change', label: 'Frequency Change' },
@@ -603,18 +670,19 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
                           <button
                             key={cat.id}
                             type="button"
+                            aria-pressed={isSelected}
                             onClick={() => toggleCategory(cat.id)}
-                            className={`p-3 rounded-lg border text-xs font-semibold flex items-center justify-between transition-all text-left ${
+                            className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all text-left cursor-pointer ${
                               isSelected
-                                ? 'border-[#095c7b] bg-sky-50 text-[#095c7b]'
-                                : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                                ? 'border-[#095c7b] bg-sky-50 text-[#095c7b] shadow-xs ring-1 ring-[#095c7b]/20'
+                                : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100 hover:border-slate-300'
                             }`}
                           >
                             <span>{cat.label}</span>
                             <div className={`h-4 w-4 rounded-sm border flex items-center justify-center transition-colors ${
                               isSelected ? 'bg-[#095c7b] text-white border-[#095c7b]' : 'border-slate-300 bg-white'
                             }`}>
-                              {isSelected && <CheckCircle2 className="h-3.5 w-3.5" />}
+                              {isSelected && <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
                             </div>
                           </button>
                         );
@@ -624,124 +692,154 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
 
                   {/* Active Services List & Adjustments */}
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-sm font-semibold text-slate-800">
-                        Current Services & Requested Updates
-                      </Label>
-                      <span className="text-xs text-slate-500">Edit values directly below</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <Label className="text-sm font-semibold text-slate-800 block">
+                          Current Services & Requested Updates
+                        </Label>
+                        <span className="text-xs text-slate-500">Edit frequencies, operating days, or rates directly below</span>
+                      </div>
+                      {services.length > 0 && (
+                        <div className="bg-emerald-50 border border-emerald-200/80 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                          <span className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Est. Monthly Total:</span>
+                          <span className="text-sm font-extrabold text-emerald-900 tabular-nums">
+                            ${totalEstimatedMRR.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/mo
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     {services.length === 0 ? (
-                      <div className="p-4 rounded-lg bg-slate-50 text-center text-slate-500 text-sm">
+                      <div className="p-6 rounded-xl border border-dashed border-slate-200 bg-slate-50 text-center text-slate-500 text-sm">
                         No active services recorded for this account. You can add a new service below.
                       </div>
                     ) : (
                       <div className="space-y-3">
-                        {services.map((srv, idx) => (
-                          <div key={srv.id || idx} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                                <Badge variant="outline" className="bg-white text-[#095c7b] border-[#095c7b]/30">
-                                  #{idx + 1}
-                                </Badge>
-                                {srv.name}
-                              </span>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => handleRemoveServiceItem(idx)}
-                                className="text-rose-600 hover:text-rose-700 hover:bg-rose-50 h-8 px-2"
-                              >
-                                <Trash2 className="w-4 h-4 mr-1" />
-                                Remove
-                              </Button>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                              <div>
-                                <Label className="text-xs font-medium text-slate-600 mb-1 block">Frequency & Schedule</Label>
-                                <Select
-                                  value={getFrequencySelectValue(srv.frequency)}
-                                  onValueChange={(val) => handleUpdateServiceFrequency(idx, val)}
+                        {services.map((srv, idx) => {
+                          const itemMonthly = calculateItemMonthlyCost(srv);
+                          return (
+                            <div key={srv.id || idx} className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 transition-colors space-y-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-slate-900 text-sm flex items-center gap-2 flex-wrap">
+                                  <Badge variant="outline" className="bg-white text-[#095c7b] border-[#095c7b]/30 font-mono">
+                                    #{idx + 1}
+                                  </Badge>
+                                  {srv.name}
+                                  {itemMonthly > 0 && (
+                                    <Badge variant="secondary" className="bg-emerald-100/80 text-emerald-800 border-emerald-200 text-[11px] font-bold tabular-nums">
+                                      Est. ${itemMonthly.toFixed(2)}/mo
+                                    </Badge>
+                                  )}
+                                </span>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handleRemoveServiceItem(idx)}
+                                  className="text-rose-600 hover:text-rose-700 hover:bg-rose-50 h-8 px-2.5 cursor-pointer"
                                 >
-                                  <SelectTrigger className="bg-white h-9 text-xs">
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="5 Days / Week">5 Days / Week (Mon - Fri)</SelectItem>
-                                    <SelectItem value="3 Days / Week">3 Days / Week (MWF)</SelectItem>
-                                    <SelectItem value="2 Days / Week">2 Days / Week (TT)</SelectItem>
-                                    <SelectItem value="1 Day / Week">1 Day / Week</SelectItem>
-                                    <SelectItem value="Adhoc">Adhoc / On Demand</SelectItem>
-                                  </SelectContent>
-                                </Select>
-
-                                {/* Interactive Day of Week Pills */}
-                                {srv.frequency !== 'Adhoc' && (
-                                  <div className="pt-2">
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="text-[11px] font-semibold text-slate-500 mr-0.5">Days:</span>
-                                      {DAYS_OF_WEEK.map((day) => {
-                                        const currentDays = parseFrequencyDays(srv.frequency);
-                                        const isSelected = currentDays.includes(day);
-                                        return (
-                                          <button
-                                            key={day}
-                                            type="button"
-                                            onClick={() => handleToggleServiceDay(idx, day)}
-                                            className={`h-7 px-2.5 text-xs font-bold rounded-md transition-all flex items-center justify-center ${
-                                              isSelected
-                                                ? 'bg-[#095c7b] text-white shadow-sm ring-1 ring-[#095c7b]'
-                                                : 'bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-800 border border-slate-200'
-                                            }`}
-                                            title={`Toggle ${day}day`}
-                                          >
-                                            {day}
-                                          </button>
-                                        );
-                                      })}
-                                      {parseFrequencyDays(srv.frequency).length > 0 && (
-                                        <span className="text-[11px] text-slate-400 ml-1">
-                                          ({parseFrequencyDays(srv.frequency).length} {parseFrequencyDays(srv.frequency).length === 1 ? 'day' : 'days'}/wk)
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                )}
+                                  <Trash2 className="w-4 h-4 mr-1" aria-hidden="true" />
+                                  Remove
+                                </Button>
                               </div>
 
-                              <div>
-                                <Label className="text-xs font-medium text-slate-600 mb-1 block">Requested Rate ($ per service)</Label>
-                                <div className="relative">
-                                  <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">$</span>
-                                  <Input
-                                    type="number"
-                                    step="0.01"
-                                    value={srv.rate || ''}
-                                    onChange={(e) => handleUpdateServiceRate(idx, e.target.value)}
-                                    className="pl-7 bg-white h-9 text-xs font-semibold"
-                                  />
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                <div>
+                                  <Label className="text-xs font-medium text-slate-600 mb-1 block">Frequency & Schedule</Label>
+                                  <Select
+                                    value={getFrequencySelectValue(srv.frequency)}
+                                    onValueChange={(val) => handleUpdateServiceFrequency(idx, val)}
+                                  >
+                                    <SelectTrigger className="bg-white h-9 text-xs">
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="5 Days / Week">5 Days / Week (Mon - Fri)</SelectItem>
+                                      <SelectItem value="3 Days / Week">3 Days / Week (MWF)</SelectItem>
+                                      <SelectItem value="2 Days / Week">2 Days / Week (TT)</SelectItem>
+                                      <SelectItem value="1 Day / Week">1 Day / Week</SelectItem>
+                                      <SelectItem value="Adhoc">Adhoc / On Demand</SelectItem>
+                                    </SelectContent>
+                                  </Select>
+
+                                  {/* Interactive Day of Week Pills */}
+                                  {srv.frequency !== 'Adhoc' && (
+                                    <div className="pt-2">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="text-[11px] font-semibold text-slate-500 mr-0.5">Days:</span>
+                                        {DAYS_OF_WEEK.map((day) => {
+                                          const currentDays = parseFrequencyDays(srv.frequency);
+                                          const isSelected = currentDays.includes(day);
+                                          return (
+                                            <button
+                                              key={day}
+                                              type="button"
+                                              aria-pressed={isSelected}
+                                              onClick={() => handleToggleServiceDay(idx, day)}
+                                              className={`h-7 px-2.5 text-xs font-bold rounded-md transition-all flex items-center justify-center cursor-pointer ${
+                                                isSelected
+                                                  ? 'bg-[#095c7b] text-white shadow-sm ring-1 ring-[#095c7b]'
+                                                  : 'bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-800 border border-slate-200'
+                                              }`}
+                                              title={`Toggle ${day}`}
+                                            >
+                                              {day}
+                                            </button>
+                                          );
+                                        })}
+                                        {parseFrequencyDays(srv.frequency).length > 0 && (
+                                          <span className="text-[11px] text-slate-400 ml-1 tabular-nums">
+                                            ({parseFrequencyDays(srv.frequency).length} {parseFrequencyDays(srv.frequency).length === 1 ? 'day' : 'days'}/wk)
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div>
+                                  <Label className="text-xs font-medium text-slate-600 mb-1 block">Requested Rate ($ per service)</Label>
+                                  <div className="relative">
+                                    <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">$</span>
+                                    <Input
+                                      type="number"
+                                      step="0.01"
+                                      value={srv.rate || ''}
+                                      onChange={(e) => handleUpdateServiceRate(idx, e.target.value)}
+                                      className="pl-7 bg-white h-9 text-xs font-semibold tabular-nums"
+                                    />
+                                  </div>
                                 </div>
                               </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
 
                   {/* Add New Service Box */}
                   <div className="p-4 rounded-xl border border-dashed border-sky-300 bg-sky-50/40 space-y-3">
-                    <Label className="text-xs font-bold uppercase tracking-wider text-[#095c7b] flex items-center gap-1.5">
-                      <Plus className="w-4 h-4" /> Add Another Service
-                    </Label>
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-bold uppercase tracking-wider text-[#095c7b] flex items-center gap-1.5">
+                        <Plus className="w-4 h-4" aria-hidden="true" /> Add Another Service
+                      </Label>
+                      {serviceAddError && (
+                        <span role="alert" className="text-xs font-semibold text-rose-600 flex items-center gap-1">
+                          <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                          {serviceAddError}
+                        </span>
+                      )}
+                    </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
                         <Input
                           placeholder="Service Name (e.g. Express Satchels)"
                           value={newServiceName}
-                          onChange={(e) => setNewServiceName(e.target.value)}
+                          onChange={(e) => {
+                            setNewServiceName(e.target.value);
+                            if (serviceAddError) setServiceAddError(null);
+                          }}
                           className="bg-white h-9 text-xs"
                         />
                       </div>
@@ -766,13 +864,13 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
                           placeholder="Rate ($)"
                           value={newServiceRate}
                           onChange={(e) => setNewServiceRate(e.target.value)}
-                          className="bg-white h-9 text-xs"
+                          className="bg-white h-9 text-xs tabular-nums"
                         />
                         <Button
                           type="button"
                           onClick={handleAddNewService}
                           size="sm"
-                          className="bg-[#095c7b] hover:bg-[#07475f] text-white h-9 px-3 text-xs"
+                          className="bg-[#095c7b] hover:bg-[#07475f] text-white h-9 px-3.5 text-xs font-semibold cursor-pointer"
                         >
                           Add
                         </Button>
@@ -789,8 +887,9 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
                             <button
                               key={day}
                               type="button"
+                              aria-pressed={isSelected}
                               onClick={() => handleToggleNewServiceDay(day)}
-                              className={`h-6 px-2 text-[11px] font-bold rounded transition-all ${
+                              className={`h-6 px-2 text-[11px] font-bold rounded transition-all cursor-pointer ${
                                 isSelected
                                   ? 'bg-[#095c7b] text-white shadow-sm ring-1 ring-[#095c7b]'
                                   : 'bg-white text-slate-500 hover:bg-slate-100 border border-slate-200'
@@ -801,7 +900,7 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
                           );
                         })}
                         {newServiceDays.length > 0 && (
-                          <span className="text-[11px] text-slate-400 ml-1">
+                          <span className="text-[11px] text-slate-400 ml-1 tabular-nums">
                             ({newServiceDays.length} {newServiceDays.length === 1 ? 'day' : 'days'}/wk)
                           </span>
                         )}
@@ -839,6 +938,28 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
               {/* ---------------- CANCELLATION FORM ---------------- */}
               {requestType === 'cancellation' && (
                 <div className="space-y-6">
+                  {/* Helpful Retention Alternative Callout */}
+                  <div className="p-4 rounded-xl bg-sky-50/80 border border-sky-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-bold text-[#095c7b] flex items-center gap-1.5">
+                        <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+                        Need to reduce days or adjust pricing instead of cancelling?
+                      </p>
+                      <p className="text-xs text-slate-600">
+                        You can switch to a flexible schedule (e.g., 2 or 3 days/week or Adhoc) at any time.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setRequestType('change_of_service')}
+                      className="shrink-0 h-8 text-xs font-bold border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b] hover:text-white cursor-pointer"
+                    >
+                      Switch to Service Change
+                    </Button>
+                  </div>
+
                   <div>
                     <Label className="text-xs font-semibold text-slate-700 mb-1 block">Requested Stop Date (Optional)</Label>
                     <Input
