@@ -1,7 +1,7 @@
 
 'use client';
 import { notFound, useParams, useRouter } from 'next/navigation'
-import { getCompanyFromFirebase } from '@/services/firebase'
+import { getCompanyFromFirebase, getLeadFromFirebase } from '@/services/firebase'
 import { LeadProfile } from '@/components/lead-profile'
 import { AccessDenied } from '@/components/access-denied'
 import { canFranchiseeAccessLead } from '@/lib/lead-permissions'
@@ -41,6 +41,11 @@ export default function CompanyProfilePage() {
         setLoading(true);
         const companyData = await getCompanyFromFirebase(id, true);
         if (!companyData) {
+          const leadData = await getLeadFromFirebase(id, false);
+          if (leadData) {
+            window.location.href = `/leads/${id}`;
+            return;
+          }
           setError(true);
         } else {
           setCompany(companyData);

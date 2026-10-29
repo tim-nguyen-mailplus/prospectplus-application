@@ -203,8 +203,13 @@ export function EditAddressDialog({
         partnerLocationName: (values.address as any).partnerLocationName ?? lead.address?.partnerLocationName,
       };
 
-      const payload: Partial<Lead> = {
+      const payload: Partial<Lead> & Record<string, any> = {
         address: addressUpdate,
+        street: addressUpdate.street || '',
+        city: addressUpdate.city || '',
+        state: addressUpdate.state || '',
+        zip: addressUpdate.zip || '',
+        address1: addressUpdate.address1 || '',
       };
 
       if (values.address.lat != null && values.address.lng != null) {
@@ -272,6 +277,19 @@ export function EditAddressDialog({
         leadId: lead.id,
         address: mergedSiteAddress,
         postalAddress: lead.postalAddress,
+      });
+
+      // Also sync updated site address to LocalMile Plus database
+      fetch('/api/localmile/sync-address', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          leadId: lead.id,
+          syncedBy: userProfile?.displayName || userProfile?.name || 'System (Address Edit)',
+          address: mergedSiteAddress,
+        }),
+      }).catch((err) => {
+        console.warn('[EditAddressDialog] Non-fatal error syncing address to LocalMile:', err);
       });
 
       const effectiveFranchiseeId = String(payload.franchisee_id || lead.franchisee_id || lead.franchisee || '');

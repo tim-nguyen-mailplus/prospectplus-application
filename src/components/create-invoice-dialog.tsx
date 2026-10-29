@@ -573,6 +573,7 @@ export function CreateInvoiceWorkbench({
   // Row popover open state for item picker
   const [activePickerRowId, setActivePickerRowId] = useState<string | null>(null);
   const [pickerSearchQuery, setPickerSearchQuery] = useState<string>('');
+  const [expandedMemoRowIds, setExpandedMemoRowIds] = useState<Record<string, boolean>>({});
 
   // Company-scoped addresses (Only addresses belonging to this company and its sites/branches/parent)
   const [companyAddresses, setCompanyAddresses] = useState<Array<{
@@ -3035,15 +3036,20 @@ export function CreateInvoiceWorkbench({
           const isService = line.itemType === 'service';
           const norm = normalizeFrequencyDays(line.frequency);
           const isGstApplied = isLineGstApplied(line);
+          const hasMemoText = Boolean(line.itemDetails && line.itemDetails.trim().length > 0);
+          const isMemoExpanded =
+            expandedMemoRowIds[line.id] !== undefined
+              ? expandedMemoRowIds[line.id]
+              : hasMemoText;
 
           return (
             <div 
               key={line.id}
-              className="bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-3 space-y-2.5 transition-all shadow-xs hover:shadow-sm"
+              className="bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-3 space-y-2 transition-all shadow-xs hover:shadow-sm"
             >
-              {/* Row 1 (Header): Item Badge, Item Selector Popover, Weekday Pills / Presets, Delete Action */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
+              {/* Row 1 (Header): Item Badge, Full-Width Item Selector Popover, + Memo Toggle, Delete Action */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
                   <Badge 
                     variant="outline" 
                     className={isService ? "bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 font-semibold text-[10px] px-1.5 py-0.5 shrink-0" : "bg-amber-50 text-amber-800 border-amber-300 font-semibold text-[10px] px-1.5 py-0.5 shrink-0"}
@@ -3062,7 +3068,7 @@ export function CreateInvoiceWorkbench({
                     <PopoverTrigger asChild>
                       <button
                         type="button"
-                        className="text-xs font-bold text-slate-800 hover:text-[#095c7b] flex items-center gap-1.5 max-w-[260px] truncate text-left group"
+                        className="text-xs font-bold text-slate-800 hover:text-[#095c7b] flex items-center gap-1.5 min-w-0 max-w-full truncate text-left group"
                         title={line.itemName}
                       >
                         <span className="truncate">{line.itemName}</span>
@@ -3164,117 +3170,147 @@ export function CreateInvoiceWorkbench({
                       </div>
                     </PopoverContent>
                   </Popover>
-
-                  {/* Schedule Controls for Services, or Adhoc Badge for Extras */}
-                  {isService ? (
-                    <div className="flex flex-wrap items-center gap-1.5 pl-2 border-l border-slate-200">
-                      <div className="flex items-center gap-1">
-                        {(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const).map((day, idx) => {
-                          const isSelected = Array.isArray(norm) && norm.includes(day);
-                          const dayInitial = ['M', 'T', 'W', 'T', 'F'][idx];
-                          return (
-                            <button
-                              key={day}
-                              type="button"
-                              onClick={() => toggleWeekdayInFrequency(line.id, day)}
-                              title={`Toggle ${day}`}
-                              className={`w-6 h-6 rounded-md text-[10px] font-bold transition-all flex items-center justify-center ${
-                                isSelected
-                                  ? 'bg-[#095c7b] text-white shadow-xs hover:bg-[#084e68]'
-                                  : 'bg-slate-100 hover:bg-slate-200 text-slate-500 border border-slate-200'
-                              }`}
-                            >
-                              {dayInitial}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-6 px-1.5 text-[10px] font-semibold text-[#095c7b] hover:bg-[#095c7b]/10 gap-0.5"
-                            title="Quick presets"
-                          >
-                            <span>Presets</span>
-                            <ChevronDown className="w-2.5 h-2.5 opacity-60" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start" className="w-48 text-xs">
-                          <DropdownMenuLabel className="text-[10px] font-bold text-slate-500 uppercase">
-                            Frequency Presets
-                          </DropdownMenuLabel>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Mon,Tue,Wed,Thu,Fri')}>
-                            ⚡ Daily (Mon-Fri)
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Mon,Wed,Fri')}>
-                            📅 3 Days (Mon, Wed, Fri)
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Tue,Thu')}>
-                            📅 2 Days (Tue, Thu)
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Mon,Thu')}>
-                            📅 2 Days (Mon, Thu)
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Wed')}>
-                            📅 1 Day (Wed)
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', '')} className="text-slate-500">
-                            🚫 Clear / Blank
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-
-                      {line.calcBreakdown && line.calcBreakdown.excludedHolidays.length > 0 && (
-                        <div 
-                          className="text-[10px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md inline-flex items-center gap-1 truncate max-w-full"
-                          title={line.calcBreakdown.excludedHolidays.map(h => `${h.name} (${h.date})`).join(', ')}
-                        >
-                          <span>⚡</span>
-                          <span>-{line.calcBreakdown.excludedHolidays.length} {customerState} holiday(s) deducted</span>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="pl-2 border-l border-slate-200">
-                      <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 text-[10px] font-normal">
-                        Adhoc / Ancillary
-                      </Badge>
-                    </div>
-                  )}
                 </div>
 
-                {/* Delete button cleanly pinned top-right */}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => removeLine(line.id)}
-                  className="h-7 w-7 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg ml-auto shrink-0 transition-colors"
-                  title="Remove line item"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </Button>
+                {/* Top-right actions: Collapsible Memo Toggle + Delete Button */}
+                <div className="flex items-center gap-1 shrink-0 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedMemoRowIds((prev) => ({
+                        ...prev,
+                        [line.id]: !isMemoExpanded,
+                      }))
+                    }
+                    title={
+                      hasMemoText && !isMemoExpanded
+                        ? `Memo: ${line.itemDetails}`
+                        : isMemoExpanded
+                        ? 'Hide memo field'
+                        : 'Add optional line memo or description'
+                    }
+                    className={`h-6 px-2 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 border transition-colors ${
+                      isMemoExpanded || hasMemoText
+                        ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 hover:bg-[#095c7b]/15'
+                        : 'bg-slate-50 text-slate-500 border-slate-200/80 hover:text-[#095c7b] hover:border-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    {isMemoExpanded || hasMemoText ? (
+                      <>
+                        <FileText className="w-3 h-3 shrink-0" />
+                        <span>Memo</span>
+                        {hasMemoText && !isMemoExpanded && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#095c7b]" />
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="w-3 h-3 shrink-0" />
+                        <span>Memo</span>
+                      </>
+                    )}
+                  </button>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => removeLine(line.id)}
+                    className="h-7 w-7 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg shrink-0 transition-colors"
+                    title="Remove line item"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
               </div>
 
-              {/* Row 2 (Details & Pricing): Memo Input on Left, Calculation Strip on Right */}
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-2 border-t border-slate-100">
-                <div className="flex-1 min-w-[160px]">
-                  <Input
-                    value={line.itemDetails || ''}
-                    onChange={e => updateLine(line.id, 'itemDetails', e.target.value)}
-                    placeholder="Optional line memo or description..."
-                    className="h-8 text-xs bg-slate-50/70 border-slate-200 placeholder:text-slate-400 focus:bg-white"
-                  />
-                </div>
+              {/* Row 2 (Schedule & Pricing): Weekday Schedule on Left, Calculation Strip on Right */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-slate-100">
+                {/* Schedule Controls for Services, or Adhoc Badge for Extras */}
+                {isService ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center gap-1">
+                      {(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const).map((day, idx) => {
+                        const isSelected = Array.isArray(norm) && norm.includes(day);
+                        const dayInitial = ['M', 'T', 'W', 'T', 'F'][idx];
+                        return (
+                          <button
+                            key={day}
+                            type="button"
+                            onClick={() => toggleWeekdayInFrequency(line.id, day)}
+                            title={`Toggle ${day}`}
+                            className={`w-6 h-6 rounded-md text-[10px] font-bold transition-all flex items-center justify-center ${
+                              isSelected
+                                ? 'bg-[#095c7b] text-white shadow-xs hover:bg-[#084e68]'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-500 border border-slate-200'
+                            }`}
+                          >
+                            {dayInitial}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-6 px-1.5 text-[10px] font-semibold text-[#095c7b] hover:bg-[#095c7b]/10 gap-0.5"
+                          title="Quick presets"
+                        >
+                          <span>Presets</span>
+                          <ChevronDown className="w-2.5 h-2.5 opacity-60" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-48 text-xs">
+                        <DropdownMenuLabel className="text-[10px] font-bold text-slate-500 uppercase">
+                          Frequency Presets
+                        </DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Mon,Tue,Wed,Thu,Fri')}>
+                          ⚡ Daily (Mon-Fri)
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Mon,Wed,Fri')}>
+                          📅 3 Days (Mon, Wed, Fri)
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Tue,Thu')}>
+                          📅 2 Days (Tue, Thu)
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Mon,Thu')}>
+                          📅 2 Days (Mon, Thu)
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Wed')}>
+                          📅 1 Day (Wed)
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', '')} className="text-slate-500">
+                          🚫 Clear / Blank
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+
+                    {line.calcBreakdown && line.calcBreakdown.excludedHolidays.length > 0 && (
+                      <div 
+                        className="text-[10px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md inline-flex items-center gap-1 truncate max-w-full"
+                        title={line.calcBreakdown.excludedHolidays.map(h => `${h.name} (${h.date})`).join(', ')}
+                      >
+                        <span>⚡</span>
+                        <span>-{line.calcBreakdown.excludedHolidays.length} {customerState} holiday(s) deducted</span>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-center">
+                    <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 text-[10px] font-normal">
+                      Adhoc / Ancillary
+                    </Badge>
+                  </div>
+                )}
 
                 {/* Pricing Calculation Strip */}
-                <div className="flex items-center gap-2 shrink-0 bg-slate-50/90 border border-slate-200 rounded-lg px-2.5 py-1 self-start sm:self-auto">
+                <div className="flex items-center gap-2 shrink-0 bg-slate-50/90 border border-slate-200 rounded-lg px-2.5 py-1 self-start sm:self-auto sm:ml-auto">
                   {/* Days / Qty */}
                   <div className="flex flex-col items-center">
                     <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">
@@ -3342,6 +3378,33 @@ export function CreateInvoiceWorkbench({
                   </div>
                 </div>
               </div>
+
+              {/* Collapsible Memo Input Row (only shown when toggled open or when memo text exists) */}
+              {isMemoExpanded && (
+                <div className="relative flex items-center pt-1">
+                  <FileText className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 mt-0.5 pointer-events-none" />
+                  <Input
+                    value={line.itemDetails || ''}
+                    onChange={e => updateLine(line.id, 'itemDetails', e.target.value)}
+                    placeholder="Optional line memo or description..."
+                    autoFocus={Boolean(expandedMemoRowIds[line.id] && !line.itemDetails)}
+                    className="h-7 pl-7 pr-7 text-xs bg-slate-50/70 border-slate-200 placeholder:text-slate-400 focus:bg-white rounded-lg"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (line.itemDetails) {
+                        updateLine(line.id, 'itemDetails', '');
+                      }
+                      setExpandedMemoRowIds(prev => ({ ...prev, [line.id]: false }));
+                    }}
+                    title={line.itemDetails ? 'Clear & hide memo' : 'Hide memo'}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 mt-0.5 text-slate-400 hover:text-slate-600 text-xs leading-none px-1.5 py-0.5 rounded hover:bg-slate-200/60 transition-colors"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
             </div>
           );
         })}

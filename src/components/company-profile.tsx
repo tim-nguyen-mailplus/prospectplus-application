@@ -1,6 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
+import { cn } from '@/lib/utils'
 import { CopyButton } from '@/components/ui/copy-button'
 import { DialerInsightsDialog, DialerInsightsData } from '@/components/dialer-insights-dialog'
 import { SpecialCustomerBanner } from '@/components/special-customer-banner'
@@ -1487,6 +1488,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   };
 
   const [isAddressDialogOpen, setIsAddressDialogOpen] = useState(false);
+  const [isSyncingLocalMileAddress, setIsSyncingLocalMileAddress] = useState(false);
   const [isAdditionalAddressDialogOpen, setIsAdditionalAddressDialogOpen] = useState(false);
   const [additionalAddressToEdit, setAdditionalAddressToEdit] = useState<TaggedAddress | null>(null);
 
@@ -2609,6 +2611,84 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                             <Edit className="mr-2 h-4 w-4" />
                             {canEditSignedCustomerAddress(userProfile, isSuperAdmin) ? 'Edit Site Address' : 'Request Address Change'}
                         </Button>
+
+                        {(() => {
+                            const lmAddr = localMileStatus?.address;
+                            const cleanCmp = (v?: string) => (v && v !== 'undefined' ? v.trim().toLowerCase() : '');
+                            const compAddrObj: any = typeof company.address === 'object' && company.address ? company.address : {};
+                            const isLmOutOfSync = Boolean(
+                                localMileStatus?.exists &&
+                                lmAddr &&
+                                (
+                                    cleanCmp(lmAddr.street) !== cleanCmp(compAddrObj.street || (company as any).street) ||
+                                    cleanCmp(lmAddr.address1) !== cleanCmp(compAddrObj.address1) ||
+                                    cleanCmp(lmAddr.city) !== cleanCmp(compAddrObj.city || (company as any).city) ||
+                                    cleanCmp(lmAddr.state) !== cleanCmp(compAddrObj.state || (company as any).state) ||
+                                    cleanCmp(lmAddr.zip) !== cleanCmp(compAddrObj.zip || (company as any).zip)
+                                )
+                            );
+                            const lmFormattedStr = lmAddr
+                                ? [lmAddr.address1, lmAddr.street, [lmAddr.city, lmAddr.state, lmAddr.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')
+                                : '';
+
+                            return (
+                                <div className="space-y-2 mt-2">
+                                    {isLmOutOfSync && (
+                                        <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50/80 dark:bg-amber-950/30 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+                                            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+                                            <div>
+                                                <span className="font-semibold">LocalMile address out of sync:</span>{' '}
+                                                <span>{lmFormattedStr || 'Blank'}</span>
+                                            </div>
+                                        </div>
+                                    )}
+                                    <Button
+                                        variant="outline"
+                                        disabled={isSyncingLocalMileAddress}
+                                        className={cn(
+                                            "w-full font-medium py-5 rounded-full transition-all",
+                                            isLmOutOfSync
+                                                ? "border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+                                                : "bg-primary/5 hover:bg-primary/10 border-primary/20 text-primary"
+                                        )}
+                                        onClick={async () => {
+                                            setIsSyncingLocalMileAddress(true);
+                                            try {
+                                                const res = await fetch('/api/localmile/sync-address', {
+                                                    method: 'POST',
+                                                    headers: { 'Content-Type': 'application/json' },
+                                                    body: JSON.stringify({
+                                                        companyId: company.id,
+                                                        syncedBy: userProfile?.displayName || userProfile?.name || 'ProspectPlus Staff',
+                                                        address: company.address,
+                                                    }),
+                                                });
+                                                const data = await res.json();
+                                                if (!res.ok || !data.success) {
+                                                    throw new Error(data.message || 'Failed to sync address with LocalMile.');
+                                                }
+                                                toast({
+                                                    title: 'LocalMile Address Synced',
+                                                    description: data.message || 'Site address has been synced with the LocalMile database.',
+                                                });
+                                                await fetchLocalMileStatus();
+                                            } catch (err: any) {
+                                                toast({
+                                                    variant: 'destructive',
+                                                    title: 'Sync Error',
+                                                    description: err.message || 'Could not sync address with LocalMile database.',
+                                                });
+                                            } finally {
+                                                setIsSyncingLocalMileAddress(false);
+                                            }
+                                        }}
+                                    >
+                                        <RefreshCw className={cn("mr-2 h-4 w-4", isSyncingLocalMileAddress && "animate-spin")} />
+                                        {isSyncingLocalMileAddress ? 'Syncing with LocalMile...' : 'Sync Address with LocalMile'}
+                                    </Button>
+                                </div>
+                            );
+                        })()}
 
                         {/* Additional Tagged Addresses */}
                         {company.additionalAddresses && company.additionalAddresses.length > 0 && (

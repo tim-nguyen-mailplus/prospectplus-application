@@ -29,6 +29,13 @@ export interface LocalMileCompanyStatusResponse {
   pendingUsersCount: number;
   hasActiveUser: boolean;
   canReactivate: boolean;
+  address?: {
+    address1?: string;
+    street?: string;
+    city?: string;
+    state?: string;
+    zip?: string;
+  };
   message?: string;
 }
 
@@ -146,6 +153,13 @@ export async function getLocalMileCompanyStatus(
       pendingUsersCount: pendingUsers.length,
       hasActiveUser,
       canReactivate,
+      address: {
+        address1: companyData.address1 === 'undefined' ? '' : (companyData.address1 || ''),
+        street: companyData.street === 'undefined' ? '' : (companyData.street || ''),
+        city: companyData.city === 'undefined' ? '' : (companyData.city || ''),
+        state: companyData.state === 'undefined' ? '' : (companyData.state || ''),
+        zip: companyData.zip === 'undefined' ? '' : (companyData.zip || ''),
+      },
     };
   } catch (error: any) {
     console.error(`[LocalMile Company Status Error] Failed to get status for company ${companyId}:`, error);
@@ -922,4 +936,334 @@ export async function deactivateLocalMileCompany(
     };
   }
 }
+
+export interface SyncLocalMileAddressOptions {
+  companyId: string;
+  syncedBy?: string;
+  address?: {
+    address1?: string;
+    street?: string;
+    city?: string;
+    state?: string;
+    zip?: string;
+    country?: string;
+    lat?: number;
+    lng?: number;
+  };
+}
+
+export interface SyncLocalMileAddressResult {
+  success: boolean;
+  companyId: string;
+  localMileCompanyUpdated: boolean;
+  scheduledJobsUpdatedCount: number;
+  address: {
+    address1: string;
+    street: string;
+    city: string;
+    state: string;
+    zip: string;
+    lat?: number;
+    lng?: number;
+  };
+  previousLocalMileAddress?: {
+    address1?: string;
+    street?: string;
+    city?: string;
+    state?: string;
+    zip?: string;
+  };
+  message: string;
+}
+
+/**
+ * Synchronizes a lead/company's site address from ProspectPlus to the LocalMile Plus database
+ * (`companies/{companyId}` and any associated `scheduled_jobs`), while also normalizing root-level
+ * address fields on the ProspectPlus lead/company document.
+ */
+export async function syncLocalMileCompanyAddress(
+  options: SyncLocalMileAddressOptions
+): Promise<SyncLocalMileAddressResult> {
+  const companyId = String(options.companyId || '').trim();
+  const syncedBy = options.syncedBy || 'ProspectPlus Staff';
+
+  const cleanStr = (val: any): string => {
+    if (val === undefined || val === null) return '';
+    const s = String(val).trim();
+    if (s.toLowerCase() === 'undefined' || s.toLowerCase() === 'null') return '';
+    return s;
+  };
+
+  if (!companyId) {
+    return {
+      success: false,
+      companyId: '',
+      localMileCompanyUpdated: false,
+      scheduledJobsUpdatedCount: 0,
+      address: { address1: '', street: '', city: '', state: '', zip: '' },
+      message: 'Company/Lead ID is required.',
+    };
+  }
+
+  try {
+    const adminDb = getFirestore(adminApp);
+    const lmDb = getLocalMilePlusDb();
+    const nowIso = new Date().toISOString();
+
+    const [leadSnap, compSnap, lmCompSnap] = await Promise.all([
+      adminDb.collection('leads').doc(companyId).get(),
+      adminDb.collection('companies').doc(companyId).get(),
+      lmDb.collection('companies').doc(companyId).get().catch(() => null),
+    ]);
+
+    if (!leadSnap.exists && !compSnap.exists && !options.address) {
+      return {
+        success: false,
+        companyId,
+        localMileCompanyUpdated: false,
+        scheduledJobsUpdatedCount: 0,
+        address: { address1: '', street: '', city: '', state: '', zip: '' },
+        message: `Lead or Company #${companyId} was not found in ProspectPlus.`,
+      };
+    }
+
+    const leadData = leadSnap.exists ? leadSnap.data() || {} : {};
+    const compData = compSnap.exists ? compSnap.data() || {} : {};
+    const primaryData = leadSnap.exists ? leadData : compData;
+
+    const addrObj =
+      options.address ||
+      (typeof leadData.address === 'object' && leadData.address ? leadData.address : null) ||
+      (typeof compData.address === 'object' && compData.address ? compData.address : null) ||
+      {};
+
+    const resolvedAddress1 = cleanStr(
+      addrObj.address1 !== undefined
+        ? addrObj.address1
+        : primaryData.address1 || primaryData.unit || primaryData.level || primaryData.suite
+    );
+    const resolvedStreet = cleanStr(
+      addrObj.street ||
+        (typeof primaryData.address === 'string' ? primaryData.address : '') ||
+        primaryData.street
+    );
+    const resolvedCity = cleanStr(addrObj.city || primaryData.city || primaryData.suburb);
+    const resolvedState = cleanStr(addrObj.state || primaryData.state);
+    const resolvedZip = cleanStr(addrObj.zip || primaryData.zip || primaryData.postcode);
+    const resolvedLat =
+      addrObj.lat ?? primaryData.latitude ?? primaryData.lat ?? undefined;
+    const resolvedLng =
+      addrObj.lng ?? primaryData.longitude ?? primaryData.lng ?? undefined;
+
+    if (!resolvedStreet && !resolvedCity) {
+      return {
+        success: false,
+        companyId,
+        localMileCompanyUpdated: false,
+        scheduledJobsUpdatedCount: 0,
+        address: {
+          address1: resolvedAddress1,
+          street: resolvedStreet,
+          city: resolvedCity,
+          state: resolvedState,
+          zip: resolvedZip,
+        },
+        message: 'No valid site address found on this lead/company to sync.',
+      };
+    }
+
+    // 1. Keep ProspectPlus root-level address fields normalized alongside the nested address object
+    const normalizedAddressObj: Record<string, any> = {
+      ...(typeof primaryData.address === 'object' && primaryData.address ? primaryData.address : {}),
+      address1: resolvedAddress1,
+      street: resolvedStreet,
+      city: resolvedCity,
+      state: resolvedState,
+      zip: resolvedZip,
+      country: cleanStr(addrObj.country) || 'Australia',
+    };
+    if (resolvedLat !== undefined && resolvedLat !== null) normalizedAddressObj.lat = Number(resolvedLat);
+    if (resolvedLng !== undefined && resolvedLng !== null) normalizedAddressObj.lng = Number(resolvedLng);
+
+    const ppUpdates: Record<string, any> = {
+      address: normalizedAddressObj,
+      address1: resolvedAddress1,
+      street: resolvedStreet,
+      city: resolvedCity,
+      state: resolvedState,
+      zip: resolvedZip,
+      updatedAt: nowIso,
+    };
+    if (resolvedLat !== undefined && resolvedLat !== null) ppUpdates.latitude = Number(resolvedLat);
+    if (resolvedLng !== undefined && resolvedLng !== null) ppUpdates.longitude = Number(resolvedLng);
+
+    await Promise.all([
+      leadSnap.exists ? adminDb.collection('leads').doc(companyId).update(ppUpdates).catch(() => {}) : Promise.resolve(),
+      compSnap.exists ? adminDb.collection('companies').doc(companyId).update(ppUpdates).catch(() => {}) : Promise.resolve(),
+    ]);
+
+    // 2. Update LocalMile Plus companies/{companyId} document
+    let localMileCompanyUpdated = false;
+    let previousLocalMileAddress: SyncLocalMileAddressResult['previousLocalMileAddress'] = undefined;
+
+    if (lmCompSnap && lmCompSnap.exists) {
+      const lmData = lmCompSnap.data() || {};
+      previousLocalMileAddress = {
+        address1: cleanStr(lmData.address1),
+        street: cleanStr(lmData.street),
+        city: cleanStr(lmData.city),
+        state: cleanStr(lmData.state),
+        zip: cleanStr(lmData.zip),
+      };
+
+      const lmUpdates: Record<string, any> = {
+        address1: resolvedAddress1,
+        street: resolvedStreet,
+        city: resolvedCity,
+        state: resolvedState,
+        zip: resolvedZip,
+        updatedAt: nowIso,
+      };
+
+      await lmDb.collection('companies').doc(companyId).set(lmUpdates, { merge: true });
+      localMileCompanyUpdated = true;
+    } else {
+      // Even if the company doc was not yet created, check if we should create/merge if LocalMile is enabled on the lead
+      const hasLmContext =
+        Boolean(primaryData.localMileTermsAccepted) ||
+        Boolean(primaryData.hasCreatedJob) ||
+        Boolean(primaryData.dateLocalmileAccepted) ||
+        String(primaryData.status || '').toLowerCase().includes('localmile') ||
+        String(primaryData.customerStatus || '').toLowerCase().includes('localmile');
+
+      if (hasLmContext) {
+        await lmDb.collection('companies').doc(companyId).set(
+          {
+            companyId,
+            companyName: primaryData.companyName || primaryData.name || '',
+            address1: resolvedAddress1,
+            street: resolvedStreet,
+            city: resolvedCity,
+            state: resolvedState,
+            zip: resolvedZip,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+        localMileCompanyUpdated = true;
+      }
+    }
+
+    // 3. Also update any active scheduled_jobs in LocalMile Plus for this company
+    let scheduledJobsUpdatedCount = 0;
+    try {
+      const [sByCust, sByComp, sByNs] = await Promise.all([
+        lmDb.collection('scheduled_jobs').where('customer_id', '==', companyId).get().catch(() => null),
+        lmDb.collection('scheduled_jobs').where('companyId', '==', companyId).get().catch(() => null),
+        lmDb.collection('scheduled_jobs').where('netsuiteCustomerId', '==', companyId).get().catch(() => null),
+      ]);
+
+      const schedDocsMap = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+      (sByCust?.docs || []).forEach((d) => schedDocsMap.set(d.id, d));
+      (sByComp?.docs || []).forEach((d) => schedDocsMap.set(d.id, d));
+      (sByNs?.docs || []).forEach((d) => schedDocsMap.set(d.id, d));
+
+      const fullStreetLine = [resolvedAddress1, resolvedStreet].filter(Boolean).join(', ');
+
+      for (const sDoc of schedDocsMap.values()) {
+        const sData = sDoc.data() || {};
+        const existingCustomer = typeof sData.customer === 'object' && sData.customer ? sData.customer : {};
+        const updatedCustomer: Record<string, any> = {
+          ...existingCustomer,
+          address: fullStreetLine || resolvedStreet,
+          suburb: resolvedCity,
+          state: resolvedState,
+          postcode: resolvedZip,
+        };
+        if (resolvedLat !== undefined && resolvedLng !== undefined) {
+          updatedCustomer.coordinates = { lat: Number(resolvedLat), lng: Number(resolvedLng) };
+        }
+
+        await sDoc.ref.update({
+          customer: updatedCustomer,
+          updatedAt: nowIso,
+        });
+        scheduledJobsUpdatedCount++;
+      }
+    } catch (schedErr) {
+      console.warn(`[LocalMile Address Sync] Warning updating scheduled_jobs for ${companyId}:`, schedErr);
+    }
+
+    // 4. Log activity in ProspectPlus
+    const formattedNewAddr = [
+      resolvedAddress1,
+      resolvedStreet,
+      [resolvedCity, resolvedState, resolvedZip].filter(Boolean).join(' '),
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    const formattedOldAddr = previousLocalMileAddress
+      ? [
+          previousLocalMileAddress.address1,
+          previousLocalMileAddress.street,
+          [previousLocalMileAddress.city, previousLocalMileAddress.state, previousLocalMileAddress.zip]
+            .filter(Boolean)
+            .join(' '),
+        ]
+          .filter(Boolean)
+          .join(', ')
+      : '';
+
+    const activityNote = localMileCompanyUpdated
+      ? `Synced site address to LocalMile database: "${formattedNewAddr}"${
+          formattedOldAddr && formattedOldAddr !== formattedNewAddr ? ` (previously "${formattedOldAddr}")` : ''
+        }.`
+      : `Normalized site address "${formattedNewAddr}" (Company does not yet have a LocalMile database record).`;
+
+    const activityRecord = {
+      type: 'Update',
+      notes: activityNote,
+      author: syncedBy,
+      date: nowIso,
+      createdAt: nowIso,
+    };
+
+    await Promise.all([
+      leadSnap.exists ? adminDb.collection('leads').doc(companyId).collection('activity').add(activityRecord).catch(() => {}) : Promise.resolve(),
+      compSnap.exists ? adminDb.collection('companies').doc(companyId).collection('activity').add(activityRecord).catch(() => {}) : Promise.resolve(),
+    ]);
+
+    return {
+      success: true,
+      companyId,
+      localMileCompanyUpdated,
+      scheduledJobsUpdatedCount,
+      address: {
+        address1: resolvedAddress1,
+        street: resolvedStreet,
+        city: resolvedCity,
+        state: resolvedState,
+        zip: resolvedZip,
+        lat: resolvedLat !== undefined ? Number(resolvedLat) : undefined,
+        lng: resolvedLng !== undefined ? Number(resolvedLng) : undefined,
+      },
+      previousLocalMileAddress,
+      message: localMileCompanyUpdated
+        ? `Successfully synced address (${formattedNewAddr}) to LocalMile database.`
+        : `Lead address normalized (${formattedNewAddr}), but no LocalMile company record exists yet for #${companyId}.`,
+    };
+  } catch (error: any) {
+    console.error(`[LocalMile Address Sync Error] Failed to sync address for ${companyId}:`, error);
+    return {
+      success: false,
+      companyId,
+      localMileCompanyUpdated: false,
+      scheduledJobsUpdatedCount: 0,
+      address: { address1: '', street: '', city: '', state: '', zip: '' },
+      message: error?.message || 'Failed to sync address to LocalMile database.',
+    };
+  }
+}
+
 

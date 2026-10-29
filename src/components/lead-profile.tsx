@@ -1975,6 +1975,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [stopTrialReason, setStopTrialReason] = useState('');
   const [isStoppingTrial, setIsStoppingTrial] = useState(false);
   const [isAddressDialogOpen, setIsAddressDialogOpen] = useState(false);
+  const [isSyncingLocalMileAddress, setIsSyncingLocalMileAddress] = useState(false);
   const [isPostalAddressDialogOpen, setIsPostalAddressDialogOpen] = useState(false);
   const [isSofDialogOpen, setIsSofDialogOpen] = useState(false);
   const [isManualSofUploadOpen, setIsManualSofUploadOpen] = useState(false);
@@ -2904,6 +2905,39 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       setLoadingLocalMileStatus(false);
     }
   }, [lead?.id]);
+
+  const handleSyncAddressWithLocalMile = async () => {
+    if (!lead?.id) return;
+    setIsSyncingLocalMileAddress(true);
+    try {
+      const res = await fetch('/api/localmile/sync-address', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          leadId: lead.id,
+          syncedBy: userProfile?.displayName || userProfile?.name || 'ProspectPlus Staff',
+          address: lead.address,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to sync address with LocalMile.');
+      }
+      toast({
+        title: 'LocalMile Address Synced',
+        description: data.message || 'Site address has been synced with the LocalMile database.',
+      });
+      await fetchLocalMileStatus();
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Sync Error',
+        description: err.message || 'Could not sync address with LocalMile database.',
+      });
+    } finally {
+      setIsSyncingLocalMileAddress(false);
+    }
+  };
 
   useEffect(() => {
     if (!lead?.id) return;
@@ -7050,6 +7084,54 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                 Edit Site Address
                             </Button>
                         )}
+
+                        {(() => {
+                            const lmAddr = localMileStatus?.address;
+                            const cleanCmp = (v?: string) => (v && v !== 'undefined' ? v.trim().toLowerCase() : '');
+                            const leadAddrObj: any = typeof lead.address === 'object' && lead.address ? lead.address : {};
+                            const isLmOutOfSync = Boolean(
+                                localMileStatus?.exists &&
+                                lmAddr &&
+                                (
+                                    cleanCmp(lmAddr.street) !== cleanCmp(leadAddrObj.street || (lead as any).street) ||
+                                    cleanCmp(lmAddr.address1) !== cleanCmp(leadAddrObj.address1) ||
+                                    cleanCmp(lmAddr.city) !== cleanCmp(leadAddrObj.city || (lead as any).city) ||
+                                    cleanCmp(lmAddr.state) !== cleanCmp(leadAddrObj.state || (lead as any).state) ||
+                                    cleanCmp(lmAddr.zip) !== cleanCmp(leadAddrObj.zip || (lead as any).zip)
+                                )
+                            );
+                            const lmFormattedStr = lmAddr
+                                ? [lmAddr.address1, lmAddr.street, [lmAddr.city, lmAddr.state, lmAddr.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')
+                                : '';
+
+                            return (
+                                <div className="space-y-2 mt-2">
+                                    {isLmOutOfSync && (
+                                        <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50/80 dark:bg-amber-950/30 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+                                            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+                                            <div>
+                                                <span className="font-semibold">LocalMile address out of sync:</span>{' '}
+                                                <span>{lmFormattedStr || 'Blank'}</span>
+                                            </div>
+                                        </div>
+                                    )}
+                                    <Button
+                                        variant="outline"
+                                        disabled={isSyncingLocalMileAddress}
+                                        className={cn(
+                                            "w-full font-medium py-5 rounded-full transition-all",
+                                            isLmOutOfSync
+                                                ? "border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+                                                : "bg-primary/5 hover:bg-primary/10 border-primary/20 text-primary"
+                                        )}
+                                        onClick={handleSyncAddressWithLocalMile}
+                                    >
+                                        <RefreshCw className={cn("mr-2 h-4 w-4", isSyncingLocalMileAddress && "animate-spin")} />
+                                        {isSyncingLocalMileAddress ? 'Syncing with LocalMile...' : 'Sync Address with LocalMile'}
+                                    </Button>
+                                </div>
+                            );
+                        })()}
 
                         {/* Additional Tagged Addresses */}
                         {lead.additionalAddresses && lead.additionalAddresses.length > 0 && (
