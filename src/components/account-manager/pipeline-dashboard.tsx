@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
 import { usePerformance } from '@/hooks/use-performance';
 import { collection, query, where, getDocs, onSnapshot, collectionGroup, documentId } from 'firebase/firestore';
@@ -11,7 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Loader } from '@/components/ui/loader';
-import { Phone, Building, User as UserIcon, AlertCircle, Mail, FileText, Filter, MapPin, Store, Search, Table as TableIcon, List, LayoutGrid, ArrowUpDown, X, SlidersHorizontal, Calendar, ListChecks, ListTodo, CheckCircle2, Users } from 'lucide-react';
+import { Phone, Building, User as UserIcon, AlertCircle, AlertTriangle, Mail, FileText, Filter, MapPin, Store, Search, Table as TableIcon, List, LayoutGrid, ArrowUpDown, X, SlidersHorizontal, Calendar, ListChecks, ListTodo, CheckCircle2, Users, Zap, Package, Sparkles, ArrowRight } from 'lucide-react';
 import { parseISO, startOfDay, format } from 'date-fns';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { logActivity, updateLeadDetails } from '@/services/firebase';
@@ -27,7 +28,7 @@ import { parseDateString, getLeadDisplayDateValue, getLeadDisplayDateLabel } fro
 import { getLeadInitialBucket, formatBucketLabel, isLeadTransferred } from '@/lib/lead-stage-analytics';
 import { isSignedCustomer, isLostCustomerOrLead } from '@/lib/lead-permissions';
 import { AmQueueView } from './am-queue-view';
-import { StatusOutcomeBanner } from '@/components/status-outcome-guide';
+import { StatusOutcomeGuideButton } from '@/components/status-outcome-guide';
 
 
 // Dialogs
@@ -66,9 +67,9 @@ const isFranchiseeGeneratedLead = (lead: Lead): boolean => {
     if (!lead) return false;
     if (lead.isZeeCreated || lead.franchiseeReviewPending) return true;
     if (
-        lead.customerSource === 'Franchisee Generated' || 
-        lead.leadSource === 'Franchisee Generated' || 
-        lead.campaign === 'Franchisee Generated' || 
+        lead.customerSource === 'Franchisee Generated' ||
+        lead.leadSource === 'Franchisee Generated' ||
+        lead.campaign === 'Franchisee Generated' ||
         lead.leadSource === '-4'
     ) return true;
     if (lead.createdByRole && (lead.createdByRole === 'Franchisee' || lead.createdByRole.toLowerCase() === 'franchisee')) return true;
@@ -143,15 +144,15 @@ export function getLeadContactName(lead: Lead): string {
 export default function PipelineDashboard() {
     const { userProfile, loading, isSuperAdmin } = useAuth();
     const isFranchiseeRole = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
-    
+
     const [leads, setLeads] = useState<Lead[]>([]);
     const [isLoadingData, setIsLoadingData] = useState(true);
     const [accountManagers, setAccountManagers] = useState<UserProfile[]>([]);
     const [selectedAm, setSelectedAm] = useState<string>('all');
-    
+
     const [viewMode, setViewMode] = useState<'table' | 'accordion' | 'grid' | 'queue'>('table');
     const [sortBy, setSortBy] = useState<'franchisee' | 'companyName' | 'dateLeadEntered' | 'weeklyParcels'>('dateLeadEntered');
-    
+
     const [filters, setFilters] = useState({
         status: 'all',
         campaign: 'all',
@@ -169,7 +170,7 @@ export default function PipelineDashboard() {
         originBucket: 'all',
         onlyBucketShifted: false
     });
-    
+
     const [searchQuery, setSearchQuery] = useState('');
 
     // Dialog state
@@ -182,14 +183,14 @@ export default function PipelineDashboard() {
         setIsCustom(true);
         setPageName("AM Pipeline");
     }, [setIsCustom, setPageName]);
-    
+
     const isAdmin = isSuperAdmin || userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Sales Manager';
     const isAm = userProfile?.activeRole === 'Account Managers' || userProfile?.activeRole === 'Account Manager' || userProfile?.activeRole === 'account managers';
-    
+
     const getAmName = (am: UserProfile) => {
         return am.displayName || [am.firstName, am.lastName].filter(Boolean).join(' ') || am.email || am.uid;
     };
-    
+
     const loggedInAmName = userProfile ? getAmName(userProfile as UserProfile) : '';
 
     // Default to table/list view when an AM loads their dashboard
@@ -215,14 +216,14 @@ export default function PipelineDashboard() {
         }
         if (isAdmin) fetchAMs();
     }, [isAdmin]);
-    
+
     useEffect(() => {
         if (loading) return;
         if (!isAdmin && !isAm) {
-             setIsLoadingData(false);
-             return;
+            setIsLoadingData(false);
+            return;
         }
-        
+
         async function fetchPipeline() {
             setIsLoadingData(true);
             console.time("AM Pipeline - Load Time");
@@ -230,33 +231,33 @@ export default function PipelineDashboard() {
             try {
                 const leadsRef = collection(firestore, 'leads');
                 let q;
-                
+
                 q = query(leadsRef, where('bucket', 'in', ['account_manager', 'inbound']));
-                
+
                 if (q) {
                     const snap = await getDocs(q);
                     const rawLeads = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Lead));
-                    
+
                     // Client-side filtering in case query doesn't match perfectly
-                    const filteredLeads = rawLeads.filter(l => 
-                        isAm ? l.accountManagerAssigned === loggedInAmName : 
-                        (selectedAm !== 'all' ? l.accountManagerAssigned === selectedAm : true)
+                    const filteredLeads = rawLeads.filter(l =>
+                        isAm ? l.accountManagerAssigned === loggedInAmName :
+                            (selectedAm !== 'all' ? l.accountManagerAssigned === selectedAm : true)
                     );
-                    
+
                     // Fetch matching company documents to exclude signed customers
                     const leadIds = filteredLeads.map(l => l.id);
                     const signedCompanyIds = new Set<string>();
-                    
+
                     if (leadIds.length > 0) {
                         const chunks: string[][] = [];
                         for (let i = 0; i < leadIds.length; i += 30) {
                             chunks.push(leadIds.slice(i, i + 30));
                         }
-                        
-                        const companyQueries = chunks.map(chunk => 
+
+                        const companyQueries = chunks.map(chunk =>
                             getDocs(query(collection(firestore, 'companies'), where(documentId(), 'in', chunk)))
                         );
-                        
+
                         const companySnaps = await Promise.all(companyQueries);
                         companySnaps.forEach(snap => {
                             snap.docs.forEach(doc => {
@@ -266,20 +267,20 @@ export default function PipelineDashboard() {
                     }
 
                     const filteredLeadsWithoutCompanies = filteredLeads.filter(l => !signedCompanyIds.has(l.id));
-                    
+
                     // Fetch appointments and tasks in parallel
                     const appointmentsByLead: Record<string, any[]> = {};
                     const tasksByLead: Record<string, any[]> = {};
                     const thirtyDaysAgo = new Date();
                     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
                     const startISO = thirtyDaysAgo.toISOString();
-                    
+
                     const apptQuery = query(
                         collectionGroup(firestore, 'appointments'),
                         where('duedate', '>=', startISO)
                     );
                     const taskQuery = query(collectionGroup(firestore, 'tasks'));
-                    
+
                     const [apptSnap, taskSnap] = await Promise.all([
                         getDocs(apptQuery).catch(err => {
                             console.error("Error fetching appointments:", err);
@@ -356,7 +357,7 @@ export default function PipelineDashboard() {
                             return { ...updatedLead, appointments: combinedAppts, tasks: combinedTsks };
                         })
                     );
-                    
+
                     setLeads(fetchedLeads);
                 }
             } catch (error) {
@@ -367,10 +368,10 @@ export default function PipelineDashboard() {
                 setLoadTime(Math.round(performance.now() - startTimePerf));
             }
         }
-        
+
         fetchPipeline();
     }, [loading, isAm, isAdmin, loggedInAmName, selectedAm]);
-    
+
     const uniqueCampaigns = useMemo(() => {
         const campaigns = new Set<string>();
         leads.forEach(lead => {
@@ -460,12 +461,12 @@ export default function PipelineDashboard() {
                 });
                 if (!hasMatchingApptDate) return false;
             }
-            
+
             if (filters.dateEnteredFrom || filters.dateEnteredTo) {
                 if (!lead.dateLeadEntered) return false;
                 const parsedDate = parseDateString(lead.dateLeadEntered);
                 if (!parsedDate) return false;
-                
+
                 try {
                     const enteredDate = startOfDay(parsedDate).getTime();
                     if (filters.dateEnteredFrom) {
@@ -480,16 +481,16 @@ export default function PipelineDashboard() {
                     return false;
                 }
             }
-            
+
             if (filters.franchisee && !lead.franchisee?.toLowerCase().includes(filters.franchisee.toLowerCase())) return false;
             if (filters.state && !lead.address?.state?.toLowerCase().includes(filters.state.toLowerCase())) return false;
             if (filters.suburb && !lead.address?.city?.toLowerCase().includes(filters.suburb.toLowerCase())) return false;
             if (filters.postcode && !lead.address?.zip?.toLowerCase().includes(filters.postcode.toLowerCase())) return false;
-            
+
             if (filters.weeklyParcels) {
                 const leadVal = lead.weeklyParcels || lead.discoveryData?.weeklyParcels;
                 if (!leadVal) return false;
-                
+
                 const filterNum = parseInt(filters.weeklyParcels, 10);
                 if (!isNaN(filterNum)) {
                     const leadNum = parseInt(leadVal.replace(/[^0-9]/g, ''), 10);
@@ -559,191 +560,308 @@ export default function PipelineDashboard() {
         return result;
     }, [baseAmPipelineLeads]);
 
+    const router = useRouter();
+
     const getTransferredCount = (leadList: Lead[]) => {
         return leadList.filter(isLeadTransferred).length;
     };
 
-    // Segmentation Logic
-
-    const pastPendingAppointmentsLeads = useMemo(() => {
+    // Single-pass segmentation logic & precomputed transferred counts
+    const {
+        pastPendingAppointmentsLeads,
+        todayAppointmentsLeads,
+        futureAppointmentsLeads,
+        noShowAppointmentsLeads,
+        pastPendingTasksLeads,
+        todayTasksLeads,
+        futureTasksLeads,
+        completedTasksLeads,
+        priorityLeads,
+        quotesOut,
+        quotesAccepted,
+        productPending,
+        localMilePending,
+        outOfTerritoryLeads,
+        newLeads,
+        futureFollowUpLeads,
+        wipLeads,
+        staleLeads,
+        transferredCounts
+    } = useMemo(() => {
         const today = startOfDay(new Date()).getTime();
-        return filteredLeads.filter(lead => {
-            return lead.appointments?.some(app => {
-                const apptDate = parseApptDate(app);
-                if (!apptDate) return false;
-                const apptStatus = app.appointmentStatus || 'Pending';
-                return startOfDay(apptDate).getTime() < today && apptStatus === 'Pending';
-            });
-        });
-    }, [filteredLeads]);
+        const pastPendingAppointments: Lead[] = [];
+        const todayAppointments: Lead[] = [];
+        const futureAppointments: Lead[] = [];
+        const noShowAppointments: Lead[] = [];
+        const pastPendingTasks: Lead[] = [];
+        const todayTasks: Lead[] = [];
+        const futureTasks: Lead[] = [];
+        const completedTasks: Lead[] = [];
+        const priority: Lead[] = [];
+        const quotesOutList: Lead[] = [];
+        const quotesAcceptedList: Lead[] = [];
+        const productPendingList: Lead[] = [];
+        const localMilePendingList: Lead[] = [];
+        const outOfTerritory: Lead[] = [];
+        const newList: Lead[] = [];
+        const futureFollowUp: Lead[] = [];
+        const wipList: Lead[] = [];
+        const staleList: { lead: Lead; days: number }[] = [];
 
-    const todayAppointmentsLeads = useMemo(() => {
-        const today = startOfDay(new Date()).getTime();
-        return filteredLeads.filter(lead => {
-            return lead.appointments?.some(app => {
-                const apptDate = parseApptDate(app);
-                if (!apptDate) return false;
-                const apptStatus = app.appointmentStatus || 'Pending';
-                return startOfDay(apptDate).getTime() === today && apptStatus === 'Pending';
-            });
-        });
-    }, [filteredLeads]);
+        const priorityStatuses = new Set(['Priority Lead', 'High Touch', 'Reschedule', 'Hot Lead']);
+        const newStatuses = new Set(['New', 'Suspect - Unqualified', 'SUSPECT-Unqualified']);
+        const productPendingStatuses = new Set(['ShipMate Pending', 'Trialing ShipMate']);
+        const localMileStatuses = new Set(['LocalMile Opportunity', 'LocalMile Pending', 'Trialing LocalMile']);
+        const wipStatuses = new Set(['In Progress', 'Connected', 'In Qualification', 'Email Brush Off']);
 
-    const futureAppointmentsLeads = useMemo(() => {
-        const today = startOfDay(new Date()).getTime();
-        return filteredLeads.filter(lead => {
-            return lead.appointments?.some(app => {
-                const apptDate = parseApptDate(app);
-                if (!apptDate) return false;
-                const apptStatus = app.appointmentStatus || 'Pending';
-                return startOfDay(apptDate).getTime() > today && apptStatus === 'Pending';
-            });
-        });
-    }, [filteredLeads]);
-
-    const noShowAppointmentsLeads = useMemo(() => {
-        return filteredLeads.filter(lead => {
-            return lead.appointments?.some(app => {
-                const apptStatus = app.appointmentStatus;
-                return apptStatus === 'No Show';
-            });
-        });
-    }, [filteredLeads]);
-
-    const pastPendingTasksLeads = useMemo(() => {
-        const today = startOfDay(new Date()).getTime();
-        return filteredLeads.filter(lead => {
-            return lead.tasks?.some(t => {
-                if (t.isCompleted) return false;
-                const taskDate = parseTaskDate(t);
-                if (!taskDate) return false;
-                return startOfDay(taskDate).getTime() < today;
-            });
-        });
-    }, [filteredLeads]);
-
-    const todayTasksLeads = useMemo(() => {
-        const today = startOfDay(new Date()).getTime();
-        return filteredLeads.filter(lead => {
-            return lead.tasks?.some(t => {
-                if (t.isCompleted) return false;
-                const taskDate = parseTaskDate(t);
-                if (!taskDate) return false;
-                return startOfDay(taskDate).getTime() === today;
-            });
-        });
-    }, [filteredLeads]);
-
-    const futureTasksLeads = useMemo(() => {
-        const today = startOfDay(new Date()).getTime();
-        return filteredLeads.filter(lead => {
-            return lead.tasks?.some(t => {
-                if (t.isCompleted) return false;
-                const taskDate = parseTaskDate(t);
-                if (!taskDate) return false;
-                return startOfDay(taskDate).getTime() > today;
-            });
-        });
-    }, [filteredLeads]);
-
-    const completedTasksLeads = useMemo(() => {
-        return filteredLeads.filter(lead => {
-            return lead.tasks?.some(t => t.isCompleted);
-        });
-    }, [filteredLeads]);
-
-    const priorityLeads = useMemo(() => {
-        const today = startOfDay(new Date()).getTime();
-        return filteredLeads.filter(lead => {
+        for (const lead of filteredLeads) {
             const currentStatus = lead.customerStatus || lead.status;
-            if (currentStatus === 'Quote Sent') return false;
 
-            const isPriorityStatus = ['Priority Lead', 'High Touch', 'Reschedule', 'Hot Lead'].includes(currentStatus);
-            
-            const hasAppointmentToday = lead.appointments?.some(app => {
-                if (!app.appointmentDate) return false;
-                try { return startOfDay(parseISO(app.appointmentDate)).getTime() === today; } catch(e) { return false; }
-            });
-            
-            const hasTaskToday = lead.tasks?.some(task => {
-                if (!task.dueDate) return false;
-                try { return startOfDay(parseISO(task.dueDate)).getTime() === today; } catch(e) { return false; }
-            });
-            
-            const isLowOnLocalMileTrials = !isSignedCustomer(lead) && !isLostCustomerOrLead(lead) && lead.localMileTrialsRemaining !== undefined && lead.localMileTrialsRemaining <= 1;
-            
-            return isPriorityStatus || hasAppointmentToday || hasTaskToday || isLowOnLocalMileTrials;
-        });
+            // Appointments categorization
+            if (lead.appointments && lead.appointments.length > 0) {
+                let hasPastPending = false;
+                let hasTodayPending = false;
+                let hasFuturePending = false;
+                let hasNoShow = false;
+
+                for (const app of lead.appointments) {
+                    const apptStatus = app.appointmentStatus || 'Pending';
+                    if (apptStatus === 'No Show') {
+                        hasNoShow = true;
+                    }
+                    const apptDate = parseApptDate(app);
+                    if (apptDate && apptStatus === 'Pending') {
+                        const apptDay = startOfDay(apptDate).getTime();
+                        if (apptDay < today) hasPastPending = true;
+                        else if (apptDay === today) hasTodayPending = true;
+                        else if (apptDay > today) hasFuturePending = true;
+                    }
+                }
+
+                if (hasPastPending) pastPendingAppointments.push(lead);
+                if (hasTodayPending) todayAppointments.push(lead);
+                if (hasFuturePending) futureAppointments.push(lead);
+                if (hasNoShow) noShowAppointments.push(lead);
+            }
+
+            // Tasks categorization
+            if (lead.tasks && lead.tasks.length > 0) {
+                let hasPastTask = false;
+                let hasTodayTask = false;
+                let hasFutureTask = false;
+                let hasCompletedTask = false;
+
+                for (const t of lead.tasks) {
+                    if (t.isCompleted) {
+                        hasCompletedTask = true;
+                        continue;
+                    }
+                    const taskDate = parseTaskDate(t);
+                    if (taskDate) {
+                        const taskDay = startOfDay(taskDate).getTime();
+                        if (taskDay < today) hasPastTask = true;
+                        else if (taskDay === today) hasTodayTask = true;
+                        else if (taskDay > today) hasFutureTask = true;
+                    }
+                }
+
+                if (hasPastTask) pastPendingTasks.push(lead);
+                if (hasTodayTask) todayTasks.push(lead);
+                if (hasFutureTask) futureTasks.push(lead);
+                if (hasCompletedTask) completedTasks.push(lead);
+            }
+
+            // Stale check (14+ days untouched)
+            const daysUntouched = getLeadDaysUntouched(lead);
+            if (daysUntouched >= 14) {
+                staleList.push({ lead, days: daysUntouched });
+            }
+
+            // Priority check
+            let isPriority = false;
+            if (currentStatus !== 'Quote Sent') {
+                const isPriorityStatus = priorityStatuses.has(currentStatus);
+                const hasAppointmentToday = lead.appointments?.some(app => {
+                    if (!app.appointmentDate) return false;
+                    try { return startOfDay(parseISO(app.appointmentDate)).getTime() === today; } catch { return false; }
+                }) || false;
+                const hasTaskToday = lead.tasks?.some(task => {
+                    if (!task.dueDate) return false;
+                    try { return startOfDay(parseISO(task.dueDate)).getTime() === today; } catch { return false; }
+                }) || false;
+                const isLowOnLocalMileTrials = !isSignedCustomer(lead) && !isLostCustomerOrLead(lead) && lead.localMileTrialsRemaining !== undefined && lead.localMileTrialsRemaining <= 1;
+
+                if (isPriorityStatus || hasAppointmentToday || hasTaskToday || isLowOnLocalMileTrials) {
+                    isPriority = true;
+                    priority.push(lead);
+                }
+            }
+
+            // Stage buckets
+            const isNew = newStatuses.has(currentStatus);
+            const isOutOfTerritory = currentStatus === 'Out of Territory';
+            const isFutureFollowUp = currentStatus === 'Future Follow-up';
+
+            if (isNew) newList.push(lead);
+            if (isOutOfTerritory) outOfTerritory.push(lead);
+            if (isFutureFollowUp) futureFollowUp.push(lead);
+
+            let isQuoteOut = false;
+            let isQuoteAccepted = false;
+            let isProductPending = false;
+            let isLocalMilePending = false;
+
+            if (!isPriority) {
+                if (currentStatus === 'Quote Sent') {
+                    isQuoteOut = true;
+                    quotesOutList.push(lead);
+                } else if (currentStatus === 'Quote Accepted') {
+                    isQuoteAccepted = true;
+                    quotesAcceptedList.push(lead);
+                } else if (productPendingStatuses.has(currentStatus)) {
+                    isProductPending = true;
+                    productPendingList.push(lead);
+                } else if (localMileStatuses.has(currentStatus)) {
+                    isLocalMilePending = true;
+                    localMilePendingList.push(lead);
+                }
+            }
+
+            if (
+                !isPriority &&
+                !isNew &&
+                !isQuoteOut &&
+                !isQuoteAccepted &&
+                !isProductPending &&
+                !isLocalMilePending &&
+                !isOutOfTerritory &&
+                !isFutureFollowUp &&
+                (wipStatuses.has(currentStatus) || !currentStatus)
+            ) {
+                wipList.push(lead);
+            }
+        }
+
+        staleList.sort((a, b) => b.days - a.days);
+        const sortedStaleLeads = staleList.map(item => item.lead);
+
+        const allApptLeads = [...pastPendingAppointments, ...todayAppointments, ...futureAppointments, ...noShowAppointments];
+        const allTaskLeads = [...pastPendingTasks, ...todayTasks, ...futureTasks, ...completedTasks];
+
+        return {
+            pastPendingAppointmentsLeads: pastPendingAppointments,
+            todayAppointmentsLeads: todayAppointments,
+            futureAppointmentsLeads: futureAppointments,
+            noShowAppointmentsLeads: noShowAppointments,
+            pastPendingTasksLeads: pastPendingTasks,
+            todayTasksLeads: todayTasks,
+            futureTasksLeads: futureTasks,
+            completedTasksLeads: completedTasks,
+            priorityLeads: priority,
+            quotesOut: quotesOutList,
+            quotesAccepted: quotesAcceptedList,
+            productPending: productPendingList,
+            localMilePending: localMilePendingList,
+            outOfTerritoryLeads: outOfTerritory,
+            newLeads: newList,
+            futureFollowUpLeads: futureFollowUp,
+            wipLeads: wipList,
+            staleLeads: sortedStaleLeads,
+            transferredCounts: {
+                appointments: getTransferredCount(allApptLeads),
+                tasks: getTransferredCount(allTaskLeads),
+                stale: getTransferredCount(sortedStaleLeads),
+                priority: getTransferredCount(priority),
+                new: getTransferredCount(newList),
+                wip: getTransferredCount(wipList),
+                quotesOut: getTransferredCount(quotesOutList),
+                quotesAccepted: getTransferredCount(quotesAcceptedList),
+                productPending: getTransferredCount(productPendingList),
+                localMile: getTransferredCount(localMilePendingList),
+                outOfTerritory: getTransferredCount(outOfTerritory),
+                futureFollowUp: getTransferredCount(futureFollowUp),
+            }
+        };
     }, [filteredLeads]);
-    
-    const quotesOut = useMemo(() => {
-        return filteredLeads.filter(lead => {
-            if (priorityLeads.includes(lead)) return false;
-            const currentStatus = lead.customerStatus || lead.status;
-            return currentStatus === 'Quote Sent';
-        });
-    }, [filteredLeads, priorityLeads]);
 
-    const quotesAccepted = useMemo(() => {
-        return filteredLeads.filter(lead => {
-            if (priorityLeads.includes(lead)) return false;
-            const currentStatus = lead.customerStatus || lead.status;
-            return currentStatus === 'Quote Accepted';
-        });
-    }, [filteredLeads, priorityLeads]);
+    const allLeadAppointments = useMemo(() => {
+        return leads.flatMap(l => l.appointments || []);
+    }, [leads]);
 
-    const productPending = useMemo(() => {
-        return filteredLeads.filter(lead => {
-            if (priorityLeads.includes(lead)) return false;
-            const currentStatus = lead.customerStatus || lead.status;
-            return ['ShipMate Pending', 'Trialing ShipMate'].includes(currentStatus);
+    const clearAllFilters = () => {
+        setFilters({
+            status: 'all',
+            campaign: 'all',
+            appointmentStatus: 'all',
+            franchisee: '',
+            state: '',
+            suburb: '',
+            postcode: '',
+            appointmentDateFrom: '',
+            appointmentDateTo: '',
+            dateEnteredFrom: '',
+            dateEnteredTo: '',
+            weeklyParcels: '',
+            selectedServiceOption: 'all',
+            originBucket: 'all',
+            onlyBucketShifted: false
         });
-    }, [filteredLeads, priorityLeads]);
+        setSearchQuery('');
+    };
 
-    const localMilePending = useMemo(() => {
-        return filteredLeads.filter(lead => {
-            if (priorityLeads.includes(lead)) return false;
-            const currentStatus = lead.customerStatus || lead.status;
-            return ['LocalMile Opportunity', 'LocalMile Pending', 'Trialing LocalMile'].includes(currentStatus);
-        });
-    }, [filteredLeads, priorityLeads]);
+    const activeFilterChips = useMemo(() => {
+        const chips: { key: string; label: string; onRemove: () => void }[] = [];
+        if (searchQuery.trim()) {
+            chips.push({ key: 'search', label: `Search: "${searchQuery.trim()}"`, onRemove: () => setSearchQuery('') });
+        }
+        if (filters.onlyBucketShifted) {
+            chips.push({ key: 'onlyBucketShifted', label: 'Transferred Only', onRemove: () => setFilters(p => ({ ...p, onlyBucketShifted: false })) });
+        }
+        if (filters.originBucket !== 'all') {
+            chips.push({ key: 'originBucket', label: `Origin: ${filters.originBucket}`, onRemove: () => setFilters(p => ({ ...p, originBucket: 'all' })) });
+        }
+        if (filters.status !== 'all') {
+            chips.push({ key: 'status', label: `Status: ${filters.status}`, onRemove: () => setFilters(p => ({ ...p, status: 'all' })) });
+        }
+        if (filters.campaign !== 'all') {
+            chips.push({ key: 'campaign', label: `Campaign: ${filters.campaign}`, onRemove: () => setFilters(p => ({ ...p, campaign: 'all' })) });
+        }
+        if (filters.appointmentStatus !== 'all') {
+            chips.push({ key: 'appointmentStatus', label: `Appt: ${filters.appointmentStatus}`, onRemove: () => setFilters(p => ({ ...p, appointmentStatus: 'all' })) });
+        }
+        if (filters.appointmentDateFrom) {
+            chips.push({ key: 'appointmentDateFrom', label: `Appt From: ${filters.appointmentDateFrom}`, onRemove: () => setFilters(p => ({ ...p, appointmentDateFrom: '' })) });
+        }
+        if (filters.appointmentDateTo) {
+            chips.push({ key: 'appointmentDateTo', label: `Appt To: ${filters.appointmentDateTo}`, onRemove: () => setFilters(p => ({ ...p, appointmentDateTo: '' })) });
+        }
+        if (filters.dateEnteredFrom) {
+            chips.push({ key: 'dateEnteredFrom', label: `Entered From: ${filters.dateEnteredFrom}`, onRemove: () => setFilters(p => ({ ...p, dateEnteredFrom: '' })) });
+        }
+        if (filters.dateEnteredTo) {
+            chips.push({ key: 'dateEnteredTo', label: `Entered To: ${filters.dateEnteredTo}`, onRemove: () => setFilters(p => ({ ...p, dateEnteredTo: '' })) });
+        }
+        if (filters.franchisee) {
+            chips.push({ key: 'franchisee', label: `Franchisee: ${filters.franchisee}`, onRemove: () => setFilters(p => ({ ...p, franchisee: '' })) });
+        }
+        if (filters.state) {
+            chips.push({ key: 'state', label: `State: ${filters.state}`, onRemove: () => setFilters(p => ({ ...p, state: '' })) });
+        }
+        if (filters.suburb) {
+            chips.push({ key: 'suburb', label: `Suburb: ${filters.suburb}`, onRemove: () => setFilters(p => ({ ...p, suburb: '' })) });
+        }
+        if (filters.postcode) {
+            chips.push({ key: 'postcode', label: `Postcode: ${filters.postcode}`, onRemove: () => setFilters(p => ({ ...p, postcode: '' })) });
+        }
+        if (filters.weeklyParcels) {
+            chips.push({ key: 'weeklyParcels', label: `Parcels: ${filters.weeklyParcels}+/wk`, onRemove: () => setFilters(p => ({ ...p, weeklyParcels: '' })) });
+        }
+        if (filters.selectedServiceOption !== 'all') {
+            chips.push({ key: 'selectedServiceOption', label: `Service: ${filters.selectedServiceOption}`, onRemove: () => setFilters(p => ({ ...p, selectedServiceOption: 'all' })) });
+        }
+        return chips;
+    }, [filters, searchQuery]);
 
-    const outOfTerritoryLeads = useMemo(() => {
-        return filteredLeads.filter(lead => {
-            const currentStatus = lead.customerStatus || lead.status;
-            return currentStatus === 'Out of Territory';
-        });
-    }, [filteredLeads]);
-
-    const newLeads = useMemo(() => {
-        return filteredLeads.filter(lead => {
-            const currentStatus = lead.customerStatus || lead.status;
-            return ['New', 'Suspect - Unqualified', 'SUSPECT-Unqualified'].includes(currentStatus);
-        });
-    }, [filteredLeads]);
-
-    const futureFollowUpLeads = useMemo(() => {
-        return filteredLeads.filter(lead => {
-            const currentStatus = lead.customerStatus || lead.status;
-            return currentStatus === 'Future Follow-up';
-        });
-    }, [filteredLeads]);
-
-    const wipLeads = useMemo(() => {
-        const wipStatuses = ['In Progress', 'Connected', 'In Qualification', 'Email Brush Off'];
-        return filteredLeads.filter(lead => {
-            if (priorityLeads.includes(lead) || newLeads.includes(lead) || quotesOut.includes(lead) || quotesAccepted.includes(lead) || productPending.includes(lead) || localMilePending.includes(lead) || outOfTerritoryLeads.includes(lead) || futureFollowUpLeads.includes(lead)) return false;
-            const currentStatus = lead.customerStatus || lead.status;
-            return wipStatuses.includes(currentStatus) || !currentStatus;
-        });
-    }, [filteredLeads, priorityLeads, newLeads, quotesOut, quotesAccepted, productPending, localMilePending, outOfTerritoryLeads, futureFollowUpLeads]);
-
-    const staleLeads = useMemo(() => {
-        return filteredLeads.filter(lead => {
-            return getLeadDaysUntouched(lead) >= 14;
-        }).sort((a, b) => getLeadDaysUntouched(b) - getLeadDaysUntouched(a));
-    }, [filteredLeads]);
-    
     const handleCall = async (leadId: string, phone: string) => {
         initiateOutboundCall(phone, userProfile);
         const provider = resolveUserTelephonyProvider(userProfile);
@@ -759,7 +877,7 @@ export default function PipelineDashboard() {
     };
 
     const openLead = (leadId: string) => {
-        window.location.href = `/leads/${leadId}?from=am-pipeline`;
+        router.push(`/leads/${leadId}?from=am-pipeline`);
     };
 
     const handleAmReassign = async (leadId: string, amName: string) => {
@@ -789,21 +907,22 @@ export default function PipelineDashboard() {
     if (!isAdmin && !isAm) {
         return <div className="p-6">You do not have permission to view this page.</div>;
     }
-    
+
     return (
-        <div className="p-6 h-full flex flex-col bg-[#d0dfcd] min-h-screen">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
-                <div>
-                    <h1 className="text-3xl font-bold text-[#095c7b] tracking-tight">AM Pipeline</h1>
-                    <p className="text-[#095c7b]/80 mt-1">Manage your pipeline and daily focus</p>
+        <div className="p-4 md:p-6 h-full flex flex-col bg-[#d0dfcd] min-h-screen">
+            {/* Compact Top Header */}
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-3 gap-3">
+                <div className="flex items-baseline gap-3">
+                    <h1 className="text-2xl font-bold text-[#095c7b] tracking-tight">AM Pipeline</h1>
+                    <p className="text-xs text-[#095c7b]/80 hidden sm:inline">Manage your pipeline and daily focus</p>
                 </div>
-                
-                <div className="flex items-center gap-3">
+
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
                     {isAdmin && (
-                        <>
-                            <span className="text-[#095c7b] font-medium text-sm hidden md:inline">View Pipeline For:</span>
+                        <div className="flex items-center gap-2">
+                            <span className="text-[#095c7b] font-semibold text-xs hidden md:inline">AM:</span>
                             <Select value={selectedAm} onValueChange={setSelectedAm}>
-                                <SelectTrigger className="w-[220px] bg-white border-[#095c7b]/20">
+                                <SelectTrigger className="h-8 w-[190px] text-xs bg-white border-[#095c7b]/20">
                                     <SelectValue placeholder="All Account Managers" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -814,51 +933,41 @@ export default function PipelineDashboard() {
                                     })}
                                 </SelectContent>
                             </Select>
-                        </>
+                        </div>
                     )}
-
-                    <div className="relative hidden md:block w-64" id="step-pipeline-search">
-                        <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input
-                            type="search"
-                            placeholder="Search company..."
-                            className="w-full bg-white pl-8 border-[#095c7b]/20"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                        />
-                    </div>
+                    <StatusOutcomeGuideButton className="h-8 bg-white/90 border-[#095c7b]/20 text-[#095c7b] hover:bg-white font-semibold shadow-2xs" />
                 </div>
             </div>
 
-            <Card className="mb-6 border-[#095c7b]/15 bg-gradient-to-r from-slate-900 via-[#095c7b] to-slate-900 text-white p-4 shadow-md rounded-xl">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                        <h3 className="text-base font-bold flex items-center gap-2 text-white">
-                            <Store className="h-5 w-5 text-sky-400" />
-                            Leads Transferred Metrics
-                        </h3>
-                        <p className="text-xs text-slate-200 mt-0.5">
-                            Original initial bucket of leads that transferred into the Account Manager pipeline
-                        </p>
+            {/* Compact Single-Row Transferred Metrics Strip */}
+            <Card className="mb-3 border-[#095c7b]/15 bg-gradient-to-r from-slate-900 via-[#095c7b] to-slate-900 text-white px-3.5 py-2 shadow-sm rounded-xl">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                        <Store className="h-4 w-4 text-sky-400 shrink-0" aria-hidden="true" />
+                        <span className="text-xs font-bold text-white whitespace-nowrap">Transferred Origins</span>
+                        <span className="text-[11px] text-slate-300 hidden xl:inline">
+                            — Initial bucket of leads transferred into AM pipeline
+                        </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                         <Button
                             type="button"
                             variant={filters.onlyBucketShifted ? 'secondary' : 'outline'}
                             size="sm"
-                            className={filters.onlyBucketShifted ? 'bg-amber-400 text-slate-950 font-bold text-xs shadow-sm' : 'bg-white/10 text-amber-300 border-amber-300/40 hover:bg-white/20 text-xs font-semibold'}
+                            className={filters.onlyBucketShifted ? 'h-7 px-2.5 bg-amber-400 text-slate-950 font-bold text-[11px] shadow-xs gap-1' : 'h-7 px-2.5 bg-white/10 text-amber-300 border-amber-300/40 hover:bg-white/20 text-[11px] font-semibold gap-1'}
                             onClick={() => setFilters(prev => ({ ...prev, onlyBucketShifted: !prev.onlyBucketShifted }))}
                         >
-                            ⚡ Transferred Leads Only ({totalTransferredCount})
+                            <Zap className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>Transferred Only ({totalTransferredCount})</span>
                         </Button>
                         <Button
                             type="button"
                             variant={filters.originBucket === 'all' && !filters.onlyBucketShifted ? 'secondary' : 'outline'}
                             size="sm"
-                            className={filters.originBucket === 'all' && !filters.onlyBucketShifted ? 'bg-white text-[#095c7b] font-bold text-xs' : 'bg-white/10 text-white border-white/20 hover:bg-white/20 text-xs'}
+                            className={filters.originBucket === 'all' && !filters.onlyBucketShifted ? 'h-7 px-2.5 bg-white text-[#095c7b] font-bold text-[11px]' : 'h-7 px-2.5 bg-white/10 text-white border-white/20 hover:bg-white/20 text-[11px]'}
                             onClick={() => setFilters(prev => ({ ...prev, originBucket: 'all', onlyBucketShifted: false }))}
                         >
-                            All Transferred ({totalTransferredCount})
+                            All ({totalTransferredCount})
                         </Button>
                         {Object.entries(originBreakdown).map(([origin, count]) => (
                             <Button
@@ -866,7 +975,7 @@ export default function PipelineDashboard() {
                                 type="button"
                                 variant={filters.originBucket === origin ? 'secondary' : 'outline'}
                                 size="sm"
-                                className={filters.originBucket === origin ? 'bg-sky-400 text-slate-950 font-bold text-xs' : 'bg-white/10 text-white border-white/20 hover:bg-white/20 text-xs'}
+                                className={filters.originBucket === origin ? 'h-7 px-2.5 bg-sky-400 text-slate-950 font-bold text-[11px]' : 'h-7 px-2.5 bg-white/10 text-white border-white/20 hover:bg-white/20 text-[11px]'}
                                 onClick={() => setFilters(prev => ({ ...prev, originBucket: filters.originBucket === origin ? 'all' : origin, onlyBucketShifted: false }))}
                             >
                                 {origin}: <span className="ml-1 font-extrabold">{count}</span>
@@ -876,21 +985,21 @@ export default function PipelineDashboard() {
                             type="button"
                             variant="outline"
                             size="sm"
-                            className="bg-sky-500/20 text-sky-200 border-sky-400/40 hover:bg-sky-500/30 text-xs font-semibold ml-1"
+                            className="h-7 px-2.5 bg-sky-500/20 text-sky-200 border-sky-400/40 hover:bg-sky-500/30 text-[11px] font-semibold gap-1"
                             onClick={() => setShowAmOriginBreakdown(prev => !prev)}
                         >
-                            <Users className="h-3.5 w-3.5 mr-1" />
-                            {showAmOriginBreakdown ? 'Hide AM Breakdown' : 'AM Breakdown 👥'}
+                            <Users className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>{showAmOriginBreakdown ? 'Hide Breakdown' : 'AM Breakdown'}</span>
                         </Button>
                     </div>
                 </div>
 
                 {showAmOriginBreakdown && (
-                    <div className="mt-4 pt-3 border-t border-white/20">
-                        <div className="bg-slate-950/70 p-3 rounded-lg border border-white/10 text-xs overflow-x-auto">
+                    <div className="mt-2.5 pt-2.5 border-t border-white/20">
+                        <div className="bg-slate-950/70 p-2.5 rounded-lg border border-white/10 text-xs overflow-x-auto">
                             <div className="flex items-center justify-between mb-2">
                                 <h4 className="font-bold text-sky-300 flex items-center gap-1.5 text-xs">
-                                    <Users className="h-4 w-4 text-sky-400" />
+                                    <Users className="h-4 w-4 text-sky-400" aria-hidden="true" />
                                     Transferred Origin Leads Assigned per Account Manager
                                 </h4>
                                 <span className="text-[11px] text-slate-300">
@@ -940,30 +1049,166 @@ export default function PipelineDashboard() {
                 )}
             </Card>
 
-            <StatusOutcomeBanner className="mb-6" />
+            {/* Unified Command Toolbar: View Switcher + Search + Sort + Expandable Filters */}
+            <Collapsible className="mb-3 shrink-0" id="step-pipeline-filters">
+                <Card className="border-white/70 bg-white/85 shadow-xs rounded-xl">
+                    <div className="p-2.5 flex flex-col gap-2">
+                        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5">
+                            {/* Left: View Mode Switcher + Count */}
+                            <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2.5">
+                                <div id="step-pipeline-views" className="flex items-center gap-1 bg-[#095c7b]/5 border border-[#095c7b]/10 p-1 rounded-lg">
+                                    <span className="text-[10px] font-bold text-[#095c7b] uppercase tracking-wider px-2 hidden sm:inline">View</span>
+                                    <Button
+                                        size="sm"
+                                        variant={viewMode === 'queue' ? 'default' : 'ghost'}
+                                        className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${viewMode === 'queue'
+                                                ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs'
+                                                : 'text-[#095c7b] hover:bg-[#095c7b]/10'
+                                            }`}
+                                        onClick={() => setViewMode('queue')}
+                                        title="Priority Queue View"
+                                    >
+                                        <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>Queue</span>
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant={viewMode === 'table' ? 'default' : 'ghost'}
+                                        className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${viewMode === 'table'
+                                                ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs'
+                                                : 'text-[#095c7b] hover:bg-[#095c7b]/10'
+                                            }`}
+                                        onClick={() => setViewMode('table')}
+                                        title="List Tracker View"
+                                    >
+                                        <TableIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>List</span>
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant={viewMode === 'accordion' ? 'default' : 'ghost'}
+                                        className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${viewMode === 'accordion'
+                                                ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs'
+                                                : 'text-[#095c7b] hover:bg-[#095c7b]/10'
+                                            }`}
+                                        onClick={() => setViewMode('accordion')}
+                                        title="Accordion Groups View"
+                                    >
+                                        <List className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>Groups</span>
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant={viewMode === 'grid' ? 'default' : 'ghost'}
+                                        className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${viewMode === 'grid'
+                                                ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs'
+                                                : 'text-[#095c7b] hover:bg-[#095c7b]/10'
+                                            }`}
+                                        onClick={() => setViewMode('grid')}
+                                        title="Flat Grid View"
+                                    >
+                                        <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>Grid</span>
+                                    </Button>
+                                </div>
 
-            <Collapsible className="mb-6" id="step-pipeline-filters">
-                <Card className="border-[#095c7b]/20 bg-white/70 shadow-sm">
-                    <div className="flex items-center justify-between p-4">
-                        <div className="flex items-center gap-2">
-                            <Filter className="h-5 w-5 text-[#095c7b]" />
-                            <h4 className="font-bold text-[#095c7b] text-lg">Filters</h4>
+                                <span className="text-xs text-slate-500 font-medium hidden xl:inline whitespace-nowrap">
+                                    Showing <strong className="text-[#095c7b]">{filteredLeads.length}</strong> of {baseAmPipelineLeads.length} leads
+                                </span>
+                            </div>
+
+                            {/* Right: Search + Sort + Filter Drawer Trigger */}
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div className="relative flex-1 sm:flex-initial sm:w-60" id="step-pipeline-search">
+                                    <Search className="absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                                    <Input
+                                        type="search"
+                                        placeholder="Search company or ID..."
+                                        className="h-8 w-full bg-white pl-8 text-xs border-[#095c7b]/20"
+                                        value={searchQuery}
+                                        onChange={(e) => setSearchQuery(e.target.value)}
+                                    />
+                                </div>
+
+                                <div id="step-pipeline-sort" className="flex items-center gap-1.5">
+                                    <ArrowUpDown className="h-3.5 w-3.5 text-[#095c7b]/60 shrink-0 hidden sm:inline" aria-hidden="true" />
+                                    <Select value={sortBy} onValueChange={(val) => setSortBy(val as any)}>
+                                        <SelectTrigger className="h-8 w-[155px] text-xs bg-white border-[#095c7b]/20 text-[#095c7b] focus:ring-0">
+                                            <SelectValue placeholder="Sort by..." />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="dateLeadEntered" className="text-xs">Date Lead Entered</SelectItem>
+                                            <SelectItem value="companyName" className="text-xs">Company</SelectItem>
+                                            <SelectItem value="franchisee" className="text-xs">Franchisee</SelectItem>
+                                            <SelectItem value="weeklyParcels" className="text-xs">Weekly Parcels</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+
+                                <CollapsibleTrigger asChild>
+                                    <Button
+                                        variant={activeFilterChips.length > 0 ? 'default' : 'outline'}
+                                        size="sm"
+                                        className={`h-8 text-xs font-semibold gap-1.5 ${activeFilterChips.length > 0
+                                                ? 'bg-[#095c7b] text-white hover:bg-[#084c66]'
+                                                : 'border-[#095c7b]/20 text-[#095c7b] bg-white hover:bg-[#095c7b]/10'
+                                            }`}
+                                    >
+                                        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>Filters</span>
+                                        {activeFilterChips.length > 0 && (
+                                            <Badge variant="secondary" className="bg-[#eaf143] text-[#095c7b] text-[10px] font-extrabold px-1.5 py-0 h-4 whitespace-nowrap">
+                                                {activeFilterChips.length}
+                                            </Badge>
+                                        )}
+                                    </Button>
+                                </CollapsibleTrigger>
+
+                                {activeFilterChips.length > 0 && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={clearAllFilters}
+                                        className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 font-semibold px-2"
+                                    >
+                                        <X className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                                        Clear
+                                    </Button>
+                                )}
+                            </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                            <CollapsibleTrigger asChild>
-                                <Button variant="ghost" size="sm" className="text-[#095c7b] hover:bg-[#095c7b]/10">
-                                    <SlidersHorizontal className="h-4 w-4" />
-                                    <span className="ml-2">Toggle Filters</span>
-                                </Button>
-                            </CollapsibleTrigger>
-                        </div>
+
+                        {activeFilterChips.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#095c7b]/10" role="region" aria-label="Active filters">
+                                <span className="text-[11px] font-semibold text-slate-500 mr-1">Active:</span>
+                                {activeFilterChips.map(chip => (
+                                    <Badge
+                                        key={chip.key}
+                                        variant="secondary"
+                                        className="bg-[#095c7b]/10 text-[#095c7b] hover:bg-[#095c7b]/15 border border-[#095c7b]/20 text-xs font-medium pl-2.5 pr-1 py-0.5 flex items-center gap-1 whitespace-nowrap"
+                                    >
+                                        <span>{chip.label}</span>
+                                        <button
+                                            type="button"
+                                            onClick={chip.onRemove}
+                                            className="rounded-full p-0.5 hover:bg-[#095c7b]/20 text-[#095c7b] transition-colors cursor-pointer"
+                                            aria-label={`Remove filter ${chip.label}`}
+                                        >
+                                            <X className="h-3 w-3" aria-hidden="true" />
+                                        </button>
+                                    </Badge>
+                                ))}
+                            </div>
+                        )}
                     </div>
+
                     <CollapsibleContent>
-                        <CardContent className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-12 gap-4 items-end pb-4 pt-0">
-                            <div className="space-y-2">
+                        <CardContent className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 items-end px-3.5 pb-3.5 pt-3 border-t border-[#095c7b]/10 bg-slate-50/50 rounded-b-xl">
+                            <div className="space-y-1.5">
                                 <Label htmlFor="originBucketFilter" className="text-xs font-semibold text-[#095c7b]">Initial Origin</Label>
-                                <Select value={filters.originBucket} onValueChange={(val) => setFilters({...filters, originBucket: val})}>
-                                    <SelectTrigger id="originBucketFilter" className="bg-white"><SelectValue placeholder="All Origins" /></SelectTrigger>
+                                <Select value={filters.originBucket} onValueChange={(val) => setFilters({ ...filters, originBucket: val })}>
+                                    <SelectTrigger id="originBucketFilter" className="bg-white h-9 text-xs"><SelectValue placeholder="All Origins" /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="all">All Origins</SelectItem>
                                         <SelectItem value="Outbound">Outbound</SelectItem>
@@ -975,10 +1220,10 @@ export default function PipelineDashboard() {
                                     </SelectContent>
                                 </Select>
                             </div>
-                            <div className="space-y-2">
+                            <div className="space-y-1.5">
                                 <Label htmlFor="status" className="text-xs font-semibold text-[#095c7b]">Lead Status</Label>
-                                <Select value={filters.status} onValueChange={(val) => setFilters({...filters, status: val})}>
-                                    <SelectTrigger id="status" className="bg-white"><SelectValue placeholder="All" /></SelectTrigger>
+                                <Select value={filters.status} onValueChange={(val) => setFilters({ ...filters, status: val })}>
+                                    <SelectTrigger id="status" className="bg-white h-9 text-xs"><SelectValue placeholder="All" /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="all">All Statuses</SelectItem>
                                         <SelectItem value="New">New</SelectItem>
@@ -993,10 +1238,10 @@ export default function PipelineDashboard() {
                                 </Select>
                             </div>
                             {!isFranchiseeRole && (
-                                <div className="space-y-2">
+                                <div className="space-y-1.5">
                                     <Label htmlFor="campaign" className="text-xs font-semibold text-[#095c7b]">Campaign</Label>
-                                    <Select value={filters.campaign} onValueChange={(val) => setFilters({...filters, campaign: val})}>
-                                        <SelectTrigger id="campaign" className="bg-white"><SelectValue placeholder="All Campaigns" /></SelectTrigger>
+                                    <Select value={filters.campaign} onValueChange={(val) => setFilters({ ...filters, campaign: val })}>
+                                        <SelectTrigger id="campaign" className="bg-white h-9 text-xs"><SelectValue placeholder="All Campaigns" /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem value="all">All Campaigns</SelectItem>
                                             {uniqueCampaigns.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
@@ -1004,10 +1249,10 @@ export default function PipelineDashboard() {
                                     </Select>
                                 </div>
                             )}
-                            <div className="space-y-2">
+                            <div className="space-y-1.5">
                                 <Label htmlFor="appointmentStatus" className="text-xs font-semibold text-[#095c7b]">Appointment Status</Label>
-                                <Select value={filters.appointmentStatus} onValueChange={(val) => setFilters({...filters, appointmentStatus: val})}>
-                                    <SelectTrigger id="appointmentStatus" className="bg-white"><SelectValue placeholder="All Appointments" /></SelectTrigger>
+                                <Select value={filters.appointmentStatus} onValueChange={(val) => setFilters({ ...filters, appointmentStatus: val })}>
+                                    <SelectTrigger id="appointmentStatus" className="bg-white h-9 text-xs"><SelectValue placeholder="All Appointments" /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="all">All Appointments</SelectItem>
                                         <SelectItem value="Pending">Pending</SelectItem>
@@ -1018,27 +1263,11 @@ export default function PipelineDashboard() {
                                     </SelectContent>
                                 </Select>
                             </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="apptDateFrom" className="text-xs font-semibold text-[#095c7b]">Appt Date From</Label>
-                                <Input id="apptDateFrom" type="date" className="bg-white" value={filters.appointmentDateFrom} onChange={(e) => setFilters({...filters, appointmentDateFrom: e.target.value})} />
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="apptDateTo" className="text-xs font-semibold text-[#095c7b]">Appt Date To</Label>
-                                <Input id="apptDateTo" type="date" className="bg-white" value={filters.appointmentDateTo} onChange={(e) => setFilters({...filters, appointmentDateTo: e.target.value})} />
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="dateEnteredFrom" className="text-xs font-semibold text-[#095c7b]">Date Entered From</Label>
-                                <Input id="dateEnteredFrom" type="date" className="bg-white" value={filters.dateEnteredFrom} onChange={(e) => setFilters({...filters, dateEnteredFrom: e.target.value})} />
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="dateEnteredTo" className="text-xs font-semibold text-[#095c7b]">Date Entered To</Label>
-                                <Input id="dateEnteredTo" type="date" className="bg-white" value={filters.dateEnteredTo} onChange={(e) => setFilters({...filters, dateEnteredTo: e.target.value})} />
-                            </div>
                             {!isFranchiseeRole && (
-                                <div className="space-y-2">
+                                <div className="space-y-1.5">
                                     <Label htmlFor="franchisee" className="text-xs font-semibold text-[#095c7b]">Franchisee</Label>
-                                    <Select value={filters.franchisee || 'all'} onValueChange={(val) => setFilters({...filters, franchisee: val === 'all' ? '' : val})}>
-                                        <SelectTrigger id="franchisee" className="bg-white"><SelectValue placeholder="All Franchisees" /></SelectTrigger>
+                                    <Select value={filters.franchisee || 'all'} onValueChange={(val) => setFilters({ ...filters, franchisee: val === 'all' ? '' : val })}>
+                                        <SelectTrigger id="franchisee" className="bg-white h-9 text-xs"><SelectValue placeholder="All Franchisees" /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem value="all">All Franchisees</SelectItem>
                                             {uniqueFranchisees.map(f => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}
@@ -1046,147 +1275,62 @@ export default function PipelineDashboard() {
                                     </Select>
                                 </div>
                             )}
-                            <div className="space-y-2">
+                            <div className="space-y-1.5">
+                                <Label htmlFor="apptDateFrom" className="text-xs font-semibold text-[#095c7b]">Appt Date From</Label>
+                                <Input id="apptDateFrom" type="date" className="bg-white h-9 text-xs" value={filters.appointmentDateFrom} onChange={(e) => setFilters({ ...filters, appointmentDateFrom: e.target.value })} />
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label htmlFor="apptDateTo" className="text-xs font-semibold text-[#095c7b]">Appt Date To</Label>
+                                <Input id="apptDateTo" type="date" className="bg-white h-9 text-xs" value={filters.appointmentDateTo} onChange={(e) => setFilters({ ...filters, appointmentDateTo: e.target.value })} />
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label htmlFor="dateEnteredFrom" className="text-xs font-semibold text-[#095c7b]">Date Entered From</Label>
+                                <Input id="dateEnteredFrom" type="date" className="bg-white h-9 text-xs" value={filters.dateEnteredFrom} onChange={(e) => setFilters({ ...filters, dateEnteredFrom: e.target.value })} />
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label htmlFor="dateEnteredTo" className="text-xs font-semibold text-[#095c7b]">Date Entered To</Label>
+                                <Input id="dateEnteredTo" type="date" className="bg-white h-9 text-xs" value={filters.dateEnteredTo} onChange={(e) => setFilters({ ...filters, dateEnteredTo: e.target.value })} />
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label htmlFor="serviceOptionFilter" className="text-xs font-semibold text-[#095c7b]">Service Option</Label>
+                                <Select value={filters.selectedServiceOption} onValueChange={(val) => setFilters({ ...filters, selectedServiceOption: val })}>
+                                    <SelectTrigger id="serviceOptionFilter" className="bg-white h-9 text-xs"><SelectValue placeholder="All Options" /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">All Options</SelectItem>
+                                        <SelectItem value="none">None / No Option</SelectItem>
+                                        <SelectItem value="five-free">Five Free</SelectItem>
+                                        <SelectItem value="express">Express</SelectItem>
+                                        <SelectItem value="corporate">Corporate</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label htmlFor="weeklyParcelsFilter" className="text-xs font-semibold text-[#095c7b]">Weekly Parcels</Label>
+                                <Input id="weeklyParcelsFilter" placeholder="e.g. 50" className="bg-white h-9 text-xs" value={filters.weeklyParcels} onChange={(e) => setFilters({ ...filters, weeklyParcels: e.target.value })} />
+                            </div>
+                            <div className="space-y-1.5">
                                 <Label htmlFor="state" className="text-xs font-semibold text-[#095c7b]">State</Label>
-                                <Input id="state" placeholder="State" className="bg-white" value={filters.state} onChange={(e) => setFilters({...filters, state: e.target.value})} />
+                                <Input id="state" placeholder="State" className="bg-white h-9 text-xs" value={filters.state} onChange={(e) => setFilters({ ...filters, state: e.target.value })} />
                             </div>
-                            <div className="space-y-2">
+                            <div className="space-y-1.5">
                                 <Label htmlFor="suburb" className="text-xs font-semibold text-[#095c7b]">Suburb</Label>
-                                <Input id="suburb" placeholder="Suburb" className="bg-white" value={filters.suburb} onChange={(e) => setFilters({...filters, suburb: e.target.value})} />
+                                <Input id="suburb" placeholder="Suburb" className="bg-white h-9 text-xs" value={filters.suburb} onChange={(e) => setFilters({ ...filters, suburb: e.target.value })} />
                             </div>
-                             <div className="space-y-2">
-                                 <Label htmlFor="weeklyParcelsFilter" className="text-xs font-semibold text-[#095c7b]">Weekly Parcels</Label>
-                                 <Input id="weeklyParcelsFilter" placeholder="e.g. 50" className="bg-white" value={filters.weeklyParcels} onChange={(e) => setFilters({...filters, weeklyParcels: e.target.value})} />
-                              </div>
-                              <div className="space-y-2">
-                                 <Label htmlFor="serviceOptionFilter" className="text-xs font-semibold text-[#095c7b]">Service Option</Label>
-                                 <Select value={filters.selectedServiceOption} onValueChange={(val) => setFilters({...filters, selectedServiceOption: val})}>
-                                     <SelectTrigger id="serviceOptionFilter" className="bg-white"><SelectValue placeholder="All Options" /></SelectTrigger>
-                                     <SelectContent>
-                                         <SelectItem value="all">All Options</SelectItem>
-                                         <SelectItem value="none">None / No Option</SelectItem>
-                                         <SelectItem value="five-free">Five Free</SelectItem>
-                                         <SelectItem value="express">Express</SelectItem>
-                                         <SelectItem value="corporate">Corporate</SelectItem>
-                                     </SelectContent>
-                                 </Select>
-                              </div>
-                              <div className="space-y-2 flex gap-2 items-end">
-                                 <div className="flex-1 space-y-2">
-                                     <Label htmlFor="postcode" className="text-xs font-semibold text-[#095c7b]">Postcode</Label>
-                                     <Input id="postcode" placeholder="Postcode" className="bg-white" value={filters.postcode} onChange={(e) => setFilters({...filters, postcode: e.target.value})} />
-                                 </div>
-                                 <Button 
-                                     variant="outline" 
-                                     size="icon"
-                                     className="border-[#095c7b]/20 text-[#095c7b] hover:bg-[#095c7b]/10 shrink-0"
-                                     onClick={() => setFilters({ status: 'all', campaign: 'all', appointmentStatus: 'all', franchisee: '', state: '', suburb: '', postcode: '', appointmentDateFrom: '', appointmentDateTo: '', dateEnteredFrom: '', dateEnteredTo: '', weeklyParcels: '', selectedServiceOption: 'all', originBucket: 'all', onlyBucketShifted: false })}
-                                     title="Clear Filters"
-                                 >
-                                     <X className="h-4 w-4" />
-                                 </Button>
-                              </div>
+                            <div className="space-y-1.5">
+                                <Label htmlFor="postcode" className="text-xs font-semibold text-[#095c7b]">Postcode</Label>
+                                <Input id="postcode" placeholder="Postcode" className="bg-white h-9 text-xs" value={filters.postcode} onChange={(e) => setFilters({ ...filters, postcode: e.target.value })} />
+                            </div>
                         </CardContent>
                     </CollapsibleContent>
                 </Card>
             </Collapsible>
-            
-            <div className="md:hidden mb-4 relative w-full">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                    type="search"
-                    placeholder="Search company..."
-                    className="w-full bg-white pl-8 border-[#095c7b]/20"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                />
-            </div>
-            
-            {/* View Mode & Sort Controls Strip */}
-            <div className="bg-white/80 p-2 rounded-xl border border-white/60 mb-4 flex flex-col sm:flex-row justify-between items-center gap-3 shadow-xs shrink-0">
-                <div id="step-pipeline-views" className="flex items-center gap-1 bg-[#095c7b]/5 border border-[#095c7b]/10 p-1 rounded-lg w-full sm:w-auto justify-between sm:justify-start">
-                    <span className="text-[10px] font-bold text-[#095c7b] uppercase tracking-wider px-2 hidden sm:inline">View</span>
-                    <Button
-                        size="sm"
-                        variant={viewMode === 'queue' ? 'default' : 'ghost'}
-                        className={`h-7 px-3 rounded-md gap-1.5 text-xs ${
-                            viewMode === 'queue' 
-                                ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-sm' 
-                                : 'text-[#095c7b] hover:bg-[#095c7b]/10'
-                        }`}
-                        onClick={() => setViewMode('queue')}
-                        title="Priority Queue View"
-                    >
-                        <ListChecks className="h-3.5 w-3.5" />
-                        <span className="inline">Queue</span>
-                    </Button>
-                    <Button
-                        size="sm"
-                        variant={viewMode === 'table' ? 'default' : 'ghost'}
-                        className={`h-7 px-3 rounded-md gap-1.5 text-xs ${
-                            viewMode === 'table' 
-                                ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-sm' 
-                                : 'text-[#095c7b] hover:bg-[#095c7b]/10'
-                        }`}
-                        onClick={() => setViewMode('table')}
-                        title="List Tracker View"
-                    >
-                        <TableIcon className="h-3.5 w-3.5" />
-                        <span className="inline">List</span>
-                    </Button>
-                    <Button
-                        size="sm"
-                        variant={viewMode === 'accordion' ? 'default' : 'ghost'}
-                        className={`h-7 px-3 rounded-md gap-1.5 text-xs ${
-                            viewMode === 'accordion' 
-                                ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-sm' 
-                                : 'text-[#095c7b] hover:bg-[#095c7b]/10'
-                        }`}
-                        onClick={() => setViewMode('accordion')}
-                        title="Accordion Groups View"
-                    >
-                        <List className="h-3.5 w-3.5" />
-                        <span className="inline">Groups</span>
-                    </Button>
-                    <Button
-                        size="sm"
-                        variant={viewMode === 'grid' ? 'default' : 'ghost'}
-                        className={`h-7 px-3 rounded-md gap-1.5 text-xs ${
-                            viewMode === 'grid' 
-                                ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-sm' 
-                                : 'text-[#095c7b] hover:bg-[#095c7b]/10'
-                        }`}
-                        onClick={() => setViewMode('grid')}
-                        title="Flat Grid View"
-                    >
-                        <LayoutGrid className="h-3.5 w-3.5" />
-                        <span className="inline">Grid</span>
-                    </Button>
-                </div>
-
-                <div id="step-pipeline-sort" className="flex items-center gap-2 w-full sm:w-auto px-1">
-                    <ArrowUpDown className="h-3.5 w-3.5 text-[#095c7b]/60 shrink-0" />
-                    <span className="text-[10px] font-bold text-[#095c7b]/75 uppercase tracking-wider shrink-0 hidden sm:inline">Sort</span>
-                    <Select value={sortBy} onValueChange={(val) => setSortBy(val as any)}>
-                        <SelectTrigger className="h-8 w-full sm:w-[170px] text-xs bg-white border-[#095c7b]/20 text-[#095c7b] focus:ring-0">
-                            <SelectValue placeholder="Sort by..." />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="dateLeadEntered" className="text-xs">Date Lead Entered</SelectItem>
-                            <SelectItem value="companyName" className="text-xs">Company</SelectItem>
-                            <SelectItem value="franchisee" className="text-xs">Franchisee</SelectItem>
-                            <SelectItem value="weeklyParcels" className="text-xs">Weekly Parcels</SelectItem>
-                        </SelectContent>
-                    </Select>
-                </div>
-            </div>
 
             {viewMode === 'queue' ? (
                 <div className="flex-1 flex flex-col h-full overflow-hidden">
                     <div className="flex-1 bg-white/50 rounded-xl border border-white/60 p-4 overflow-y-auto">
-                        <AmQueueView 
+                        <AmQueueView
                             leads={filteredLeads}
-                            appointments={leads.flatMap(l => l.appointments || [])}
+                            appointments={allLeadAppointments}
                             onCall={handleCall}
                             onEmail={(l) => { setActiveLead(l); setEmailDialogOpen(true); }}
                             onNotes={(l) => { setActiveLead(l); setNotesDialogOpen(true); }}
@@ -1197,106 +1341,217 @@ export default function PipelineDashboard() {
                 </div>
             ) : (
                 <Tabs defaultValue="appointments" className="flex-1 flex flex-col h-full overflow-hidden">
-                    <div className="bg-white/80 p-1.5 rounded-t-xl border border-white/60 shrink-0">
-                        <TabsList id="step-retention-segments" className="bg-transparent overflow-x-auto flex w-full justify-start">
-                            <TabsTrigger value="appointments" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1">
-                                Appointments <Badge variant="secondary" className="ml-1 bg-[#eaf143] text-[#095c7b]">{pastPendingAppointmentsLeads.length + todayAppointmentsLeads.length + futureAppointmentsLeads.length + noShowAppointmentsLeads.length}</Badge>
-                                {getTransferredCount([...pastPendingAppointmentsLeads, ...todayAppointmentsLeads, ...futureAppointmentsLeads, ...noShowAppointmentsLeads]) > 0 && (
-                                    <Badge variant="outline" className="ml-1 bg-amber-100/90 text-amber-900 border-amber-300 font-bold text-[10px]">
-                                        {getTransferredCount([...pastPendingAppointmentsLeads, ...todayAppointmentsLeads, ...futureAppointmentsLeads, ...noShowAppointmentsLeads])} transferred
-                                    </Badge>
-                                )}
-                            </TabsTrigger>
-                            <TabsTrigger value="tasks" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1">
-                                Tasks & Reminders <Badge variant="secondary" className="ml-1 bg-[#eaf143] text-[#095c7b]">{pastPendingTasksLeads.length + todayTasksLeads.length + futureTasksLeads.length + completedTasksLeads.length}</Badge>
-                                {getTransferredCount([...pastPendingTasksLeads, ...todayTasksLeads, ...futureTasksLeads, ...completedTasksLeads]) > 0 && (
-                                    <Badge variant="outline" className="ml-1 bg-amber-100/90 text-amber-900 border-amber-300 font-bold text-[10px]">
-                                        {getTransferredCount([...pastPendingTasksLeads, ...todayTasksLeads, ...futureTasksLeads, ...completedTasksLeads])} transferred
-                                    </Badge>
-                                )}
-                            </TabsTrigger>
-                            <TabsTrigger 
-                                value="stale" 
-                                title="Leads untouched for 14 or more days (no status update, contact, notes, or activity)"
-                                className="!bg-orange-500 !text-white hover:!bg-orange-600 data-[state=active]:!bg-orange-600 data-[state=active]:!text-white border border-orange-600 gap-1 font-bold shadow-xs cursor-pointer"
+                    <div className="bg-white/85 p-1.5 rounded-t-xl border border-white/60 shrink-0">
+                        <TabsList id="step-retention-segments" className="bg-transparent overflow-x-auto flex w-full justify-start gap-1 h-auto py-0.5 no-scrollbar">
+                            {/* Group 1: Daily Focus & Action Required */}
+                            <TabsTrigger
+                                value="appointments"
+                                title={transferredCounts.appointments > 0 ? `${transferredCounts.appointments} transferred leads in Appointments` : undefined}
+                                className="shrink-0 whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1.5 text-xs px-3 py-1.5"
                             >
-                                Stale Leads ⚠️ <Badge variant="secondary" className="ml-1 bg-white text-orange-950 font-extrabold">{staleLeads.length}</Badge>
-                                {getTransferredCount(staleLeads) > 0 && (
-                                    <Badge variant="outline" className="ml-1 bg-orange-700/60 text-white border-orange-300 font-bold text-[10px]">
-                                        {getTransferredCount(staleLeads)} transferred
-                                    </Badge>
+                                <Calendar className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                                <span>Appointments</span>
+                                <Badge variant="secondary" className="bg-[#eaf143] text-[#095c7b] font-bold text-[11px] px-1.5 py-0 h-5 whitespace-nowrap">
+                                    {pastPendingAppointmentsLeads.length + todayAppointmentsLeads.length + futureAppointmentsLeads.length + noShowAppointmentsLeads.length}
+                                </Badge>
+                                {transferredCounts.appointments > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0 h-4 rounded-full bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">
+                                        <Zap className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                        {transferredCounts.appointments}
+                                    </span>
                                 )}
                             </TabsTrigger>
-                            <TabsTrigger value="priority" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1">
-                                Priority <Badge variant="secondary" className="ml-1 bg-slate-200 text-slate-800">{priorityLeads.length}</Badge>
-                                {getTransferredCount(priorityLeads) > 0 && (
-                                    <Badge variant="outline" className="ml-1 bg-amber-100/90 text-amber-900 border-amber-300 font-bold text-[10px]">
-                                        {getTransferredCount(priorityLeads)} transferred
-                                    </Badge>
+
+                            <TabsTrigger
+                                value="tasks"
+                                title={transferredCounts.tasks > 0 ? `${transferredCounts.tasks} transferred leads in Tasks & Reminders` : undefined}
+                                className="shrink-0 whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1.5 text-xs px-3 py-1.5"
+                            >
+                                <ListTodo className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                                <span>Tasks & Reminders</span>
+                                <Badge variant="secondary" className="bg-[#eaf143] text-[#095c7b] font-bold text-[11px] px-1.5 py-0 h-5 whitespace-nowrap">
+                                    {pastPendingTasksLeads.length + todayTasksLeads.length + futureTasksLeads.length + completedTasksLeads.length}
+                                </Badge>
+                                {transferredCounts.tasks > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0 h-4 rounded-full bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">
+                                        <Zap className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                        {transferredCounts.tasks}
+                                    </span>
                                 )}
                             </TabsTrigger>
-                            <TabsTrigger value="new" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1">
-                                New <Badge variant="secondary" className="ml-1 bg-slate-200 text-slate-800">{newLeads.length}</Badge>
-                                {getTransferredCount(newLeads) > 0 && (
-                                    <Badge variant="outline" className="ml-1 bg-amber-100/90 text-amber-900 border-amber-300 font-bold text-[10px]">
-                                        {getTransferredCount(newLeads)} transferred
-                                    </Badge>
+
+                            <TabsTrigger
+                                value="stale"
+                                title={`Leads untouched for 14 or more days${transferredCounts.stale > 0 ? ` (${transferredCounts.stale} transferred)` : ''}`}
+                                className="shrink-0 whitespace-nowrap !bg-orange-500 !text-white hover:!bg-orange-600 data-[state=active]:!bg-orange-600 data-[state=active]:!text-white data-[state=active]:ring-2 data-[state=active]:ring-orange-300 border border-orange-600 gap-1.5 text-xs px-3 py-1.5 font-bold shadow-xs cursor-pointer"
+                            >
+                                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                <span>Stale Leads</span>
+                                <Badge variant="secondary" className="bg-white text-orange-950 font-extrabold text-[11px] px-1.5 py-0 h-5 whitespace-nowrap">
+                                    {staleLeads.length}
+                                </Badge>
+                                {transferredCounts.stale > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0 h-4 rounded-full bg-orange-700/80 text-white border border-orange-300 whitespace-nowrap">
+                                        <Zap className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                        {transferredCounts.stale}
+                                    </span>
                                 )}
                             </TabsTrigger>
-                            <TabsTrigger value="wip" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1">
-                                Work in Progress <Badge variant="secondary" className="ml-1 bg-slate-200 text-slate-800">{wipLeads.length}</Badge>
-                                {getTransferredCount(wipLeads) > 0 && (
-                                    <Badge variant="outline" className="ml-1 bg-amber-100/90 text-amber-900 border-amber-300 font-bold text-[10px]">
-                                        {getTransferredCount(wipLeads)} transferred
-                                    </Badge>
+
+                            <TabsTrigger
+                                value="priority"
+                                title={transferredCounts.priority > 0 ? `${transferredCounts.priority} transferred leads in Priority` : undefined}
+                                className="shrink-0 whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1.5 text-xs px-3 py-1.5"
+                            >
+                                <span>Priority</span>
+                                <Badge variant="secondary" className="bg-slate-200 text-slate-800 text-[11px] px-1.5 py-0 h-5 whitespace-nowrap">
+                                    {priorityLeads.length}
+                                </Badge>
+                                {transferredCounts.priority > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0 h-4 rounded-full bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">
+                                        <Zap className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                        {transferredCounts.priority}
+                                    </span>
                                 )}
                             </TabsTrigger>
-                            <TabsTrigger value="quotes-out" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1">
-                                Quotes Out <Badge variant="secondary" className="ml-1 bg-slate-200 text-slate-800">{quotesOut.length}</Badge>
-                                {getTransferredCount(quotesOut) > 0 && (
-                                    <Badge variant="outline" className="ml-1 bg-amber-100/90 text-amber-900 border-amber-300 font-bold text-[10px]">
-                                        {getTransferredCount(quotesOut)} transferred
-                                    </Badge>
+
+                            {/* Visual separator between Action Views and Pipeline Stage Buckets */}
+                            <div className="h-5 w-px bg-[#095c7b]/20 mx-1 shrink-0 self-center" aria-hidden="true" />
+
+                            {/* Group 2: Pipeline Stage Buckets */}
+                            <TabsTrigger
+                                value="new"
+                                title={transferredCounts.new > 0 ? `${transferredCounts.new} transferred leads in New` : undefined}
+                                className="shrink-0 whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1.5 text-xs px-3 py-1.5"
+                            >
+                                <span>New</span>
+                                <Badge variant="secondary" className="bg-slate-200 text-slate-800 text-[11px] px-1.5 py-0 h-5 whitespace-nowrap">
+                                    {newLeads.length}
+                                </Badge>
+                                {transferredCounts.new > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0 h-4 rounded-full bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">
+                                        <Zap className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                        {transferredCounts.new}
+                                    </span>
                                 )}
                             </TabsTrigger>
-                            <TabsTrigger value="quotes-accepted" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1">
-                                Quote Accepted <Badge variant="secondary" className="ml-1 bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold">{quotesAccepted.length}</Badge>
-                                {getTransferredCount(quotesAccepted) > 0 && (
-                                    <Badge variant="outline" className="ml-1 bg-amber-100/90 text-amber-900 border-amber-300 font-bold text-[10px]">
-                                        {getTransferredCount(quotesAccepted)} transferred
-                                    </Badge>
+
+                            <TabsTrigger
+                                value="wip"
+                                title={transferredCounts.wip > 0 ? `${transferredCounts.wip} transferred leads in Work in Progress` : undefined}
+                                className="shrink-0 whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1.5 text-xs px-3 py-1.5"
+                            >
+                                <span>Work in Progress</span>
+                                <Badge variant="secondary" className="bg-slate-200 text-slate-800 text-[11px] px-1.5 py-0 h-5 whitespace-nowrap">
+                                    {wipLeads.length}
+                                </Badge>
+                                {transferredCounts.wip > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0 h-4 rounded-full bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">
+                                        <Zap className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                        {transferredCounts.wip}
+                                    </span>
                                 )}
                             </TabsTrigger>
-                            <TabsTrigger value="product-pending" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1">
-                                Product Pending <Badge variant="secondary" className="ml-1 bg-slate-200 text-slate-800">{productPending.length}</Badge>
-                                {getTransferredCount(productPending) > 0 && (
-                                    <Badge variant="outline" className="ml-1 bg-amber-100/90 text-amber-900 border-amber-300 font-bold text-[10px]">
-                                        {getTransferredCount(productPending)} transferred
-                                    </Badge>
+
+                            <TabsTrigger
+                                value="quotes-out"
+                                title={transferredCounts.quotesOut > 0 ? `${transferredCounts.quotesOut} transferred leads in Quotes Out` : undefined}
+                                className="shrink-0 whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1.5 text-xs px-3 py-1.5"
+                            >
+                                <span>Quotes Out</span>
+                                <Badge variant="secondary" className="bg-slate-200 text-slate-800 text-[11px] px-1.5 py-0 h-5 whitespace-nowrap">
+                                    {quotesOut.length}
+                                </Badge>
+                                {transferredCounts.quotesOut > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0 h-4 rounded-full bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">
+                                        <Zap className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                        {transferredCounts.quotesOut}
+                                    </span>
                                 )}
                             </TabsTrigger>
-                            <TabsTrigger value="localmile" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1">
-                                LocalMile <Badge variant="secondary" className="ml-1 bg-slate-200 text-slate-800">{localMilePending.length}</Badge>
-                                {getTransferredCount(localMilePending) > 0 && (
-                                    <Badge variant="outline" className="ml-1 bg-amber-100/90 text-amber-900 border-amber-300 font-bold text-[10px]">
-                                        {getTransferredCount(localMilePending)} transferred
-                                    </Badge>
+
+                            <TabsTrigger
+                                value="quotes-accepted"
+                                title={transferredCounts.quotesAccepted > 0 ? `${transferredCounts.quotesAccepted} transferred leads in Quote Accepted` : undefined}
+                                className="shrink-0 whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1.5 text-xs px-3 py-1.5"
+                            >
+                                <span>Quote Accepted</span>
+                                <Badge variant="secondary" className="bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-[11px] px-1.5 py-0 h-5 whitespace-nowrap">
+                                    {quotesAccepted.length}
+                                </Badge>
+                                {transferredCounts.quotesAccepted > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0 h-4 rounded-full bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">
+                                        <Zap className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                        {transferredCounts.quotesAccepted}
+                                    </span>
                                 )}
                             </TabsTrigger>
-                            <TabsTrigger value="out-of-territory" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1">
-                                Out of Territory <Badge variant="secondary" className="ml-1 bg-slate-200 text-slate-800">{outOfTerritoryLeads.length}</Badge>
-                                {getTransferredCount(outOfTerritoryLeads) > 0 && (
-                                    <Badge variant="outline" className="ml-1 bg-amber-100/90 text-amber-900 border-amber-300 font-bold text-[10px]">
-                                        {getTransferredCount(outOfTerritoryLeads)} transferred
-                                    </Badge>
+
+                            <TabsTrigger
+                                value="product-pending"
+                                title={transferredCounts.productPending > 0 ? `${transferredCounts.productPending} transferred leads in Product Pending` : undefined}
+                                className="shrink-0 whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1.5 text-xs px-3 py-1.5"
+                            >
+                                <span>Product Pending</span>
+                                <Badge variant="secondary" className="bg-slate-200 text-slate-800 text-[11px] px-1.5 py-0 h-5 whitespace-nowrap">
+                                    {productPending.length}
+                                </Badge>
+                                {transferredCounts.productPending > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0 h-4 rounded-full bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">
+                                        <Zap className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                        {transferredCounts.productPending}
+                                    </span>
                                 )}
                             </TabsTrigger>
-                            <TabsTrigger value="future-follow-up" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1">
-                                Future Follow-up <Badge variant="secondary" className="ml-1 bg-slate-200 text-slate-800">{futureFollowUpLeads.length}</Badge>
-                                {getTransferredCount(futureFollowUpLeads) > 0 && (
-                                    <Badge variant="outline" className="ml-1 bg-amber-100/90 text-amber-900 border-amber-300 font-bold text-[10px]">
-                                        {getTransferredCount(futureFollowUpLeads)} transferred
-                                    </Badge>
+
+                            <TabsTrigger
+                                value="localmile"
+                                title={transferredCounts.localMile > 0 ? `${transferredCounts.localMile} transferred leads in LocalMile` : undefined}
+                                className="shrink-0 whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1.5 text-xs px-3 py-1.5"
+                            >
+                                <span>LocalMile</span>
+                                <Badge variant="secondary" className="bg-slate-200 text-slate-800 text-[11px] px-1.5 py-0 h-5 whitespace-nowrap">
+                                    {localMilePending.length}
+                                </Badge>
+                                {transferredCounts.localMile > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0 h-4 rounded-full bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">
+                                        <Zap className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                        {transferredCounts.localMile}
+                                    </span>
+                                )}
+                            </TabsTrigger>
+
+                            <TabsTrigger
+                                value="out-of-territory"
+                                title={transferredCounts.outOfTerritory > 0 ? `${transferredCounts.outOfTerritory} transferred leads in Out of Territory` : undefined}
+                                className="shrink-0 whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1.5 text-xs px-3 py-1.5"
+                            >
+                                <span>Out of Territory</span>
+                                <Badge variant="secondary" className="bg-slate-200 text-slate-800 text-[11px] px-1.5 py-0 h-5 whitespace-nowrap">
+                                    {outOfTerritoryLeads.length}
+                                </Badge>
+                                {transferredCounts.outOfTerritory > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0 h-4 rounded-full bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">
+                                        <Zap className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                        {transferredCounts.outOfTerritory}
+                                    </span>
+                                )}
+                            </TabsTrigger>
+
+                            <TabsTrigger
+                                value="future-follow-up"
+                                title={transferredCounts.futureFollowUp > 0 ? `${transferredCounts.futureFollowUp} transferred leads in Future Follow-up` : undefined}
+                                className="shrink-0 whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white gap-1.5 text-xs px-3 py-1.5"
+                            >
+                                <span>Future Follow-up</span>
+                                <Badge variant="secondary" className="bg-slate-200 text-slate-800 text-[11px] px-1.5 py-0 h-5 whitespace-nowrap">
+                                    {futureFollowUpLeads.length}
+                                </Badge>
+                                {transferredCounts.futureFollowUp > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0 h-4 rounded-full bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">
+                                        <Zap className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                        {transferredCounts.futureFollowUp}
+                                    </span>
                                 )}
                             </TabsTrigger>
                         </TabsList>
@@ -1445,18 +1700,18 @@ export default function PipelineDashboard() {
                 </Tabs>
             )}
 
-            <LeadEmailDialog 
-                isOpen={emailDialogOpen} 
-                onClose={() => setEmailDialogOpen(false)} 
-                lead={activeLead} 
+            <LeadEmailDialog
+                isOpen={emailDialogOpen}
+                onClose={() => setEmailDialogOpen(false)}
+                lead={activeLead}
                 onEmailSent={(leadId, timestamp) => {
                     setLeads(prev => prev.map(l => l.id === leadId ? { ...l, lastActivityDate: timestamp, lastContactedDate: timestamp, updatedAt: timestamp } : l));
                 }}
             />
-            <LeadNotesDialog 
-                isOpen={notesDialogOpen} 
-                onClose={() => setNotesDialogOpen(false)} 
-                lead={activeLead} 
+            <LeadNotesDialog
+                isOpen={notesDialogOpen}
+                onClose={() => setNotesDialogOpen(false)}
+                lead={activeLead}
                 onNoteAdded={(leadId, timestamp) => {
                     setLeads(prev => prev.map(l => l.id === leadId ? { ...l, lastActivityDate: timestamp, updatedAt: timestamp } : l));
                 }}
@@ -1491,13 +1746,13 @@ const getStatusOrder = (status: string) => {
     return STATUS_ORDER[status] !== undefined ? STATUS_ORDER[status] : 999;
 };
 
-function LeadGrid({ 
-    leads, 
-    viewMode, 
-    sortBy, 
-    onCall, 
-    onClick, 
-    onEmail, 
+function LeadGrid({
+    leads,
+    viewMode,
+    sortBy,
+    onCall,
+    onClick,
+    onEmail,
     onNotes,
     onAmReassign,
     accountManagers,
@@ -1514,13 +1769,13 @@ function LeadGrid({
     isStaleSection = false,
     emptyMessage = "No leads in this bucket.",
     statusFilter
-}: { 
-    leads: Lead[], 
-    viewMode: 'table' | 'accordion' | 'grid' | 'queue', 
-    sortBy: 'franchisee' | 'companyName' | 'dateLeadEntered' | 'weeklyParcels', 
-    onCall: (id: string, phone: string) => void, 
-    onClick: (id: string) => void, 
-    onEmail: (lead: Lead) => void, 
+}: {
+    leads: Lead[],
+    viewMode: 'table' | 'accordion' | 'grid' | 'queue',
+    sortBy: 'franchisee' | 'companyName' | 'dateLeadEntered' | 'weeklyParcels',
+    onCall: (id: string, phone: string) => void,
+    onClick: (id: string) => void,
+    onEmail: (lead: Lead) => void,
     onNotes: (lead: Lead) => void,
     onAmReassign?: (leadId: string, amName: string) => void,
     accountManagers?: UserProfile[],
@@ -1646,7 +1901,7 @@ function LeadGrid({
                     {sortedLeads.map((lead) => {
                         const primaryContact = getPrimaryContact(lead);
                         const contactName = getLeadContactName(lead);
-                        
+
                         // Gather unique phone numbers
                         const phoneNumbers: { label: string; phone: string }[] = [];
                         if (lead.customerPhone) {
@@ -1660,9 +1915,9 @@ function LeadGrid({
                             });
                         }
                         const uniquePhones = Array.from(new Map(phoneNumbers.map(item => [item.phone, item])).values());
-                        
+
                         const email = lead.customerServiceEmail || primaryContact?.email || '';
-                        
+
                         const now = new Date();
 
                         const allAppointmentsMap = new Map();
@@ -1743,7 +1998,7 @@ function LeadGrid({
                         } else if (allTasks.length > 0) {
                             relevantTask = allTasks.find(t => !t.isCompleted) || allTasks[0];
                         }
-                            
+
                         const currentStatus = lead.customerStatus || lead.status;
                         let rowBgClass = "hover:bg-slate-50/80 transition-colors";
                         if (currentStatus === "LocalMile Opportunity") {
@@ -1753,7 +2008,7 @@ function LeadGrid({
                         } else if (currentStatus === "Trialing LocalMile") {
                             rowBgClass = "bg-emerald-50/60 hover:bg-emerald-100/60 transition-colors";
                         }
-                        
+
                         return (
                             <TableRow key={lead.id} className={rowBgClass}>
                                 <TableCell className="text-xs text-slate-600 font-medium">
@@ -1764,87 +2019,80 @@ function LeadGrid({
                                     })()}
                                 </TableCell>
                                 <TableCell className="font-medium">
-                                    <div className="flex flex-col gap-1">
-                                        <span 
-                                            className="font-bold text-[#095c7b] hover:underline cursor-pointer"
+                                    <div className="flex flex-col gap-1.5">
+                                        <span
+                                            className="font-bold text-[#095c7b] hover:underline cursor-pointer w-fit"
                                             onClick={() => onClick(lead.id!)}
                                         >
                                             {lead.companyName}
                                         </span>
+                                        {/* Primary Status & Urgency Row */}
                                         <div className="flex flex-wrap gap-1.5 items-center">
-                                            <Badge variant="outline" className="text-[10px] bg-slate-50 border-slate-200 uppercase font-semibold">
+                                            <Badge variant="outline" className="text-[10px] bg-slate-50 border-slate-200 uppercase font-semibold whitespace-nowrap shrink-0">
                                                 {currentStatus}
                                             </Badge>
-                                            {lead.bucket && (
-                                                <Badge 
-                                                    variant="outline" 
-                                                    className={`text-[10px] uppercase shrink-0 border ${
-                                                        lead.bucket === 'outbound' ? 'bg-blue-50 text-blue-700 border-blue-200' :
-                                                        lead.bucket === 'field_sales' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' :
-                                                        lead.bucket === 'inbound' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                                                        'bg-slate-50 text-slate-700 border-slate-200'
-                                                    }`}
-                                                >
-                                                    {lead.bucket === 'field_sales' ? 'Field Sales' : lead.bucket}
-                                                </Badge>
-                                            )}
-                                            {(() => {
-                                                 const isTransferred = isLeadTransferred(lead);
-                                                 const origin = getLeadInitialBucket(lead);
-                                                 const currentBucketName = formatBucketLabel(lead.bucket || 'account_manager');
-                                                 return (
-                                                     <Badge 
-                                                         variant="outline" 
-                                                         className={`text-[10px] uppercase shrink-0 border font-semibold ${
-                                                             isTransferred 
-                                                                 ? 'bg-amber-100/90 text-amber-900 border-amber-300 font-bold' 
-                                                                 : 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30'
-                                                         }`}
-                                                         title={isTransferred ? `Transferred from ${origin} to ${currentBucketName}` : `Origin: ${origin}`}
-                                                     >
-                                                         {isTransferred ? `Origin: ${origin} → ${currentBucketName}` : `Origin: ${origin}`}
-                                                     </Badge>
-                                                 );
-                                             })()}
-                                            {isFranchiseeGeneratedLead(lead) && (
-                                                <Badge 
-                                                    variant="outline" 
-                                                    className="text-[10px] uppercase shrink-0 border bg-amber-50 text-amber-700 border-amber-200 font-semibold"
-                                                >
-                                                    Franchisee Lead
-                                                </Badge>
-                                            )}
                                             {!isSignedCustomer(lead) && !isLostCustomerOrLead(lead) && lead.localMileTrialsRemaining !== undefined && lead.localMileTrialsRemaining <= 1 && (
-                                                <Badge 
-                                                    variant="outline" 
-                                                    className="text-[10px] uppercase shrink-0 border bg-red-50 text-red-700 border-red-200 animate-pulse"
+                                                <Badge
+                                                    variant="outline"
+                                                    className="text-[10px] uppercase shrink-0 whitespace-nowrap border bg-red-50 text-red-700 border-red-200 animate-pulse flex items-center gap-1"
                                                 >
-                                                    ⚠️ {lead.localMileTrialsRemaining === 0 ? 'Out of Trials' : '1 Trial Left'}
+                                                    <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                                    <span>{lead.localMileTrialsRemaining === 0 ? 'Out of Trials' : '1 Trial Left'}</span>
                                                 </Badge>
                                             )}
                                             {(() => {
                                                 const daysUntouched = getLeadDaysUntouched(lead);
                                                 if (daysUntouched >= 14 || isStaleSection) {
                                                     return (
-                                                        <Badge 
-                                                            variant="outline" 
+                                                        <Badge
+                                                            variant="outline"
                                                             title={`Untouched for ${daysUntouched} days (exceeds 14-day threshold). Log a note, call, email, or status update to refresh.`}
-                                                            className="text-[10px] uppercase shrink-0 border bg-orange-100 text-orange-800 border-orange-300 font-bold cursor-help"
+                                                            className="text-[10px] uppercase shrink-0 whitespace-nowrap border bg-orange-100 text-orange-800 border-orange-300 font-bold cursor-help flex items-center gap-1"
                                                         >
-                                                            ⚠️ {daysUntouched} Days Untouched
+                                                            <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                                            <span>{daysUntouched}d Untouched</span>
                                                         </Badge>
                                                     );
                                                 }
                                                 return null;
                                             })()}
                                         </div>
+                                        {/* Compact Provenance Metadata Row */}
+                                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                                            {(() => {
+                                                const isTransferred = isLeadTransferred(lead);
+                                                const origin = getLeadInitialBucket(lead);
+                                                const currentBucketName = formatBucketLabel(lead.bucket || 'account_manager');
+                                                return isTransferred ? (
+                                                    <span
+                                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100/90 text-amber-900 border border-amber-300 font-semibold text-[10px] whitespace-nowrap"
+                                                        title={`Transferred from ${origin} to ${currentBucketName}`}
+                                                    >
+                                                        <Zap className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                                        <span>{origin}</span>
+                                                        <ArrowRight className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" />
+                                                        <span>{currentBucketName}</span>
+                                                    </span>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 bg-slate-100/80 px-1.5 py-0.5 rounded whitespace-nowrap">
+                                                        Origin: {origin}
+                                                    </span>
+                                                );
+                                            })()}
+                                            {isFranchiseeGeneratedLead(lead) && (
+                                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-semibold text-[10px] whitespace-nowrap">
+                                                    <Store className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                                    Franchisee Lead
+                                                </span>
+                                            )}
+                                        </div>
                                     </div>
                                 </TableCell>
                                 <TableCell className="font-medium text-slate-700">
                                     {canReassign && accountManagers && onAmReassign ? (
                                         <div onClick={(e) => e.stopPropagation()} className="w-[180px]">
-                                            <Select 
-                                                value={lead.accountManagerAssigned || 'unassigned'} 
+                                            <Select
+                                                value={lead.accountManagerAssigned || 'unassigned'}
                                                 onValueChange={(val) => onAmReassign(lead.id!, val)}
                                             >
                                                 <SelectTrigger className="h-8 px-2 text-xs w-full bg-white border-[#095c7b]/20">
@@ -1882,7 +2130,7 @@ function LeadGrid({
                                     <div className="flex flex-col text-xs gap-1 text-slate-600">
                                         <span className="font-semibold text-slate-800">{contactName}</span>
                                         {uniquePhones.length === 1 && (
-                                            <div 
+                                            <div
                                                 className="flex items-center gap-1.5 hover:text-[#095c7b] cursor-pointer group w-fit"
                                                 onClick={() => onCall(lead.id!, uniquePhones[0].phone)}
                                                 title="Call Lead"
@@ -1910,7 +2158,7 @@ function LeadGrid({
                                             </DropdownMenu>
                                         )}
                                         {email && (
-                                            <div 
+                                            <div
                                                 className="flex items-center gap-1.5 hover:text-[#095c7b] cursor-pointer group w-fit max-w-[200px]"
                                                 onClick={() => onEmail(lead)}
                                                 title="Send Email"
@@ -1969,8 +2217,8 @@ function LeadGrid({
                                 <TableCell className="text-right">
                                     <div className="flex items-center justify-end gap-1.5">
                                         {email && (
-                                            <Button 
-                                                size="icon" 
+                                            <Button
+                                                size="icon"
                                                 variant="outline"
                                                 className="h-8 w-8 rounded-full border-[#095c7b]/20 text-[#095c7b] hover:bg-slate-100"
                                                 onClick={(e) => {
@@ -1982,8 +2230,8 @@ function LeadGrid({
                                                 <Mail className="h-4 w-4" />
                                             </Button>
                                         )}
-                                        <Button 
-                                            size="icon" 
+                                        <Button
+                                            size="icon"
                                             variant="outline"
                                             className="h-8 w-8 rounded-full border-[#095c7b]/20 text-[#095c7b] hover:bg-slate-100"
                                             onClick={(e) => {
@@ -1995,8 +2243,8 @@ function LeadGrid({
                                             <FileText className="h-4 w-4" />
                                         </Button>
                                         {uniquePhones.length === 1 && (
-                                            <Button 
-                                                size="icon" 
+                                            <Button
+                                                size="icon"
                                                 variant="default"
                                                 className="h-8 w-8 rounded-full bg-[#eaf143] text-[#095c7b] hover:bg-[#d4dd33]"
                                                 onClick={(e) => {
@@ -2011,8 +2259,8 @@ function LeadGrid({
                                         {uniquePhones.length > 1 && (
                                             <DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
-                                                    <Button 
-                                                        size="icon" 
+                                                    <Button
+                                                        size="icon"
                                                         variant="default"
                                                         className="h-8 w-8 rounded-full bg-[#eaf143] text-[#095c7b] hover:bg-[#d4dd33]"
                                                         onClick={(e) => e.stopPropagation()}
@@ -2042,34 +2290,34 @@ function LeadGrid({
     );
 }
 
-function LeadCard({ 
-    lead, 
-    onCall, 
-    onClick, 
-    onEmail, 
-    onNotes, 
-    onAmReassign, 
-    accountManagers = [], 
-    canReassign = false, 
-    canUnassign = false, 
-    isPastSection = false, 
+function LeadCard({
+    lead,
+    onCall,
+    onClick,
+    onEmail,
+    onNotes,
+    onAmReassign,
+    accountManagers = [],
+    canReassign = false,
+    canUnassign = false,
+    isPastSection = false,
     isNoShowSection = false,
     isPastTaskSection = false,
     isTodayTaskSection = false,
     isFutureTaskSection = false,
     isCompletedTaskSection = false,
     isStaleSection = false
-}: { 
-    lead: Lead, 
-    onCall: (id: string, phone: string) => void, 
-    onClick: () => void, 
-    onEmail: () => void, 
-    onNotes: () => void, 
-    onAmReassign?: (leadId: string, amName: string) => void, 
-    accountManagers?: UserProfile[], 
-    canReassign?: boolean, 
-    canUnassign?: boolean, 
-    isPastSection?: boolean, 
+}: {
+    lead: Lead,
+    onCall: (id: string, phone: string) => void,
+    onClick: () => void,
+    onEmail: () => void,
+    onNotes: () => void,
+    onAmReassign?: (leadId: string, amName: string) => void,
+    accountManagers?: UserProfile[],
+    canReassign?: boolean,
+    canUnassign?: boolean,
+    isPastSection?: boolean,
     isNoShowSection?: boolean,
     isPastTaskSection?: boolean,
     isTodayTaskSection?: boolean,
@@ -2079,7 +2327,7 @@ function LeadCard({
 }) {
     const primaryContact = getPrimaryContact(lead);
     const contactName = getLeadContactName(lead);
-    
+
     // Gather unique phone numbers
     const phoneNumbers: { label: string; phone: string }[] = [];
     if (lead.customerPhone) {
@@ -2093,11 +2341,11 @@ function LeadCard({
         });
     }
     const uniquePhones = Array.from(new Map(phoneNumbers.map(item => [item.phone, item])).values());
-    
+
     const email = lead.customerServiceEmail || primaryContact?.email;
     const currentStatus = lead.customerStatus || lead.status;
     const fullAddress = [lead.address?.street, lead.address?.city, lead.address?.state, lead.address?.zip].filter(Boolean).join(', ');
-    
+
     const now = new Date();
     now.setHours(0, 0, 0, 0);
 
@@ -2180,7 +2428,7 @@ function LeadCard({
     } else if (allTasks.length > 0) {
         relevantTask = allTasks.find(t => !t.isCompleted) || allTasks[0];
     }
-        
+
     return (
         <Card className="hover:shadow-md transition-shadow cursor-pointer border-[#095c7b]/10 group flex flex-col justify-between" onClick={onClick}>
             <CardContent className="p-4 flex-1 flex flex-col">
@@ -2189,76 +2437,68 @@ function LeadCard({
                         <h3 className="font-bold text-[#095c7b] line-clamp-1 group-hover:underline" title={lead.companyName}>
                             {lead.companyName}
                         </h3>
-                        <div className="flex flex-wrap gap-1 mt-1">
-                            <Badge variant="outline" className="text-[10px] bg-slate-50 border-slate-200 uppercase shrink-0">
+                        <div className="flex flex-wrap gap-1 mt-1.5 items-center">
+                            <Badge variant="outline" className="text-[10px] bg-slate-50 border-slate-200 uppercase shrink-0 whitespace-nowrap font-semibold">
                                 {currentStatus}
                             </Badge>
-                            {lead.bucket && (
-                                <Badge 
-                                    variant="outline" 
-                                    className={`text-[10px] uppercase shrink-0 border ${
-                                        lead.bucket === 'outbound' ? 'bg-blue-50 text-blue-700 border-blue-200' :
-                                        lead.bucket === 'field_sales' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' :
-                                        lead.bucket === 'inbound' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                                        'bg-slate-50 text-slate-700 border-slate-200'
-                                    }`}
-                                >
-                                    {lead.bucket === 'field_sales' ? 'Field Sales' : lead.bucket}
-                                </Badge>
-                            )}
-                            {isFranchiseeGeneratedLead(lead) && (
-                                <Badge 
-                                    variant="outline" 
-                                    className="text-[10px] uppercase shrink-0 border bg-amber-50 text-amber-700 border-amber-200 font-semibold"
-                                >
-                                    Franchisee Lead
-                                </Badge>
-                            )}
                             {!isSignedCustomer(lead) && !isLostCustomerOrLead(lead) && lead.localMileTrialsRemaining !== undefined && lead.localMileTrialsRemaining <= 1 && (
-                                <Badge 
-                                    variant="outline" 
-                                    className="text-[10px] uppercase shrink-0 border bg-red-50 text-red-700 border-red-200 animate-pulse"
+                                <Badge
+                                    variant="outline"
+                                    className="text-[10px] uppercase shrink-0 whitespace-nowrap border bg-red-50 text-red-700 border-red-200 animate-pulse flex items-center gap-1"
                                 >
-                                    ⚠️ {lead.localMileTrialsRemaining === 0 ? 'Out of Trials' : '1 Trial Left'}
+                                    <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                    <span>{lead.localMileTrialsRemaining === 0 ? 'Out of Trials' : '1 Trial Left'}</span>
                                 </Badge>
                             )}
                             {(() => {
                                 const daysUntouched = getLeadDaysUntouched(lead);
                                 if (daysUntouched >= 14 || isStaleSection) {
                                     return (
-                                        <Badge 
-                                            variant="outline" 
+                                        <Badge
+                                            variant="outline"
                                             title={`Untouched for ${daysUntouched} days (exceeds 14-day threshold). Log a note, call, email, or status update to refresh.`}
-                                            className="text-[10px] uppercase shrink-0 border bg-orange-100 text-orange-800 border-orange-300 font-bold cursor-help"
+                                            className="text-[10px] uppercase shrink-0 whitespace-nowrap border bg-orange-100 text-orange-800 border-orange-300 font-bold cursor-help flex items-center gap-1"
                                         >
-                                            ⚠️ {daysUntouched} Days Untouched
+                                            <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                            <span>{daysUntouched}d Untouched</span>
                                         </Badge>
                                     );
                                 }
                                 return null;
                             })()}
                             {(lead.weeklyParcels || lead.discoveryData?.weeklyParcels) && (
-                                <Badge 
-                                    variant="outline" 
-                                    className="text-[10px] bg-sky-50 border-sky-200 text-sky-700 uppercase shrink-0 font-medium"
+                                <Badge
+                                    variant="outline"
+                                    className="text-[10px] bg-sky-50 border-sky-200 text-sky-700 uppercase shrink-0 whitespace-nowrap font-medium flex items-center gap-1"
                                 >
-                                    📦 {lead.weeklyParcels || lead.discoveryData?.weeklyParcels} / wk
+                                    <Package className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                    <span>{lead.weeklyParcels || lead.discoveryData?.weeklyParcels} / wk</span>
                                 </Badge>
                             )}
                             {lead.selectedServiceOption && (
-                                <Badge 
-                                    variant="outline" 
-                                    className="text-[10px] bg-purple-50 border-purple-200 text-purple-700 uppercase shrink-0 font-bold"
+                                <Badge
+                                    variant="outline"
+                                    className="text-[10px] bg-purple-50 border-purple-200 text-purple-700 uppercase shrink-0 whitespace-nowrap font-bold flex items-center gap-1"
                                 >
-                                    ✨ {lead.selectedServiceOption.replace('-', ' ')}
+                                    <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                    <span>{lead.selectedServiceOption.replace('-', ' ')}</span>
+                                </Badge>
+                            )}
+                            {isFranchiseeGeneratedLead(lead) && (
+                                <Badge
+                                    variant="outline"
+                                    className="text-[10px] uppercase shrink-0 whitespace-nowrap border bg-amber-50 text-amber-700 border-amber-200 font-semibold flex items-center gap-1"
+                                >
+                                    <Store className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                    <span>Franchisee Lead</span>
                                 </Badge>
                             )}
                         </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0 z-10">
                         {email && (
-                            <Button 
-                                size="icon" 
+                            <Button
+                                size="icon"
                                 variant="outline"
                                 className="h-8 w-8 rounded-full border-[#095c7b]/20 text-[#095c7b] hover:bg-slate-100"
                                 onClick={(e) => {
@@ -2270,8 +2510,8 @@ function LeadCard({
                                 <Mail className="h-4 w-4" />
                             </Button>
                         )}
-                        <Button 
-                            size="icon" 
+                        <Button
+                            size="icon"
                             variant="outline"
                             className="h-8 w-8 rounded-full border-[#095c7b]/20 text-[#095c7b] hover:bg-slate-100"
                             onClick={(e) => {
@@ -2283,8 +2523,8 @@ function LeadCard({
                             <FileText className="h-4 w-4" />
                         </Button>
                         {uniquePhones.length === 1 && (
-                            <Button 
-                                size="icon" 
+                            <Button
+                                size="icon"
                                 variant="default"
                                 className="h-8 w-8 rounded-full bg-[#eaf143] text-[#095c7b] hover:bg-[#d4dd33]"
                                 onClick={(e) => {
@@ -2299,8 +2539,8 @@ function LeadCard({
                         {uniquePhones.length > 1 && (
                             <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
-                                    <Button 
-                                        size="icon" 
+                                    <Button
+                                        size="icon"
                                         variant="default"
                                         className="h-8 w-8 rounded-full bg-[#eaf143] text-[#095c7b] hover:bg-[#d4dd33]"
                                         onClick={(e) => e.stopPropagation()}
@@ -2321,23 +2561,23 @@ function LeadCard({
                         )}
                     </div>
                 </div>
-                
+
                 <div className="space-y-2 text-sm text-slate-600 flex-1">
                     <div className="flex items-center gap-2">
                         <UserIcon className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                         <span className="line-clamp-1">{contactName}</span>
                     </div>
                     {lead.accountManagerAssigned && !canReassign && (
-                         <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2">
                             <span className="font-medium text-xs text-slate-400 shrink-0">AM:</span>
                             <span className="line-clamp-1 font-medium">{lead.accountManagerAssigned}</span>
                         </div>
                     )}
                     {canReassign && accountManagers && onAmReassign && (
-                         <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                             <span className="font-medium text-xs text-slate-400 shrink-0">AM:</span>
-                            <Select 
-                                value={lead.accountManagerAssigned || 'unassigned'} 
+                            <Select
+                                value={lead.accountManagerAssigned || 'unassigned'}
                                 onValueChange={(val) => onAmReassign(lead.id!, val)}
                             >
                                 <SelectTrigger className="h-6 px-2 text-xs w-full bg-white border-[#095c7b]/20">

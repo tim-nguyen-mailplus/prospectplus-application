@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { 
   Dialog, 
   DialogContent, 
@@ -77,7 +77,9 @@ import {
   ChevronRight,
   SkipForward,
   CheckCircle2,
-  MailCheck
+  MailCheck,
+  Zap,
+  Ban
 } from 'lucide-react';
 import {
   AlertDialog,
@@ -360,6 +362,58 @@ export function CreateInvoiceWorkbench({
   const [submittedInvoiceId, setSubmittedInvoiceId] = useState<string | null>(null);
   const [isCustomerSwitcherOpen, setIsCustomerSwitcherOpen] = useState<boolean>(false);
   const [customerSwitcherQuery, setCustomerSwitcherQuery] = useState<string>('');
+  const [queueFilterTab, setQueueFilterTab] = useState<'all' | 'pending' | 'invoiced'>('all');
+  const [autoAdvanceQueue, setAutoAdvanceQueue] = useState<boolean>(false);
+  const [isAutoAdvancing, setIsAutoAdvancing] = useState<boolean>(false);
+  const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('mp_invoice_auto_advance');
+      if (saved === 'true') {
+        setAutoAdvanceQueue(true);
+      }
+    } catch {}
+  }, []);
+
+  const handleToggleAutoAdvance = () => {
+    setAutoAdvanceQueue((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('mp_invoice_auto_advance', String(next));
+      } catch {}
+      if (!next && autoAdvanceTimerRef.current) {
+        clearTimeout(autoAdvanceTimerRef.current);
+        autoAdvanceTimerRef.current = null;
+        setIsAutoAdvancing(false);
+      }
+      toast({
+        title: next ? 'Auto-Advance Enabled' : 'Auto-Advance Paused',
+        description: next
+          ? 'Will automatically jump to the next uninvoiced customer 1.5s after submitting an invoice.'
+          : 'You will stay on the current customer after submitting an invoice.',
+      });
+      return next;
+    });
+  };
+
+  const cancelPendingAutoAdvance = () => {
+    if (autoAdvanceTimerRef.current) {
+      clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
+    setIsAutoAdvancing(false);
+  };
+
+  useEffect(() => {
+    setIsAutoAdvancing(false);
+    return () => {
+      if (autoAdvanceTimerRef.current) {
+        clearTimeout(autoAdvanceTimerRef.current);
+        autoAdvanceTimerRef.current = null;
+      }
+    };
+  }, [company?.id]);
 
   const validExistingMonthInvoice = useMemo(() => {
     if (!existingMonthInvoice || isMpProductsInvoice(existingMonthInvoice)) {
@@ -415,15 +469,68 @@ export function CreateInvoiceWorkbench({
     return null;
   }, [customerQueue, currentQueueIndex, company.id]);
 
+  const triggerAutoAdvanceIfEnabled = () => {
+    if (!isStandalonePage || !autoAdvanceQueue || !nextUninvoicedCustomer || !onNavigateCustomer) {
+      return;
+    }
+    if (autoAdvanceTimerRef.current) {
+      clearTimeout(autoAdvanceTimerRef.current);
+    }
+    setIsAutoAdvancing(true);
+    const targetCustomer = nextUninvoicedCustomer;
+    autoAdvanceTimerRef.current = setTimeout(() => {
+      autoAdvanceTimerRef.current = null;
+      setIsAutoAdvancing(false);
+      onNavigateCustomer(targetCustomer.id);
+    }, 1500);
+  };
+
+  const queueStats = useMemo(() => {
+    let invoiced = 0;
+    for (const item of customerQueue) {
+      const isDone = Boolean(item.isInvoiced || (item.id === company.id && isInvoiceLocked));
+      if (isDone) invoiced++;
+    }
+    return {
+      total: customerQueue.length,
+      invoiced,
+      pending: Math.max(0, customerQueue.length - invoiced),
+    };
+  }, [customerQueue, company.id, isInvoiceLocked]);
+
   const filteredQueueCustomers = useMemo(() => {
-    if (!customerSwitcherQuery.trim()) return customerQueue;
     const q = customerSwitcherQuery.trim().toLowerCase();
-    return customerQueue.filter(
-      (c) =>
+    return customerQueue.filter((c) => {
+      const isDone = Boolean(c.isInvoiced || (c.id === company.id && isInvoiceLocked));
+      if (queueFilterTab === 'pending' && isDone) return false;
+      if (queueFilterTab === 'invoiced' && !isDone) return false;
+      if (!q) return true;
+      return (
         (c.companyName || '').toLowerCase().includes(q) ||
         String(c.entityId || c.id || '').toLowerCase().includes(q)
-    );
-  }, [customerQueue, customerSwitcherQuery]);
+      );
+    });
+  }, [customerQueue, customerSwitcherQuery, queueFilterTab, company.id, isInvoiceLocked]);
+
+  // Keyboard shortcuts for sequential queue navigation on standalone page (Alt+Left, Alt+Right, Alt+N)
+  useEffect(() => {
+    if (!isStandalonePage || !onNavigateCustomer) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === 'ArrowLeft' && prevCustomer) {
+        e.preventDefault();
+        onNavigateCustomer(prevCustomer.id);
+      } else if (e.key === 'ArrowRight' && nextCustomer) {
+        e.preventDefault();
+        onNavigateCustomer(nextCustomer.id);
+      } else if ((e.key === 'n' || e.key === 'N') && nextUninvoicedCustomer) {
+        e.preventDefault();
+        onNavigateCustomer(nextUninvoicedCustomer.id);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isStandalonePage, onNavigateCustomer, prevCustomer, nextCustomer, nextUninvoicedCustomer]);
 
   const handleClose = () => {
     if (onCancel) {
@@ -2346,6 +2453,7 @@ export function CreateInvoiceWorkbench({
           if (onInvoiceCreated) {
             onInvoiceCreated(results[0].invoiceId);
           }
+          triggerAutoAdvanceIfEnabled();
         }
 
         if (!isStandalonePage) {
@@ -2560,6 +2668,8 @@ export function CreateInvoiceWorkbench({
       if (onInvoiceCreated) {
         onInvoiceCreated(data.invoiceId);
       }
+
+      triggerAutoAdvanceIfEnabled();
 
       if (!isStandalonePage) {
         onOpenChange(false);
@@ -3269,24 +3379,30 @@ export function CreateInvoiceWorkbench({
                           Frequency Presets
                         </DropdownMenuLabel>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Mon,Tue,Wed,Thu,Fri')}>
-                          ⚡ Daily (Mon-Fri)
+                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Mon,Tue,Wed,Thu,Fri')} className="gap-2">
+                          <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
+                          <span>Daily (Mon-Fri)</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Mon,Wed,Fri')}>
-                          📅 3 Days (Mon, Wed, Fri)
+                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Mon,Wed,Fri')} className="gap-2">
+                          <Calendar className="w-3.5 h-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
+                          <span>3 Days (Mon, Wed, Fri)</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Tue,Thu')}>
-                          📅 2 Days (Tue, Thu)
+                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Tue,Thu')} className="gap-2">
+                          <Calendar className="w-3.5 h-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
+                          <span>2 Days (Tue, Thu)</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Mon,Thu')}>
-                          📅 2 Days (Mon, Thu)
+                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Mon,Thu')} className="gap-2">
+                          <Calendar className="w-3.5 h-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
+                          <span>2 Days (Mon, Thu)</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Wed')}>
-                          📅 1 Day (Wed)
+                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Wed')} className="gap-2">
+                          <Calendar className="w-3.5 h-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
+                          <span>1 Day (Wed)</span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', '')} className="text-slate-500">
-                          🚫 Clear / Blank
+                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', '')} className="text-slate-500 gap-2">
+                          <Ban className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                          <span>Clear / Blank</span>
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -3296,7 +3412,7 @@ export function CreateInvoiceWorkbench({
                         className="text-[10px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md inline-flex items-center gap-1 truncate max-w-full"
                         title={line.calcBreakdown.excludedHolidays.map(h => `${h.name} (${h.date})`).join(', ')}
                       >
-                        <span>⚡</span>
+                        <Zap className="w-3 h-3 text-amber-600 shrink-0" aria-hidden="true" />
                         <span>-{line.calcBreakdown.excludedHolidays.length} {customerState} holiday(s) deducted</span>
                       </div>
                     )}
@@ -3516,11 +3632,29 @@ export function CreateInvoiceWorkbench({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {isAutoAdvancing && nextUninvoicedCustomer && (
+                <div className="inline-flex items-center gap-2 bg-[#095c7b]/10 border border-[#095c7b]/30 text-[#095c7b] rounded-lg px-3 py-1.5 text-xs font-semibold animate-pulse">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span className="truncate max-w-[200px]">
+                    Jumping to {nextUninvoicedCustomer.companyName}...
+                  </span>
+                  <button
+                    type="button"
+                    onClick={cancelPendingAutoAdvance}
+                    className="ml-1 px-2 py-0.5 rounded bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 text-[11px] font-bold transition-colors cursor-pointer"
+                  >
+                    Stay Here
+                  </button>
+                </div>
+              )}
               {nextUninvoicedCustomer && onNavigateCustomer && (
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => onNavigateCustomer(nextUninvoicedCustomer.id)}
+                  onClick={() => {
+                    cancelPendingAutoAdvance();
+                    onNavigateCustomer(nextUninvoicedCustomer.id);
+                  }}
                   className="bg-[#095c7b] hover:bg-[#07475f] text-white font-bold text-xs h-9 px-3.5 gap-1.5 shadow-sm"
                 >
                   <SkipForward className="w-3.5 h-3.5 text-[#eaf143]" />
@@ -5364,19 +5498,65 @@ export function CreateInvoiceWorkbench({
                       <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400 ml-1.5 shrink-0" />
                     </Button>
                   </PopoverTrigger>
-                  <PopoverContent className="w-[340px] p-2 bg-white shadow-xl border border-slate-200 z-50" align="center">
+                  <PopoverContent className="w-[360px] p-2.5 bg-white shadow-xl border border-slate-200 z-50" align="center">
                     <div className="space-y-2">
+                      {/* Queue Progress Header & Filter Tabs */}
+                      <div className="flex items-center justify-between text-[11px] text-slate-600 px-0.5">
+                        <span className="font-semibold text-slate-800">
+                          Queue Progress: {queueStats.invoiced}/{queueStats.total} Invoiced
+                        </span>
+                        <span className="font-mono text-[10px] text-emerald-700 font-bold">
+                          {queueStats.total > 0
+                            ? `${Math.round((queueStats.invoiced / queueStats.total) * 100)}%`
+                            : '0%'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1 bg-slate-100 p-0.5 rounded-lg text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setQueueFilterTab('all')}
+                          className={`py-1 rounded-md font-semibold transition-colors ${
+                            queueFilterTab === 'all'
+                              ? 'bg-white text-slate-900 shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          All ({queueStats.total})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setQueueFilterTab('pending')}
+                          className={`py-1 rounded-md font-semibold transition-colors ${
+                            queueFilterTab === 'pending'
+                              ? 'bg-white text-amber-700 shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Pending ({queueStats.pending})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setQueueFilterTab('invoiced')}
+                          className={`py-1 rounded-md font-semibold transition-colors ${
+                            queueFilterTab === 'invoiced'
+                              ? 'bg-white text-emerald-700 shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Done ({queueStats.invoiced})
+                        </button>
+                      </div>
                       <div className="relative">
                         <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
                         <Input
                           value={customerSwitcherQuery}
                           onChange={(e) => setCustomerSwitcherQuery(e.target.value)}
-                          placeholder="Jump to customer..."
+                          placeholder="Jump to customer name or ID..."
                           className="h-8 pl-8 text-xs bg-slate-50"
                         />
                       </div>
                       <div className="max-h-[280px] overflow-y-auto divide-y divide-slate-100">
-                        {filteredQueueCustomers.map((item, idx) => {
+                        {filteredQueueCustomers.slice(0, 100).map((item, idx) => {
                           const isCurrent = item.id === company.id;
                           const isDone = Boolean(item.isInvoiced || (isCurrent && isInvoiceLocked));
                           return (
@@ -5417,6 +5597,26 @@ export function CreateInvoiceWorkbench({
                             </button>
                           );
                         })}
+                        {filteredQueueCustomers.length > 100 && (
+                          <div className="px-2.5 py-1.5 text-[10px] text-slate-500 text-center bg-slate-50">
+                            Showing first 100 of {filteredQueueCustomers.length} — type above to search
+                          </div>
+                        )}
+                      </div>
+                      <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-2 text-[10px] text-slate-400 px-0.5">
+                        <span>Shortcuts: Alt+←/→ • Alt+N</span>
+                        <button
+                          type="button"
+                          onClick={handleToggleAutoAdvance}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer ${
+                            autoAdvanceQueue
+                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
+                          }`}
+                        >
+                          <Zap className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                          <span>Auto-Advance: {autoAdvanceQueue ? 'ON' : 'OFF'}</span>
+                        </button>
                       </div>
                     </div>
                   </PopoverContent>
@@ -5427,7 +5627,10 @@ export function CreateInvoiceWorkbench({
                   variant="ghost"
                   size="sm"
                   disabled={!nextCustomer}
-                  onClick={() => nextCustomer && onNavigateCustomer(nextCustomer.id)}
+                  onClick={() => {
+                    cancelPendingAutoAdvance();
+                    if (nextCustomer) onNavigateCustomer(nextCustomer.id);
+                  }}
                   className="h-8 px-2.5 text-xs font-medium text-slate-700 hover:bg-white disabled:opacity-40"
                   title={nextCustomer ? `Next: ${nextCustomer.companyName}` : 'Last customer in list'}
                 >
@@ -5439,7 +5642,10 @@ export function CreateInvoiceWorkbench({
                   <Button
                     type="button"
                     size="sm"
-                    onClick={() => onNavigateCustomer(nextUninvoicedCustomer.id)}
+                    onClick={() => {
+                      cancelPendingAutoAdvance();
+                      onNavigateCustomer(nextUninvoicedCustomer.id);
+                    }}
                     className="h-8 px-3 text-xs font-semibold bg-white text-[#095c7b] hover:bg-sky-50 border border-sky-200 shadow-2xs gap-1"
                     title={`Jump to next uninvoiced customer: ${nextUninvoicedCustomer.companyName}`}
                   >
@@ -5447,6 +5653,40 @@ export function CreateInvoiceWorkbench({
                     <span className="hidden md:inline">Next Uninvoiced</span>
                   </Button>
                 )}
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoAdvanceQueue}
+                  onClick={handleToggleAutoAdvance}
+                  title={
+                    autoAdvanceQueue
+                      ? 'Auto-Advance ON: Automatically jumps to next uninvoiced customer 1.5s after submitting'
+                      : 'Auto-Advance OFF: Click to automatically jump to next uninvoiced customer after submitting'
+                  }
+                  className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-all cursor-pointer ${
+                    autoAdvanceQueue
+                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs hover:bg-emerald-700'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <Zap
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      autoAdvanceQueue ? 'text-[#eaf143] fill-[#eaf143]' : 'text-slate-400'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span className="hidden xl:inline">Auto-Next</span>
+                  <span
+                    className={`text-[10px] font-mono px-1 py-0.2 rounded ${
+                      autoAdvanceQueue
+                        ? 'bg-emerald-800/70 text-[#eaf143]'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {autoAdvanceQueue ? 'ON' : 'OFF'}
+                  </span>
+                </button>
               </div>
             )}
 

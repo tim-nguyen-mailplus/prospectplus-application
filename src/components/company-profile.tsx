@@ -107,7 +107,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Textarea } from './ui/textarea'
 import { CreateInvoiceDialog } from '@/components/create-invoice-dialog'
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog'
-import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog'
+import { canCreateInvoiceFromCompanyProfile } from '@/lib/invoice-services-catalog'
 import { Input } from './ui/input'
 import { CompanyScanMetrics } from './company-scan-metrics'
 import { EditAddressDialog } from './edit-address-dialog'
@@ -147,7 +147,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   );
   const canManageInvoicingRules = isAdmin || isFinance || isSuperAdmin;
   const [company, setCompany] = useState<Lead>(initialCompany);
-  const hasInvoiceRolePermission = canCreateCustomerInvoice(userProfile, isSuperAdmin);
+  const hasInvoiceRolePermission = canCreateInvoiceFromCompanyProfile(userProfile, isSuperAdmin);
   const canCreateInvoice = hasInvoiceRolePermission && isSignedOrWonCompany(company);
 
   const [isEditInvoicingRulesOpen, setIsEditInvoicingRulesOpen] = useState(false);

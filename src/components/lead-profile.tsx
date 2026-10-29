@@ -177,7 +177,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup, SelectLabel } from '@/components/ui/select'
 import { CreateInvoiceDialog } from '@/components/create-invoice-dialog'
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog'
-import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog'
+import { canCreateInvoiceFromCompanyProfile } from '@/lib/invoice-services-catalog'
 import { ManualScfUploadDialog } from '@/components/manual-scf-upload-dialog'
 import { MissingScfDialog } from '@/components/missing-scf-dialog'
 import {
@@ -1829,7 +1829,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [showAllBranches, setShowAllBranches] = useState(false);
   const [branchSearchQuery, setBranchSearchQuery] = useState('');
   const [branchStateFilter, setBranchStateFilter] = useState<string>('ALL');
-  const hasInvoiceRolePermission = canCreateCustomerInvoice(userProfile, isSuperAdmin);
+  const hasInvoiceRolePermission = canCreateInvoiceFromCompanyProfile(userProfile, isSuperAdmin);
   const canCreateInvoice = hasInvoiceRolePermission && isSignedOrWonCompany(lead);
 
   const { recentInvoices, olderInvoices } = useMemo(() => {

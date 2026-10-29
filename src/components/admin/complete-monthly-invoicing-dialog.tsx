@@ -97,6 +97,7 @@ export function CompleteMonthlyInvoicingDialog({
   const { toast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [visibleLimit, setVisibleLimit] = useState(50);
   const [dispositions, setDispositions] = useState<Record<string, CustomerReconciliationState>>({});
 
   const defaultEndOfMonthDate = useMemo(() => {
@@ -112,6 +113,7 @@ export function CompleteMonthlyInvoicingDialog({
   useEffect(() => {
     if (!open) return;
     setSearchTerm('');
+    setVisibleLimit(50);
 
     const initialMap: Record<string, CustomerReconciliationState> = {};
     const prevReconciliations: any[] = existingCompletion?.reconciliations || [];
@@ -471,7 +473,7 @@ export function CompleteMonthlyInvoicingDialog({
 
               {/* Uninvoiced Customer Rows */}
               <div className="space-y-2.5">
-                {filteredUninvoiced.map((company) => {
+                {filteredUninvoiced.slice(0, visibleLimit).map((company) => {
                   const st = dispositions[company.id] || {
                     action: '',
                     notes: '',
@@ -670,6 +672,19 @@ export function CompleteMonthlyInvoicingDialog({
                     </div>
                   );
                 })}
+                {filteredUninvoiced.length > visibleLimit && (
+                  <div className="pt-2 text-center">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setVisibleLimit((prev) => prev + 50)}
+                      className="text-xs"
+                    >
+                      Show more customers ({visibleLimit} of {filteredUninvoiced.length} shown)
+                    </Button>
+                  </div>
+                )}
               </div>
             </div>
           )}

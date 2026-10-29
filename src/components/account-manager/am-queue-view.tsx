@@ -46,9 +46,18 @@ export function AmQueueView({
   const now = useMemo(() => new Date(), []);
   
   const queueItems = useMemo(() => {
+    const appointmentsByLead = new Map<string, Appointment[]>();
+    for (const appt of appointments) {
+      if (appt.leadId) {
+        const list = appointmentsByLead.get(appt.leadId);
+        if (list) list.push(appt);
+        else appointmentsByLead.set(appt.leadId, [appt]);
+      }
+    }
+
     return leads
       .map(lead => {
-        const leadAppts = appointments.filter(a => a.leadId === lead.id);
+        const leadAppts = (lead.appointments as Appointment[] | undefined) || appointmentsByLead.get(lead.id) || [];
         return computeAmPriority(lead, leadAppts, now);
       })
       .filter(item => {
@@ -267,8 +276,8 @@ export function AmQueueView({
                       </span>
                     )}
                     {item.mrrAtStake !== undefined && item.mrrAtStake > 0 && (
-                      <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-800 text-[10px] px-1.5 font-bold">
-                        <DollarSign className="h-3 w-3 -mr-0.5 inline" />
+                      <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-800 text-[10px] px-1.5 font-bold whitespace-nowrap">
+                        <DollarSign className="h-3 w-3 -mr-0.5 inline" aria-hidden="true" />
                         {Math.round(item.mrrAtStake)} MRR
                       </Badge>
                     )}
@@ -282,7 +291,7 @@ export function AmQueueView({
                           backgroundColor: getStatusColor(chip, '#f1f5f9'), 
                           color: '#ffffff'
                         }}
-                        className="text-[10px] font-semibold py-0 px-2"
+                        className="text-[10px] font-semibold py-0 px-2 whitespace-nowrap"
                       >
                         {chip}
                       </Badge>

@@ -59,7 +59,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   cancellationReporting: ['admin', 'superadmin', 'Marketing Manager', 'marketing manager', 'Customer Success', 'customer success', 'customer_success', 'Customer Service', 'customer service'],
   posthogReporting: ['admin', 'superadmin', 'Marketing Manager', 'marketing manager'],
   revenueAnalysis: ['admin', 'superadmin', 'super user', 'Sales Manager', 'sales manager', 'sales_manager', 'Account Managers', 'Account Manager', 'account managers'],
-  customerInvoicing: ['admin', 'superadmin', 'super user', 'Sales Manager', 'Marketing Manager', 'Outbound Admin', 'Lead Gen Admin'],
+  customerInvoicing: ['admin', 'superadmin', 'Finance', 'Finance Manager', 'finance', 'finance manager'],
 };
 
 export const PermissionsProvider = ({ children }: { children: React.ReactNode }) => {

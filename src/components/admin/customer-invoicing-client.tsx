@@ -13,6 +13,8 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Receipt,
   Clock,
   Store,
@@ -29,7 +31,9 @@ import {
   Eye,
   Ban,
   CalendarOff,
-  UserCheck
+  UserCheck,
+  Layers,
+  DollarSign
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -46,7 +50,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 import {
   getCompaniesFromFirebase,
-  getInvoicesForCompaniesByMonth,
+  getAllCompanyInvoicesFromFirebase,
+  resolveInvoicesForMonthFromGrouped,
+  extractInvoiceYearMonth,
   getAllFranchisees,
 } from '@/services/firebase';
 import { isSignedOrWonCompany, isFranchiseeRole, canFranchiseeAccessLead } from '@/lib/lead-permissions';
@@ -65,6 +71,39 @@ interface FilterState {
   companyName: string;
   companyId: string;
   invoiceStatus: 'all' | 'not_invoiced_for_month' | 'invoiced_for_month';
+  invoiceType: string;
+}
+
+const DEFAULT_INVOICE_TYPES = ['Service', 'MP Products', 'Product', 'Adhoc', 'Consumables'] as const;
+
+export function normalizeInvoiceTypeLabel(raw?: string): string {
+  const s = String(raw || '').trim();
+  if (!s || s === '- None -') return 'Service';
+  const lower = s.toLowerCase();
+  if (lower === 'service' || lower === 'service invoice' || lower === 'standard service') {
+    return 'Service';
+  }
+  if (lower === 'mp products' || lower === 'mp product' || lower.includes('mp products')) {
+    return 'MP Products';
+  }
+  if (lower === 'product' || lower === 'products') {
+    return 'Product';
+  }
+  if (lower === 'adhoc' || lower === 'ad-hoc' || lower === 'ad hoc') {
+    return 'Adhoc';
+  }
+  if (lower === 'consumables' || lower === 'consumable') {
+    return 'Consumables';
+  }
+  return s;
+}
+
+function parseInvoiceAmount(inv: Invoice | null | undefined): number {
+  if (!inv) return 0;
+  const raw = inv.invoiceTotal ?? (inv as any).totalAmount ?? (inv as any).totalIncGst ?? 0;
+  if (typeof raw === 'number') return isNaN(raw) ? 0 : raw;
+  const parsed = parseFloat(String(raw).replace(/[^0-9.-]/g, ''));
+  return isNaN(parsed) ? 0 : parsed;
 }
 
 export const INVOICING_QUEUE_STORAGE_KEY = 'prospectplus_invoicing_queue';
@@ -134,9 +173,8 @@ export function CustomerInvoicingClient() {
 
   const [companies, setCompanies] = useState<Lead[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [monthInvoicesMap, setMonthInvoicesMap] = useState<Record<string, Invoice | null>>({});
-  const [lastInvoicesMap, setLastInvoicesMap] = useState<Record<string, Invoice | null>>({});
-  const [loadingInvoices, setLoadingInvoices] = useState<boolean>(false);
+  const [groupedInvoices, setGroupedInvoices] = useState<Record<string, Invoice[]>>({});
+  const [loadingInvoices, setLoadingInvoices] = useState<boolean>(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [resolvedFranchiseeName, setResolvedFranchiseeName] = useState<string>('');
 
@@ -156,11 +194,25 @@ export function CustomerInvoicingClient() {
     companyName: '',
     companyId: '',
     invoiceStatus: 'all',
+    invoiceType: 'all',
   });
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(25);
+
+  // Fetch all invoices in a single collectionGroup query (runs in parallel with fetchCompanies)
+  const refreshMonthInvoices = useCallback(async () => {
+    setLoadingInvoices(true);
+    try {
+      const grouped = await getAllCompanyInvoicesFromFirebase();
+      setGroupedInvoices(grouped);
+    } catch (err) {
+      console.error('Failed to load invoices collection group:', err);
+    } finally {
+      setLoadingInvoices(false);
+    }
+  }, []);
 
   // Fetch companies from Firebase
   const fetchCompanies = useCallback(async () => {
@@ -226,9 +278,11 @@ export function CustomerInvoicingClient() {
     }
   }, [isFranchisee, userProfile, toast]);
 
+  // Fetch companies and invoices in parallel on initial mount
   useEffect(() => {
     fetchCompanies();
-  }, [fetchCompanies]);
+    refreshMonthInvoices();
+  }, [fetchCompanies, refreshMonthInvoices]);
 
   // Unique sorted list of franchisees
   const uniqueFranchisees = useMemo(() => {
@@ -271,30 +325,42 @@ export function CustomerInvoicingClient() {
     return companies.filter((c) => (c.franchisee || '').trim() === filters.franchisee);
   }, [companies, filters.franchisee]);
 
-  // Load monthly invoice status for all companies in the active scope when `selectedMonth` or `franchiseeScopedCompanies` changes
-  const refreshMonthInvoices = useCallback(async () => {
+  // Synchronously derive monthly invoice status & last invoice maps from in-memory `groupedInvoices`
+  const { monthInvoicesMap, lastInvoicesMap } = useMemo(() => {
     if (franchiseeScopedCompanies.length === 0) {
-      setMonthInvoicesMap({});
-      return;
+      return {
+        monthInvoicesMap: {} as Record<string, Invoice | null>,
+        lastInvoicesMap: {} as Record<string, Invoice | null>,
+      };
     }
+    const targetIds = franchiseeScopedCompanies.map((c) => c.id);
+    return resolveInvoicesForMonthFromGrouped(groupedInvoices, targetIds, selectedMonth);
+  }, [franchiseeScopedCompanies, groupedInvoices, selectedMonth]);
 
-    setLoadingInvoices(true);
-    try {
-      const targetIds = franchiseeScopedCompanies.map((c) => c.id);
-      const { monthInvoicesMap: mMap, lastInvoicesMap: lMap } =
-        await getInvoicesForCompaniesByMonth(targetIds, selectedMonth);
-      setMonthInvoicesMap(mMap);
-      setLastInvoicesMap((prev) => ({ ...prev, ...lMap }));
-    } catch (err) {
-      console.error('Failed to load monthly invoices:', err);
-    } finally {
-      setLoadingInvoices(false);
+  // Cap customer dropdown items so rendering 7,900+ SelectItems doesn't freeze the UI when unfiltered
+  const MAX_CUSTOMER_DROPDOWN_OPTIONS = 150;
+  const customerDropdownCompanies = useMemo(() => {
+    const query = filters.companyName.trim().toLowerCase();
+    const baseList = query
+      ? franchiseeScopedCompanies.filter((c) =>
+          (c.companyName || '').toLowerCase().includes(query)
+        )
+      : franchiseeScopedCompanies;
+
+    const sliced = baseList.slice(0, MAX_CUSTOMER_DROPDOWN_OPTIONS);
+    if (
+      filters.customerId !== 'all' &&
+      !sliced.some((c) => c.id === filters.customerId)
+    ) {
+      const selectedComp = franchiseeScopedCompanies.find(
+        (c) => c.id === filters.customerId
+      );
+      if (selectedComp) {
+        return [selectedComp, ...sliced];
+      }
     }
-  }, [franchiseeScopedCompanies, selectedMonth]);
-
-  useEffect(() => {
-    refreshMonthInvoices();
-  }, [refreshMonthInvoices]);
+    return sliced;
+  }, [franchiseeScopedCompanies, filters.companyName, filters.customerId]);
 
   // Fetch completion status for the active franchisee + selectedMonth
   const fetchMonthCompletionStatus = useCallback(async () => {
@@ -339,8 +405,8 @@ export function CustomerInvoicingClient() {
     return map;
   }, [monthCompletion]);
 
-  // Filtered companies
-  const filteredCompanies = useMemo(() => {
+  // Companies matching all filters except `invoiceType`
+  const baseFilteredCompanies = useMemo(() => {
     return franchiseeScopedCompanies.filter((c) => {
       // 1. Specific Customer selector filter
       if (filters.customerId !== 'all' && c.id !== filters.customerId) {
@@ -385,7 +451,80 @@ export function CustomerInvoicingClient() {
 
       return true;
     });
-  }, [franchiseeScopedCompanies, filters, monthInvoicesMap]);
+  }, [franchiseeScopedCompanies, filters.customerId, filters.companyName, filters.companyId, filters.invoiceStatus, monthInvoicesMap]);
+
+  // Filtered companies (including optional `invoiceType` filter for the selected month)
+  const filteredCompanies = useMemo(() => {
+    if (filters.invoiceType === 'all') return baseFilteredCompanies;
+    return baseFilteredCompanies.filter((c) => {
+      const companyInvs = groupedInvoices[c.id] || [];
+      return companyInvs.some((inv) => {
+        if (!extractInvoiceYearMonth(inv).includes(selectedMonth)) return false;
+        const t = normalizeInvoiceTypeLabel(
+          inv.invoiceType || (inv as any).type || (inv as any).invoice_type
+        );
+        return t === filters.invoiceType;
+      });
+    });
+  }, [baseFilteredCompanies, filters.invoiceType, groupedInvoices, selectedMonth]);
+
+  // Breakdown of invoice totals by invoiceType for the currently applied filters and selectedMonth
+  const invoiceTypeBreakdown = useMemo(() => {
+    const typeTotals: Record<string, { type: string; count: number; totalAmount: number }> = {};
+    for (const defaultType of DEFAULT_INVOICE_TYPES) {
+      typeTotals[defaultType] = { type: defaultType, count: 0, totalAmount: 0 };
+    }
+
+    let allTypesCount = 0;
+    let allTypesTotalAmount = 0;
+
+    // Aggregate across baseFilteredCompanies so each invoice type card shows its total under the active filters
+    for (const c of baseFilteredCompanies) {
+      const companyInvs = groupedInvoices[c.id] || [];
+      for (const inv of companyInvs) {
+        if (!extractInvoiceYearMonth(inv).includes(selectedMonth)) continue;
+        const typeLabel = normalizeInvoiceTypeLabel(
+          inv.invoiceType || (inv as any).type || (inv as any).invoice_type
+        );
+        const amt = parseInvoiceAmount(inv);
+
+        if (!typeTotals[typeLabel]) {
+          typeTotals[typeLabel] = { type: typeLabel, count: 0, totalAmount: 0 };
+        }
+        typeTotals[typeLabel].count += 1;
+        typeTotals[typeLabel].totalAmount += amt;
+
+        allTypesCount += 1;
+        allTypesTotalAmount += amt;
+      }
+    }
+
+    const items = Object.values(typeTotals).sort((a, b) => {
+      const idxA = DEFAULT_INVOICE_TYPES.indexOf(a.type as any);
+      const idxB = DEFAULT_INVOICE_TYPES.indexOf(b.type as any);
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return b.totalAmount - a.totalAmount;
+    });
+
+    const activeTotalAmount =
+      filters.invoiceType === 'all'
+        ? allTypesTotalAmount
+        : typeTotals[filters.invoiceType]?.totalAmount ?? 0;
+    const activeTotalCount =
+      filters.invoiceType === 'all'
+        ? allTypesCount
+        : typeTotals[filters.invoiceType]?.count ?? 0;
+
+    return {
+      items,
+      allTypesCount,
+      allTypesTotalAmount,
+      activeTotalAmount,
+      activeTotalCount,
+    };
+  }, [baseFilteredCompanies, groupedInvoices, selectedMonth, filters.invoiceType]);
 
   // Total pages and Paginated subset
   const totalPages = Math.max(1, Math.ceil(filteredCompanies.length / pageSize));
@@ -488,6 +627,7 @@ export function CustomerInvoicingClient() {
       companyName: '',
       companyId: '',
       invoiceStatus: 'all',
+      invoiceType: 'all',
     });
     setCurrentPage(1);
   };
@@ -497,7 +637,8 @@ export function CustomerInvoicingClient() {
     filters.customerId !== 'all' ||
     filters.companyName.trim() !== '' ||
     filters.companyId.trim() !== '' ||
-    filters.invoiceStatus !== 'all';
+    filters.invoiceStatus !== 'all' ||
+    filters.invoiceType !== 'all';
 
   const firstUninvoicedCustomer = monthlyStats.uninvoicedList[0] || null;
 
@@ -770,31 +911,218 @@ export function CustomerInvoicingClient() {
         </Card>
 
         <Card className="border-slate-200 shadow-sm hover:shadow transition-shadow">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                {isFranchisee ? 'Franchise Territory' : 'Active Scope'}
-              </p>
-              <h3
-                className="text-xl font-bold text-slate-800 mt-1 truncate max-w-[190px]"
-                title={activeFranchiseeName}
-              >
-                {loading ? <Skeleton className="h-8 w-24" /> : activeFranchiseeName}
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {monthlyStats.totalSigned > 0
-                  ? `${Math.round(
-                      (monthlyStats.invoicedCount / monthlyStats.totalSigned) * 100
-                    )}% invoiced for ${selectedMonthLabel}`
-                  : 'Assigned territory'}
-              </p>
+          <CardContent className="p-5 flex flex-col justify-between h-full">
+            <div className="flex items-center justify-between">
+              <div className="min-w-0 flex-1 pr-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  {isFranchisee ? 'Franchise Territory' : 'Active Scope'}
+                </p>
+                <h3
+                  className="text-xl font-bold text-slate-800 mt-1 truncate max-w-[190px]"
+                  title={activeFranchiseeName}
+                >
+                  {loading ? <Skeleton className="h-8 w-24" /> : activeFranchiseeName}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {monthlyStats.totalSigned > 0
+                    ? `${Math.round(
+                        (monthlyStats.invoicedCount / monthlyStats.totalSigned) * 100
+                      )}% invoiced for ${selectedMonthLabel}`
+                    : 'Assigned territory'}
+                </p>
+              </div>
+              <div className="h-12 w-12 rounded-xl bg-sky-50 text-[#095c7b] flex items-center justify-center font-bold shrink-0">
+                <Store className="h-6 w-6" />
+              </div>
             </div>
-            <div className="h-12 w-12 rounded-xl bg-sky-50 text-[#095c7b] flex items-center justify-center font-bold">
-              <Store className="h-6 w-6" />
-            </div>
+            {!loading && !loadingInvoices && monthlyStats.totalSigned > 0 && (
+              <div className="mt-3 pt-2.5 border-t border-slate-100">
+                <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((monthlyStats.invoicedCount / monthlyStats.totalSigned) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
+
+      {/* Invoice Totals by Invoice Type (Filtered) */}
+      <Card className="border-slate-200 shadow-sm bg-white">
+        <CardContent className="p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="h-7 w-7 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center">
+                <Layers className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                  <span>Invoice Amounts by Type — {selectedMonthLabel}</span>
+                  {hasActiveFilters && (
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] bg-sky-50 text-[#095c7b] border-sky-200 font-semibold"
+                    >
+                      Filtered View ({filteredCompanies.length.toLocaleString()} customers)
+                    </Badge>
+                  )}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Total invoiced value broken down by invoice type for the currently applied filters. Click any type to filter.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 self-start sm:self-center bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2">
+              <DollarSign className="h-4 w-4 text-emerald-600 shrink-0" />
+              <div className="text-right">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  {filters.invoiceType === 'all'
+                    ? 'Filtered Total (All Types)'
+                    : `Filtered Total (${filters.invoiceType})`}
+                </p>
+                {loading || loadingInvoices ? (
+                  <Skeleton className="h-5 w-24 mt-0.5 ml-auto" />
+                ) : (
+                  <p className="text-base font-extrabold text-slate-900">
+                    $
+                    {invoiceTypeBreakdown.activeTotalAmount.toLocaleString('en-AU', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}{' '}
+                    <span className="text-xs font-medium text-slate-500">
+                      ({invoiceTypeBreakdown.activeTotalCount.toLocaleString()}{' '}
+                      {invoiceTypeBreakdown.activeTotalCount === 1 ? 'invoice' : 'invoices'})
+                    </span>
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {/* All Types Summary Pill */}
+            <button
+              type="button"
+              onClick={() => {
+                setFilters((prev) => ({ ...prev, invoiceType: 'all' }));
+                setCurrentPage(1);
+              }}
+              className={`text-left rounded-xl border p-3 transition-all ${
+                filters.invoiceType === 'all'
+                  ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/20 shadow-sm'
+                  : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#095c7b] truncate">
+                  All Types
+                </span>
+                <Badge
+                  variant="secondary"
+                  className="text-[10px] px-1.5 py-0 h-4 bg-white border border-slate-200 text-slate-700 font-mono"
+                >
+                  {loading || loadingInvoices ? '…' : invoiceTypeBreakdown.allTypesCount}
+                </Badge>
+              </div>
+              <div className="mt-1.5">
+                {loading || loadingInvoices ? (
+                  <Skeleton className="h-6 w-20" />
+                ) : (
+                  <p className="text-base font-extrabold text-slate-900">
+                    $
+                    {invoiceTypeBreakdown.allTypesTotalAmount.toLocaleString('en-AU', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </p>
+                )}
+                <p className="text-[10px] text-slate-500 mt-0.5">Combined total</p>
+              </div>
+            </button>
+
+            {/* Individual Invoice Type Cards */}
+            {invoiceTypeBreakdown.items.map((item) => {
+              const isSelected = filters.invoiceType === item.type;
+              const pct =
+                invoiceTypeBreakdown.allTypesTotalAmount > 0
+                  ? Math.round(
+                      (item.totalAmount / invoiceTypeBreakdown.allTypesTotalAmount) * 100
+                    )
+                  : 0;
+
+              return (
+                <button
+                  key={item.type}
+                  type="button"
+                  onClick={() => {
+                    setFilters((prev) => ({
+                      ...prev,
+                      invoiceType: prev.invoiceType === item.type ? 'all' : item.type,
+                    }));
+                    setCurrentPage(1);
+                  }}
+                  className={`text-left rounded-xl border p-3 transition-all ${
+                    isSelected
+                      ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/20 shadow-sm'
+                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className="text-[11px] font-bold uppercase tracking-wider text-slate-600 truncate"
+                      title={item.type}
+                    >
+                      {item.type}
+                    </span>
+                    <Badge
+                      variant="secondary"
+                      className={`text-[10px] px-1.5 py-0 h-4 font-mono ${
+                        item.count > 0
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {loading || loadingInvoices ? '…' : item.count}
+                    </Badge>
+                  </div>
+                  <div className="mt-1.5">
+                    {loading || loadingInvoices ? (
+                      <Skeleton className="h-6 w-20" />
+                    ) : (
+                      <p
+                        className={`text-base font-extrabold ${
+                          item.totalAmount > 0 ? 'text-slate-900' : 'text-slate-400'
+                        }`}
+                      >
+                        $
+                        {item.totalAmount.toLocaleString('en-AU', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
+                      </p>
+                    )}
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      {loading || loadingInvoices
+                        ? 'Loading...'
+                        : `${item.count} ${item.count === 1 ? 'invoice' : 'invoices'}${
+                            item.totalAmount > 0 ? ` • ${pct}%` : ''
+                          }`}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Filter Toolbar */}
       <Card className="border-slate-200 shadow-sm">
@@ -871,7 +1199,7 @@ export function CustomerInvoicingClient() {
           </div>
         </CardHeader>
         <CardContent className="p-4 sm:p-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
             {/* 1. Franchisee Filter */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
@@ -929,7 +1257,7 @@ export function CustomerInvoicingClient() {
                   <SelectItem value="all" className="font-semibold text-slate-700 text-xs">
                     All Customers ({franchiseeScopedCompanies.length})
                   </SelectItem>
-                  {franchiseeScopedCompanies.map((c) => {
+                  {customerDropdownCompanies.map((c) => {
                     const isInv = Boolean(monthInvoicesMap[c.id]);
                     return (
                       <SelectItem key={c.id} value={c.id} className="text-xs">
@@ -938,6 +1266,13 @@ export function CustomerInvoicingClient() {
                       </SelectItem>
                     );
                   })}
+                  {franchiseeScopedCompanies.length > MAX_CUSTOMER_DROPDOWN_OPTIONS && (
+                    <div className="px-2 py-1.5 text-[11px] text-slate-500 border-t border-slate-100 bg-slate-50/80">
+                      Showing first {MAX_CUSTOMER_DROPDOWN_OPTIONS} of{' '}
+                      {franchiseeScopedCompanies.length.toLocaleString()} — filter by Franchisee or
+                      Search Customer Name to narrow
+                    </div>
+                  )}
                 </SelectContent>
               </Select>
             </div>
@@ -1035,7 +1370,176 @@ export function CustomerInvoicingClient() {
                 </SelectContent>
               </Select>
             </div>
+
+            {/* 6. Invoice Type Filter */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Layers className="h-3.5 w-3.5 text-slate-400" />
+                Invoice Type ({selectedMonthLabel})
+              </label>
+              <Select
+                value={filters.invoiceType}
+                onValueChange={(val) => {
+                  setFilters((prev) => ({ ...prev, invoiceType: val }));
+                  setCurrentPage(1);
+                }}
+              >
+                <SelectTrigger className="w-full h-9 bg-white border-slate-200 text-xs">
+                  <SelectValue placeholder="All Invoice Types" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all" className="text-xs font-semibold">
+                    All Invoice Types ($
+                    {invoiceTypeBreakdown.allTypesTotalAmount.toLocaleString('en-AU', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                    )
+                  </SelectItem>
+                  {invoiceTypeBreakdown.items.map((item) => (
+                    <SelectItem key={item.type} value={item.type} className="text-xs">
+                      {item.type} ({item.count} • $
+                      {item.totalAmount.toLocaleString('en-AU', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                      )
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
+
+          {/* Active Filter Pills Strip */}
+          {hasActiveFilters && (
+            <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold text-slate-500 mr-1">Active Filters:</span>
+              {filters.franchisee !== 'all' && (
+                <Badge
+                  variant="secondary"
+                  className="bg-sky-50 text-[#095c7b] border border-sky-200 text-xs font-medium gap-1.5 pr-1.5"
+                >
+                  <span>Franchisee: {filters.franchisee}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilters((prev) => ({ ...prev, franchisee: 'all', customerId: 'all' }));
+                      setCurrentPage(1);
+                    }}
+                    className="hover:bg-sky-200/60 rounded-full p-0.5"
+                    aria-label="Remove franchisee filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {filters.customerId !== 'all' && (
+                <Badge
+                  variant="secondary"
+                  className="bg-sky-50 text-[#095c7b] border border-sky-200 text-xs font-medium gap-1.5 pr-1.5"
+                >
+                  <span>
+                    Customer:{' '}
+                    {franchiseeScopedCompanies.find((c) => c.id === filters.customerId)
+                      ?.companyName || filters.customerId}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilters((prev) => ({ ...prev, customerId: 'all' }));
+                      setCurrentPage(1);
+                    }}
+                    className="hover:bg-sky-200/60 rounded-full p-0.5"
+                    aria-label="Remove customer filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {filters.companyName.trim() !== '' && (
+                <Badge
+                  variant="secondary"
+                  className="bg-sky-50 text-[#095c7b] border border-sky-200 text-xs font-medium gap-1.5 pr-1.5"
+                >
+                  <span>Name: &ldquo;{filters.companyName.trim()}&rdquo;</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilters((prev) => ({ ...prev, companyName: '' }));
+                      setCurrentPage(1);
+                    }}
+                    className="hover:bg-sky-200/60 rounded-full p-0.5"
+                    aria-label="Remove company name filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {filters.companyId.trim() !== '' && (
+                <Badge
+                  variant="secondary"
+                  className="bg-sky-50 text-[#095c7b] border border-sky-200 text-xs font-medium gap-1.5 pr-1.5"
+                >
+                  <span>ID: &ldquo;{filters.companyId.trim()}&rdquo;</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilters((prev) => ({ ...prev, companyId: '' }));
+                      setCurrentPage(1);
+                    }}
+                    className="hover:bg-sky-200/60 rounded-full p-0.5"
+                    aria-label="Remove company ID filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {filters.invoiceStatus !== 'all' && (
+                <Badge
+                  variant="secondary"
+                  className="bg-sky-50 text-[#095c7b] border border-sky-200 text-xs font-medium gap-1.5 pr-1.5"
+                >
+                  <span>
+                    Status:{' '}
+                    {filters.invoiceStatus === 'invoiced_for_month'
+                      ? 'Invoiced'
+                      : 'Needs Invoicing'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilters((prev) => ({ ...prev, invoiceStatus: 'all' }));
+                      setCurrentPage(1);
+                    }}
+                    className="hover:bg-sky-200/60 rounded-full p-0.5"
+                    aria-label="Remove status filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {filters.invoiceType !== 'all' && (
+                <Badge
+                  variant="secondary"
+                  className="bg-sky-50 text-[#095c7b] border border-sky-200 text-xs font-medium gap-1.5 pr-1.5"
+                >
+                  <span>Type: {filters.invoiceType}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilters((prev) => ({ ...prev, invoiceType: 'all' }));
+                      setCurrentPage(1);
+                    }}
+                    className="hover:bg-sky-200/60 rounded-full p-0.5"
+                    aria-label="Remove invoice type filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -1177,7 +1681,11 @@ export function CustomerInvoicingClient() {
                       .join(', ');
 
                     const monthInvoice = monthInvoicesMap[company.id];
-                    const lastInvoice = monthInvoice || lastInvoicesMap[company.id];
+                    const lastInvoice =
+                      monthInvoice ||
+                      lastInvoicesMap[company.id] ||
+                      groupedInvoices[company.id]?.[0] ||
+                      null;
                     const isInvoicedForMonth = Boolean(monthInvoice);
                     const reconciledDisposition = reconciliationByCompanyId[company.id];
                     const isCancellationRequested =
@@ -1193,6 +1701,13 @@ export function CustomerInvoicingClient() {
                       (lastInvoice as any)?.createdAt;
                     const invoiceTotalVal =
                       lastInvoice?.invoiceTotal ?? (lastInvoice as any)?.totalAmount;
+                    const lastInvoiceTypeLabel = lastInvoice
+                      ? normalizeInvoiceTypeLabel(
+                          lastInvoice.invoiceType ||
+                            (lastInvoice as any).type ||
+                            (lastInvoice as any).invoice_type
+                        )
+                      : null;
 
                     const monthInvoiceDocId =
                       monthInvoice?.invoiceDocumentID ||
@@ -1201,6 +1716,13 @@ export function CustomerInvoicingClient() {
                       'INV';
                     const monthInvoiceTotal =
                       monthInvoice?.invoiceTotal ?? (monthInvoice as any)?.totalAmount;
+                    const monthInvoiceTypeLabel = monthInvoice
+                      ? normalizeInvoiceTypeLabel(
+                          monthInvoice.invoiceType ||
+                            (monthInvoice as any).type ||
+                            (monthInvoice as any).invoice_type
+                        )
+                      : null;
 
                     return (
                       <TableRow
@@ -1353,15 +1875,32 @@ export function CustomerInvoicingClient() {
                             <Skeleton className="h-5 w-24" />
                           ) : isInvoicedForMonth ? (
                             <div className="flex flex-col items-start gap-0.5">
-                              <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-200 border-emerald-300 text-[11px] font-semibold gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (monthInvoice) {
+                                    setSelectedInvoice(monthInvoice);
+                                    setSelectedInvoiceCompany(company);
+                                  }
+                                }}
+                                title="Click to preview submitted invoice"
+                                className="inline-flex items-center rounded-md bg-emerald-100 text-emerald-800 hover:bg-emerald-200 border border-emerald-300 px-2 py-0.5 text-[11px] font-semibold gap-1 transition-colors cursor-pointer"
+                              >
                                 <Lock className="h-3 w-3 text-emerald-700" />
                                 Invoiced ({monthInvoiceDocId})
-                              </Badge>
-                              {monthInvoiceTotal !== undefined && (
-                                <span className="text-[11px] font-bold text-emerald-700 pl-1">
-                                  ${Number(monthInvoiceTotal).toFixed(2)}
-                                </span>
-                              )}
+                              </button>
+                              <div className="flex items-center gap-1.5 pl-1">
+                                {monthInvoiceTotal !== undefined && (
+                                  <span className="text-[11px] font-bold text-emerald-700">
+                                    ${parseInvoiceAmount(monthInvoice).toFixed(2)}
+                                  </span>
+                                )}
+                                {monthInvoiceTypeLabel && (
+                                  <span className="text-[10px] font-medium text-slate-500">
+                                    • {monthInvoiceTypeLabel}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           ) : isCancellationRequested ? (
                             <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-[11px] font-semibold gap-1">
@@ -1387,24 +1926,34 @@ export function CustomerInvoicingClient() {
                             <Skeleton className="h-4 w-20" />
                           ) : lastInvoice ? (
                             <div className="flex flex-col gap-0.5">
-                              <button
-                                onClick={() => {
-                                  setSelectedInvoice(lastInvoice);
-                                  setSelectedInvoiceCompany(company);
-                                }}
-                                className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-[#095c7b] hover:underline"
-                              >
-                                <Receipt className="h-3 w-3" />
-                                {lastInvoice.invoiceDocumentID ||
-                                  lastInvoice.documentId ||
-                                  lastInvoice.id ||
-                                  'Invoice'}
-                              </button>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <button
+                                  onClick={() => {
+                                    setSelectedInvoice(lastInvoice);
+                                    setSelectedInvoiceCompany(company);
+                                  }}
+                                  className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-[#095c7b] hover:underline"
+                                >
+                                  <Receipt className="h-3 w-3" />
+                                  {lastInvoice.invoiceDocumentID ||
+                                    lastInvoice.documentId ||
+                                    lastInvoice.id ||
+                                    'Invoice'}
+                                </button>
+                                {lastInvoiceTypeLabel && (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[9px] px-1 py-0 h-3.5 border-slate-200 text-slate-500 font-medium"
+                                  >
+                                    {lastInvoiceTypeLabel}
+                                  </Badge>
+                                )}
+                              </div>
                               <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
                                 <span>{safeFormatDate(invoiceDateStr)}</span>
                                 {invoiceTotalVal !== undefined && (
                                   <span className="font-bold text-slate-700">
-                                    ${Number(invoiceTotalVal).toFixed(2)}
+                                    ${parseInvoiceAmount(lastInvoice).toFixed(2)}
                                   </span>
                                 )}
                               </div>
@@ -1473,9 +2022,22 @@ export function CustomerInvoicingClient() {
                 <Button
                   variant="outline"
                   size="sm"
+                  onClick={() => setCurrentPage(1)}
+                  disabled={currentPage === 1}
+                  className="h-8 w-8 p-0 bg-white"
+                  title="First Page"
+                  aria-label="First Page"
+                >
+                  <ChevronsLeft className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
                   disabled={currentPage === 1}
                   className="h-8 w-8 p-0 bg-white"
+                  title="Previous Page"
+                  aria-label="Previous Page"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
@@ -1490,8 +2052,21 @@ export function CustomerInvoicingClient() {
                   onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
                   disabled={currentPage === totalPages}
                   className="h-8 w-8 p-0 bg-white"
+                  title="Next Page"
+                  aria-label="Next Page"
                 >
                   <ChevronRight className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage(totalPages)}
+                  disabled={currentPage === totalPages}
+                  className="h-8 w-8 p-0 bg-white"
+                  title="Last Page"
+                  aria-label="Last Page"
+                >
+                  <ChevronsRight className="h-4 w-4" />
                 </Button>
               </div>
             </div>
@@ -1500,34 +2075,36 @@ export function CustomerInvoicingClient() {
       </Card>
 
       {/* Complete Monthly Invoicing & Uninvoiced Reconciliation Dialog */}
-      <CompleteMonthlyInvoicingDialog
-        open={isCompleteDialogOpen}
-        onOpenChange={setIsCompleteDialogOpen}
-        billingMonth={selectedMonth}
-        billingMonthLabel={selectedMonthLabel}
-        franchiseeName={activeFranchiseeName}
-        franchiseeId={(userProfile as any)?.franchiseeId}
-        submittedByUid={userProfile?.uid}
-        submittedByName={
-          userProfile?.displayName ||
-          [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ') ||
-          userProfile?.email ||
-          'Franchisee User'
-        }
-        submittedByEmail={userProfile?.email || undefined}
-        totalSignedCustomers={monthlyStats.totalSigned}
-        invoicedCustomersCount={monthlyStats.invoicedCount}
-        totalInvoicedAmount={monthlyStats.totalInvoicedAmount}
-        uninvoicedCustomers={monthlyStats.uninvoicedList}
-        existingCompletion={monthCompletion}
-        onCompleted={(comp) => {
-          setMonthCompletion(comp);
-          fetchCompanies();
-        }}
-        onInvoiceCustomer={(company) => {
-          navigateToCustomerInvoiceWorkbench(company, franchiseeScopedCompanies);
-        }}
-      />
+      {isCompleteDialogOpen && (
+        <CompleteMonthlyInvoicingDialog
+          open={isCompleteDialogOpen}
+          onOpenChange={setIsCompleteDialogOpen}
+          billingMonth={selectedMonth}
+          billingMonthLabel={selectedMonthLabel}
+          franchiseeName={activeFranchiseeName}
+          franchiseeId={(userProfile as any)?.franchiseeId}
+          submittedByUid={userProfile?.uid}
+          submittedByName={
+            userProfile?.displayName ||
+            [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ') ||
+            userProfile?.email ||
+            'Franchisee User'
+          }
+          submittedByEmail={userProfile?.email || undefined}
+          totalSignedCustomers={monthlyStats.totalSigned}
+          invoicedCustomersCount={monthlyStats.invoicedCount}
+          totalInvoicedAmount={monthlyStats.totalInvoicedAmount}
+          uninvoicedCustomers={monthlyStats.uninvoicedList}
+          existingCompletion={monthCompletion}
+          onCompleted={(comp) => {
+            setMonthCompletion(comp);
+            fetchCompanies();
+          }}
+          onInvoiceCustomer={(company) => {
+            navigateToCustomerInvoiceWorkbench(company, franchiseeScopedCompanies);
+          }}
+        />
+      )}
 
       {/* Invoice Details Dialog */}
       {selectedInvoice && (

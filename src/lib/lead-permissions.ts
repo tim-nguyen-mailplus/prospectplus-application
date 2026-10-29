@@ -509,6 +509,7 @@ export function canAccessCustomerInvoicing(
 ): boolean {
   if (!userProfile) return false;
   if (isSuperAdmin) return true;
+  if ((userProfile as any)?.superAdmin || (userProfile as any)?.isSuperAdmin) return true;
   if (userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)) return true;
 
   const roleLower = (userProfile.activeRole || userProfile.defaultRole || userProfile.role || '')
@@ -517,11 +518,9 @@ export function canAccessCustomerInvoicing(
   const internalAllowedRoles = [
     'admin',
     'superadmin',
-    'super user',
-    'sales manager',
-    'marketing manager',
-    'outbound admin',
-    'lead gen admin',
+    'finance',
+    'finance manager',
+    'finanace manager',
   ];
 
   if (internalAllowedRoles.includes(roleLower)) return true;
@@ -533,7 +532,11 @@ export function canAccessCustomerInvoicing(
     return true;
   }
 
-  return hasFranchiseeCustomerInvoicingAccess(userProfile);
+  if (isFranchiseeRole(userProfile)) {
+    return hasFranchiseeCustomerInvoicingAccess(userProfile);
+  }
+
+  return false;
 }
 
 export function canManageSpecialCustomers(

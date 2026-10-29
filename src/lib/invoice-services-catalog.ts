@@ -1,6 +1,6 @@
 import { UserProfile } from '@/lib/types';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
-import { hasFranchiseeCustomerInvoicingAccess } from '@/lib/lead-permissions';
+import { hasFranchiseeCustomerInvoicingAccess, isFranchiseeRole } from '@/lib/lead-permissions';
 
 export type CatalogItemType = 'service' | 'extra';
 
@@ -427,15 +427,16 @@ export function isSecureCashParentAllowedService(
 }
 
 /**
- * Checks if the current user has permission to create customer invoices.
- * Allows Superadmins, Admins, internal roles, and Franchisee users granted access (e.g. Alexandria, Waterloo, Byron Bay, or enabled case-by-case).
+ * Checks if the current user is an internal role allowed to create customer invoices
+ * (Admins, Superadmins, Finance, Finance Manager).
  */
-export function canCreateCustomerInvoice(
+export function canCreateInvoiceFromCompanyProfile(
   userProfile: UserProfile | Partial<UserProfile> | null | undefined,
   isSuperAdmin: boolean = false
 ): boolean {
   if (!userProfile) return false;
   if (isSuperAdmin) return true;
+  if ((userProfile as any)?.superAdmin || (userProfile as any)?.isSuperAdmin) return true;
   if (userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)) return true;
 
   const activeRole = String(userProfile.activeRole || userProfile.defaultRole || userProfile.role || '').trim().toLowerCase();
@@ -444,27 +445,33 @@ export function canCreateCustomerInvoice(
   const internalAllowedRoles = [
     'admin',
     'superadmin',
-    'outbound admin',
-    'super user',
-    'lead gen admin',
-    'field sales admin',
     'finance',
     'finance manager',
     'finanace manager',
-    'data admin',
-    'operations',
-    'operations manager',
-    'sales manager',
-    'account manager',
-    'account managers',
-    'customer success',
-    'customer service',
-    'user'
   ];
 
-  if (internalAllowedRoles.includes(activeRole) || assignedRoles.some(r => internalAllowedRoles.includes(r))) {
+  return (
+    internalAllowedRoles.includes(activeRole) ||
+    assignedRoles.some(r => internalAllowedRoles.includes(r))
+  );
+}
+
+/**
+ * Checks if the current user has permission to create customer invoices.
+ * Allows Superadmins, Admins, Finance, Finance Manager, and Franchisee users granted access (e.g. Alexandria, Waterloo, Byron Bay, or enabled case-by-case).
+ */
+export function canCreateCustomerInvoice(
+  userProfile: UserProfile | Partial<UserProfile> | null | undefined,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (!userProfile) return false;
+  if (canCreateInvoiceFromCompanyProfile(userProfile, isSuperAdmin)) {
     return true;
   }
 
-  return hasFranchiseeCustomerInvoicingAccess(userProfile);
+  if (isFranchiseeRole(userProfile)) {
+    return hasFranchiseeCustomerInvoicingAccess(userProfile);
+  }
+
+  return false;
 }

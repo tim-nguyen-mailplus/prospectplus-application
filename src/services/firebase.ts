@@ -23,9 +23,9 @@ import { calculateMonthlyValue } from '@/lib/mrr';
  * Server Components/Actions to Client Components. Converts Timestamps and Dates to ISO strings.
  */
 function sanitizeData(data: any): any {
-  if (data === null || data === undefined) return data;
+  if (data === null || data === undefined || typeof data !== 'object') return data;
 
-  if (typeof data === 'object' && 'seconds' in data && 'nanoseconds' in data) {
+  if ('seconds' in data && 'nanoseconds' in data) {
     try {
       const date = new Date(data.seconds * 1000 + data.nanoseconds / 1000000);
       return date.toISOString();
@@ -1094,108 +1094,113 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
         const snapshot = await getDocs(companiesQuery);
 
         return snapshot.docs.map((doc): Lead | null => {
-                const data = sanitizeData(doc.data() || {});
-                const lat = parseFloat(data.latitude);
-                const lng = parseFloat(data.longitude);
+                const rawData = doc.data() || {};
+                const lat = parseFloat(rawData.latitude);
+                const lng = parseFloat(rawData.longitude);
 
                 if (!skipCoordinateCheck && (isNaN(lat) || isNaN(lng))) return null;
 
                 let address: Address | undefined;
-                if (data.address && typeof data.address === 'object') {
-                    address = data.address;
-                } else if (data.street || data.city || data.state || data.zip || data.country) {
+                if (rawData.address && typeof rawData.address === 'object') {
+                    address = sanitizeData(rawData.address);
+                } else if (rawData.street || rawData.city || rawData.state || rawData.zip || rawData.country) {
                     address = {
-                        address1: data.address1,
-                        street: data.street || '',
-                        city: data.city || '',
-                        state: data.state || '',
-                        zip: data.zip || '',
-                        country: data.country || ''
+                        address1: rawData.address1,
+                        street: rawData.street || '',
+                        city: rawData.city || '',
+                        state: rawData.state || '',
+                        zip: rawData.zip || '',
+                        country: rawData.country || ''
                     };
                 }
+
+                const companyName = rawData.companyName || rawData.company || rawData.name || rawData.customerName || 'Unknown Company';
+                const rawStatus = rawData.customerStatus || rawData.status;
 
                 return {
                     id: doc.id,
                     isCompany: true,
-                    internalid: data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.salesRecordInternalId || '')),
-                    internalId: data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.salesRecordInternalId || '')),
-                    entityId: data['customerEntityId'] || data['entityId'] || '',
-                    salesRecordInternalId: data.salesRecordInternalId,
-                    companyName: data.companyName || data.company || data.name || data.customerName || 'Unknown Company',
-                    status: safeGetStatus(data.customerStatus || data.status),
-                    customerStatus: data.customerStatus || data.status,
-                    profile: `A company profile for ${data.companyName || 'Unknown Company'}.`,
+                    internalid: rawData.internalid !== undefined && rawData.internalid !== null ? String(rawData.internalid) : (rawData.internalId !== undefined && rawData.internalId !== null ? String(rawData.internalId) : (rawData.salesRecordInternalId || '')),
+                    internalId: rawData.internalId !== undefined && rawData.internalId !== null ? String(rawData.internalId) : (rawData.internalid !== undefined && rawData.internalid !== null ? String(rawData.internalid) : (rawData.salesRecordInternalId || '')),
+                    entityId: rawData['customerEntityId'] || rawData['entityId'] || '',
+                    salesRecordInternalId: rawData.salesRecordInternalId,
+                    companyName,
+                    status: safeGetStatus(rawStatus),
+                    customerStatus: rawStatus,
+                    profile: `A company profile for ${companyName}.`,
                     address: address,
-                    postalAddress: data.postalAddress,
-                    sofLink: data.sofLink,
-                    sofDetails: data.sofDetails,
+                    postalAddress: sanitizeData(rawData.postalAddress),
+                    sofLink: rawData.sofLink,
+                    sofDetails: sanitizeData(rawData.sofDetails),
                     latitude: isNaN(lat) ? undefined : lat,
                     longitude: isNaN(lng) ? undefined : lng,
-                    franchisee: data.franchisee,
-                    websiteUrl: data.websiteUrl === 'null' ? undefined : data.websiteUrl,
-                    industryCategory: data.industryCategory,
-                    customerServiceEmail: data.customerServiceEmail,
-                    customerPhone: data.customerPhone,
-                    abn: data.abn,
-                    salesRepAssigned: data.salesRepAssigned,
-                    dialerAssigned: data.dialerAssigned,
-                    assignedToDialerAt: data.assignedToDialerAt,
-                    accountManagerAssigned: data.accountManagerAssigned,
-                    customerSuccessAssigned: data.customerSuccessAssigned,
-                    fieldRepAssigned: data.fieldRepAssigned,
-                    fieldSales: data.fieldSales,
-                    services: data.services || [],
-                    lastProspected: data.lastProspected,
-                    dateLeadEntered: data.dateLeadEntered,
-                    dateRegistrationSent: data.dateRegistrationSent,
-                    registrationSentAt: data.registrationSentAt,
-                    localMileRegistrationSentAt: data.localMileRegistrationSentAt,
-                    dateLocalmileAccepted: data.dateLocalmileAccepted,
-                    localMileAcceptedAt: data.localMileAcceptedAt,
-                    customerSource: data.customerSource || data.source || data.leadSource,
-                    visitNoteID: data.visitNoteID,
-                    netsuiteLeadStatus: data.netsuiteLeadStatus,
-                    bucket: data.bucket || (data.fieldSales ? 'field_sales' : 'outbound'),
-                    inboundDetails: data.inboundDetails,
-                    attribution: data.attribution,
-                    marketingChannel: data.marketingChannel || data.attribution?.channel,
-                    posthogSessionUrl: data.posthogSessionUrl || data.attribution?.posthogSessionUrl || (data.attribution?.posthogSessionId ? `https://us.posthog.com/project/108577/replay/${data.attribution.posthogSessionId}` : undefined),
-                    isDuplicate: data.isDuplicate,
-                    ignoreDuplicateWarning: data.ignoreDuplicateWarning,
-                    similarLeads: data.similarLeads,
-                    hasMyPostBusinessAccount: data.hasMyPostBusinessAccount,
-                    parcelVolumeGreaterThan20: data.parcelVolumeGreaterThan20,
-                    currentCarrier: data.currentCarrier,
-                    marketingLists: data.marketingLists,
-                    activeJourneys: data.activeJourneys || [],
-                    selectedServiceOption: data.selectedServiceOption || data.selectedService || data.interestedIn,
-                    inboundPageUrl: data.inboundPageUrl || data.pageUrl || data.pageURL || data.inboundDetails?.landingPage || data.attribution?.landingPage || data.sourcePageUrl,
-                    pageURL: data.pageURL || data.inboundPageUrl || data.pageUrl,
-                    prospectPlusId: data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || data.customerEntityId || data.entityId || data.internalid || data.salesRecordInternalId,
-                    cancellationTheme: data.cancellationTheme,
-                    cancellationThemeId: data.cancellationThemeId,
-                    cancellationCategory: data.cancellationCategory,
-                    cancellationWhyId: data.cancellationWhyId,
-                    cancellationReason: data.cancellationReason,
-                    cancellationReasonId: data.cancellationReasonId,
-                    cancellationdate: data.cancellationdate || data.cancellationDate,
-                    cancellationDate: data.cancellationDate || data.cancellationdate,
-                    serviceCancelledOnDate: data.serviceCancelledOnDate,
-                    serviceCancelledBy: data.serviceCancelledBy,
-                    territoryAudit: data.territoryAudit,
-                    specialCustomerType: data.specialCustomerType,
-                    specialBillingRole: data.specialBillingRole,
-                    linkedSpecialAccountId: data.linkedSpecialAccountId !== undefined && data.linkedSpecialAccountId !== null ? String(data.linkedSpecialAccountId) : undefined,
-                    linkedSpecialAccountCollection: data.linkedSpecialAccountCollection,
-                    linkedSpecialAccountName: data.linkedSpecialAccountName,
-                    specialCustomerGroupId: data.specialCustomerGroupId,
-                    accountAdminFee: data.accountAdminFee,
-                    accountAdminFeeNotApplicable: data.accountAdminFeeNotApplicable,
-                    customerInvoiceTerms: data.customerInvoiceTerms,
-                    invoiceTerms: data.invoiceTerms,
-                    maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
-                    serviceFuelSurcharge: data.serviceFuelSurcharge,
-                    serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
+                    franchisee: rawData.franchisee,
+                    websiteUrl: rawData.websiteUrl === 'null' ? undefined : rawData.websiteUrl,
+                    industryCategory: rawData.industryCategory,
+                    customerServiceEmail: rawData.customerServiceEmail,
+                    customerPhone: rawData.customerPhone,
+                    abn: rawData.abn,
+                    salesRepAssigned: rawData.salesRepAssigned,
+                    dialerAssigned: rawData.dialerAssigned,
+                    assignedToDialerAt: sanitizeData(rawData.assignedToDialerAt),
+                    accountManagerAssigned: rawData.accountManagerAssigned,
+                    customerSuccessAssigned: rawData.customerSuccessAssigned,
+                    fieldRepAssigned: rawData.fieldRepAssigned,
+                    fieldSales: rawData.fieldSales,
+                    services: sanitizeData(rawData.services) || [],
+                    lastProspected: sanitizeData(rawData.lastProspected),
+                    dateLeadEntered: sanitizeData(rawData.dateLeadEntered),
+                    dateRegistrationSent: sanitizeData(rawData.dateRegistrationSent),
+                    registrationSentAt: sanitizeData(rawData.registrationSentAt),
+                    localMileRegistrationSentAt: sanitizeData(rawData.localMileRegistrationSentAt),
+                    dateLocalmileAccepted: sanitizeData(rawData.dateLocalmileAccepted),
+                    localMileAcceptedAt: sanitizeData(rawData.localMileAcceptedAt),
+                    customerSource: rawData.customerSource || rawData.source || rawData.leadSource,
+                    visitNoteID: rawData.visitNoteID,
+                    netsuiteLeadStatus: rawData.netsuiteLeadStatus,
+                    bucket: rawData.bucket || (rawData.fieldSales ? 'field_sales' : 'outbound'),
+                    inboundDetails: sanitizeData(rawData.inboundDetails),
+                    attribution: sanitizeData(rawData.attribution),
+                    marketingChannel: rawData.marketingChannel || rawData.attribution?.channel,
+                    posthogSessionUrl: rawData.posthogSessionUrl || rawData.attribution?.posthogSessionUrl || (rawData.attribution?.posthogSessionId ? `https://us.posthog.com/project/108577/replay/${rawData.attribution.posthogSessionId}` : undefined),
+                    isDuplicate: rawData.isDuplicate,
+                    ignoreDuplicateWarning: rawData.ignoreDuplicateWarning,
+                    similarLeads: sanitizeData(rawData.similarLeads),
+                    hasMyPostBusinessAccount: rawData.hasMyPostBusinessAccount,
+                    parcelVolumeGreaterThan20: rawData.parcelVolumeGreaterThan20,
+                    currentCarrier: rawData.currentCarrier,
+                    marketingLists: sanitizeData(rawData.marketingLists),
+                    activeJourneys: sanitizeData(rawData.activeJourneys) || [],
+                    selectedServiceOption: rawData.selectedServiceOption || rawData.selectedService || rawData.interestedIn,
+                    inboundPageUrl: rawData.inboundPageUrl || rawData.pageUrl || rawData.pageURL || rawData.inboundDetails?.landingPage || rawData.attribution?.landingPage || rawData.sourcePageUrl,
+                    pageURL: rawData.pageURL || rawData.inboundPageUrl || rawData.pageUrl,
+                    prospectPlusId: rawData.prospectPlusId || rawData.prospectplusId || rawData.prospect_plus_id || rawData.customerEntityId || rawData.entityId || rawData.internalid || rawData.salesRecordInternalId,
+                    cancellationTheme: rawData.cancellationTheme,
+                    cancellationThemeId: rawData.cancellationThemeId,
+                    cancellationCategory: rawData.cancellationCategory,
+                    cancellationWhyId: rawData.cancellationWhyId,
+                    cancellationReason: rawData.cancellationReason,
+                    cancellationReasonId: rawData.cancellationReasonId,
+                    cancellationdate: sanitizeData(rawData.cancellationdate || rawData.cancellationDate),
+                    cancellationDate: sanitizeData(rawData.cancellationDate || rawData.cancellationdate),
+                    serviceCancelledOnDate: sanitizeData(rawData.serviceCancelledOnDate),
+                    serviceCancelledBy: rawData.serviceCancelledBy,
+                    territoryAudit: sanitizeData(rawData.territoryAudit),
+                    specialCustomerType: rawData.specialCustomerType,
+                    specialBillingRole: rawData.specialBillingRole,
+                    linkedSpecialAccountId: rawData.linkedSpecialAccountId !== undefined && rawData.linkedSpecialAccountId !== null ? String(rawData.linkedSpecialAccountId) : undefined,
+                    linkedSpecialAccountCollection: rawData.linkedSpecialAccountCollection,
+                    linkedSpecialAccountName: rawData.linkedSpecialAccountName,
+                    specialCustomerGroupId: rawData.specialCustomerGroupId,
+                    accountAdminFee: rawData.accountAdminFee,
+                    accountAdminFeeNotApplicable: rawData.accountAdminFeeNotApplicable,
+                    customerInvoiceTerms: rawData.customerInvoiceTerms,
+                    invoiceTerms: rawData.invoiceTerms,
+                    maapBankAcctNo: rawData.maapBankAcctNo || rawData.maap_bank_acct_no || rawData.maapBankAccountNo,
+                    serviceFuelSurcharge: rawData.serviceFuelSurcharge,
+                    serviceFuelSurchargeValue: rawData.serviceFuelSurchargeValue,
+                    hasInvoiceTemplate: rawData.hasInvoiceTemplate,
+                    cancellationRequested: rawData.cancellationRequested,
                 } as Lead;
             })
             .filter((company): company is Lead => company !== null);
@@ -4377,39 +4382,128 @@ function isMpProductsInvoice(invData: any): boolean {
     );
 }
 
+function parseInvoiceTimestamp(inv: any): number {
+    if (!inv) return 0;
+    const raw = inv.invoiceDate || inv.tranDate || inv.periodEndDate || inv.createdAt || inv.updatedAt;
+    if (!raw) return 0;
+    if (typeof raw === 'object' && 'seconds' in raw) {
+        return Number(raw.seconds) * 1000;
+    }
+    const s = String(raw).trim();
+    if (!s) return 0;
+    if (s.includes('/')) {
+        const parts = s.split('/');
+        if (parts.length === 3) {
+            const d = parseInt(parts[0], 10);
+            const m = parseInt(parts[1], 10) - 1;
+            const y = parts[2].length === 2 ? 2000 + parseInt(parts[2], 10) : parseInt(parts[2], 10);
+            const dt = new Date(y, m, d);
+            if (!isNaN(dt.getTime())) return dt.getTime();
+        }
+    }
+    const parsed = Date.parse(s);
+    return isNaN(parsed) ? 0 : parsed;
+}
+
+function mapDocToInvoice(docSnap: { id: string; data: () => any }): Invoice {
+    const data = sanitizeData(docSnap.data() || {});
+    const rawInvoiceType = String(data.invoiceType || data.type || data.invoice_type || '').trim();
+    const resolvedInvoiceType =
+        !rawInvoiceType || rawInvoiceType === '- None -'
+            ? 'Service'
+            : rawInvoiceType;
+    return {
+        id: docSnap.id,
+        documentId: docSnap.id,
+        invoiceDocumentID: data.invoiceDocumentID || docSnap.id,
+        invoiceInternalID: data.invoiceInternalID || '',
+        invoiceDate: data.invoiceDate || '',
+        invoiceTotal: data.invoiceTotal != null ? data.invoiceTotal : '0.00',
+        invoiceURL: data.invoiceURL || '',
+        invoiceStatus: data.invoiceStatus || data.status || 'Paid In Full',
+        syncedWithNetSuite: data.syncedWithNetSuite !== undefined ? Boolean(data.syncedWithNetSuite) : true,
+        items: Array.isArray(data.items) ? data.items : [],
+        ...data,
+        invoiceType: resolvedInvoiceType,
+    } as Invoice;
+}
+
+async function getAllCompanyInvoicesFromFirebase(): Promise<Record<string, Invoice[]>> {
+    const snap = await getDocs(collectionGroup(firestore, 'invoices'));
+    const grouped: Record<string, Invoice[]> = {};
+
+    for (const docSnap of snap.docs) {
+        const rawData = docSnap.data() || {};
+
+        const parentCompanyId =
+            docSnap.ref.parent?.parent?.id ||
+            (rawData.companyId ? String(rawData.companyId) : '') ||
+            (rawData.leadId ? String(rawData.leadId) : '');
+        if (!parentCompanyId) continue;
+
+        const inv = mapDocToInvoice(docSnap);
+        if (!grouped[parentCompanyId]) {
+            grouped[parentCompanyId] = [];
+        }
+        grouped[parentCompanyId].push(inv);
+    }
+
+    for (const companyId of Object.keys(grouped)) {
+        grouped[companyId].sort((a, b) => {
+            const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
+            if (diff !== 0) return diff;
+            return String(b.id || '').localeCompare(String(a.id || ''));
+        });
+    }
+
+    return grouped;
+}
+
+function resolveInvoicesForMonthFromGrouped(
+    groupedInvoices: Record<string, Invoice[]>,
+    companyIds: string[],
+    yearMonth: string
+): {
+    monthInvoicesMap: Record<string, Invoice | null>;
+    lastInvoicesMap: Record<string, Invoice | null>;
+} {
+    const monthInvoicesMap: Record<string, Invoice | null> = {};
+    const lastInvoicesMap: Record<string, Invoice | null> = {};
+
+    for (const companyId of companyIds) {
+        const docsList = (groupedInvoices[companyId] || []).filter(
+            (inv) => !isMpProductsInvoice(inv)
+        );
+        const lastInvoice = docsList[0] || null;
+        const monthInvoice =
+            docsList.find((inv) => {
+                const yms = extractInvoiceYearMonth(inv);
+                return yms.includes(yearMonth);
+            }) || null;
+
+        monthInvoicesMap[companyId] = monthInvoice;
+        lastInvoicesMap[companyId] = lastInvoice;
+    }
+
+    return { monthInvoicesMap, lastInvoicesMap };
+}
+
 async function getInvoiceForCompanyByMonth(companyId: string, yearMonth: string): Promise<{ monthInvoice: Invoice | null; lastInvoice: Invoice | null }> {
     if (!companyId) return { monthInvoice: null, lastInvoice: null };
     try {
         const invoicesRef = collection(firestore, 'companies', companyId, 'invoices');
-        const q = query(invoicesRef, orderBy('invoiceDate', 'desc'), limit(25));
-        let snap = await getDocs(q);
-        if (snap.empty) {
-            // Fallback in case invoiceDate isn't indexed or present on all docs
-            const fallbackSnap = await getDocs(query(invoicesRef, limit(25)));
-            snap = fallbackSnap;
-        }
+        const snap = await getDocs(query(invoicesRef, limit(50)));
         if (snap.empty) return { monthInvoice: null, lastInvoice: null };
 
         const docsList: Invoice[] = snap.docs
-            .map(docSnap => {
-                const data = sanitizeData(docSnap.data() || {});
-                return {
-                    id: docSnap.id,
-                    documentId: docSnap.id,
-                    invoiceDocumentID: data.invoiceDocumentID || docSnap.id,
-                    invoiceInternalID: data.invoiceInternalID || '',
-                    invoiceDate: data.invoiceDate || '',
-                    invoiceTotal: data.invoiceTotal != null ? data.invoiceTotal : '0.00',
-                    invoiceType: data.invoiceType || 'Service Invoice',
-                    invoiceURL: data.invoiceURL || '',
-                    invoiceStatus: data.invoiceStatus || data.status || 'Paid In Full',
-                    syncedWithNetSuite: data.syncedWithNetSuite !== undefined ? Boolean(data.syncedWithNetSuite) : true,
-                    items: Array.isArray(data.items) ? data.items : [],
-                    ...data
-                } as Invoice;
-            })
+            .map(docSnap => mapDocToInvoice(docSnap))
             // Exclude invoices where the type is "MP Products" so they are not included or blocking service invoicing
-            .filter(inv => !isMpProductsInvoice(inv));
+            .filter(inv => !isMpProductsInvoice(inv))
+            .sort((a, b) => {
+                const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
+                if (diff !== 0) return diff;
+                return String(b.id || '').localeCompare(String(a.id || ''));
+            });
 
         const lastInvoice = docsList[0] || null;
         const monthInvoice = docsList.find(inv => {
@@ -4434,9 +4528,21 @@ async function getInvoicesForCompaniesByMonth(
     if (!companyIds || companyIds.length === 0) {
         return { monthInvoicesMap: {}, lastInvoicesMap: {} };
     }
+
+    // For more than a handful of companies, fetch all invoices in a single collectionGroup query
+    // instead of issuing thousands of individual subcollection queries.
+    if (companyIds.length > 5) {
+        try {
+            const grouped = await getAllCompanyInvoicesFromFirebase();
+            return resolveInvoicesForMonthFromGrouped(grouped, companyIds, yearMonth);
+        } catch (err) {
+            console.warn('CollectionGroup invoices fetch failed, falling back to batched queries:', err);
+        }
+    }
+
     const monthInvoicesMap: Record<string, Invoice | null> = {};
     const lastInvoicesMap: Record<string, Invoice | null> = {};
-    const BATCH_SIZE = 20;
+    const BATCH_SIZE = 25;
     for (let i = 0; i < companyIds.length; i += BATCH_SIZE) {
         const batch = companyIds.slice(i, i + BATCH_SIZE);
         const batchResults = await Promise.all(
@@ -4505,6 +4611,8 @@ export {
     computeIsAiEnriched,
     extractInvoiceYearMonth,
     isMpProductsInvoice,
+    getAllCompanyInvoicesFromFirebase,
+    resolveInvoicesForMonthFromGrouped,
     getInvoiceForCompanyByMonth,
     getInvoicesForCompaniesByMonth,
     getLastInvoiceForCompany,
