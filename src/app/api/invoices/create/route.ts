@@ -366,9 +366,20 @@ export async function POST(req: NextRequest) {
         if (leadDocSnap.exists) {
           resolvedCompanyDocId = companyId;
           companyDocRef = leadDocRef;
+          companyDocSnap = leadDocSnap;
         }
       }
     }
+
+    const companyData = companyDocSnap.exists ? companyDocSnap.data() || {} : {};
+    const finalPoNumber = (
+      resolvedPoNumber ||
+      companyData.customerPO ||
+      companyData.customerPo ||
+      companyData.poNumber ||
+      companyData.purchaseOrderNumber ||
+      ''
+    ).trim();
 
     const resolvedBillingMonth =
       parseDateToYearMonth(periodStartDate) ||
@@ -439,7 +450,7 @@ export async function POST(req: NextRequest) {
       franchiseeId: String(resolvedFranchiseeId).trim(),
       ...(location ? { location: String(location).trim() } : {}),
       ...(department ? { department: String(department).trim() } : {}),
-      ...(resolvedPoNumber ? { customerPo: resolvedPoNumber, poNumber: resolvedPoNumber } : {}),
+      ...(finalPoNumber ? { customerPo: finalPoNumber, poNumber: finalPoNumber } : {}),
       periodStartDate: String(periodStartDate).trim(),
       periodEndDate: String(periodEndDate).trim(),
       ...(invoiceDate || tranDate ? { invoiceDate: String(invoiceDate || tranDate).trim(), tranDate: String(tranDate || invoiceDate).trim() } : {}),
@@ -583,7 +594,6 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const companyData = companyDocSnap.exists ? companyDocSnap.data() || {} : {};
     const compAddr = companyData.address || companyData.customerAddress || companyData.billingAddress || {};
 
     const resolvedBillingName = String(
@@ -683,8 +693,8 @@ export async function POST(req: NextRequest) {
       customerId: String(customerId),
       franchiseeId: String(franchiseeId),
       franchiseeName: franchiseeName ? String(franchiseeName).trim() : (companyData.franchisee || companyData.franchiseeName || null),
-      customerPO: resolvedPoNumber || null,
-      poNumber: resolvedPoNumber || null,
+      customerPO: finalPoNumber || null,
+      poNumber: finalPoNumber || null,
       location: location ? String(location) : null,
       department: department ? String(department) : null,
       lpoInvoiceId: lpoInvoiceId || null,
@@ -788,7 +798,7 @@ export async function POST(req: NextRequest) {
 
     // 7. Log activity audit record
     try {
-      const poDesc = resolvedPoNumber ? ` (PO: ${resolvedPoNumber})` : '';
+      const poDesc = finalPoNumber ? ` (PO: ${finalPoNumber})` : '';
       await companyDocRef.collection('activity').add({
         type: 'Update',
         notes: `Created NetSuite Invoice #${invoiceId}${poDesc} for billing period ${periodStartDate} - ${periodEndDate}. Total: $${invoiceTotalNumber.toFixed(2)} (${normalizedItems.length} line item${normalizedItems.length === 1 ? '' : 's'}).`,

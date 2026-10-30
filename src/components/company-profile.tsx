@@ -160,6 +160,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const [fuelSurchargeDraft, setFuelSurchargeDraft] = useState('');
   const [fuelSurchargeValueDraft, setFuelSurchargeValueDraft] = useState('');
   const [maapBankAcctNoDraft, setMaapBankAcctNoDraft] = useState('');
+  const [customerPoDraft, setCustomerPoDraft] = useState('');
   const [savingInvoicingRules, setSavingInvoicingRules] = useState(false);
 
   const handleOpenEditInvoicingRules = () => {
@@ -180,6 +181,13 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         : ''
     );
     setMaapBankAcctNoDraft(company.maapBankAcctNo || (company as any)?.maap_bank_acct_no || (company as any)?.maapBankAccountNo || '');
+    setCustomerPoDraft(
+      company.customerPO ||
+      company.customerPo ||
+      company.poNumber ||
+      (company as any)?.purchaseOrderNumber ||
+      ''
+    );
     setIsEditInvoicingRulesOpen(true);
   };
 
@@ -194,12 +202,16 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     }
     try {
       setSavingInvoicingRules(true);
+      const trimmedPo = customerPoDraft.trim();
       const updates: any = {
         accountAdminFeeNotApplicable: adminFeeNotApplicableDraft,
         customerInvoiceTerms: customerInvoiceTermsDraft,
         serviceFuelSurcharge: fuelSurchargeDraft,
         serviceFuelSurchargeValue: fuelSurchargeValueDraft ? (parseFloat(fuelSurchargeValueDraft) || fuelSurchargeValueDraft) : null,
         maapBankAcctNo: maapBankAcctNoDraft.trim(),
+        customerPO: trimmedPo,
+        customerPo: trimmedPo,
+        poNumber: trimmedPo,
       };
 
       await updateDoc(doc(firestore, 'companies', company.id), updates);
@@ -218,6 +230,9 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         serviceFuelSurcharge: fuelSurchargeDraft,
         serviceFuelSurchargeValue: fuelSurchargeValueDraft ? (parseFloat(fuelSurchargeValueDraft) || fuelSurchargeValueDraft) : undefined,
         maapBankAcctNo: maapBankAcctNoDraft.trim(),
+        customerPO: trimmedPo,
+        customerPo: trimmedPo,
+        poNumber: trimmedPo,
       }));
 
       toast({
@@ -1857,60 +1872,63 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
   const DetailItem = ({ icon: Icon, label, value, copyable, isLink, linkUrl, isWebsite, callable, leadId, emailClickable, actionIcon: ActionIcon, onActionClick, isActionLoading, actionClassName }: any) => {
     return (
-        <div className="space-y-1">
-            <div className="flex items-center gap-2 text-muted-foreground">
-                <Icon className="h-4 w-4" />
-                <span className="text-[11px] font-medium uppercase tracking-wider">{label}</span>
+        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs flex flex-col justify-between gap-2 min-w-0">
+            <div className="flex items-start justify-between gap-1.5 text-muted-foreground min-w-0">
+                <div className="flex items-start gap-2 min-w-0">
+                    <Icon className="h-4 w-4 shrink-0 mt-0.5 text-[#095c7b]" />
+                    <span className="text-[11px] font-bold uppercase tracking-wider leading-snug break-words" title={typeof label === 'string' ? label : undefined}>{label}</span>
+                </div>
+                <div className="flex items-center gap-0.5 shrink-0 -mt-0.5 -mr-1">
+                    {ActionIcon && onActionClick && (
+                        <Button 
+                            variant="ghost" 
+                            size="icon" 
+                            className={`h-6 w-6 rounded-md ${actionClassName || 'text-muted-foreground hover:text-foreground'}`}
+                            onClick={onActionClick}
+                            disabled={isActionLoading}
+                        >
+                            {isActionLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <ActionIcon className="h-3.5 w-3.5" />}
+                        </Button>
+                    )}
+
+                    {copyable && value && (
+                        <CopyButton
+                            textToCopy={value}
+                            size="icon"
+                            className="h-6 w-6 rounded-md"
+                            iconClassName="h-3.5 w-3.5"
+                        />
+                    )}
+                    
+                    {callable && value && (
+                        <Button variant="ghost" size="icon" className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground" onClick={() => handleInitiateCall(value)}>
+                            <PhoneCall className="h-3 w-3" />
+                        </Button>
+                    )}
+                </div>
             </div>
-            <div className="flex items-center gap-2 min-h-[1.5rem]">
+            <div className="flex items-center gap-2 min-h-[1.5rem] min-w-0">
                 {isWebsite ? (
                     value ? (
-                        <a href={value} target="_blank" className="text-sm font-semibold text-primary hover:underline truncate max-w-[250px]">
+                        <a href={value} target="_blank" className="text-xs sm:text-sm font-semibold text-primary hover:underline break-all sm:break-words min-w-0">
                             {value}
                         </a>
                     ) : <span className="text-sm text-muted-foreground">-</span>
                 ) : emailClickable && value ? (
-                    <a href={`mailto:${value}`} className="text-sm font-semibold text-primary hover:underline text-left">
+                    <a href={`mailto:${value}`} className="text-xs sm:text-sm font-semibold text-primary hover:underline text-left break-all sm:break-words min-w-0">
                         {value}
                     </a>
                 ) : isLink ? (
-                    <div className="flex items-center gap-1.5">
-                        <span className="text-sm font-semibold">{value || '-'}</span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-xs sm:text-sm font-semibold break-words leading-snug">{value || '-'}</span>
                         {value && linkUrl && (
-                            <a href={linkUrl} target="_blank" className="text-primary hover:text-primary/80">
+                            <a href={linkUrl} target="_blank" className="text-primary hover:text-primary/80 shrink-0">
                                 <LinkIcon className="h-3 w-3" />
                             </a>
                         )}
                     </div>
                 ) : (
-                    <span className="text-sm font-semibold">{value || '-'}</span>
-                )}
-                
-                {ActionIcon && onActionClick && (
-                    <Button 
-                        variant="ghost" 
-                        size="icon" 
-                        className={`h-5 w-5 ml-1 ${actionClassName || 'text-muted-foreground hover:text-foreground'}`}
-                        onClick={onActionClick}
-                        disabled={isActionLoading}
-                    >
-                        {isActionLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <ActionIcon className="h-3.5 w-3.5" />}
-                    </Button>
-                )}
-
-                {copyable && value && (
-                    <CopyButton
-                        textToCopy={value}
-                        size="icon"
-                        className="h-5 w-5"
-                        iconClassName="h-3.5 w-3.5"
-                    />
-                )}
-                
-                {callable && value && (
-                    <Button variant="ghost" size="icon" className="h-4 w-4 text-muted-foreground hover:text-foreground" onClick={() => handleInitiateCall(value)}>
-                        <PhoneCall className="h-3 w-3" />
-                    </Button>
+                    <span className="text-xs sm:text-sm font-semibold break-words leading-snug">{value || '-'}</span>
                 )}
             </div>
         </div>
@@ -1996,11 +2014,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                 const actualTrialsRemaining = localMileJobs.length > 0 ? Math.max(0, 5 - validJobsCount) : (company.localMileTrialsRemaining ?? 5);
                 const hasJobs = company.hasCreatedJob === true || String(company.hasCreatedJob) === 'true' || actualJobCount > 0;
 
-                const hasLocalMileRecord = Boolean(localMileStatus?.exists);
-
-                if (!hasLocalMileRecord && !hasJobs && company.localMileTrialsRemaining === undefined && !company.status?.includes('LocalMile') && !company.customerStatus?.includes('LocalMile') && company.jobCount === undefined && !company.lastLocalMileJobCreatedAt) {
-                    return null;
-                }
+                const hasLocalMileAccount = Boolean(localMileStatus?.exists);
 
                 return (
                     <div className="flex wrap items-center gap-x-2 gap-y-1 mt-2">
@@ -2011,35 +2025,39 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                             onReactivateClick={() => setIsReactivateLocalMileOpen(true)}
                             onTransferClick={() => setIsTransferLocalMileOpen(true)}
                         />
-                        {localMileStatus?.canReactivate && (
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => setIsReactivateLocalMileOpen(true)}
-                                className="border-emerald-500 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-950 font-semibold h-7 text-xs shadow-2xs"
-                            >
-                                <RefreshCw className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
-                                Reactivate in LocalMile
-                            </Button>
-                        )}
-                        {hasJobs ? (
-                            <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800" title={`First job created on ${company.firstJobCreatedAt ? new Date(company.firstJobCreatedAt).toLocaleDateString() : 'N/A'}`}>
-                                Jobs Created: {actualJobCount}
-                            </Badge>
-                        ) : (
-                            company.status === 'LocalMile Pending' && (
-                                <Badge variant="outline" className="bg-yellow-100 text-yellow-800 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-300 dark:border-yellow-800">
-                                    Pending First Job
+                        {hasLocalMileAccount && (
+                            <>
+                                {localMileStatus?.canReactivate && (
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => setIsReactivateLocalMileOpen(true)}
+                                        className="border-emerald-500 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-950 font-semibold h-7 text-xs shadow-2xs"
+                                    >
+                                        <RefreshCw className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
+                                        Reactivate in LocalMile
+                                    </Button>
+                                )}
+                                {hasJobs ? (
+                                    <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800" title={`First job created on ${company.firstJobCreatedAt ? new Date(company.firstJobCreatedAt).toLocaleDateString() : 'N/A'}`}>
+                                        Jobs Created: {actualJobCount}
+                                    </Badge>
+                                ) : (
+                                    company.status === 'LocalMile Pending' && (
+                                        <Badge variant="outline" className="bg-yellow-100 text-yellow-800 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-300 dark:border-yellow-800">
+                                            Pending First Job
+                                        </Badge>
+                                    )
+                                )}
+                                <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-200">
+                                    Trials Remaining: {actualTrialsRemaining}
                                 </Badge>
-                            )
-                        )}
-                        <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-200">
-                            Trials Remaining: {actualTrialsRemaining}
-                        </Badge>
-                        {company.lastLocalMileJobCreatedAt && (
-                            <Badge variant="outline" className="bg-indigo-50 text-indigo-800 border-indigo-200">
-                                Last Job: {safeFormatDate(company.lastLocalMileJobCreatedAt, 'MMM d, h:mm a')}
-                            </Badge>
+                                {company.lastLocalMileJobCreatedAt && (
+                                    <Badge variant="outline" className="bg-indigo-50 text-indigo-800 border-indigo-200">
+                                        Last Job: {safeFormatDate(company.lastLocalMileJobCreatedAt, 'MMM d, h:mm a')}
+                                    </Badge>
+                                )}
+                            </>
                         )}
                     </div>
                 );
@@ -3038,9 +3056,9 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
             {/* Invoicing, Fee & Surcharge Settings */}
             <Card className="w-full">
-              <CardContent className="p-6">
+              <CardContent className="p-5 sm:p-6">
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                       <Receipt className="w-4 h-4 text-[#095c7b]" />
                       Invoicing &amp; Fee Rules
@@ -3061,7 +3079,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                       </Badge>
                     )}
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2 gap-3.5 sm:gap-4">
                     <DetailItem
                       icon={ShieldAlert}
                       label="Account Admin Fee Not Applicable"
@@ -3110,6 +3128,14 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                       actionIcon={canManageInvoicingRules ? Edit : undefined}
                       onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                     />
+                    <DetailItem
+                      icon={FileText}
+                      label="Customer PO#"
+                      value={company.customerPO || company.customerPo || company.poNumber || (company as any)?.purchaseOrderNumber || '-'}
+                      copyable={Boolean(company.customerPO || company.customerPo || company.poNumber || (company as any)?.purchaseOrderNumber)}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
                   </div>
                 </div>
               </CardContent>
@@ -3124,7 +3150,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     Edit Invoicing &amp; Fee Rules
                   </DialogTitle>
                   <DialogDescription className="text-xs text-slate-500">
-                    Configure customer payment terms, admin fee exemption, and fuel surcharge settings. Restricted to Admin, Super Admin, and Finance roles.
+                    Configure customer payment terms, admin fee exemption, fuel surcharge settings, and Customer PO#. Restricted to Admin, Super Admin, and Finance roles.
                   </DialogDescription>
                 </DialogHeader>
 
@@ -3211,6 +3237,19 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     />
                     <p className="text-[10px] text-slate-500 mt-1">
                       Customer direct deposit MAAP bank account number displayed on invoices.
+                    </p>
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-semibold text-slate-700">Customer PO#</Label>
+                    <Input
+                      value={customerPoDraft}
+                      onChange={e => setCustomerPoDraft(e.target.value)}
+                      placeholder="e.g. PO-98421"
+                      className="h-8 text-xs mt-1 bg-white border-slate-300"
+                    />
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      Customer purchase order number pre-filled and displayed when creating an invoice.
                     </p>
                   </div>
                 </div>

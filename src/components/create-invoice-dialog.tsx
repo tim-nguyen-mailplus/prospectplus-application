@@ -1818,6 +1818,14 @@ export function CreateInvoiceWorkbench({
             if (liveCustomerId) {
               setCustomerId(String(liveCustomerId).trim());
             }
+            const livePo =
+              liveData?.customerPO ??
+              liveData?.customerPo ??
+              liveData?.poNumber ??
+              liveData?.purchaseOrderNumber;
+            if (livePo !== undefined && livePo !== null && String(livePo).trim() !== '') {
+              setCustomerPo(String(livePo).trim());
+            }
           }
         } catch (e) {
           console.warn('Could not fetch live doc for invoice creation:', e);
@@ -5341,7 +5349,7 @@ export function CreateInvoiceWorkbench({
                 })()}
 
                 {/* Terms Strip */}
-                <div className="grid grid-cols-3 bg-[#e9ecef]/80 border border-slate-200 rounded px-2.5 py-1.5 text-center text-[10px]">
+                <div className="grid grid-cols-4 bg-[#e9ecef]/80 border border-slate-200 rounded px-2.5 py-1.5 text-center text-[10px]">
                   <div>
                     <span className="text-slate-500 font-semibold block">Terms</span>
                     <span className="font-bold text-slate-800">{selectedTerms}</span>
@@ -5351,6 +5359,10 @@ export function CreateInvoiceWorkbench({
                     <span className="font-bold text-slate-800 truncate block">
                       {startDateStr && endDateStr ? `${startDateStr.slice(0, 5)} - ${endDateStr.slice(0, 5)}` : 'Month'}
                     </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 font-semibold block">PO #</span>
+                    <span className="font-bold text-slate-800 truncate block">{customerPo || '-'}</span>
                   </div>
                   <div>
                     <span className="text-slate-500 font-semibold block">State</span>

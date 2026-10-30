@@ -882,6 +882,9 @@ export interface Lead {
   customerInvoiceTerms?: string;
   invoiceTerms?: string;
   maapBankAcctNo?: string;
+  customerPO?: string;
+  customerPo?: string;
+  poNumber?: string;
   serviceFuelSurcharge?: string;
   serviceFuelSurchargeValue?: string | number;
   ampoRate?: number;

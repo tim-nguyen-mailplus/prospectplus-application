@@ -1430,6 +1430,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [fuelSurchargeDraft, setFuelSurchargeDraft] = useState('');
   const [fuelSurchargeValueDraft, setFuelSurchargeValueDraft] = useState('');
   const [maapBankAcctNoDraft, setMaapBankAcctNoDraft] = useState('');
+  const [customerPoDraft, setCustomerPoDraft] = useState('');
   const [savingInvoicingRules, setSavingInvoicingRules] = useState(false);
 
   const handleOpenEditInvoicingRules = () => {
@@ -1443,6 +1444,13 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         : ''
     );
     setMaapBankAcctNoDraft(lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo || '');
+    setCustomerPoDraft(
+      lead.customerPO ||
+      lead.customerPo ||
+      lead.poNumber ||
+      (lead as any)?.purchaseOrderNumber ||
+      ''
+    );
     setIsEditInvoicingRulesOpen(true);
   };
 
@@ -1460,12 +1468,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       const parsedFuelRate = fuelSurchargeValueDraft.trim()
         ? (parseFloat(fuelSurchargeValueDraft.trim()) || fuelSurchargeValueDraft.trim())
         : '';
+      const trimmedPo = customerPoDraft.trim();
       const updates: Partial<Lead> = {
         accountAdminFeeNotApplicable: adminFeeNotApplicableDraft,
         customerInvoiceTerms: customerInvoiceTermsDraft,
         serviceFuelSurcharge: fuelSurchargeDraft,
         serviceFuelSurchargeValue: parsedFuelRate as any,
         maapBankAcctNo: maapBankAcctNoDraft.trim(),
+        customerPO: trimmedPo,
+        customerPo: trimmedPo,
+        poNumber: trimmedPo,
       };
 
       await updateLeadDetails(lead.id, lead, updates);
@@ -1481,6 +1493,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               serviceFuelSurcharge: fuelSurchargeDraft,
               serviceFuelSurchargeValue: fuelSurchargeValueDraft.trim() ? parsedFuelRate : null,
               maapBankAcctNo: maapBankAcctNoDraft.trim(),
+              customerPO: trimmedPo,
+              customerPo: trimmedPo,
+              poNumber: trimmedPo,
             });
           }
         } catch { }
@@ -1493,6 +1508,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         serviceFuelSurcharge: fuelSurchargeDraft,
         serviceFuelSurchargeValue: fuelSurchargeValueDraft.trim() ? (parsedFuelRate as any) : undefined,
         maapBankAcctNo: maapBankAcctNoDraft.trim(),
+        customerPO: trimmedPo,
+        customerPo: trimmedPo,
+        poNumber: trimmedPo,
       }));
 
       toast({
@@ -3182,10 +3200,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   useEffect(() => {
     if (!lead?.id) return;
     const isSigned = isCompanyProfile || lead.status === 'Won' || lead.customerStatus === 'Won' || (lead.status as string) === 'Signed' || (lead.customerStatus as string) === 'Signed';
-    if (isSigned || lead.hasCreatedJob || lead.localMileTrialsRemaining !== undefined || lead.status?.includes('LocalMile') || lead.customerStatus?.includes('LocalMile')) {
+    if (isSigned || lead.hasCreatedJob || lead.localMileTrialsRemaining !== undefined || lead.status?.includes('LocalMile') || lead.customerStatus?.includes('LocalMile') || lead.jobCount !== undefined || lead.lastLocalMileJobCreatedAt) {
       fetchLocalMileStatus();
     }
-  }, [lead?.id, isCompanyProfile, lead?.status, lead?.customerStatus, lead?.hasCreatedJob, lead?.localMileTrialsRemaining, fetchLocalMileStatus]);
+  }, [lead?.id, isCompanyProfile, lead?.status, lead?.customerStatus, lead?.hasCreatedJob, lead?.localMileTrialsRemaining, lead?.jobCount, lead?.lastLocalMileJobCreatedAt, fetchLocalMileStatus]);
 
   const filteredShipMateJobs = useMemo(() => {
     return shipMateJobs.filter(job => {
@@ -3954,8 +3972,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         <CardContent className="pt-4">
           {isAccountActive ? (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-white p-3.5 rounded-lg border border-slate-200">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 bg-white p-3.5 rounded-lg border border-slate-200">
+                <div className="min-w-0">
                   <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground block">
                     Portal Sign-In URL
                   </span>
@@ -3963,17 +3981,17 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     href="https://lpo.plus/signin"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-xs font-semibold text-[#095c7b] hover:underline flex items-center gap-1 mt-0.5"
+                    className="text-xs font-semibold text-[#095c7b] hover:underline flex items-center gap-1 mt-0.5 break-all sm:break-words"
                   >
-                    https://lpo.plus/signin <ExternalLink className="w-3 h-3 inline" />
+                    https://lpo.plus/signin <ExternalLink className="w-3 h-3 inline shrink-0" />
                   </a>
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground block">
                     Username (Email)
                   </span>
-                  <span className="text-xs font-semibold text-foreground mt-0.5 block">
+                  <span className="text-xs font-semibold text-foreground mt-0.5 block break-all sm:break-words">
                     {displayEmail}
                   </span>
                 </div>
@@ -5263,21 +5281,26 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
   const DetailItem = ({ icon: Icon, label, value, copyable, isLink, linkUrl, isWebsite, callable, leadId, emailClickable, actionIcon: ActionIcon, onActionClick, isActionLoading, actionClassName }: any) => {
     const isEmpty = !value || value === '-' || value === '- None -' || value === '- Unassigned -' || value === '- Not Set -';
-    const isMonoField = ['Customer ID', 'Prospect+ ID', 'NetSuite Internal ID', 'ABN'].includes(label);
+    const isMonoField = ['Customer ID', 'Prospect+ ID', 'NetSuite Internal ID', 'ABN', 'MAAP Bank Account No.'].includes(label);
     return (
       <div
-        className="group rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/30 hover:bg-white dark:hover:bg-slate-900/60 hover:border-slate-300/80 hover:shadow-2xs p-3 transition-all flex flex-col justify-between gap-1.5"
+        className="group rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30 hover:bg-white dark:hover:bg-slate-900/60 hover:border-slate-300/90 hover:shadow-xs p-3.5 sm:p-4 transition-all flex flex-col justify-between gap-2 min-w-0"
         id={callable ? "step-aircall-link" : undefined}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 min-w-0">
-            <div className="w-5 h-5 rounded-md bg-[#095c7b]/8 dark:bg-[#095c7b]/20 text-[#095c7b] flex items-center justify-center shrink-0">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2 text-slate-500 dark:text-slate-400 min-w-0 flex-1">
+            <div className="w-5 h-5 rounded-md bg-[#095c7b]/10 dark:bg-[#095c7b]/20 text-[#095c7b] flex items-center justify-center shrink-0 mt-0.5">
               <Icon className="h-3 w-3 shrink-0" />
             </div>
-            <span className="font-sans text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">{label}</span>
+            <span
+              className="font-sans text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 leading-snug break-words"
+              title={typeof label === 'string' ? label : undefined}
+            >
+              {label}
+            </span>
           </div>
 
-          <div className="flex items-center gap-0.5 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0 -mt-0.5 -mr-1">
             {copyable && value && !isEmpty && (
               <CopyButton
                 textToCopy={value}
@@ -5309,17 +5332,23 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 disabled={isActionLoading}
                 title={label.includes("Franchisee") ? "Change Franchisee" : `Edit ${label}`}
               >
-                {isActionLoading ? <Loader className="h-3 w-3" /> : <ActionIcon className="h-3 w-3" />}
+                {isActionLoading ? <Loader className="h-3 w-3" /> : <ActionIcon className="h-3.5 w-3.5" />}
               </Button>
             )}
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 min-h-[1.5rem] flex-wrap">
+        <div className="flex items-center justify-between gap-2 min-h-[1.5rem] flex-wrap pt-0.5">
           {isWebsite ? (
             value ? (
-              <a href={value.startsWith('http') ? value : `https://${value}`} target="_blank" rel="noopener noreferrer" className="font-sans text-sm font-semibold text-[#095c7b] hover:underline truncate max-w-full inline-flex items-center gap-1">
-                <span className="truncate">{value}</span>
+              <a
+                href={value.startsWith('http') ? value : `https://${value}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={value}
+                className="font-sans text-sm font-semibold text-[#095c7b] hover:underline break-all sm:break-words max-w-full inline-flex items-center gap-1 leading-snug"
+              >
+                <span className="break-all sm:break-words">{value}</span>
                 <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
               </a>
             ) : <span className="font-sans text-xs text-slate-400 italic">Not provided</span>
@@ -5327,7 +5356,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             <div className="flex items-center gap-1.5 flex-wrap min-w-0">
               <button
                 onClick={() => handleEmailClick(value)}
-                className="font-sans text-sm font-semibold text-[#095c7b] hover:underline text-left cursor-pointer truncate max-w-full"
+                title={value}
+                className="font-sans text-sm font-semibold text-[#095c7b] hover:underline text-left cursor-pointer break-all sm:break-words max-w-full leading-snug"
               >
                 {value}
               </button>
@@ -5347,20 +5377,23 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               })()}
             </div>
           ) : isLink ? (
-            <div className="flex items-center gap-1.5">
-              <span className={cn("font-sans text-sm font-semibold", isEmpty ? "text-slate-400 text-xs font-normal italic" : "text-slate-900 dark:text-slate-100")}>{value || '-'}</span>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className={cn("font-sans text-sm font-semibold leading-snug break-words", isEmpty ? "text-slate-400 text-xs font-normal italic" : "text-slate-900 dark:text-slate-100")}>{value || '-'}</span>
               {value && linkUrl && (
-                <a href={linkUrl} target="_blank" rel="noopener noreferrer" className="text-[#095c7b] hover:text-[#095c7b]/80">
+                <a href={linkUrl} target="_blank" rel="noopener noreferrer" className="text-[#095c7b] hover:text-[#095c7b]/80 shrink-0">
                   <LinkIcon className="h-3.5 w-3.5" />
                 </a>
               )}
             </div>
           ) : (
-            <span className={cn(
-              "text-sm font-semibold truncate",
-              isMonoField ? "font-mono tracking-tight" : "font-sans",
-              isEmpty ? "text-slate-400 text-xs font-normal italic font-sans" : "text-slate-900 dark:text-slate-100"
-            )}>
+            <span
+              title={typeof value === 'string' ? value : undefined}
+              className={cn(
+                "text-sm font-semibold leading-snug break-words",
+                isMonoField ? "font-mono tracking-tight" : "font-sans",
+                isEmpty ? "text-slate-400 text-xs font-normal italic font-sans" : "text-slate-900 dark:text-slate-100"
+              )}
+            >
               {value || '-'}
             </span>
           )}
@@ -6308,9 +6341,9 @@ return (
         </div>
 
         {/* Main Identity & Actions Row */}
-        <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start sm:items-center gap-4 min-w-0">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-[#095c7b]/10 text-[#095c7b] border border-[#095c7b]/15 overflow-hidden relative shadow-2xs">
+        <div className="p-4 sm:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-4 min-w-0 flex-1">
+            <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-xl bg-[#095c7b]/10 text-[#095c7b] border border-[#095c7b]/15 overflow-hidden relative shadow-2xs">
               {lead.avatarUrl ? (
                 <img src={lead.avatarUrl} alt={lead.companyName} className="h-full w-full rounded-xl object-cover" />
               ) : lead.websiteUrl ? (
@@ -6333,8 +6366,8 @@ return (
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 truncate">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+                <h1 className="text-xl sm:text-2xl xl:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 break-words leading-tight">
                   {lead.companyName}
                 </h1>
                 <LeadStatusBadge status={
@@ -6362,7 +6395,7 @@ return (
               </div>
 
               {/* Primary Classification & Ownership Pills */}
-              <div className="flex flex-wrap items-center gap-2 mt-2">
+              <div className="flex flex-wrap items-center gap-2 mt-2.5">
                 {/* Interactive Lead Type Badge Dropdown */}
                 <Select
                   value={lead.leadType || ""}
@@ -6456,13 +6489,13 @@ return (
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center lg:justify-end gap-2 shrink-0">
+        <div className="flex flex-wrap items-center xl:justify-end gap-2 shrink-0">
           {renderActionButtons()}
         </div>
     </div>
 
     {/* Unified KPI, Telemetry & AI Next Best Action Footer Strip */}
-    <div className="px-5 py-3 bg-slate-50/50 dark:bg-slate-900/30 border-t border-slate-100 dark:border-slate-800 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+    <div className="px-4 sm:px-6 py-3 bg-slate-50/50 dark:bg-slate-900/30 border-t border-slate-100 dark:border-slate-800 flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline" className="bg-white dark:bg-slate-900 text-[#095c7b] border-slate-200 font-semibold text-xs flex items-center gap-1.5 px-2.5 py-0.5 shadow-2xs" title="Number of calls with a unique AirCall ID">
           <Phone className="w-3.5 h-3.5 text-[#095c7b]" />
@@ -6478,20 +6511,21 @@ return (
           const isTrialStoppedOrCancelled = Boolean(lead.localMileTrialStopped || lead.localMileTrialCancelled || lead.status === 'LocalMile Trial Stopped' || lead.customerStatus === 'LocalMile Trial Stopped');
           const actualTrialsRemaining = isTrialStoppedOrCancelled ? 0 : (localMileJobs.length > 0 ? Math.max(0, 5 - validJobsCount) : (lead.localMileTrialsRemaining ?? 5));
           const hasJobs = lead.hasCreatedJob === true || String(lead.hasCreatedJob) === 'true' || actualJobCount > 0;
-          const hasLocalMileRecord = Boolean(localMileStatus?.exists || isCompanyProfile);
+          const hasLocalMileAccount = Boolean(localMileStatus?.exists);
+          const showStatusBadge = Boolean(isCompanyProfile || hasLocalMileAccount || loadingLocalMileStatus);
 
-          if (!hasLocalMileRecord && !hasJobs && (isTrialStoppedOrCancelled || (lead.localMileTrialsRemaining === undefined && !lead.status?.includes('LocalMile') && !lead.customerStatus?.includes('LocalMile') && lead.jobCount === undefined && !lead.lastLocalMileJobCreatedAt))) {
+          if (!showStatusBadge && !hasLocalMileAccount) {
             return null;
           }
 
-          const regLink = !isTrialStoppedOrCancelled && userProfile?.activeRole?.toLowerCase() !== 'user'
+          const regLink = hasLocalMileAccount && !isTrialStoppedOrCancelled && userProfile?.activeRole?.toLowerCase() !== 'user'
             ? (lead.localMileRegistrationLink || (lead.id ? `https://prospectplus.com.au/localmile-registration/${encryptLeadId(lead.id)}` : ''))
             : '';
 
           return (
             <>
               <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 hidden sm:block mx-0.5" />
-              {(isCompanyProfile || localMileStatus?.exists || loadingLocalMileStatus) && (
+              {showStatusBadge && (
                 <LocalMileStatusBadge
                   status={localMileStatus}
                   loading={loadingLocalMileStatus}
@@ -6501,45 +6535,49 @@ return (
                   onTransferClick={() => setIsTransferLocalMileOpen(true)}
                 />
               )}
-              {hasJobs ? (
-                <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 font-semibold text-xs px-2.5 py-0.5" title={`First job created on ${lead.firstJobCreatedAt ? new Date(lead.firstJobCreatedAt).toLocaleDateString() : 'N/A'}`}>
-                  Jobs Created: {actualJobCount}
-                </Badge>
-              ) : (
-                lead.status === 'LocalMile Pending' && (
-                  <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 font-semibold text-xs px-2.5 py-0.5">
-                    Pending First Job
-                  </Badge>
-                )
-              )}
-              {!isTrialStoppedOrCancelled && (
-                <Badge variant="outline" className="bg-sky-50 text-sky-900 border-sky-200 font-semibold text-xs px-2.5 py-0.5">
-                  Free Trials Left: {actualTrialsRemaining}
-                </Badge>
-              )}
-              {isTrialStoppedOrCancelled && hasJobs && (
-                <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 font-semibold text-xs px-2.5 py-0.5">
-                  Trial Stopped
-                </Badge>
-              )}
-              {lead.lastLocalMileJobCreatedAt && (
-                <Badge variant="outline" className="bg-indigo-50 text-indigo-800 border-indigo-200 font-semibold text-xs px-2.5 py-0.5">
-                  Last Job: {safeFormatDate(lead.lastLocalMileJobCreatedAt, 'MMM d, yyyy')}
-                </Badge>
-              )}
-              {regLink && (
-                <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(regLink);
-                    toast({ title: "Copied!", description: "LocalMile registration link copied to clipboard." });
-                  }}
-                  className="inline-flex items-center gap-1.5 text-xs text-sky-800 hover:text-sky-950 bg-white hover:bg-sky-50 border border-sky-200 px-2.5 py-0.5 rounded-full transition-all font-semibold shadow-2xs cursor-pointer"
-                  title="Copy public registration link"
-                  type="button"
-                >
-                  <ExternalLink className="h-3 w-3 text-sky-700" />
-                  Reg Link
-                </button>
+              {hasLocalMileAccount && (
+                <>
+                  {hasJobs ? (
+                    <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 font-semibold text-xs px-2.5 py-0.5" title={`First job created on ${lead.firstJobCreatedAt ? new Date(lead.firstJobCreatedAt).toLocaleDateString() : 'N/A'}`}>
+                      Jobs Created: {actualJobCount}
+                    </Badge>
+                  ) : (
+                    lead.status === 'LocalMile Pending' && (
+                      <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 font-semibold text-xs px-2.5 py-0.5">
+                        Pending First Job
+                      </Badge>
+                    )
+                  )}
+                  {!isTrialStoppedOrCancelled && (
+                    <Badge variant="outline" className="bg-sky-50 text-sky-900 border-sky-200 font-semibold text-xs px-2.5 py-0.5">
+                      Free Trials Left: {actualTrialsRemaining}
+                    </Badge>
+                  )}
+                  {isTrialStoppedOrCancelled && hasJobs && (
+                    <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 font-semibold text-xs px-2.5 py-0.5">
+                      Trial Stopped
+                    </Badge>
+                  )}
+                  {lead.lastLocalMileJobCreatedAt && (
+                    <Badge variant="outline" className="bg-indigo-50 text-indigo-800 border-indigo-200 font-semibold text-xs px-2.5 py-0.5">
+                      Last Job: {safeFormatDate(lead.lastLocalMileJobCreatedAt, 'MMM d, yyyy')}
+                    </Badge>
+                  )}
+                  {regLink && (
+                    <button
+                      onClick={() => {
+                        navigator.clipboard.writeText(regLink);
+                        toast({ title: "Copied!", description: "LocalMile registration link copied to clipboard." });
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs text-sky-800 hover:text-sky-950 bg-white hover:bg-sky-50 border border-sky-200 px-2.5 py-0.5 rounded-full transition-all font-semibold shadow-2xs cursor-pointer"
+                      title="Copy public registration link"
+                      type="button"
+                    >
+                      <ExternalLink className="h-3 w-3 text-sky-700" />
+                      Reg Link
+                    </button>
+                  )}
+                </>
               )}
             </>
           );
@@ -6580,12 +6618,12 @@ return (
       </div>
 
       {/* Inline AI Next Best Action Bar */}
-      <div className="flex items-center justify-between gap-2 bg-[#095c7b]/5 border border-[#095c7b]/15 rounded-xl px-3 py-1.5 xl:max-w-md w-full xl:w-auto">
+      <div className="flex items-center justify-between gap-2 bg-[#095c7b]/5 border border-[#095c7b]/15 rounded-xl px-3 py-1.5 2xl:max-w-lg w-full 2xl:w-auto">
         <div className="flex items-center gap-2 min-w-0">
           <Sparkles className="w-4 h-4 text-[#095c7b] shrink-0" />
-          <div className="min-w-0 text-xs">
+          <div className="min-w-0 text-xs leading-snug">
             <span className="font-bold text-[#095c7b] mr-1.5">AI Next Action:</span>
-            <span className="text-slate-700 dark:text-slate-300 truncate">
+            <span className="text-slate-700 dark:text-slate-300 break-words">
               {lead.nextBestAction ? lead.nextBestAction : "Click refresh for AI suggestion"}
             </span>
           </div>
@@ -6821,10 +6859,26 @@ return (
   )
 }
 
-        <main className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 flex flex-col gap-6">
+        <main className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_350px] gap-6 items-start">
+          <div className="min-w-0 flex flex-col gap-6">
             <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
               <div className="relative mb-6 group">
+                {/* Left Scroll Control & Gradient */}
+                {canScrollLeft && (
+                  <div className="absolute left-0 top-0 bottom-0 z-10 flex items-center pl-1.5 pr-4 bg-gradient-to-r from-white via-white/95 to-transparent dark:from-card dark:via-card/95 rounded-l-xl pointer-events-auto">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={handleScrollTabsLeft}
+                      aria-label="Scroll tabs left"
+                      className="h-7 w-7 rounded-lg bg-white dark:bg-slate-800 shadow-xs border border-slate-200 dark:border-slate-700 hover:bg-slate-50 text-foreground transition-all shrink-0"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </Button>
+                  </div>
+                )}
+
                 <TabsList
                   ref={tabsListRef}
                   onScroll={checkTabScroll}
@@ -6953,10 +7007,10 @@ return (
                 </CardHeader>
                 <CardContent className="p-5 space-y-5">
                   {/* Core Essentials Grid (Customer ID, ABN, Industry, Phone, Email, Website Always Visible) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(210px,1fr))] gap-3.5 sm:gap-4">
                     <DetailItem icon={Key} label="Customer ID" value={lead.entityId} copyable />
                     {isEditingAbn ? (
-                      <div className="rounded-xl border border-[#095c7b]/40 bg-white p-3 shadow-2xs space-y-1.5 flex flex-col justify-between">
+                      <div className="rounded-xl border border-[#095c7b]/40 bg-white p-3.5 sm:p-4 shadow-2xs space-y-2 flex flex-col justify-between">
                         <div className="flex items-center gap-1.5 text-slate-500">
                           <span className="w-5 h-5 rounded-md bg-[#095c7b]/8 text-[#095c7b] flex items-center justify-center shrink-0">
                             <Hash className="h-3 w-3" />
@@ -7016,7 +7070,7 @@ return (
                     <DetailItem icon={Phone} label="Phone" value={lead.customerPhone} copyable callable leadId={lead.id} />
                     <DetailItem icon={Mail} label="Email" value={lead.customerServiceEmail} copyable emailClickable />
                     {isEditingWebsite ? (
-                      <div className="rounded-xl border border-[#095c7b]/40 bg-white p-3 shadow-2xs space-y-1.5 flex flex-col justify-between">
+                      <div className="rounded-xl border border-[#095c7b]/40 bg-white p-3.5 sm:p-4 shadow-2xs space-y-2 flex flex-col justify-between">
                         <div className="flex items-center gap-1.5 text-slate-500">
                           <span className="w-5 h-5 rounded-md bg-[#095c7b]/8 text-[#095c7b] flex items-center justify-center shrink-0">
                             <Globe className="h-3 w-3" />
@@ -7092,7 +7146,7 @@ return (
                               {specInfo.type || 'Special Customer'}
                             </Badge>
                           </div>
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                             <DetailItem
                               icon={ShieldCheck}
                               label="Special Program"
@@ -7103,21 +7157,21 @@ return (
                               label="Billing Role"
                               value={targetRole === 'Parent Company' ? 'Parent Company (Billed to Partner)' : 'End Customer (Direct Invoicing)'}
                             />
-                            <div className="space-y-1">
+                            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs flex flex-col justify-between gap-2 min-w-0">
                               <div className="flex items-center gap-1.5 text-muted-foreground">
-                                <LinkIcon className="h-4 w-4 text-primary" />
-                                <span className="text-[11px] font-medium uppercase tracking-wider">Linked Account</span>
+                                <LinkIcon className="h-4 w-4 text-primary shrink-0" />
+                                <span className="text-[11px] font-bold uppercase tracking-wider">Linked Account</span>
                               </div>
                               {linkedId ? (
                                 <a
                                   href={`/${linkedCol}/${linkedId}`}
-                                  className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 mt-1"
+                                  className="text-xs sm:text-sm font-semibold text-primary hover:underline flex items-center gap-1 break-words"
                                 >
                                   <span>{displayLinkedName}</span>
-                                  <ExternalLink className="w-3.5 h-3.5 inline ml-0.5" />
+                                  <ExternalLink className="w-3.5 h-3.5 inline ml-0.5 shrink-0" />
                                 </a>
                               ) : (
-                                <span className="text-xs text-amber-600 font-medium">Unlinked Counterpart</span>
+                                <span className="text-xs sm:text-sm text-amber-600 font-medium">Unlinked Counterpart</span>
                               )}
                             </div>
                           </div>
@@ -7156,7 +7210,7 @@ return (
                       </div>
 
                       <CollapsibleContent className="pt-4 mt-3 border-t border-slate-100">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(210px,1fr))] gap-3.5 sm:gap-4">
                           <DetailItem icon={Tag} label="Industry" value={lead.industryCategory} />
                           <DetailItem icon={Tag} label="Sub-Industry" value={lead.industrySubCategory || '- None -'} />
                           <DetailItem icon={Tag} label="Lead Type" value={lead.leadType || '- Not Set -'} />
@@ -7211,7 +7265,7 @@ return (
         Loading franchisee details...
       </div>
     ) : (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-3.5 sm:gap-4">
         <DetailItem
           icon={Store}
           label="Franchisee Name"
@@ -7695,7 +7749,7 @@ return (
 
                   {renderLpoCredentialsCard()}
                   {lead.bucket !== 'lpo_network' && !isLpoLeadProcess && (
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                       <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 flex flex-col justify-between gap-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -8118,8 +8172,8 @@ return (
                 <Button variant="outline" size="sm" onClick={() => setIsDiscoveryQuestionsOpen(true)}>Open Form</Button>
               </CardHeader>
               <CardContent className="pt-6 space-y-6">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="p-3 bg-muted/40 rounded-lg border">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="p-3.5 bg-muted/40 rounded-lg border">
                     <p className="text-xs text-muted-foreground font-medium">Weekly Parcels</p>
                     <p className="text-lg font-bold text-[#095c7b] mt-1">{lead.weeklyParcels || lead.discoveryData?.weeklyParcels || 'N/A'}</p>
                   </div>
@@ -8233,7 +8287,7 @@ return (
 
                       {/* 5 Core Attribution Metrics */}
                       <TooltipProvider>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 text-xs">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-3.5 text-xs">
                           {metrics.map((m) => {
                             const hasValue = m.value && m.value !== 'N/A';
                             return (
@@ -8409,7 +8463,7 @@ return (
                     </Button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-[repeat(auto-fit,minmax(310px,1fr))] gap-4">
                     {contacts.filter(c => !isContactEmpty(c)).map(contact => {
                       const initials = (contact.name || 'C')
                         .split(' ')
@@ -8488,7 +8542,7 @@ return (
                                     <div className="inline-flex items-center gap-1 min-w-0">
                                       <button
                                         onClick={() => handleEmailClick(contact.email)}
-                                        className="text-primary hover:underline font-semibold text-left truncate max-w-[190px] sm:max-w-[230px] cursor-pointer"
+                                        className="text-primary hover:underline font-semibold text-left break-all sm:break-words cursor-pointer"
                                         title={contact.email}
                                       >
                                         {contact.email}
@@ -8720,7 +8774,7 @@ return (
 
           {userProfile?.activeRole?.toLowerCase() !== 'user' && (
             <TabsContent value="quotes" className="flex flex-col gap-6 mt-0">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 2xl:grid-cols-2 gap-6">
                 <Card className="h-full">
                   <CardHeader className="pb-3 border-b">
                     <CardTitle className="flex items-center gap-2">
@@ -8917,7 +8971,7 @@ return (
                   </Card>
                 )}
                 {Array.isArray((lead as any).serviceHistory) && (lead as any).serviceHistory.length > 0 && (
-                  <Card className="h-full col-span-1 lg:col-span-2">
+                  <Card className="h-full col-span-1 2xl:col-span-2">
                     <CardHeader className="pb-3 border-b">
                       <CardTitle className="flex items-center gap-2 text-lg font-bold">
                         <History className="w-5 h-5 text-primary" />
@@ -10320,9 +10374,9 @@ return (
           <TabsContent value="invoices" className="flex flex-col gap-6 mt-0">
             {/* Invoicing, Fee & Surcharge Settings */}
             <Card className="w-full">
-              <CardContent className="p-6">
+              <CardContent className="p-5 sm:p-6">
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                       <Receipt className="w-4 h-4 text-[#095c7b]" />
                       Invoicing &amp; Fee Rules
@@ -10342,7 +10396,7 @@ return (
                       </Badge>
                     )}
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
                     <DetailItem
                       icon={ShieldAlert}
                       label="Account Admin Fee Not Applicable"
@@ -10392,6 +10446,15 @@ return (
                       label="MAAP Bank Account No."
                       value={lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo || '-'}
                       copyable={Boolean(lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo)}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                      actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                    />
+                    <DetailItem
+                      icon={FileText}
+                      label="Customer PO#"
+                      value={lead.customerPO || lead.customerPo || lead.poNumber || (lead as any)?.purchaseOrderNumber || '-'}
+                      copyable={Boolean(lead.customerPO || lead.customerPo || lead.poNumber || (lead as any)?.purchaseOrderNumber)}
                       actionIcon={canManageInvoicingRules ? Edit : undefined}
                       onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                       actionClassName="text-primary hover:text-primary/80 h-6 w-6"
@@ -10561,8 +10624,8 @@ return (
               </CardHeader>
               <CardContent className="pt-5 space-y-4">
                 {!loadingInvoices && invoices.length > 0 && (
-                  <div className="flex flex-wrap items-end gap-3 p-3 rounded-xl border bg-muted/20">
-                    <div className="flex-1 min-w-[180px]">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[minmax(180px,1.5fr)_repeat(3,minmax(130px,1fr))_minmax(170px,1.2fr)_auto] items-end gap-3 p-3.5 rounded-xl border bg-muted/20">
+                    <div className="w-full min-w-0">
                       <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
                         Filter by Invoice ID
                       </Label>
@@ -10577,7 +10640,7 @@ return (
                       </div>
                     </div>
 
-                    <div className="w-full sm:w-[155px]">
+                    <div className="w-full min-w-0">
                       <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
                         Status
                       </Label>
@@ -10596,7 +10659,7 @@ return (
                       </Select>
                     </div>
 
-                    <div className="w-[140px]">
+                    <div className="w-full min-w-0">
                       <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
                         From Date
                       </Label>
@@ -10608,7 +10671,7 @@ return (
                       />
                     </div>
 
-                    <div className="w-[140px]">
+                    <div className="w-full min-w-0">
                       <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
                         To Date
                       </Label>
@@ -10620,7 +10683,7 @@ return (
                       />
                     </div>
 
-                    <div className="w-full sm:w-[195px]">
+                    <div className="w-full min-w-0">
                       <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
                         Sort By
                       </Label>
@@ -10655,7 +10718,7 @@ return (
                           setInvoiceDateFrom('');
                           setInvoiceDateTo('');
                         }}
-                        className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1 px-2.5"
+                        className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1 px-2.5 justify-self-start 2xl:justify-self-auto"
                       >
                         <X className="w-3.5 h-3.5" />
                         Clear
@@ -10924,7 +10987,7 @@ return (
         </Tabs>
 
       </div>
-      <div className="flex flex-col gap-4 lg:sticky lg:top-6 self-start">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-4 xl:sticky xl:top-6 self-start">
         {/* 1. Quick Actions Card */}
         <Card className="bg-white dark:bg-card border-slate-200/80 shadow-xs">
           <CardHeader className="pb-3 border-b border-slate-100">
@@ -12035,7 +12098,7 @@ return (
           Edit Invoicing &amp; Fee Rules
         </DialogTitle>
         <DialogDescription className="text-xs text-slate-500">
-          Configure customer payment terms, admin fee exemption, and fuel surcharge settings. Restricted to Admin and Finance roles.
+          Configure customer payment terms, admin fee exemption, fuel surcharge settings, and Customer PO#. Restricted to Admin and Finance roles.
         </DialogDescription>
       </DialogHeader>
 
@@ -12125,6 +12188,19 @@ return (
           />
           <p className="text-[10px] text-slate-500 mt-1">
             Customer direct deposit MAAP bank account number displayed on invoices.
+          </p>
+        </div>
+
+        <div>
+          <Label className="text-xs font-semibold text-slate-700">Customer PO#</Label>
+          <Input
+            value={customerPoDraft}
+            onChange={e => setCustomerPoDraft(e.target.value)}
+            placeholder="e.g. PO-98421"
+            className="h-8 text-xs mt-1 bg-white border-slate-300"
+          />
+          <p className="text-[10px] text-slate-500 mt-1">
+            Customer purchase order number pre-filled and displayed when creating an invoice.
           </p>
         </div>
       </div>

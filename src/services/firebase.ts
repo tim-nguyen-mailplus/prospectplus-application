@@ -420,6 +420,9 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
           customerInvoiceTerms: data.customerInvoiceTerms,
           invoiceTerms: data.invoiceTerms,
           maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
+          customerPO: data.customerPO || data.customerPo || data.poNumber || data.purchaseOrderNumber,
+          customerPo: data.customerPo || data.customerPO || data.poNumber || data.purchaseOrderNumber,
+          poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
           serviceFuelSurcharge: data.serviceFuelSurcharge,
           serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
         };
@@ -653,6 +656,9 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
           customerInvoiceTerms: data.customerInvoiceTerms,
           invoiceTerms: data.invoiceTerms,
           maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
+          customerPO: data.customerPO || data.customerPo || data.poNumber || data.purchaseOrderNumber,
+          customerPo: data.customerPo || data.customerPO || data.poNumber || data.purchaseOrderNumber,
+          poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
           serviceFuelSurcharge: data.serviceFuelSurcharge,
           serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
         };
@@ -883,6 +889,9 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
           customerInvoiceTerms: data.customerInvoiceTerms,
           invoiceTerms: data.invoiceTerms,
           maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
+          customerPO: data.customerPO || data.customerPo || data.poNumber || data.purchaseOrderNumber,
+          customerPo: data.customerPo || data.customerPO || data.poNumber || data.purchaseOrderNumber,
+          poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
           serviceFuelSurcharge: data.serviceFuelSurcharge,
           serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
         } as Lead;
@@ -1076,6 +1085,9 @@ function subscribeLeadsFromFirebase(
           customerInvoiceTerms: data.customerInvoiceTerms,
           invoiceTerms: data.invoiceTerms,
           maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
+          customerPO: data.customerPO || data.customerPo || data.poNumber || data.purchaseOrderNumber,
+          customerPo: data.customerPo || data.customerPO || data.poNumber || data.purchaseOrderNumber,
+          poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
           serviceFuelSurcharge: data.serviceFuelSurcharge,
           serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
         } as Lead;
@@ -1197,6 +1209,9 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                     customerInvoiceTerms: rawData.customerInvoiceTerms,
                     invoiceTerms: rawData.invoiceTerms,
                     maapBankAcctNo: rawData.maapBankAcctNo || rawData.maap_bank_acct_no || rawData.maapBankAccountNo,
+                    customerPO: rawData.customerPO || rawData.customerPo || rawData.poNumber || rawData.purchaseOrderNumber,
+                    customerPo: rawData.customerPo || rawData.customerPO || rawData.poNumber || rawData.purchaseOrderNumber,
+                    poNumber: rawData.poNumber || rawData.customerPO || rawData.customerPo || rawData.purchaseOrderNumber,
                     serviceFuelSurcharge: rawData.serviceFuelSurcharge,
                     serviceFuelSurchargeValue: rawData.serviceFuelSurchargeValue,
                     hasInvoiceTemplate: rawData.hasInvoiceTemplate,
@@ -2442,6 +2457,7 @@ async function updateLeadDetails(leadId: string, oldLead: Lead | MapLead, newLea
         { key: 'serviceFuelSurcharge', label: 'Service Fuel Surcharge' },
         { key: 'serviceFuelSurchargeValue', label: 'Service Fuel Surcharge Value' },
         { key: 'maapBankAcctNo', label: 'MAAP Bank Account No.' },
+        { key: 'customerPO', label: 'Customer PO#' },
     ];
 
     for (const item of fieldsToTrack) {
