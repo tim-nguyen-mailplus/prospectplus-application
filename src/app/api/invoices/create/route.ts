@@ -4,7 +4,12 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { createCustomerInvoiceInNetSuite, CreateCustomerInvoicePayload } from '@/services/netsuite-invoice-proxy';
 import { normalizeFrequencyDays } from '@/lib/australian-state-holidays';
 import { ALLOWED_CUSTOMER_INVOICING_EMAILS } from '@/lib/constants';
-import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog';
+import {
+  canCreateCustomerInvoice,
+  areSameServiceItem,
+  deduplicateCompanyServices,
+  resolveCanonicalServiceIdentity,
+} from '@/lib/invoice-services-catalog';
 import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
 import { getInvoiceLineItems } from '@/lib/utils';
 
@@ -714,14 +719,18 @@ export async function POST(req: NextRequest) {
     // 6. Update company's services in Firestore so future invoices default to the selected frequency
     try {
       const companyData = companyDocSnap.exists ? companyDocSnap.data() || {} : {};
-      const currentServices: any[] = Array.isArray(companyData.services) ? [...companyData.services] : [];
+      let currentServices: any[] = deduplicateCompanyServices(
+        Array.isArray(companyData.services) ? [...companyData.services] : [],
+        firestoreServices
+      );
 
       nonFuelLines.forEach((l: any) => {
-        const name = String(l.itemName || l.service || '').trim();
+        const identity = resolveCanonicalServiceIdentity(l, firestoreServices);
+        const canonicalCode = identity.code || String(l.itemCode || l.code || l.itemName || l.service || '').trim();
         const freqRaw = l.frequency;
         const rateNum = typeof l.rate === 'number' ? l.rate : parseFloat(String(l.rate || '0'));
 
-        if (!name) return;
+        if (!canonicalCode) return;
 
         // Normalize frequency to standard array or string
         let freqValue: any = freqRaw;
@@ -734,26 +743,28 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        const existingIdx = currentServices.findIndex(s => 
-          String(s.name || s.service || '').trim().toLowerCase() === name.toLowerCase()
+        const existingIdx = currentServices.findIndex(s =>
+          areSameServiceItem(s, l, firestoreServices)
         );
 
         if (existingIdx >= 0) {
           currentServices[existingIdx] = {
             ...currentServices[existingIdx],
-            name: name,
+            name: canonicalCode || currentServices[existingIdx].name,
             frequency: freqValue !== undefined && freqValue !== null && freqValue !== '' ? freqValue : currentServices[existingIdx].frequency,
             rate: !isNaN(rateNum) && rateNum > 0 ? rateNum : currentServices[existingIdx].rate
           };
         } else {
           currentServices.push({
-            name: name,
-            frequency: freqValue || 'Mon,Tue,Wed,Thu,Fri',
+            name: canonicalCode,
+            frequency: freqValue || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
             rate: !isNaN(rateNum) ? rateNum : 0,
             startDate: new Date().toISOString().split('T')[0]
           });
         }
       });
+
+      currentServices = deduplicateCompanyServices(currentServices, firestoreServices);
 
       if (currentServices.length > 0) {
         await companyDocRef.set({

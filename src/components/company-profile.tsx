@@ -94,7 +94,7 @@ import { LogNoteDialog } from './log-note-dialog'
 import { LossReasonPicker } from './loss-reason-picker'
 import { collection, getDocs, orderBy, query, doc, getDoc, setDoc, where, onSnapshot, updateDoc, addDoc, serverTimestamp } from 'firebase/firestore'
 import { firestore } from '@/lib/firebase'
-import { canEditSignedCustomerAddress, canFranchiseeAccessLead, canChangeFranchisee, isSignedOrWonCompany } from '@/lib/lead-permissions'
+import { canEditSignedCustomerAddress, canFranchiseeAccessLead, canChangeFranchisee, isSignedOrWonCompany, canEditCompanyInvoicingAndFuelRules } from '@/lib/lead-permissions'
 import { sendCompanyCustomerUpdateToNetSuite } from '@/services/netsuite'
 import { AccessDenied } from '@/components/access-denied'
 import { RequestAddressChangeDialog } from '@/components/request-address-change-dialog'
@@ -149,7 +149,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const isFinance = Boolean(
     userProfile?.activeRole && ['finance', 'finance manager', 'finanace manager'].includes(userProfile.activeRole.toLowerCase())
   );
-  const canManageInvoicingRules = isAdmin || isFinance || isSuperAdmin;
+  const canManageInvoicingRules = canEditCompanyInvoicingAndFuelRules(userProfile, isSuperAdmin);
   const [company, setCompany] = useState<Lead>(initialCompany);
   const hasInvoiceRolePermission = canCreateInvoiceFromCompanyProfile(userProfile, isSuperAdmin);
   const canCreateInvoice = hasInvoiceRolePermission && isSignedOrWonCompany(company);
@@ -163,6 +163,14 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const [savingInvoicingRules, setSavingInvoicingRules] = useState(false);
 
   const handleOpenEditInvoicingRules = () => {
+    if (!canManageInvoicingRules) {
+      toast({
+        title: 'Access Denied',
+        description: 'Only Admins, Super Admins, and Finance users can edit the fuel surcharge rate and invoicing rules.',
+        variant: 'destructive',
+      });
+      return;
+    }
     setAdminFeeNotApplicableDraft(company.accountAdminFeeNotApplicable ?? '');
     setCustomerInvoiceTermsDraft(company.customerInvoiceTerms || company.invoiceTerms || 'Net 15 Days');
     setFuelSurchargeDraft(company.serviceFuelSurcharge ?? '');
@@ -176,6 +184,14 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   };
 
   const handleSaveInvoicingRules = async () => {
+    if (!canManageInvoicingRules) {
+      toast({
+        title: 'Access Denied',
+        description: 'Only Admins, Super Admins, and Finance users can edit the fuel surcharge rate and invoicing rules.',
+        variant: 'destructive',
+      });
+      return;
+    }
     try {
       setSavingInvoicingRules(true);
       const updates: any = {
@@ -3099,8 +3115,8 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
               </CardContent>
             </Card>
 
-            {/* Edit Invoicing Rules Dialog (Admin & Finance Roles Only) */}
-            <Dialog open={isEditInvoicingRulesOpen} onOpenChange={setIsEditInvoicingRulesOpen}>
+            {/* Edit Invoicing Rules Dialog (Admin, Super Admin & Finance Roles Only) */}
+            <Dialog open={isEditInvoicingRulesOpen && canManageInvoicingRules} onOpenChange={setIsEditInvoicingRulesOpen}>
               <DialogContent className="max-w-md">
                 <DialogHeader>
                   <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-800">
@@ -3108,7 +3124,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     Edit Invoicing &amp; Fee Rules
                   </DialogTitle>
                   <DialogDescription className="text-xs text-slate-500">
-                    Configure customer payment terms, admin fee exemption, and fuel surcharge settings. Restricted to Admin and Finance roles.
+                    Configure customer payment terms, admin fee exemption, and fuel surcharge settings. Restricted to Admin, Super Admin, and Finance roles.
                   </DialogDescription>
                 </DialogHeader>
 

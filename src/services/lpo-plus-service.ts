@@ -114,6 +114,9 @@ function getServiceRate(
     const itemName = String(serviceList[i]?.name || '').trim().toLowerCase();
     if (
       itemName === target ||
+      (target === 'package: ampo & pmpo' && itemName === 'package: pickup from po & lodge outgoing mail') ||
+      (target === 'ampo' && itemName === 'pick up and delivery from po') ||
+      (target === 'pmpo' && itemName === 'pick up and lodge at po') ||
       (target === 'additional lpo bag' && (itemName === 'additional mail bag' || itemName === 'additional lpo bag'))
     ) {
       return {

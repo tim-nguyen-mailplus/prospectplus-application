@@ -21,6 +21,7 @@ import { firestore } from '@/lib/firebase';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { updateLeadServices, updateLeadDetails } from '@/services/firebase';
 import type { Lead, ServiceSelection } from '@/lib/types';
+import { deduplicateCompanyServices, areSameServiceItem } from '@/lib/invoice-services-catalog';
 import { isBankingServiceSelected, isH2hServiceSelected, getNearbyBanks, saveOrUpdateTaggedAddress, normalizeState } from '@/lib/bank-utils';
 import { GoogleAddressInput } from './google-address-input';
 
@@ -60,6 +61,7 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
           return { id: doc.id, name, ...data };
         }).sort((a, b) => a.name.localeCompare(b.name));
         setActiveServices(list);
+        setConfiguredServices(prev => deduplicateCompanyServices(prev, list));
       } catch (err) {
         console.error('Error fetching active services:', err);
         toast({
@@ -103,12 +105,14 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
     fetchPartnerLocations();
 
     // Initialize configured services from lead
-    const initialServices = lead.services ? JSON.parse(JSON.stringify(lead.services)) : [];
+    const initialServices = lead.services
+      ? deduplicateCompanyServices<ServiceSelection>(JSON.parse(JSON.stringify(lead.services)))
+      : [];
     setConfiguredServices(initialServices);
   }, [isOpen, lead, toast]);
 
   const handleAddService = (serviceName: string) => {
-    if (configuredServices.some(s => s.name === serviceName)) {
+    if (configuredServices.some(s => areSameServiceItem(s, serviceName, activeServices))) {
       toast({
         variant: 'destructive',
         title: 'Duplicate Service',

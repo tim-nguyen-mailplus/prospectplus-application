@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import type { ServiceSelection } from '@/lib/types';
 import { calculateMonthlyValue } from '@/lib/mrr';
+import { areSameServiceItem, deduplicateCompanyServices, resolveCanonicalServiceIdentity } from '@/lib/invoice-services-catalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -195,33 +196,53 @@ async function handleUpdateServices(
   }
 
   const existingData = companySnap.data() || {};
-  const currentServices: ServiceSelection[] = Array.isArray(existingData.services) ? existingData.services : [];
+  let firestoreServices: any[] = [];
+  try {
+    const servicesSnap = await db.collection('services').get();
+    if (!servicesSnap.empty) {
+      firestoreServices = servicesSnap.docs.map(d => ({ docId: d.id, ...d.data() }));
+    }
+  } catch {
+    // Non-blocking fallback to standard catalog
+  }
+
+  const currentServices: ServiceSelection[] = deduplicateCompanyServices(
+    Array.isArray(existingData.services) ? existingData.services : [],
+    firestoreServices
+  );
 
   let finalServices: ServiceSelection[];
 
   if (mode === 'replace') {
-    finalServices = incomingServices;
+    finalServices = deduplicateCompanyServices(incomingServices, firestoreServices);
   } else {
     // Merge mode: Update matching service or append
     finalServices = [...currentServices];
 
     for (const newService of incomingServices) {
+      const identity = resolveCanonicalServiceIdentity(newService, firestoreServices);
+      const canonicalCode = identity.code || newService.name.trim();
       const matchIndex = finalServices.findIndex(existing => {
-        if (newService.id && existing.id) {
-          return newService.id === existing.id;
+        if (newService.id && existing.id && newService.id === existing.id) {
+          return true;
         }
-        return existing.name.trim().toLowerCase() === newService.name.trim().toLowerCase();
+        return areSameServiceItem(existing, newService, firestoreServices);
       });
 
       if (matchIndex >= 0) {
         finalServices[matchIndex] = {
           ...finalServices[matchIndex],
-          ...newService
+          ...newService,
+          name: (canonicalCode || finalServices[matchIndex].name) as any
         };
       } else {
-        finalServices.push(newService);
+        finalServices.push({
+          ...newService,
+          name: canonicalCode as any
+        });
       }
     }
+    finalServices = deduplicateCompanyServices(finalServices, firestoreServices);
   }
 
   const now = new Date().toISOString();

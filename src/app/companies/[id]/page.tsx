@@ -7,7 +7,7 @@ import { AccessDenied } from '@/components/access-denied'
 import { canFranchiseeAccessLead } from '@/lib/lead-permissions'
 import type { Lead, Note } from '@/lib/types'
 import React, { useEffect, useState } from 'react'
-import { Loader } from '@/components/ui/loader';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
 
@@ -62,11 +62,7 @@ export default function CompanyProfilePage() {
   }, [params, userProfile, authLoading, loadingPermissions, hasAccess]);
 
   if (authLoading || loadingPermissions || loading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader message="Loading company profile..." />;
   }
 
   if (!hasAccess) {

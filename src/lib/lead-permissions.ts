@@ -599,4 +599,61 @@ export function canDeleteCustomerInvoice(
   return false;
 }
 
+/**
+ * Determines whether a user can edit company invoicing rules and custom fuel surcharge rates
+ * on the company profile page.
+ * Strictly restricted to Admin, Super Admin, and Finance roles.
+ * Franchisees cannot edit the fuel surcharge rate or invoicing rules.
+ */
+export function canEditCompanyInvoicingAndFuelRules(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (!userProfile) return false;
+
+  const activeRoleLower = String(
+    userProfile.activeRole || userProfile.defaultRole || userProfile.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  // Franchisees can never edit the fuel surcharge rate or invoicing rules from the company profile
+  if (activeRoleLower === 'franchisee' || activeRoleLower.includes('franchisee')) {
+    return false;
+  }
+
+  if (!activeRoleLower && isFranchiseeRole(userProfile)) {
+    return false;
+  }
+
+  const allowedRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super user',
+    'finance',
+    'finance manager',
+    'finanace manager',
+  ];
+
+  if (allowedRoles.includes(activeRoleLower)) {
+    return true;
+  }
+
+  if (
+    isSuperAdmin ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin) ||
+    Boolean(userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid))
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export const canManageCompanyInvoicingRules = canEditCompanyInvoicingAndFuelRules;
+
+
+
 

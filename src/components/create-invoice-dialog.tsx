@@ -121,6 +121,9 @@ import {
   AVAILABLE_SERVICES as DEFAULT_SERVICES,
   AVAILABLE_EXTRAS as DEFAULT_EXTRAS,
   resolveServiceCatalogItem,
+  areSameServiceItem,
+  deduplicateCompanyServices,
+  resolveCanonicalServiceIdentity,
   canCreateCustomerInvoice,
   canDeleteCustomerInvoice,
   isSecureCashParentAllowedService,
@@ -133,7 +136,7 @@ import {
   cleanSpecialCustomerName,
   isSpecialCustomer
 } from '@/lib/special-customer-utils';
-import { isSignedOrWonCompany } from '@/lib/lead-permissions';
+import { isSignedOrWonCompany, canEditCompanyInvoicingAndFuelRules } from '@/lib/lead-permissions';
 import { format, startOfMonth, endOfMonth, subMonths, addDays } from 'date-fns';
 
 /**
@@ -364,6 +367,132 @@ export function resolveFranchiseeDetails(
   }
 
   return null;
+}
+
+// Helper for editing line item rate with clear currency formatting ($12.50)
+// Shows empty input with placeholder when value is 0 (e.g. newly selected service with no rate in company.services)
+function LineRateInput({
+  value,
+  isFixed,
+  onChange,
+}: {
+  value: number;
+  isFixed?: boolean;
+  onChange: (val: number) => void;
+}) {
+  const numVal = Number(value || 0);
+  const [localStr, setLocalStr] = useState<string>(numVal > 0 ? numVal.toFixed(2) : '');
+  const [isFocused, setIsFocused] = useState(false);
+
+  useEffect(() => {
+    if (!isFocused) {
+      const nextVal = Number(value || 0);
+      setLocalStr(nextVal > 0 ? nextVal.toFixed(2) : '');
+    }
+  }, [value, isFocused]);
+
+  if (isFixed) {
+    return (
+      <div 
+        className="h-7 px-2 flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-md text-xs font-mono font-bold text-slate-700 cursor-not-allowed select-none"
+        title="Rate is fixed in service catalog"
+      >
+        <span className="text-slate-400 font-normal text-[10px]">$</span>
+        <span>{Number(value || 0).toFixed(2)}</span>
+        <Lock className="w-2.5 h-2.5 text-slate-400 ml-0.5" />
+      </div>
+    );
+  }
+
+  return (
+    <div className={`h-7 flex items-center border rounded-md bg-white shadow-xs hover:border-[#095c7b] focus-within:border-[#095c7b] focus-within:ring-1 focus-within:ring-[#095c7b]/30 overflow-hidden transition-all ${
+      numVal <= 0 && !isFocused ? 'border-amber-400 ring-1 ring-amber-400/20' : 'border-slate-300'
+    }`}>
+      <span className="h-full bg-slate-50 text-slate-500 text-[11px] font-bold px-1.5 flex items-center border-r border-slate-200 select-none">
+        $
+      </span>
+      <input
+        type="text"
+        inputMode="decimal"
+        value={localStr}
+        placeholder="0.00"
+        title="Click to enter or edit rate"
+        onFocus={(e) => {
+          setIsFocused(true);
+          e.target.select();
+        }}
+        onChange={(e) => {
+          const val = e.target.value;
+          if (/^\d*\.?\d{0,2}$/.test(val)) {
+            setLocalStr(val);
+            const parsed = parseFloat(val);
+            if (!isNaN(parsed)) {
+              onChange(parsed);
+            } else if (val === '' || val === '.') {
+              onChange(0);
+            }
+          }
+        }}
+        onBlur={() => {
+          setIsFocused(false);
+          const parsed = parseFloat(localStr);
+          const finalVal = isNaN(parsed) ? 0 : Math.max(0, parsed);
+          setLocalStr(finalVal > 0 ? finalVal.toFixed(2) : '');
+          onChange(finalVal);
+        }}
+        className="w-16 h-full text-xs font-bold text-right px-1.5 focus:outline-none bg-transparent font-mono text-slate-900 placeholder:text-slate-300 placeholder:font-normal"
+      />
+    </div>
+  );
+}
+
+// Helper for editing line item quantity or days without glitching or blank states
+function LineQtyInput({
+  value,
+  isService,
+  onChange,
+}: {
+  value: number;
+  isService: boolean;
+  onChange: (val: number) => void;
+}) {
+  const [localStr, setLocalStr] = useState<string>(String(value ?? 0));
+  const [isFocused, setIsFocused] = useState(false);
+
+  useEffect(() => {
+    if (!isFocused) {
+      setLocalStr(String(value ?? 0));
+    }
+  }, [value, isFocused]);
+
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      value={localStr}
+      onFocus={(e) => {
+        setIsFocused(true);
+        e.target.select();
+      }}
+      onChange={(e) => {
+        const val = e.target.value;
+        if (/^\d*$/.test(val)) {
+          setLocalStr(val);
+          const parsed = parseInt(val, 10);
+          onChange(isNaN(parsed) ? 0 : parsed);
+        }
+      }}
+      onBlur={() => {
+        setIsFocused(false);
+        const parsed = parseInt(localStr, 10);
+        const finalVal = isNaN(parsed) ? 0 : Math.max(0, parsed);
+        setLocalStr(String(finalVal));
+        onChange(finalVal);
+      }}
+      className="h-7 w-12 text-xs font-bold text-center bg-white border border-slate-300 rounded-md focus:border-[#095c7b] focus:ring-1 focus:ring-[#095c7b]/30 focus:outline-none font-mono text-slate-900"
+      placeholder="0"
+    />
+  );
 }
 
 export function CreateInvoiceWorkbench({
@@ -673,12 +802,15 @@ export function CreateInvoiceWorkbench({
   const [catalogItems, setCatalogItems] = useState<ServiceCatalogItem[]>(STANDARD_NETSUITE_SERVICES);
   const [loadingServices, setLoadingServices] = useState<boolean>(false);
 
-  // Role permissions for managing invoice terms (Admin & Finance only)
-  const isAdmin = userProfile?.activeRole === 'admin' || userProfile?.role === 'admin' || isSuperAdmin;
-  const isFinance = Boolean(
-    userProfile?.activeRole && ['finance', 'finance manager', 'finanace manager'].includes(userProfile.activeRole.toLowerCase())
-  );
-  const canEditInvoiceTerms = isAdmin || isFinance || isSuperAdmin;
+  // Live company services from Firestore 'companies' collection
+  const [liveCompanyServices, setLiveCompanyServices] = useState<ServiceSelection[]>(company.services || []);
+
+  useEffect(() => {
+    setLiveCompanyServices(company.services || []);
+  }, [company.id, company.services]);
+
+  // Role permissions for managing invoice terms (Admin, Super Admin & Finance only; never Franchisee)
+  const canEditInvoiceTerms = canEditCompanyInvoicingAndFuelRules(userProfile, isSuperAdmin);
 
   // Resolve customer invoice terms: customerInvoiceTerms -> invoiceTerms -> default 'Net 15 Days'
   const defaultTermsFromCompany = useMemo(() => {
@@ -708,8 +840,12 @@ export function CreateInvoiceWorkbench({
 
   // Franchisee role lockout for invoiceType
   const isFranchiseeRole = useMemo(() => {
-    const role = (userProfile?.activeRole || userProfile?.role || '').toLowerCase().trim();
-    return role.includes('franchisee') && !isSuperAdmin;
+    const activeRole = String(userProfile?.activeRole || '').toLowerCase().trim();
+    if (activeRole === 'franchisee' || activeRole.includes('franchisee')) {
+      return true;
+    }
+    const fallbackRole = String(userProfile?.role || '').toLowerCase().trim();
+    return fallbackRole.includes('franchisee') && !isSuperAdmin;
   }, [userProfile, isSuperAdmin]);
 
   // Editable Billing Address state
@@ -1147,6 +1283,47 @@ export function CreateInvoiceWorkbench({
     return normalizeState(billingState || company.address?.state || company.state || 'NSW');
   }, [billingState, company]);
 
+  // Helper to deduplicate draft invoice lines that represent the same service (e.g. code vs netsuiteItemName)
+  const deduplicateDraftLines = useCallback((draftLines: InvoiceLineDraft[], catalog: ServiceCatalogItem[]): InvoiceLineDraft[] => {
+    const result: InvoiceLineDraft[] = [];
+    for (const line of draftLines) {
+      if (line.itemType !== 'service') {
+        result.push(line);
+        continue;
+      }
+      const existingIdx = result.findIndex(existing =>
+        existing.itemType === 'service' &&
+        (existing.billingTarget || 'parent') === (line.billingTarget || 'parent') &&
+        areSameServiceItem(existing, line, catalog)
+      );
+      if (existingIdx === -1) {
+        result.push(line);
+      } else {
+        const existing = result[existingIdx];
+        const existingHasFreq = Boolean((existing.frequency || '').trim());
+        const incomingHasFreq = Boolean((line.frequency || '').trim());
+        const preferIncoming = (!existingHasFreq && incomingHasFreq) || (existing.qty === 0 && line.qty > 0);
+        const mergedRate = (line.rate != null && line.rate > 0) ? line.rate : existing.rate;
+        const base = preferIncoming ? line : existing;
+        const finalQty = base.qty;
+        const finalAmount = Number((finalQty * mergedRate).toFixed(2));
+        result[existingIdx] = {
+          ...existing,
+          ...base,
+          id: existing.id,
+          itemId: base.itemId || existing.itemId,
+          itemName: base.itemName || existing.itemName,
+          itemCode: base.itemCode || existing.itemCode,
+          displayName: base.displayName || base.itemName || existing.displayName,
+          rate: mergedRate,
+          qty: finalQty,
+          amount: finalAmount,
+        };
+      }
+    }
+    return result;
+  }, []);
+
   // Fetch Firestore 'services' collection when dialog opens
   useEffect(() => {
     if (!open) return;
@@ -1181,8 +1358,9 @@ export function CreateInvoiceWorkbench({
                 ? Number(data.basePrice) 
                 : (data.defaultRate != null && !isNaN(Number(data.defaultRate)) ? Number(data.defaultRate) : null);
               
-              // Fixed rate extras: items under category 'Extras' with a predefined positive basePrice or explicit isFixedRate
-              const isFixed = Boolean(data.isFixedRate) || (isExtra && rawCat === 'Extras' && basePrice != null && basePrice > 0);
+              // Fixed rate extras: ONLY items under category 'Extras' with a predefined positive basePrice or explicit isFixedRate
+              // Service items are never fixed-rate so their rates can always be entered or edited per month
+              const isFixed = isExtra && (Boolean(data.isFixedRate) || (rawCat === 'Extras' && basePrice != null && basePrice > 0));
 
               const rawGst = data.gstApplicable;
               const isGst = (rawGst === 'No' || rawGst === 'no' || rawGst === false) ? 'No' : 'Yes';
@@ -1193,7 +1371,7 @@ export function CreateInvoiceWorkbench({
                 itemName: netsuiteItemName, // Displayed name and NetSuite itemName
                 netsuiteItemId: netsuiteItemId,
                 netsuiteItemName: netsuiteItemName,
-                defaultRate: basePrice ?? (isExtra ? 0 : 10.00),
+                defaultRate: isExtra ? (basePrice ?? 0) : 0,
                 category: (rawCat || (isExtra ? 'Extras' : 'Services')) as any,
                 itemType: isExtra ? 'extra' : 'service',
                 isFixedRate: isFixed,
@@ -1211,19 +1389,21 @@ export function CreateInvoiceWorkbench({
           // Update any active draft line items to match resolved netsuiteItemId & netsuiteItemName
           setLines(prevLines => {
             if (prevLines.length === 0) return prevLines;
-            return prevLines.map(line => {
+            const mapped = prevLines.map(line => {
               const matched = resolveServiceCatalogItem(line.itemCode || line.itemName, loaded);
               if (!matched) return line;
+              const isExtraLine = (line.itemType || matched.itemType) === 'extra';
               return {
                 ...line,
                 itemId: matched.netsuiteItemId || matched.itemId || line.itemId,
                 itemName: matched.netsuiteItemName || matched.itemName || line.itemName,
                 itemCode: matched.code || line.itemCode,
                 displayName: matched.netsuiteItemName || line.displayName,
-                isFixedRate: matched.isFixedRate ?? line.isFixedRate,
+                isFixedRate: isExtraLine ? (matched.isFixedRate ?? line.isFixedRate) : false,
                 gstApplicable: line.gstApplicable ?? matched.gstApplicable ?? 'Yes'
               };
             });
+            return deduplicateDraftLines(mapped, loaded);
           });
         }
       } catch (err) {
@@ -1238,7 +1418,7 @@ export function CreateInvoiceWorkbench({
     return () => {
       isMounted = false;
     };
-  }, [open]);
+  }, [open, deduplicateDraftLines]);
 
   // Load all franchisees from Firestore
   useEffect(() => {
@@ -1325,10 +1505,33 @@ export function CreateInvoiceWorkbench({
     }
   }, [isFranchiseeRole]);
 
+  // Resolve the company's existing rate for a service from the companies collection (company.services / liveCompanyServices).
+  // Returns the numeric rate if the service already exists on the company with a positive rate, or null if not.
+  const getCompanyServiceRate = useCallback((serviceItem: ServiceCatalogItem | string): number | null => {
+    const primaryServices = Array.isArray(liveCompanyServices) && liveCompanyServices.length > 0
+      ? liveCompanyServices
+      : (Array.isArray(company.services) ? company.services : []);
+    const linkedServices = Array.isArray(linkedCompany?.services) ? linkedCompany.services : [];
+    const combinedServices = [...primaryServices, ...linkedServices];
+    if (combinedServices.length === 0) return null;
+
+    const matched = combinedServices.find((s: any) => areSameServiceItem(s, serviceItem, catalogItems));
+    if (!matched) return null;
+
+    const rawRate = (matched as any).rate ?? (matched as any).price;
+    if (rawRate === undefined || rawRate === null || String(rawRate).trim() === '') return null;
+    const parsed = Number(rawRate);
+    if (isNaN(parsed) || parsed <= 0) return null;
+    return parsed;
+  }, [liveCompanyServices, company.services, linkedCompany?.services, catalogItems]);
+
   // Helper to build standard line items from company services
   const buildDefaultCompanyLines = useCallback((sStart: string, sEnd: string): InvoiceLineDraft[] => {
     const initialLines: InvoiceLineDraft[] = [];
-    const existingServices = company.services || [];
+    const sourceServices = Array.isArray(liveCompanyServices) && liveCompanyServices.length > 0
+      ? liveCompanyServices
+      : (company.services || []);
+    const existingServices = deduplicateCompanyServices(sourceServices, catalogItems);
 
     if (existingServices.length > 0) {
       existingServices.forEach((s: ServiceSelection, idx: number) => {
@@ -1345,8 +1548,9 @@ export function CreateInvoiceWorkbench({
         }
 
         const isExtra = cat?.itemType === 'extra';
-        const isFixed = cat?.isFixedRate ?? false;
-        const rate = isFixed ? (cat?.defaultRate || 0) : (s.rate != null && s.rate > 0 ? s.rate : (cat?.defaultRate || 10.00));
+        const isFixed = isExtra ? (cat?.isFixedRate ?? false) : false;
+        const companyRate = s.rate != null && !isNaN(Number(s.rate)) && Number(s.rate) > 0 ? Number(s.rate) : 0;
+        const rate = isFixed ? (cat?.defaultRate || 0) : companyRate;
 
         const calc = (!isExtra && freq) ? calculateServiceWorkingDays(sStart, sEnd, freq, customerState) : undefined;
         const computedQty = isExtra ? 1 : (calc ? calc.billableDaysCount : 0);
@@ -1388,7 +1592,8 @@ export function CreateInvoiceWorkbench({
       if (!hasParentCB) {
         const cbCat = catalogItems.find(c => c.itemId === '30' || c.code === 'CB') || STANDARD_NETSUITE_SERVICES[1];
         const calc = calculateServiceWorkingDays(sStart, sEnd, 'Mon,Tue,Wed,Thu,Fri', customerState);
-        const defaultRate = cbCat?.defaultRate || 15.00;
+        const cbCompanyRate = getCompanyServiceRate(cbCat);
+        const defaultRate = cbCompanyRate !== null ? cbCompanyRate : 0;
         initialLines.unshift({
           id: `line-cb-default-${Date.now()}`,
           itemId: cbCat?.netsuiteItemId || cbCat?.itemId || '30',
@@ -1410,8 +1615,8 @@ export function CreateInvoiceWorkbench({
       }
     }
 
-    return initialLines;
-  }, [company, catalogItems, customerState, isSecureCashParent]);
+    return deduplicateDraftLines(initialLines, catalogItems);
+  }, [company, liveCompanyServices, catalogItems, customerState, isSecureCashParent, deduplicateDraftLines, getCompanyServiceRate]);
 
   // Helper to determine if account administration fee is applicable for this customer
   const isCompanyAccountAdminFeeApplicable = useCallback((comp: any): boolean => {
@@ -1438,17 +1643,26 @@ export function CreateInvoiceWorkbench({
     } else {
       setIncludeAdminFee(true);
     }
-    if (tmpl.adminFeeQty !== undefined) setAdminFeeQty(tmpl.adminFeeQty);
-    if (tmpl.adminFeeRate !== undefined) setAdminFeeRate(tmpl.adminFeeRate);
+    // Admin fee rate ($9.00) and quantity (1) are fixed and cannot be overridden by templates or users
+    setAdminFeeQty(1);
+    setAdminFeeRate(9.00);
 
+    // Fuel surcharge rate is strictly controlled by company profile or MailPlus monthly default (never overridden by template)
     const rawFuelSurcharge = String((company as any)?.serviceFuelSurcharge ?? '').trim().toLowerCase();
+    const rawFuelValue = (company as any)?.serviceFuelSurchargeValue;
     if (rawFuelSurcharge === 'no') {
       setIncludeFuelSurcharge(false);
       setFuelSurchargeSource('none');
-    } else if (tmpl.includeFuelSurcharge !== undefined) {
-      setIncludeFuelSurcharge(tmpl.includeFuelSurcharge);
-      if (tmpl.fuelSurchargePercent !== undefined) {
-        setFuelSurchargePercent(tmpl.fuelSurchargePercent);
+    } else {
+      if (tmpl.includeFuelSurcharge !== undefined) {
+        setIncludeFuelSurcharge(tmpl.includeFuelSurcharge);
+      }
+      if (rawFuelValue !== undefined && rawFuelValue !== null && String(rawFuelValue).trim() !== '') {
+        const parsed = parseFloat(String(rawFuelValue).replace('%', '').trim());
+        if (!isNaN(parsed)) {
+          setFuelSurchargePercent(parsed);
+          setFuelSurchargeSource('company');
+        }
       }
     }
     if (tmpl.invoiceType) setInvoiceType(tmpl.invoiceType);
@@ -1468,43 +1682,55 @@ export function CreateInvoiceWorkbench({
         );
       })
       .map((l, idx) => {
+      const cat = resolveServiceCatalogItem(l.itemCode || l.itemName || l.itemId, catalogItems);
+      const resolvedItemId = cat?.netsuiteItemId || cat?.itemId || String(l.itemId || '').trim();
+      const resolvedItemName = cat?.netsuiteItemName || cat?.itemName || String(l.itemName || '').trim();
+      const resolvedCode = cat?.code || String(l.itemCode || l.itemName || '').trim();
+
+      const resolvedItemType = l.itemType || 'service';
+      const resolvedRate = Number(l.rate || 0) > 0
+        ? Number(l.rate)
+        : (resolvedItemType === 'service' ? (getCompanyServiceRate(resolvedCode || resolvedItemName) ?? 0) : 0);
+
       let qty = l.qty || 0;
       let amount = l.amount || 0;
       let calc: ServiceFrequencyCalculation | undefined;
 
-      if (l.isAutoCalculated && l.frequency && l.itemType === 'service') {
+      if (l.isAutoCalculated && l.frequency && resolvedItemType === 'service') {
         calc = calculateServiceWorkingDays(sStart, sEnd, l.frequency, customerState);
         qty = calc.billableDaysCount;
-        amount = Number((qty * (l.rate || 0)).toFixed(2));
+        amount = Number((qty * resolvedRate).toFixed(2));
+      } else {
+        amount = Number((qty * resolvedRate).toFixed(2));
       }
 
-      const isAllowedOnParent = isSecureCashParentAllowedService(l.itemCode || l.itemName);
+      const isAllowedOnParent = isSecureCashParentAllowedService(resolvedCode || resolvedItemName);
       const target: 'parent' | 'linked' = isSecureCashParent
         ? (isAllowedOnParent ? 'parent' : 'linked')
         : ((l as any).billingTarget || 'parent');
 
       return {
         id: l.id || `line-tmpl-${idx}-${Date.now()}`,
-        itemId: String(l.itemId || '').trim(),
-        itemName: String(l.itemName || '').trim(),
-        itemCode: String(l.itemCode || '').trim(),
-        displayName: l.displayName || l.itemName || '',
-        itemType: l.itemType || 'service',
-        isFixedRate: Boolean(l.isFixedRate),
+        itemId: resolvedItemId,
+        itemName: resolvedItemName,
+        itemCode: resolvedCode,
+        displayName: resolvedItemName || l.displayName || l.itemName || '',
+        itemType: resolvedItemType,
+        isFixedRate: resolvedItemType === 'extra' ? Boolean(l.isFixedRate) : false,
         frequency: l.frequency || '',
         qty,
-        rate: Number(l.rate || 0),
+        rate: resolvedRate,
         amount,
         itemDetails: l.itemDetails || '',
         isAutoCalculated: Boolean(l.isAutoCalculated),
         calcBreakdown: calc,
         billingTarget: target,
-        gstApplicable: l.gstApplicable ?? (resolveServiceCatalogItem(l.itemCode || l.itemName, catalogItems)?.gstApplicable ?? 'Yes')
+        gstApplicable: l.gstApplicable ?? (cat?.gstApplicable ?? 'Yes')
       };
     });
 
-    setLines(mappedLines);
-  }, [customerState, isSecureCashParent, catalogItems]);
+    setLines(deduplicateDraftLines(mappedLines, catalogItems));
+  }, [customerState, isSecureCashParent, catalogItems, company, isCompanyAccountAdminFeeApplicable, deduplicateDraftLines, getCompanyServiceRate]);
 
   // Initialize dialog values when opened and auto-resolve Franchisee
   useEffect(() => {
@@ -1562,6 +1788,27 @@ export function CreateInvoiceWorkbench({
           }
           if (snap.exists()) {
             const liveData = snap.data();
+            if (Array.isArray(liveData?.services)) {
+              setLiveCompanyServices(liveData.services);
+            }
+            if (liveData?.serviceFuelSurcharge !== undefined) {
+              const liveFuelStatus = String(liveData.serviceFuelSurcharge ?? '').trim().toLowerCase();
+              if (liveFuelStatus === 'no') {
+                setIncludeFuelSurcharge(false);
+                setFuelSurchargePercent(0);
+                setFuelSurchargeSource('none');
+              } else if (
+                liveData.serviceFuelSurchargeValue !== undefined &&
+                liveData.serviceFuelSurchargeValue !== null &&
+                String(liveData.serviceFuelSurchargeValue).trim() !== ''
+              ) {
+                const parsedFuel = parseFloat(String(liveData.serviceFuelSurchargeValue).replace('%', '').trim());
+                if (!isNaN(parsedFuel)) {
+                  setFuelSurchargePercent(parsedFuel);
+                  setFuelSurchargeSource('company');
+                }
+              }
+            }
             const liveFran = resolveFranchiseeDetails({ ...company, ...liveData }, franchiseesList, userProfile);
             if (liveFran?.id) {
               setFranchiseeId(liveFran.id);
@@ -1786,7 +2033,7 @@ export function CreateInvoiceWorkbench({
         if (item.id !== id) return item;
 
         const isExtra = catalogItem.itemType === 'extra';
-        const isFixed = catalogItem.isFixedRate ?? false;
+        const isFixed = isExtra ? (catalogItem.isFixedRate ?? false) : false;
         const defaultRate = catalogItem.defaultRate;
         const defaultFreq = catalogItem.defaultFrequency || (isExtra ? 'Adhoc' : 'Mon,Tue,Wed,Thu,Fri');
 
@@ -1800,7 +2047,10 @@ export function CreateInvoiceWorkbench({
           newQty = item.qty > 0 ? item.qty : 1;
         }
 
-        const rate = isFixed ? defaultRate : (item.rate > 0 && !item.isFixedRate ? item.rate : defaultRate);
+        const companyRate = !isExtra ? getCompanyServiceRate(catalogItem) : null;
+        const rate = isExtra
+          ? (isFixed ? defaultRate : (item.rate > 0 && !item.isFixedRate ? item.rate : defaultRate))
+          : (companyRate !== null ? companyRate : 0);
         const amount = Number((newQty * rate).toFixed(2));
 
         const finalItemId = catalogItem.netsuiteItemId || catalogItem.itemId;
@@ -1843,8 +2093,8 @@ export function CreateInvoiceWorkbench({
       prev.map(item => {
         if (item.id !== id) return item;
 
-        // If rate is fixed, prevent manual edit
-        if (field === 'rate' && item.isFixedRate) {
+        // If rate is fixed (only applicable to fixed-rate extras), prevent manual edit
+        if (field === 'rate' && item.itemType === 'extra' && item.isFixedRate) {
           return item;
         }
 
@@ -1912,6 +2162,9 @@ export function CreateInvoiceWorkbench({
       }
     }
 
+    const companyRate = getCompanyServiceRate(selected);
+    const resolvedRate = companyRate !== null ? companyRate : 0;
+
     const newLine: InvoiceLineDraft = {
       id: `line-srv-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
       itemId: finalItemId,
@@ -1922,8 +2175,8 @@ export function CreateInvoiceWorkbench({
       isFixedRate: false,
       frequency: selected.defaultFrequency || 'Mon,Tue,Wed,Thu,Fri',
       qty: calc.billableDaysCount,
-      rate: selected.defaultRate,
-      amount: Number((calc.billableDaysCount * selected.defaultRate).toFixed(2)),
+      rate: resolvedRate,
+      amount: Number((calc.billableDaysCount * resolvedRate).toFixed(2)),
       itemDetails: '',
       isAutoCalculated: true,
       calcBreakdown: calc,
@@ -2743,28 +2996,36 @@ export function CreateInvoiceWorkbench({
       setErrorDetails(null);
       setErrorMessage(null);
 
-      // Update local company.services in memory so next time user creates an invoice, it defaults to the selected frequency
+      // Update local company.services in memory so next time user creates an invoice, it defaults to the selected frequency & rate
       if (company) {
-        if (!Array.isArray(company.services)) {
-          (company as any).services = [];
-        }
+        const baseServices = Array.isArray(liveCompanyServices) && liveCompanyServices.length > 0
+          ? [...liveCompanyServices]
+          : (Array.isArray(company.services) ? [...company.services] : []);
+        let updatedServices = deduplicateCompanyServices(
+          baseServices,
+          catalogItems
+        );
         lines.forEach(l => {
-          const match = company.services?.find(s => 
-            (s.name || (s as any).service || '').toLowerCase() === (l.itemCode || l.itemName).toLowerCase() ||
-            (s.name || (s as any).service || '').toLowerCase() === l.itemName.toLowerCase()
-          );
+          if (l.itemType === 'extra') return;
+          const identity = resolveCanonicalServiceIdentity(l, catalogItems);
+          const canonicalCode = identity.code || l.itemCode || l.itemName;
+          const match = updatedServices.find(s => areSameServiceItem(s, l, catalogItems));
           const freqArr = l.frequency ? (l.frequency.includes(',') ? l.frequency.split(',').map(s => s.trim()) : [l.frequency.trim()]) : [];
           if (match) {
+            if (canonicalCode) match.name = canonicalCode as any;
             match.frequency = freqArr as any;
             match.rate = l.rate;
-          } else if (l.itemName) {
-            company.services?.push({
-              name: l.itemCode || l.itemName,
+          } else if (canonicalCode) {
+            updatedServices.push({
+              name: canonicalCode as any,
               frequency: freqArr as any,
               rate: l.rate
             });
           }
         });
+        const dedupedServices = deduplicateCompanyServices(updatedServices, catalogItems);
+        (company as any).services = dedupedServices;
+        setLiveCompanyServices(dedupedServices);
       }
 
       // Auto-save/update customer invoice template per confirmed specifications
@@ -3146,125 +3407,6 @@ export function CreateInvoiceWorkbench({
     return String(target.maapBankAcctNo || (target as any)?.maap_bank_acct_no || (target as any)?.maapBankAccountNo || '').trim();
   }, [company, linkedCompany, isSecureCashParent, previewTarget]);
 
-  // Helper for editing line item rate with clear currency formatting ($12.50)
-  const LineRateInput = ({
-    value,
-    isFixed,
-    onChange,
-  }: {
-    value: number;
-    isFixed?: boolean;
-    onChange: (val: number) => void;
-  }) => {
-    const [localStr, setLocalStr] = useState<string>(Number(value || 0).toFixed(2));
-    const [isFocused, setIsFocused] = useState(false);
-
-    useEffect(() => {
-      if (!isFocused) {
-        setLocalStr(Number(value || 0).toFixed(2));
-      }
-    }, [value, isFocused]);
-
-    if (isFixed) {
-      return (
-        <div 
-          className="h-7 px-2 flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-md text-xs font-mono font-bold text-slate-700 cursor-not-allowed select-none"
-          title="Rate is fixed in service catalog"
-        >
-          <span className="text-slate-400 font-normal text-[10px]">$</span>
-          <span>{Number(value || 0).toFixed(2)}</span>
-          <Lock className="w-2.5 h-2.5 text-slate-400 ml-0.5" />
-        </div>
-      );
-    }
-
-    return (
-      <div className="h-7 flex items-center border border-slate-300 rounded-md bg-white shadow-xs hover:border-[#095c7b] focus-within:border-[#095c7b] focus-within:ring-1 focus-within:ring-[#095c7b]/30 overflow-hidden transition-all">
-        <span className="h-full bg-slate-50 text-slate-500 text-[11px] font-bold px-1.5 flex items-center border-r border-slate-200 select-none">
-          $
-        </span>
-        <input
-          type="text"
-          inputMode="decimal"
-          value={localStr}
-          onFocus={(e) => {
-            setIsFocused(true);
-            e.target.select();
-          }}
-          onChange={(e) => {
-            const val = e.target.value;
-            if (/^\d*\.?\d{0,2}$/.test(val)) {
-              setLocalStr(val);
-              const parsed = parseFloat(val);
-              if (!isNaN(parsed)) {
-                onChange(parsed);
-              } else if (val === '' || val === '.') {
-                onChange(0);
-              }
-            }
-          }}
-          onBlur={() => {
-            setIsFocused(false);
-            const parsed = parseFloat(localStr);
-            const finalVal = isNaN(parsed) ? 0 : Math.max(0, parsed);
-            setLocalStr(finalVal.toFixed(2));
-            onChange(finalVal);
-          }}
-          className="w-16 h-full text-xs font-bold text-right px-1.5 focus:outline-none bg-transparent font-mono text-slate-900"
-        />
-      </div>
-    );
-  };
-
-  // Helper for editing line item quantity or days without glitching or blank states
-  const LineQtyInput = ({
-    value,
-    isService,
-    onChange,
-  }: {
-    value: number;
-    isService: boolean;
-    onChange: (val: number) => void;
-  }) => {
-    const [localStr, setLocalStr] = useState<string>(String(value ?? 0));
-    const [isFocused, setIsFocused] = useState(false);
-
-    useEffect(() => {
-      if (!isFocused) {
-        setLocalStr(String(value ?? 0));
-      }
-    }, [value, isFocused]);
-
-    return (
-      <input
-        type="text"
-        inputMode="numeric"
-        value={localStr}
-        onFocus={(e) => {
-          setIsFocused(true);
-          e.target.select();
-        }}
-        onChange={(e) => {
-          const val = e.target.value;
-          if (/^\d*$/.test(val)) {
-            setLocalStr(val);
-            const parsed = parseInt(val, 10);
-            onChange(isNaN(parsed) ? 0 : parsed);
-          }
-        }}
-        onBlur={() => {
-          setIsFocused(false);
-          const parsed = parseInt(localStr, 10);
-          const finalVal = isNaN(parsed) ? 0 : Math.max(0, parsed);
-          setLocalStr(String(finalVal));
-          onChange(finalVal);
-        }}
-        className="h-7 w-12 text-xs font-bold text-center bg-white border border-slate-300 rounded-md focus:border-[#095c7b] focus:ring-1 focus:ring-[#095c7b]/30 focus:outline-none font-mono text-slate-900"
-        placeholder="0"
-      />
-    );
-  };
-
   // Modern Two-Row Line Item Cards renderer for Standard, Secure Cash Parent, and Secure Cash Linked accounts
   const renderLinesTable = (
     items: InvoiceLineDraft[],
@@ -3358,33 +3500,36 @@ export function CreateInvoiceWorkbench({
                               {isParentGroup ? 'Allowed Counter Banking Services' : 'Services'} ({availableForGroup.length})
                             </div>
                             <div className="space-y-0.5 mt-0.5">
-                              {availableForGroup.map((srv) => (
-                                <button
-                                  key={srv.itemId + (srv.code || srv.itemName)}
-                                  type="button"
-                                  onClick={() => handleSelectItem(line.id, srv)}
-                                  className={`w-full text-left px-2 py-1.5 rounded text-xs flex items-center justify-between hover:bg-slate-100 transition-colors ${
-                                    line.itemName === srv.itemName ? 'bg-[#095c7b]/10 text-[#095c7b] font-semibold' : 'text-slate-700'
-                                  }`}
-                                >
-                                  <div className="flex flex-col truncate mr-2">
-                                    <span className="truncate font-semibold text-slate-900">{srv.netsuiteItemName || srv.itemName}</span>
-                                    {srv.code && (
-                                      <span className="text-[10px] text-slate-500 font-mono">
-                                        {srv.code} {srv.netsuiteItemId ? `• NetSuite ID: ${srv.netsuiteItemId}` : ''}
-                                      </span>
-                                    )}
-                                  </div>
-                                  {srv.defaultRate > 0 && (
-                                    <div className="flex flex-col items-end shrink-0 text-right">
-                                      <span className="text-slate-700 font-medium text-[11px]">${srv.defaultRate.toFixed(2)} ex</span>
-                                      <span className="text-[9px] text-slate-400 font-normal">
-                                        {isLineGstApplied(srv) ? `$${(srv.defaultRate * 1.10).toFixed(2)} inc` : 'GST Free'}
-                                      </span>
+                              {availableForGroup.map((srv) => {
+                                const companyRate = getCompanyServiceRate(srv);
+                                return (
+                                  <button
+                                    key={srv.itemId + (srv.code || srv.itemName)}
+                                    type="button"
+                                    onClick={() => handleSelectItem(line.id, srv)}
+                                    className={`w-full text-left px-2 py-1.5 rounded text-xs flex items-center justify-between hover:bg-slate-100 transition-colors ${
+                                      line.itemName === srv.itemName ? 'bg-[#095c7b]/10 text-[#095c7b] font-semibold' : 'text-slate-700'
+                                    }`}
+                                  >
+                                    <div className="flex flex-col truncate mr-2">
+                                      <span className="truncate font-semibold text-slate-900">{srv.netsuiteItemName || srv.itemName}</span>
+                                      {srv.code && (
+                                        <span className="text-[10px] text-slate-500 font-mono">
+                                          {srv.code} {srv.netsuiteItemId ? `• NetSuite ID: ${srv.netsuiteItemId}` : ''}
+                                        </span>
+                                      )}
                                     </div>
-                                  )}
-                                </button>
-                              ))}
+                                    {companyRate !== null && companyRate > 0 && (
+                                      <div className="flex flex-col items-end shrink-0 text-right">
+                                        <span className="text-slate-700 font-medium text-[11px]">${companyRate.toFixed(2)} ex</span>
+                                        <span className="text-[9px] text-slate-400 font-normal">
+                                          {isLineGstApplied(srv) ? `$${(companyRate * 1.10).toFixed(2)} inc` : 'GST Free'}
+                                        </span>
+                                      </div>
+                                    )}
+                                  </button>
+                                );
+                              })}
                             </div>
                           </div>
                         )}
@@ -3603,11 +3748,13 @@ export function CreateInvoiceWorkbench({
                     </span>
                     <LineRateInput
                       value={line.rate}
-                      isFixed={line.isFixedRate}
+                      isFixed={line.itemType === 'extra' && line.isFixedRate}
                       onChange={r => updateLine(line.id, 'rate', r)}
                     />
                     <span className="text-[9px] text-slate-400 font-medium mt-0.5 whitespace-nowrap">
-                      {isGstApplied ? `$${(line.rate * 1.10).toFixed(2)} inc` : 'GST Free'}
+                      {line.rate > 0
+                        ? (isGstApplied ? `$${(line.rate * 1.10).toFixed(2)} inc` : 'GST Free')
+                        : (isGstApplied ? 'Enter rate' : 'GST Free')}
                     </span>
                   </div>
 
@@ -4527,23 +4674,26 @@ export function CreateInvoiceWorkbench({
                               Allowed Counter Banking Services ({secureCashAllowedServices.length})
                             </DropdownMenuLabel>
                             <DropdownMenuSeparator />
-                            {secureCashAllowedServices.map(srv => (
-                              <DropdownMenuItem
-                                key={srv.itemId + srv.itemName}
-                                onClick={() => handleAddService(srv)}
-                                className="cursor-pointer flex items-center justify-between py-1.5"
-                              >
-                                <div className="truncate mr-2">
-                                  <span className="font-semibold text-slate-800 block truncate">{srv.itemName}</span>
-                                  {srv.code && (
-                                    <span className="text-[10px] text-slate-400 block truncate">{srv.code}</span>
+                            {secureCashAllowedServices.map(srv => {
+                              const companyRate = getCompanyServiceRate(srv);
+                              return (
+                                <DropdownMenuItem
+                                  key={srv.itemId + srv.itemName}
+                                  onClick={() => handleAddService(srv)}
+                                  className="cursor-pointer flex items-center justify-between py-1.5"
+                                >
+                                  <div className="truncate mr-2">
+                                    <span className="font-semibold text-slate-800 block truncate">{srv.itemName}</span>
+                                    {srv.code && (
+                                      <span className="text-[10px] text-slate-400 block truncate">{srv.code}</span>
+                                    )}
+                                  </div>
+                                  {companyRate !== null && companyRate > 0 && (
+                                    <span className="text-slate-500 shrink-0 font-medium">${companyRate.toFixed(2)}</span>
                                   )}
-                                </div>
-                                {srv.defaultRate > 0 && (
-                                  <span className="text-slate-500 shrink-0 font-medium">${srv.defaultRate.toFixed(2)}</span>
-                                )}
-                              </DropdownMenuItem>
-                            ))}
+                                </DropdownMenuItem>
+                              );
+                            })}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
@@ -4593,23 +4743,26 @@ export function CreateInvoiceWorkbench({
                               Additional Services ({linkedAvailableServices.length})
                             </DropdownMenuLabel>
                             <DropdownMenuSeparator />
-                            {linkedAvailableServices.map(srv => (
-                              <DropdownMenuItem
-                                key={srv.itemId + srv.itemName}
-                                onClick={() => handleAddService(srv)}
-                                className="cursor-pointer flex items-center justify-between py-1.5"
-                              >
-                                <div className="truncate mr-2">
-                                  <span className="font-semibold text-slate-800 block truncate">{srv.itemName}</span>
-                                  {srv.description && srv.description !== srv.itemName && (
-                                    <span className="text-[10px] text-slate-400 block truncate">{srv.description}</span>
+                            {linkedAvailableServices.map(srv => {
+                              const companyRate = getCompanyServiceRate(srv);
+                              return (
+                                <DropdownMenuItem
+                                  key={srv.itemId + srv.itemName}
+                                  onClick={() => handleAddService(srv)}
+                                  className="cursor-pointer flex items-center justify-between py-1.5"
+                                >
+                                  <div className="truncate mr-2">
+                                    <span className="font-semibold text-slate-800 block truncate">{srv.itemName}</span>
+                                    {srv.description && srv.description !== srv.itemName && (
+                                      <span className="text-[10px] text-slate-400 block truncate">{srv.description}</span>
+                                    )}
+                                  </div>
+                                  {companyRate !== null && companyRate > 0 && (
+                                    <span className="text-slate-500 shrink-0 font-medium">${companyRate.toFixed(2)}</span>
                                   )}
-                                </div>
-                                {srv.defaultRate > 0 && (
-                                  <span className="text-slate-500 shrink-0 font-medium">${srv.defaultRate.toFixed(2)}</span>
-                                )}
-                              </DropdownMenuItem>
-                            ))}
+                                </DropdownMenuItem>
+                              );
+                            })}
                           </DropdownMenuContent>
                         </DropdownMenu>
 
@@ -4704,23 +4857,26 @@ export function CreateInvoiceWorkbench({
                             Services Catalog ({availableServices.length})
                           </DropdownMenuLabel>
                           <DropdownMenuSeparator />
-                          {availableServices.map(srv => (
-                            <DropdownMenuItem
-                              key={srv.itemId + srv.itemName}
-                              onClick={() => handleAddService(srv)}
-                              className="cursor-pointer flex items-center justify-between py-1.5"
-                            >
-                              <div className="truncate mr-2">
-                                <span className="font-semibold text-slate-800 block truncate">{srv.itemName}</span>
-                                {srv.description && srv.description !== srv.itemName && (
-                                  <span className="text-[10px] text-slate-400 block truncate">{srv.description}</span>
+                          {availableServices.map(srv => {
+                            const companyRate = getCompanyServiceRate(srv);
+                            return (
+                              <DropdownMenuItem
+                                key={srv.itemId + srv.itemName}
+                                onClick={() => handleAddService(srv)}
+                                className="cursor-pointer flex items-center justify-between py-1.5"
+                              >
+                                <div className="truncate mr-2">
+                                  <span className="font-semibold text-slate-800 block truncate">{srv.itemName}</span>
+                                  {srv.description && srv.description !== srv.itemName && (
+                                    <span className="text-[10px] text-slate-400 block truncate">{srv.description}</span>
+                                  )}
+                                </div>
+                                {companyRate !== null && companyRate > 0 && (
+                                  <span className="text-slate-500 shrink-0 font-medium">${companyRate.toFixed(2)}</span>
                                 )}
-                              </div>
-                              {srv.defaultRate > 0 && (
-                                <span className="text-slate-500 shrink-0 font-medium">${srv.defaultRate.toFixed(2)}</span>
-                              )}
-                            </DropdownMenuItem>
-                          ))}
+                              </DropdownMenuItem>
+                            );
+                          })}
                         </DropdownMenuContent>
                       </DropdownMenu>
 
@@ -4924,6 +5080,8 @@ export function CreateInvoiceWorkbench({
                         type="text"
                         value={adminFeeRate.toFixed(2)}
                         disabled
+                        readOnly
+                        title="Account Administration Fee rate is fixed and cannot be edited while creating an invoice"
                         className="h-7 w-20 text-xs text-center bg-slate-100 text-slate-700 font-bold cursor-not-allowed border-slate-300 px-2"
                       />
                       <Lock className="w-3 h-3 text-slate-400 -ml-0.5" />
@@ -4988,38 +5146,15 @@ export function CreateInvoiceWorkbench({
                   <div className="flex items-center gap-2.5">
                     <div className="flex items-center gap-1">
                       <span className="text-xs text-slate-500">Rate:</span>
-                      <div className="relative flex items-center">
-                        <Input
-                          type="text"
-                          inputMode="decimal"
-                          value={isEditingFuelRate ? fuelSurchargeInput : fuelSurchargePercent.toFixed(2)}
-                          onFocus={() => {
-                            setIsEditingFuelRate(true);
-                            setFuelSurchargeInput(fuelSurchargePercent.toFixed(2));
-                          }}
-                          onBlur={() => {
-                            setIsEditingFuelRate(false);
-                            const parsed = parseFloat(fuelSurchargeInput);
-                            if (!isNaN(parsed) && parsed >= 0) {
-                              setFuelSurchargePercent(parsed);
-                              setFuelSurchargeInput(parsed.toFixed(2));
-                            } else {
-                              setFuelSurchargeInput(fuelSurchargePercent.toFixed(2));
-                            }
-                          }}
-                          onChange={e => {
-                            const val = e.target.value;
-                            setFuelSurchargeInput(val);
-                            const parsed = parseFloat(val);
-                            if (!isNaN(parsed) && parsed >= 0) {
-                              setFuelSurchargePercent(parsed);
-                              setHasUnsavedChanges(true);
-                            }
-                          }}
-                          className="h-7 w-24 text-xs text-right font-semibold bg-white border-slate-300 pl-2 pr-6"
-                        />
-                        <span className="absolute right-2 text-xs text-slate-400 font-medium pointer-events-none">%</span>
-                      </div>
+                      <Input
+                        type="text"
+                        value={`${fuelSurchargePercent.toFixed(2)}%`}
+                        disabled
+                        readOnly
+                        title="Fuel surcharge rate is locked and cannot be edited while creating an invoice"
+                        className="h-7 w-24 text-xs text-center bg-slate-100 text-slate-700 font-bold cursor-not-allowed border-slate-300 px-2"
+                      />
+                      <Lock className="w-3 h-3 text-slate-400 -ml-0.5" />
                     </div>
                     <div className="flex items-center gap-1">
                       <span className="text-xs font-bold text-slate-800">

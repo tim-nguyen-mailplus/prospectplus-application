@@ -181,6 +181,202 @@ export const STANDARD_NETSUITE_SERVICES: ServiceCatalogItem[] = [
     defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
     description: 'Custom Scheduled Service' 
   },
+  // --- Bundled Packages & Extended PO Services ---
+  {
+    itemId: '76',
+    code: 'Package: AMPO & PMPO',
+    itemName: 'Package: Pickup from PO & Lodge Outgoing Mail',
+    netsuiteItemId: '76',
+    netsuiteItemName: 'Package: Pickup from PO & Lodge Outgoing Mail',
+    defaultRate: 175.00,
+    category: 'Bundled Packages',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'Package: AMPO & PMPO'
+  },
+  {
+    itemId: '10793',
+    code: 'Package: AMPO & PMPO 2',
+    itemName: 'Package: Pickup from PO & Lodge Outgoing Mail 2',
+    netsuiteItemId: '10793',
+    netsuiteItemName: 'Package: Pickup from PO & Lodge Outgoing Mail 2',
+    defaultRate: 175.00,
+    category: 'Bundled Packages',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'Package: AMPO & PMPO 2'
+  },
+  {
+    itemId: '10794',
+    code: 'Package: AMPO & PMPO 3',
+    itemName: 'Package: Pickup from PO & Lodge Outgoing Mail 3',
+    netsuiteItemId: '10794',
+    netsuiteItemName: 'Package: Pickup from PO & Lodge Outgoing Mail 3',
+    defaultRate: 175.00,
+    category: 'Bundled Packages',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'Package: AMPO & PMPO 3'
+  },
+  {
+    itemId: '79',
+    code: 'Package: AMPO & H2H',
+    itemName: 'Package: Pickup from PO & Hand to Hand Delivery',
+    netsuiteItemId: '79',
+    netsuiteItemName: 'Package: Pickup from PO & Hand to Hand Delivery',
+    defaultRate: 175.00,
+    category: 'Bundled Packages',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'Package: AMPO & H2H'
+  },
+  {
+    itemId: '78',
+    code: 'Package: AMPO 2 PO Box',
+    itemName: 'Package: Pickup & Delivery from 2 PO',
+    netsuiteItemId: '78',
+    netsuiteItemName: 'Package: Pickup & Delivery from 2 PO',
+    defaultRate: 175.00,
+    category: 'Bundled Packages',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'Package: AMPO 2 PO Box'
+  },
+  {
+    itemId: '77',
+    code: 'Package: AMPO, PMPO & EB',
+    itemName: 'Package: Pickup from PO, Lodge Outgoing Mail & Express Bank',
+    netsuiteItemId: '77',
+    netsuiteItemName: 'Package: Pickup from PO, Lodge Outgoing Mail & Express Bank',
+    defaultRate: 175.00,
+    category: 'Bundled Packages',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'Package: AMPO, PMPO & EB'
+  },
+  {
+    itemId: '9223',
+    code: 'Package: AMST & AMPO',
+    itemName: 'Package: Pick Up and Delivery of Street & PO',
+    netsuiteItemId: '9223',
+    netsuiteItemName: 'Package: Pick Up and Delivery of Street & PO',
+    defaultRate: 175.00,
+    category: 'Bundled Packages',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'Package: AMST & AMPO'
+  },
+  {
+    itemId: '61',
+    code: 'AMPO 3',
+    itemName: 'Pick up and Delivery from PO 3',
+    netsuiteItemId: '61',
+    netsuiteItemName: 'Pick up and Delivery from PO 3',
+    defaultRate: 12.50,
+    category: 'Postal',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'AMPO 3'
+  },
+  {
+    itemId: '72',
+    code: 'AMPO 4',
+    itemName: 'Pick up and Delivery from PO 4',
+    netsuiteItemId: '72',
+    netsuiteItemName: 'Pick up and Delivery from PO 4',
+    defaultRate: 12.50,
+    category: 'Postal',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'AMPO 4'
+  },
+  {
+    itemId: '8907',
+    code: 'AMPO 5',
+    itemName: 'Pick up and Delivery from PO 5',
+    netsuiteItemId: '8907',
+    netsuiteItemName: 'Pick up and Delivery from PO 5',
+    defaultRate: 12.50,
+    category: 'Postal',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'AMPO 5'
+  },
+  {
+    itemId: '8908',
+    code: 'AMPO 6',
+    itemName: 'Pick up and Delivery from PO 6',
+    netsuiteItemId: '8908',
+    netsuiteItemName: 'Pick up and Delivery from PO 6',
+    defaultRate: 12.50,
+    category: 'Postal',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'AMPO 6'
+  },
+  {
+    itemId: '8909',
+    code: 'AMPO 7',
+    itemName: 'Pick up and Delivery from PO 7',
+    netsuiteItemId: '8909',
+    netsuiteItemName: 'Pick up and Delivery from PO 7',
+    defaultRate: 12.50,
+    category: 'Postal',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'AMPO 7'
+  },
+  {
+    itemId: '8910',
+    code: 'AMPO 8',
+    itemName: 'Pick up and Delivery from PO 8',
+    netsuiteItemId: '8910',
+    netsuiteItemName: 'Pick up and Delivery from PO 8',
+    defaultRate: 12.50,
+    category: 'Postal',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'AMPO 8'
+  },
+  {
+    itemId: '8911',
+    code: 'AMPO 9',
+    itemName: 'Pick up and Delivery from PO 9',
+    netsuiteItemId: '8911',
+    netsuiteItemName: 'Pick up and Delivery from PO 9',
+    defaultRate: 12.50,
+    category: 'Postal',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'AMPO 9'
+  },
+  {
+    itemId: '8912',
+    code: 'AMPO 10',
+    itemName: 'Pick up and Delivery from PO 10',
+    netsuiteItemId: '8912',
+    netsuiteItemName: 'Pick up and Delivery from PO 10',
+    defaultRate: 12.50,
+    category: 'Postal',
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'AMPO 10'
+  },
 
   // --- Extras / Ancillary Items ---
   { 
@@ -279,20 +475,12 @@ export function isLineGstApplied(item?: { gstApplicable?: 'Yes' | 'No' | boolean
   return true;
 }
 
-/**
- * Resolves standard NetSuite item details from service name or keyword
- */
-export function resolveServiceCatalogItem(
-  serviceName?: string,
-  customCatalog?: ServiceCatalogItem[]
-): ServiceCatalogItem | null {
-  if (!serviceName) return null;
-  const raw = String(serviceName).trim();
-  const lower = raw.toLowerCase();
+function searchServicePool(raw: string, pool: ServiceCatalogItem[]): ServiceCatalogItem | null {
+  const lower = raw.toLowerCase().trim();
   const normalized = lower.replace(/[^a-z0-9]/g, '');
-  const pool = (customCatalog && customCatalog.length > 0) ? customCatalog : STANDARD_NETSUITE_SERVICES;
+  if (!lower) return null;
 
-  // 1. Exact match by code (e.g. "AMPO", "AMPO 2", "PMPO 2", "10910")
+  // 1. Exact match by code (e.g. "AMPO", "AMPO 2", "PMPO 2", "Package: AMPO & PMPO", "10910")
   const exactByCode = pool.find(s => (s.code || '').trim().toLowerCase() === lower);
   if (exactByCode) return exactByCode;
 
@@ -303,21 +491,34 @@ export function resolveServiceCatalogItem(
   // 3. Exact match by netsuiteItemName or itemName
   const exactByName = pool.find(s => 
     (s.netsuiteItemName || '').trim().toLowerCase() === lower || 
-    (s.itemName || '').trim().toLowerCase() === lower
+    (s.itemName || '').trim().toLowerCase() === lower ||
+    ((s as any).name || '').trim().toLowerCase() === lower
   );
   if (exactByName) return exactByName;
 
   // 4. Normalized alphanumeric match by netsuiteItemName or itemName
   const normByName = pool.find(s => 
     (s.netsuiteItemName || '').toLowerCase().replace(/[^a-z0-9]/g, '') === normalized ||
-    (s.itemName || '').toLowerCase().replace(/[^a-z0-9]/g, '') === normalized
+    (s.itemName || '').toLowerCase().replace(/[^a-z0-9]/g, '') === normalized ||
+    ((s as any).name || '').toLowerCase().replace(/[^a-z0-9]/g, '') === normalized
   );
   if (normByName) return normByName;
 
-  // 5. Match by itemId / netsuiteItemId
+  // 4b. Handle minor trailing truncation on package netsuiteItemName (e.g. "Package: Pickup from PO & Lodge Outgoing Mai")
+  if (lower.startsWith('package:') && normalized.length >= 20 && !/\d$/.test(normalized)) {
+    const prefixMatch = pool.find(s => {
+      const sNorm = (s.netsuiteItemName || s.itemName || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      return sNorm && !/\d$/.test(sNorm) && (sNorm.startsWith(normalized) || normalized.startsWith(sNorm));
+    });
+    if (prefixMatch) return prefixMatch;
+  }
+
+  // 5. Match by itemId / netsuiteItemId / id
   const exactById = pool.find(s => 
     String(s.netsuiteItemId || '').trim() === raw || 
-    String(s.itemId || '').trim() === raw
+    String(s.itemId || '').trim() === raw ||
+    String((s as any).id || '').trim() === raw ||
+    String((s as any).docId || '').trim() === raw
   );
   if (exactById) return exactById;
 
@@ -336,13 +537,59 @@ export function resolveServiceCatalogItem(
     if (foundNum) return foundNum;
   }
 
+  return null;
+}
+
+/**
+ * Resolves standard NetSuite item details from service name or keyword
+ */
+export function resolveServiceCatalogItem(
+  serviceName?: string | { name?: string; service?: string; itemName?: string; itemCode?: string; code?: string; netsuiteItemName?: string; itemId?: string; netsuiteItemId?: string } | null,
+  customCatalog?: ServiceCatalogItem[]
+): ServiceCatalogItem | null {
+  if (!serviceName) return null;
+
+  if (typeof serviceName === 'object') {
+    const candidates = [
+      serviceName.itemCode,
+      serviceName.code,
+      serviceName.name,
+      serviceName.service,
+      serviceName.itemName,
+      serviceName.netsuiteItemName,
+      serviceName.netsuiteItemId,
+      serviceName.itemId,
+    ].filter(Boolean) as string[];
+    for (const c of candidates) {
+      const found = resolveServiceCatalogItem(c, customCatalog);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  const raw = String(serviceName).trim();
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+
+  const hasCustom = Boolean(customCatalog && customCatalog.length > 0);
+  if (hasCustom && customCatalog) {
+    const fromCustom = searchServicePool(raw, customCatalog);
+    if (fromCustom) return fromCustom;
+  }
+
+  const fromStandard = searchServicePool(raw, STANDARD_NETSUITE_SERVICES);
+  if (fromStandard) return fromStandard;
+
+  const pool = hasCustom && customCatalog ? customCatalog : STANDARD_NETSUITE_SERVICES;
+  const numMatch = lower.match(/^([a-z0-9]+)\s*(\d+)$/i);
+
   // 7. Standard base aliases (ONLY when NOT having a specific number like 2, 3, etc.)
   if (!numMatch) {
     if (lower === 'ampo' || lower === 'am po' || lower === 'am pickup') {
       return pool.find(s => (s.code || '').toLowerCase() === 'ampo') || STANDARD_NETSUITE_SERVICES[0];
     }
     if (lower === 'pmpo' || lower === 'pm po' || lower === 'pm lodge' || lower === 'pm lodgement') {
-      return pool.find(s => (s.code || '').toLowerCase() === 'pmpo') || STANDARD_NETSUITE_SERVICES[1];
+      return pool.find(s => (s.code || '').toLowerCase() === 'pmpo') || STANDARD_NETSUITE_SERVICES.find(s => s.code === 'PMPO') || null;
     }
     if (lower.includes('additional') && lower.includes('bag')) {
       return pool.find(s => (s.code || '').toLowerCase() === '10910' || s.itemId === '10910' || (s.itemName || '').toLowerCase().includes('additional lpo bag')) || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '10910') || null;
@@ -357,7 +604,7 @@ export function resolveServiceCatalogItem(
       return pool.find(s => (s.code || '').toLowerCase() === '10913' || s.itemId === '10913' || (s.itemName || '').toLowerCase().includes('key')) || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '10913') || null;
     }
     if (lower.includes('dx')) {
-      return pool.find(s => (s.code || '').toLowerCase() === 'dx' || s.itemId === '503') || STANDARD_NETSUITE_SERVICES[2];
+      return pool.find(s => (s.code || '').toLowerCase() === 'dx' || s.itemId === '503') || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '503') || null;
     }
     // Specific Counter Banking checks before generic 'bank'
     if (lower.includes('petty cash')) {
@@ -370,17 +617,159 @@ export function resolveServiceCatalogItem(
       return pool.find(s => (s.code || '').toLowerCase() === 'cb' || s.itemId === '30' || (s.itemName || '').toLowerCase() === 'counter banking') || null;
     }
     if (lower.includes('bank')) {
-      return pool.find(s => (s.code || '').toLowerCase() === 'bank' || s.itemId === '504') || STANDARD_NETSUITE_SERVICES[3];
+      return pool.find(s => (s.code || '').toLowerCase() === 'bank' || s.itemId === '504') || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '504') || null;
     }
     if (lower.includes('interoffice') || lower.includes('courier')) {
-      return pool.find(s => (s.code || '').toLowerCase() === 'interoffice' || s.itemId === '505') || STANDARD_NETSUITE_SERVICES[4];
+      return pool.find(s => (s.code || '').toLowerCase() === 'interoffice' || s.itemId === '505') || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '505') || null;
     }
     if (lower.includes('parcel') || lower.includes('localmile')) {
-      return pool.find(s => (s.code || '').toLowerCase() === 'parcel' || s.itemId === '506') || STANDARD_NETSUITE_SERVICES[5];
+      return pool.find(s => (s.code || '').toLowerCase() === 'parcel' || s.itemId === '506') || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '506') || null;
     }
   }
 
   return null;
+}
+
+/**
+ * Resolves the canonical service `code` (e.g. "Package: AMPO & PMPO") and `netsuiteItemName`
+ * (e.g. "Package: Pickup from PO & Lodge Outgoing Mail") for any service reference or line item.
+ */
+export function resolveCanonicalServiceIdentity(
+  itemOrName: any,
+  catalog?: any[]
+): { code: string; netsuiteItemName: string; itemId: string; matched: ServiceCatalogItem | null } {
+  const normalizedCatalog: ServiceCatalogItem[] | undefined = Array.isArray(catalog) && catalog.length > 0
+    ? catalog.map((c: any) => ({
+        itemId: String(c.netsuiteItemId || c.itemId || c.id || c.docId || '').trim(),
+        code: String(c.code || c.name || c.id || '').trim(),
+        itemName: String(c.netsuiteItemName || c.itemName || c.name || c.code || '').trim(),
+        netsuiteItemId: String(c.netsuiteItemId || c.itemId || c.id || c.docId || '').trim(),
+        netsuiteItemName: String(c.netsuiteItemName || c.itemName || c.name || c.code || '').trim(),
+        defaultRate: Number(c.basePrice ?? c.defaultRate ?? 0),
+        category: String(c.category || 'Services'),
+        itemType: (c.itemType === 'extra' ? 'extra' : 'service') as CatalogItemType,
+      }))
+    : undefined;
+
+  const matched = resolveServiceCatalogItem(itemOrName, normalizedCatalog);
+
+  const rawCode = typeof itemOrName === 'string'
+    ? itemOrName.trim()
+    : String(itemOrName?.itemCode || itemOrName?.code || itemOrName?.name || itemOrName?.service || itemOrName?.itemName || '').trim();
+  const rawName = typeof itemOrName === 'string'
+    ? itemOrName.trim()
+    : String(itemOrName?.netsuiteItemName || itemOrName?.itemName || itemOrName?.displayName || itemOrName?.name || itemOrName?.service || '').trim();
+  const rawId = typeof itemOrName === 'object' && itemOrName
+    ? String(itemOrName?.netsuiteItemId || itemOrName?.itemId || itemOrName?.id || '').trim()
+    : '';
+
+  return {
+    code: String(matched?.code || rawCode || rawName).trim(),
+    netsuiteItemName: String(matched?.netsuiteItemName || matched?.itemName || rawName || rawCode).trim(),
+    itemId: String(matched?.netsuiteItemId || matched?.itemId || rawId).trim(),
+    matched,
+  };
+}
+
+/**
+ * Checks whether two service references (e.g. a company service and an invoice line item,
+ * or "Package: AMPO & PMPO" and "Package: Pickup from PO & Lodge Outgoing Mail") represent the same service.
+ */
+export function areSameServiceItem(a: any, b: any, catalog?: any[]): boolean {
+  if (!a || !b) return false;
+  const idA = resolveCanonicalServiceIdentity(a, catalog);
+  const idB = resolveCanonicalServiceIdentity(b, catalog);
+
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  const codesA = new Set([idA.code.toLowerCase(), idA.netsuiteItemName.toLowerCase()].filter(Boolean));
+  const codesB = new Set([idB.code.toLowerCase(), idB.netsuiteItemName.toLowerCase()].filter(Boolean));
+  for (const ca of codesA) {
+    if (codesB.has(ca)) return true;
+  }
+
+  const normsA = new Set([norm(idA.code), norm(idA.netsuiteItemName)].filter(Boolean));
+  const normsB = new Set([norm(idB.code), norm(idB.netsuiteItemName)].filter(Boolean));
+  for (const na of normsA) {
+    if (normsB.has(na)) return true;
+  }
+
+  if (idA.matched && idB.matched && idA.itemId && idB.itemId && idA.itemId === idB.itemId) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Deduplicates a company's `services` array so entries stored by `code` (e.g. "Package: AMPO & PMPO")
+ * and entries stored by `netsuiteItemName` (e.g. "Package: Pickup from PO & Lodge Outgoing Mail")
+ * are merged into a single service entry using the canonical `code` from the `services` collection.
+ */
+export function deduplicateCompanyServices<T extends Record<string, any>>(
+  services: T[],
+  catalog?: any[]
+): T[] {
+  if (!Array.isArray(services) || services.length === 0) return [];
+
+  const result: T[] = [];
+
+  const hasValidFreq = (freq: any): boolean => {
+    if (!freq) return false;
+    if (Array.isArray(freq)) return freq.length > 0;
+    if (typeof freq === 'string') return freq.trim().length > 0;
+    return false;
+  };
+
+  for (const svc of services) {
+    if (!svc || typeof svc !== 'object') continue;
+    const identity = resolveCanonicalServiceIdentity(svc, catalog);
+    const canonicalName = identity.code || String(svc.name || svc.service || '').trim();
+    if (!canonicalName) continue;
+
+    const existingIdx = result.findIndex(existing => areSameServiceItem(existing, svc, catalog));
+
+    if (existingIdx === -1) {
+      result.push({
+        ...svc,
+        name: canonicalName,
+      });
+    } else {
+      const existing = result[existingIdx];
+      const existingHasFreq = hasValidFreq(existing.frequency);
+      const incomingHasFreq = hasValidFreq(svc.frequency);
+
+      // Prefer incoming frequency if existing has no frequency or incoming was updated more recently
+      const mergedFrequency = incomingHasFreq ? svc.frequency : (existingHasFreq ? existing.frequency : svc.frequency);
+
+      const existingRate = Number(existing.rate ?? existing.price ?? 0);
+      const incomingRate = Number(svc.rate ?? svc.price ?? 0);
+      const mergedRate = (!isNaN(incomingRate) && incomingRate > 0)
+        ? incomingRate
+        : (!isNaN(existingRate) ? existingRate : 0);
+
+      // Preserve the earliest / original startDate
+      let mergedStartDate = existing.startDate || svc.startDate;
+      if (existing.startDate && svc.startDate) {
+        const d1 = new Date(existing.startDate).getTime();
+        const d2 = new Date(svc.startDate).getTime();
+        if (!isNaN(d1) && !isNaN(d2)) {
+          mergedStartDate = d1 <= d2 ? existing.startDate : svc.startDate;
+        }
+      }
+
+      result[existingIdx] = {
+        ...existing,
+        ...svc,
+        name: canonicalName,
+        frequency: mergedFrequency,
+        rate: mergedRate,
+        ...(mergedStartDate ? { startDate: mergedStartDate } : {}),
+      };
+    }
+  }
+
+  return result;
 }
 
 /**
