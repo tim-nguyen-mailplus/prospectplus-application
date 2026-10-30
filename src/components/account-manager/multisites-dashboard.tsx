@@ -568,12 +568,13 @@ export function MultiSitesDashboard() {
                 const name = (l.companyName || '').toLowerCase();
                 const id = (l.id || '').toLowerCase();
                 const ppId = (l.prospectPlusId || '').toLowerCase();
+                const entityId = String((l as any).entityId || (l as any).customerEntityId || '').toLowerCase();
                 const parentId = (l.parentLeadId || '').toLowerCase();
                 const fullAddr = formatFullAddress(l).toLowerCase();
                 const am = (l.accountManagerAssigned || '').toLowerCase();
                 const franchisee = ((l as any).franchiseeName || l.franchisee || '').toLowerCase();
 
-                const matches = name.includes(q) || id.includes(q) || ppId.includes(q) || parentId.includes(q) ||
+                const matches = name.includes(q) || id.includes(q) || ppId.includes(q) || entityId.includes(q) || parentId.includes(q) ||
                                 fullAddr.includes(q) || am.includes(q) || franchisee.includes(q);
                 if (!matches) return false;
             }
@@ -873,7 +874,9 @@ export function MultiSitesDashboard() {
             <div className="space-y-4">
                 {groups.map(({ parent, children, parentName }) => {
                     const parentId = parent?.id || children[0]?.parentLeadId || 'unknown';
-                    const isOpen = !!openParents[parentId];
+                    const isOpen = openParents[parentId] !== undefined
+                        ? openParents[parentId]
+                        : Boolean(searchQuery.trim() && children.length > 0);
 
                     return (
                         <Card key={parentId} className="border border-slate-200 shadow-sm bg-white overflow-hidden">

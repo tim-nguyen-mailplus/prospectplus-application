@@ -54,6 +54,10 @@ import {
   Percent,
   Receipt,
   Lock as LockIcon,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  X,
 } from 'lucide-react'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
@@ -522,8 +526,84 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     });
   }, [shipMateJobs, shipMateSearchQuery, shipMateStatusFilter]);
 
+  const [invoiceSortBy, setInvoiceSortBy] = useState<'date' | 'invoiceId'>('date');
+  const [invoiceSortOrder, setInvoiceSortOrder] = useState<'desc' | 'asc'>('desc');
+  const [invoiceIdFilter, setInvoiceIdFilter] = useState('');
+  const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('all');
+  const [invoiceDateFrom, setInvoiceDateFrom] = useState('');
+  const [invoiceDateTo, setInvoiceDateTo] = useState('');
+
+  const getInvoiceTimestampMs = useCallback((inv: any): number => {
+    if (!inv) return 0;
+    const raw = inv.invoiceDate || inv.tranDate || inv.periodEndDate || inv.createdAt || inv.updatedAt;
+    if (!raw) return 0;
+    const parsed = parseDateString(raw);
+    if (parsed && isValid(parsed)) {
+      return parsed.getTime();
+    }
+    if (typeof raw === 'object' && 'seconds' in raw) {
+      return Number(raw.seconds) * 1000;
+    }
+    const s = String(raw).trim();
+    if (s.includes('/')) {
+      const parts = s.split('/');
+      if (parts.length === 3) {
+        const d = parseInt(parts[0], 10);
+        const m = parseInt(parts[1], 10) - 1;
+        const y = parts[2].length === 2 ? 2000 + parseInt(parts[2], 10) : parseInt(parts[2], 10);
+        const dt = new Date(y, m, d);
+        if (!isNaN(dt.getTime())) return dt.getTime();
+      }
+    }
+    const fallback = Date.parse(s);
+    return isNaN(fallback) ? 0 : fallback;
+  }, []);
+
+  const getInvoiceCreatedTimestampMs = useCallback((inv: any): number => {
+    if (!inv) return 0;
+    const raw = inv.createdAt || inv.updatedAt;
+    if (!raw) return 0;
+    const parsed = parseDateString(raw);
+    if (parsed && isValid(parsed)) return parsed.getTime();
+    if (typeof raw === 'object' && 'seconds' in raw) return Number(raw.seconds) * 1000;
+    const fallback = Date.parse(String(raw));
+    return isNaN(fallback) ? 0 : fallback;
+  }, []);
+
+  const getInvoiceDisplayId = useCallback((inv: any): string => {
+    return String(inv?.invoiceDocumentID || inv?.documentId || inv?.id || '').trim();
+  }, []);
+
+  const compareInvoicesByDateDesc = useCallback((a: any, b: any): number => {
+    const diff = getInvoiceTimestampMs(b) - getInvoiceTimestampMs(a);
+    if (diff !== 0) return diff;
+    const createdDiff = getInvoiceCreatedTimestampMs(b) - getInvoiceCreatedTimestampMs(a);
+    if (createdDiff !== 0) return createdDiff;
+    return getInvoiceDisplayId(b).localeCompare(getInvoiceDisplayId(a), undefined, { numeric: true, sensitivity: 'base' });
+  }, [getInvoiceTimestampMs, getInvoiceCreatedTimestampMs, getInvoiceDisplayId]);
+
+  const sortedInvoices = useMemo(() => {
+    if (!invoices || invoices.length === 0) return [];
+    const copy = [...invoices];
+    copy.sort((a, b) => {
+      if (invoiceSortBy === 'invoiceId') {
+        const idCompare = getInvoiceDisplayId(a).localeCompare(getInvoiceDisplayId(b), undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        });
+        if (idCompare !== 0) {
+          return invoiceSortOrder === 'asc' ? idCompare : -idCompare;
+        }
+        return compareInvoicesByDateDesc(a, b);
+      }
+      const dateDesc = compareInvoicesByDateDesc(a, b);
+      return invoiceSortOrder === 'asc' ? -dateDesc : dateDesc;
+    });
+    return copy;
+  }, [invoices, invoiceSortBy, invoiceSortOrder, getInvoiceDisplayId, compareInvoicesByDateDesc]);
+
   const { recentInvoices, olderInvoices } = useMemo(() => {
-    if (!invoices || invoices.length === 0) return { recentInvoices: [], olderInvoices: [] };
+    if (!sortedInvoices || sortedInvoices.length === 0) return { recentInvoices: [], olderInvoices: [] };
     const oneYearAgo = new Date();
     oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
     const cutoffTime = oneYearAgo.getTime();
@@ -531,13 +611,9 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     const recent: Invoice[] = [];
     const older: Invoice[] = [];
 
-    invoices.forEach(inv => {
-      if (!inv.invoiceDate) {
-        recent.push(inv);
-        return;
-      }
-      const invTime = new Date(inv.invoiceDate).getTime();
-      if (isNaN(invTime) || invTime >= cutoffTime) {
+    sortedInvoices.forEach(inv => {
+      const invTime = getInvoiceTimestampMs(inv);
+      if (!invTime || invTime >= cutoffTime) {
         recent.push(inv);
       } else {
         older.push(inv);
@@ -545,9 +621,66 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     });
 
     return { recentInvoices: recent, olderInvoices: older };
+  }, [sortedInvoices, getInvoiceTimestampMs]);
+
+  const availableInvoiceStatuses = useMemo(() => {
+    const statusSet = new Set<string>();
+    (invoices || []).forEach(inv => {
+      const s = String(inv?.invoiceStatus || inv?.status || '').trim();
+      if (s) statusSet.add(s);
+    });
+    return Array.from(statusSet).sort((a, b) => a.localeCompare(b));
   }, [invoices]);
 
-  const displayedInvoices = showAllInvoices ? invoices : recentInvoices;
+  const hasActiveInvoiceFilters = Boolean(
+    invoiceIdFilter.trim() ||
+    invoiceStatusFilter !== 'all' ||
+    invoiceDateFrom ||
+    invoiceDateTo
+  );
+
+  const displayedInvoices = useMemo(() => {
+    const baseList = showAllInvoices || hasActiveInvoiceFilters ? sortedInvoices : recentInvoices;
+    if (!hasActiveInvoiceFilters) return baseList;
+
+    const idQuery = invoiceIdFilter.trim().toLowerCase();
+    const fromTime = invoiceDateFrom ? new Date(`${invoiceDateFrom}T00:00:00`).getTime() : null;
+    const toTime = invoiceDateTo ? new Date(`${invoiceDateTo}T23:59:59.999`).getTime() : null;
+
+    return baseList.filter(inv => {
+      if (idQuery) {
+        const displayId = getInvoiceDisplayId(inv).toLowerCase();
+        const internalId = String(inv?.invoiceInternalID || inv?.id || '').toLowerCase();
+        if (!displayId.includes(idQuery) && !internalId.includes(idQuery)) {
+          return false;
+        }
+      }
+      if (invoiceStatusFilter !== 'all') {
+        const statusStr = String(inv?.invoiceStatus || inv?.status || 'N/A').trim().toLowerCase();
+        if (statusStr !== invoiceStatusFilter.toLowerCase()) {
+          return false;
+        }
+      }
+      if (fromTime !== null || toTime !== null) {
+        const invTime = getInvoiceTimestampMs(inv);
+        if (!invTime) return false;
+        if (fromTime !== null && !isNaN(fromTime) && invTime < fromTime) return false;
+        if (toTime !== null && !isNaN(toTime) && invTime > toTime) return false;
+      }
+      return true;
+    });
+  }, [
+    showAllInvoices,
+    hasActiveInvoiceFilters,
+    sortedInvoices,
+    recentInvoices,
+    invoiceIdFilter,
+    invoiceStatusFilter,
+    invoiceDateFrom,
+    invoiceDateTo,
+    getInvoiceDisplayId,
+    getInvoiceTimestampMs,
+  ]);
   const [selectedAddress, setSelectedAddress] = useState<string | null>(null);
   const [loadingBack, setLoadingBack] = useState(false);
   const [isLogNoteOpen, setIsLogNoteOpen] = useState(false);
@@ -1612,11 +1745,12 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
       setLoadingInvoices(true);
       try {
         const invoicesRef = collection(firestore, 'companies', company.id, 'invoices');
-        const invoicesSnapshot = await getDocs(query(invoicesRef, orderBy('invoiceDate', 'desc')));
+        const invoicesSnapshot = await getDocs(query(invoicesRef));
         const invoicesData = invoicesSnapshot.docs.map(doc => ({
           id: doc.id,
           ...doc.data()
         } as Invoice));
+        invoicesData.sort(compareInvoicesByDateDesc);
         setInvoices(invoicesData);
       } catch (error) {
         console.error("Failed to fetch invoices:", error);
@@ -1626,7 +1760,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     };
     
     fetchInvoices();
-  }, [company.id]);
+  }, [company.id, compareInvoicesByDateDesc]);
 
 
 
@@ -3105,14 +3239,165 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                         </Button>
                     )}
                 </CardHeader>
-                <CardContent>
+                <CardContent className="space-y-4">
+                    {!loadingInvoices && invoices.length > 0 && (
+                        <div className="flex flex-wrap items-end gap-3 p-3 rounded-xl border bg-muted/20">
+                            <div className="flex-1 min-w-[180px]">
+                                <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                                    Filter by Invoice ID
+                                </Label>
+                                <div className="relative">
+                                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                    <Input
+                                        value={invoiceIdFilter}
+                                        onChange={(e) => setInvoiceIdFilter(e.target.value)}
+                                        placeholder="e.g. INV1368520 or 5514789..."
+                                        className="h-8 pl-8 text-xs bg-white"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="w-full sm:w-[155px]">
+                                <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                                    Status
+                                </Label>
+                                <Select value={invoiceStatusFilter} onValueChange={setInvoiceStatusFilter}>
+                                    <SelectTrigger className="h-8 text-xs bg-white">
+                                        <SelectValue placeholder="All Statuses" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">All Statuses</SelectItem>
+                                        {availableInvoiceStatuses.map((statusOption) => (
+                                            <SelectItem key={statusOption} value={statusOption}>
+                                                {statusOption}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            <div className="w-[140px]">
+                                <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                                    From Date
+                                </Label>
+                                <Input
+                                    type="date"
+                                    value={invoiceDateFrom}
+                                    onChange={(e) => setInvoiceDateFrom(e.target.value)}
+                                    className="h-8 text-xs bg-white"
+                                />
+                            </div>
+
+                            <div className="w-[140px]">
+                                <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                                    To Date
+                                </Label>
+                                <Input
+                                    type="date"
+                                    value={invoiceDateTo}
+                                    onChange={(e) => setInvoiceDateTo(e.target.value)}
+                                    className="h-8 text-xs bg-white"
+                                />
+                            </div>
+
+                            <div className="w-full sm:w-[195px]">
+                                <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                                    Sort By
+                                </Label>
+                                <Select
+                                    value={`${invoiceSortBy}:${invoiceSortOrder}`}
+                                    onValueChange={(val) => {
+                                        const [by, order] = val.split(':') as ['date' | 'invoiceId', 'desc' | 'asc'];
+                                        setInvoiceSortBy(by);
+                                        setInvoiceSortOrder(order);
+                                    }}
+                                >
+                                    <SelectTrigger className="h-8 text-xs bg-white">
+                                        <SelectValue placeholder="Sort invoices" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="date:desc">Date: Latest First</SelectItem>
+                                        <SelectItem value="date:asc">Date: Oldest First</SelectItem>
+                                        <SelectItem value="invoiceId:desc">Invoice ID: High → Low</SelectItem>
+                                        <SelectItem value="invoiceId:asc">Invoice ID: Low → High</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            {hasActiveInvoiceFilters && (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => {
+                                        setInvoiceIdFilter('');
+                                        setInvoiceStatusFilter('all');
+                                        setInvoiceDateFrom('');
+                                        setInvoiceDateTo('');
+                                    }}
+                                    className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1 px-2.5"
+                                >
+                                    <X className="w-3.5 h-3.5" />
+                                    Clear
+                                </Button>
+                            )}
+                        </div>
+                    )}
                     {loadingInvoices ? <Loader /> : displayedInvoices.length > 0 ? (
                         <div className="space-y-4">
                             <Table>
                                 <TableHeader>
                                     <TableRow>
-                                        <TableHead>Date</TableHead>
-                                        <TableHead>ID</TableHead>
+                                        <TableHead>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    if (invoiceSortBy === 'date') {
+                                                        setInvoiceSortOrder(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                                                    } else {
+                                                        setInvoiceSortBy('date');
+                                                        setInvoiceSortOrder('desc');
+                                                    }
+                                                }}
+                                                className="inline-flex items-center gap-1.5 font-semibold hover:text-foreground transition-colors cursor-pointer"
+                                            >
+                                                <span>Date</span>
+                                                {invoiceSortBy === 'date' ? (
+                                                    invoiceSortOrder === 'desc' ? (
+                                                        <ArrowDown className="h-3.5 w-3.5 text-primary" />
+                                                    ) : (
+                                                        <ArrowUp className="h-3.5 w-3.5 text-primary" />
+                                                    )
+                                                ) : (
+                                                    <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
+                                                )}
+                                            </button>
+                                        </TableHead>
+                                        <TableHead>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    if (invoiceSortBy === 'invoiceId') {
+                                                        setInvoiceSortOrder(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                                                    } else {
+                                                        setInvoiceSortBy('invoiceId');
+                                                        setInvoiceSortOrder('desc');
+                                                    }
+                                                }}
+                                                className="inline-flex items-center gap-1.5 font-semibold hover:text-foreground transition-colors cursor-pointer"
+                                            >
+                                                <span>Invoice ID</span>
+                                                {invoiceSortBy === 'invoiceId' ? (
+                                                    invoiceSortOrder === 'desc' ? (
+                                                        <ArrowDown className="h-3.5 w-3.5 text-primary" />
+                                                    ) : (
+                                                        <ArrowUp className="h-3.5 w-3.5 text-primary" />
+                                                    )
+                                                ) : (
+                                                    <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
+                                                )}
+                                            </button>
+                                        </TableHead>
                                         <TableHead>Status</TableHead>
                                         <TableHead className="text-right">Total</TableHead>
                                         <TableHead className="text-right">Action</TableHead>
@@ -3203,7 +3488,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                                     ))}
                                 </TableBody>
                             </Table>
-                            {olderInvoices.length > 0 && (
+                            {olderInvoices.length > 0 && !hasActiveInvoiceFilters && (
                                 <div className="pt-2 flex justify-center">
                                     <Button
                                         variant="outline"
@@ -3217,7 +3502,11 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                                 </div>
                             )}
                         </div>
-                    ) : <div className="text-center py-10 text-muted-foreground">No invoices found.</div>}
+                    ) : (
+                        <div className="text-center py-10 text-muted-foreground">
+                            {hasActiveInvoiceFilters ? 'No invoices match your active filters.' : 'No invoices found.'}
+                        </div>
+                    )}
                 </CardContent>
             </Card>
 
@@ -3228,8 +3517,10 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     company={company}
                     onInvoiceCreated={() => {
                         const invoicesRef = collection(firestore, 'companies', company.id, 'invoices');
-                        getDocs(query(invoicesRef, orderBy('invoiceDate', 'desc'))).then(snapshot => {
-                            setInvoices(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Invoice)));
+                        getDocs(query(invoicesRef)).then(snapshot => {
+                            const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Invoice));
+                            list.sort(compareInvoicesByDateDesc);
+                            setInvoices(list);
                         });
                     }}
                 />

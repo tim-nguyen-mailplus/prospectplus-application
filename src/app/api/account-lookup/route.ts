@@ -266,6 +266,11 @@ export async function GET(req: NextRequest) {
       q.toUpperCase(),
       q.charAt(0).toUpperCase() + q.slice(1).toLowerCase(),
       q.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' '),
+      q.split(/\s+/).map(w => {
+        const clean = w.replace(/[^a-zA-Z0-9]/g, '');
+        if (clean.length >= 2 && clean.length <= 3) return w.toUpperCase();
+        return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+      }).join(' '),
     ]);
 
     // Add individual words to search strings to ensure candidates are retrieved from Firestore
@@ -292,14 +297,37 @@ export async function GET(req: NextRequest) {
     const invoicePromises: Promise<any>[] = [];
     const callActivityPromises: { promise: Promise<any>; callId: string; source: 'activity' | 'transcript' | 'unassigned' }[] = [];
 
-    // Direct document ID and internalid lookups
+    // Direct document ID, internalid, Prospect+ ID, and NetSuite Customer ID (entityId / customerEntityId) lookups
     for (const id of possibleIds) {
+      const upperId = id.toUpperCase();
       companyPromises.push(db.collection('companies').doc(id).get());
       leadPromises.push(db.collection('leads').doc(id).get());
       companyPromises.push(db.collection('companies').where('internalid', '==', id).limit(10).get());
       leadPromises.push(db.collection('leads').where('internalid', '==', id).limit(10).get());
       companyPromises.push(db.collection('companies').where('internalId', '==', id).limit(10).get());
       leadPromises.push(db.collection('leads').where('internalId', '==', id).limit(10).get());
+      companyPromises.push(db.collection('companies').where('prospectPlusId', '==', id).limit(10).get());
+      leadPromises.push(db.collection('leads').where('prospectPlusId', '==', id).limit(10).get());
+      if (upperId !== id) {
+        companyPromises.push(db.collection('companies').where('prospectPlusId', '==', upperId).limit(10).get());
+        leadPromises.push(db.collection('leads').where('prospectPlusId', '==', upperId).limit(10).get());
+      }
+      companyPromises.push(db.collection('companies').where('entityId', '==', id).limit(10).get());
+      leadPromises.push(db.collection('leads').where('entityId', '==', id).limit(10).get());
+      companyPromises.push(db.collection('companies').where('customerEntityId', '==', id).limit(10).get());
+      leadPromises.push(db.collection('leads').where('customerEntityId', '==', id).limit(10).get());
+      companyPromises.push(db.collection('companies').where('salesRecordInternalId', '==', id).limit(10).get());
+      leadPromises.push(db.collection('leads').where('salesRecordInternalId', '==', id).limit(10).get());
+
+      if (/^\d+$/.test(id)) {
+        const numId = Number(id);
+        companyPromises.push(db.collection('companies').where('internalid', '==', numId).limit(10).get());
+        leadPromises.push(db.collection('leads').where('internalid', '==', numId).limit(10).get());
+        companyPromises.push(db.collection('companies').where('entityId', '==', numId).limit(10).get());
+        leadPromises.push(db.collection('leads').where('entityId', '==', numId).limit(10).get());
+        companyPromises.push(db.collection('companies').where('customerEntityId', '==', numId).limit(10).get());
+        leadPromises.push(db.collection('leads').where('customerEntityId', '==', numId).limit(10).get());
+      }
     }
 
     // searchKeywords array indexing lookup (Fast candidate retrieval)
@@ -314,12 +342,17 @@ export async function GET(req: NextRequest) {
     }
 
     const nonStopWords = queryWords.filter(w => !STOP_WORDS.has(w) && w.length >= 2).sort((a, b) => b.length - a.length);
+    const distinctiveWords = nonStopWords.filter(w => w.length >= 4);
+    const distinctiveBigrams = queryBigrams.filter(bg => bg.split(' ').some(w => w.length >= 4));
 
-    let arrayQueryWords = Array.from(new Set([
-      ...queryBigrams,
-      ...nonStopWords,
-      rawLowerQuery,
-    ])).filter(w => w.length >= 2).slice(0, 10);
+    // When the query contains distinctive longer words (e.g. "SC - Imaging Associates Footscray"),
+    // exclude 2-3 letter prefixes like "sc" from the array-contains-any query so Firestore doesn't
+    // fill the 60-doc limit with arbitrary "SC - ..." records before reaching the specific site.
+    let arrayQueryWords = Array.from(new Set(
+      distinctiveWords.length > 0
+        ? [...distinctiveBigrams, ...distinctiveWords, rawLowerQuery]
+        : [...queryBigrams, ...nonStopWords, rawLowerQuery]
+    )).filter(w => w.length >= 2).slice(0, 10);
 
     if (isEmailDomain && domainQuery) {
       const domainParts = domainQuery.split('.').filter(Boolean);
@@ -398,7 +431,7 @@ export async function GET(req: NextRequest) {
               .get()
           );
 
-          // NetSuite ID
+          // NetSuite ID (entityId & customerEntityId)
           leadPromises.push(
             db.collection('leads')
               .where('entityId', '>=', searchStr)
@@ -410,6 +443,20 @@ export async function GET(req: NextRequest) {
             db.collection('companies')
               .where('entityId', '>=', searchStr)
               .where('entityId', '<=', searchStr + '\uf8ff')
+              .limit(20)
+              .get()
+          );
+          leadPromises.push(
+            db.collection('leads')
+              .where('customerEntityId', '>=', searchStr)
+              .where('customerEntityId', '<=', searchStr + '\uf8ff')
+              .limit(20)
+              .get()
+          );
+          companyPromises.push(
+            db.collection('companies')
+              .where('customerEntityId', '>=', searchStr)
+              .where('customerEntityId', '<=', searchStr + '\uf8ff')
               .limit(20)
               .get()
           );
@@ -972,7 +1019,8 @@ export async function GET(req: NextRequest) {
         item.id.toLowerCase() === id.toLowerCase() ||
         String(data.internalid || '').toLowerCase() === id.toLowerCase() ||
         String(data.internalId || '').toLowerCase() === id.toLowerCase() ||
-        String(data.prospectPlusId || '').toLowerCase() === id.toLowerCase() ||
+        String(data.salesRecordInternalId || '').toLowerCase() === id.toLowerCase() ||
+        String(data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || '').toLowerCase() === id.toLowerCase() ||
         String(data.entityId || data.customerEntityId || '').toLowerCase() === id.toLowerCase() ||
         String(data._matchedInvoiceNumber || '').toLowerCase() === id.toLowerCase() ||
         String(data.lastInvoiceNumber || '').toLowerCase() === id.toLowerCase() ||
@@ -983,12 +1031,13 @@ export async function GET(req: NextRequest) {
 
       if (isDirectIdMatch) {
         (item as any).score = 100;
+        (item as any).isDirectIdMatch = true;
         matchedDocs.set(key, item);
         continue;
       }
 
       const companyNameStr = (data.companyName || '').toLowerCase();
-      const prospectPlusIdStr = (data.prospectPlusId || '').toLowerCase();
+      const prospectPlusIdStr = (data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || '').toLowerCase();
       const entityIdStr = (data.entityId || data.customerEntityId || '').toLowerCase();
       const emailFieldStr = (data.customerServiceEmail || data.email || '').toLowerCase();
       const phoneFieldStr = (data.customerPhone || data.phone || '').toString();
@@ -1096,11 +1145,18 @@ export async function GET(req: NextRequest) {
       matchedDocs.set(key, item);
     }
 
+    // Helper to resolve parent ID from a record
+    const getParentId = (data: any): string | null => {
+      const pId = data?.parentLeadId || data?.parentCompanyId;
+      return pId ? String(pId).trim() : null;
+    };
+
     // Determine parent groups to fetch and expand
     const parentIdsToFetch = new Set<string>();
     for (const item of matchedDocs.values()) {
-      if (item.data.parentLeadId) {
-        parentIdsToFetch.add(item.data.parentLeadId);
+      const pId = getParentId(item.data);
+      if (pId) {
+        parentIdsToFetch.add(pId);
       }
     }
 
@@ -1111,16 +1167,26 @@ export async function GET(req: NextRequest) {
     if (parentIdsToFetch.size > 0) {
       const groupQueries: Promise<any>[] = [];
       for (const parentId of parentIdsToFetch) {
-        // Query sibling leads
+        // Query sibling leads (by parentLeadId and parentCompanyId)
         groupQueries.push(
           db.collection('leads')
             .where('parentLeadId', '==', parentId)
             .get()
         );
-        // Query sibling companies
+        groupQueries.push(
+          db.collection('leads')
+            .where('parentCompanyId', '==', parentId)
+            .get()
+        );
+        // Query sibling companies (by parentLeadId and parentCompanyId)
         groupQueries.push(
           db.collection('companies')
             .where('parentLeadId', '==', parentId)
+            .get()
+        );
+        groupQueries.push(
+          db.collection('companies')
+            .where('parentCompanyId', '==', parentId)
             .get()
         );
         // Also fetch the parent document by internalid, internalId, or doc ID
@@ -1148,7 +1214,9 @@ export async function GET(req: NextRequest) {
       let snapIdx = 0;
       for (const parentId of parentIdsToFetch) {
         const siblingLeadsSnap = groupSnaps[snapIdx++];
+        const siblingLeadsByCompSnap = groupSnaps[snapIdx++];
         const siblingCompaniesSnap = groupSnaps[snapIdx++];
+        const siblingCompaniesByCompSnap = groupSnaps[snapIdx++];
         const parentLeadInternalSnap = groupSnaps[snapIdx++];
         const parentCompanyInternalSnap = groupSnaps[snapIdx++];
         const parentLeadInternalIDSnap = groupSnaps[snapIdx++];
@@ -1178,15 +1246,24 @@ export async function GET(req: NextRequest) {
           getCompanyName(parentLeadDocSnap) ||
           parentName;
 
+        const allCompanyDocs = [
+          ...(siblingCompaniesSnap?.docs || []),
+          ...(siblingCompaniesByCompSnap?.docs || []),
+        ];
+        const allLeadDocs = [
+          ...(siblingLeadsSnap?.docs || []),
+          ...(siblingLeadsByCompSnap?.docs || []),
+        ];
+
         if (parentName === 'Unknown Group') {
           // Fallback to check if one of the resolved siblings itself is the parent
-          const siblingParent = [...siblingCompaniesSnap.docs, ...siblingLeadsSnap.docs].find(
+          const siblingParent = [...allCompanyDocs, ...allLeadDocs].find(
             d => d.id === parentId || d.data()?.internalid === parentId || d.data()?.internalId === parentId
           );
           if (siblingParent) {
             parentName = siblingParent.data()?.companyName || parentName;
           } else {
-            const matchedItem = Array.from(matchedDocs.values()).find(i => i.data.parentLeadId === parentId);
+            const matchedItem = Array.from(matchedDocs.values()).find(i => getParentId(i.data) === parentId);
             if (matchedItem) {
               parentName = matchedItem.data.companyName;
             }
@@ -1196,25 +1273,60 @@ export async function GET(req: NextRequest) {
         groupDetailsMap.set(parentId, { id: parentId, name: parentName });
 
         const groupItems: any[] = [];
-        const seenIds = new Set<string>();
+        const seenKeys = new Set<string>();
 
         // Add companies first (serviced)
-        for (const doc of siblingCompaniesSnap.docs) {
-          if (!seenIds.has(doc.id)) {
-            seenIds.add(doc.id);
+        for (const doc of allCompanyDocs) {
+          const key = `company-${doc.id}`;
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
             groupItems.push({ id: doc.id, type: 'company', data: doc.data() });
           }
         }
 
         // Add leads
-        for (const doc of siblingLeadsSnap.docs) {
-          if (!seenIds.has(doc.id)) {
-            seenIds.add(doc.id);
+        for (const doc of allLeadDocs) {
+          const key = `lead-${doc.id}`;
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
             groupItems.push({ id: doc.id, type: 'lead', data: doc.data() });
           }
         }
 
+        // Ensure any directly matched item for this parentId is included in groupItems
+        for (const [mKey, mItem] of matchedDocs.entries()) {
+          if (getParentId(mItem.data) === parentId && !seenKeys.has(mKey)) {
+            seenKeys.add(mKey);
+            groupItems.push({ id: mItem.id, type: mItem.type, data: mItem.data });
+          }
+        }
+
         groupItemsMap.set(parentId, groupItems);
+      }
+    }
+
+    // Helper to extract normalized IDs for matching & deduplication
+    const getNormalizedIds = (id: any, data: any): string[] => {
+      const ids = new Set<string>();
+      if (id) ids.add(String(id).toLowerCase().trim());
+      const ppId = data?.prospectPlusId || data?.prospectplusId || data?.prospect_plus_id;
+      if (ppId) ids.add(String(ppId).toLowerCase().trim());
+      const entId = data?.entityId || data?.customerEntityId;
+      if (entId) ids.add(String(entId).toLowerCase().trim());
+      const intId = data?.internalid || data?.internalId;
+      if (intId) ids.add(String(intId).toLowerCase().trim());
+      return Array.from(ids).filter(Boolean);
+    };
+
+    // Index matchedDocs by all normalized IDs so sibling sites can be accurately flagged as matched
+    const matchedByNormalizedId = new Map<string, any>();
+    for (const [mKey, mItem] of matchedDocs.entries()) {
+      matchedByNormalizedId.set(mKey, mItem);
+      for (const normId of getNormalizedIds(mItem.id, mItem.data)) {
+        const existing = matchedByNormalizedId.get(normId);
+        if (!existing || ((mItem as any).score || 0) > ((existing as any).score || 0)) {
+          matchedByNormalizedId.set(normId, mItem);
+        }
       }
     }
 
@@ -1224,7 +1336,7 @@ export async function GET(req: NextRequest) {
 
     // Process matched items into groups or individual items
     for (const [key, item] of matchedDocs.entries()) {
-      const parentId = item.data.parentLeadId;
+      const parentId = getParentId(item.data);
       if (parentId && groupItemsMap.has(parentId)) {
         // Skip duplicate additions of groups
         if (!groups.some(g => g.id === parentId)) {
@@ -1236,23 +1348,27 @@ export async function GET(req: NextRequest) {
           if (siblingItems.length > 0) {
             const groupDetails = groupDetailsMap.get(parentId)!;
 
-            const servicedCount = siblingItems.filter(i => i.type === 'company' || i.data.status === 'Won').length;
-            const opportunityCount = siblingItems.length - servicedCount;
+            // Enrich each sibling with match status, score, and matched call/invoice metadata
+            const enrichedSiblings = siblingItems.map(site => {
+              const directMatchedItem = matchedDocs.get(`${site.type}-${site.id}`);
+              const normIds = getNormalizedIds(site.id, site.data);
+              let fallbackMatchedItem: any = null;
+              for (const nId of normIds) {
+                const candidate = matchedByNormalizedId.get(nId);
+                if (candidate && (!fallbackMatchedItem || ((candidate as any).score || 0) > ((fallbackMatchedItem as any).score || 0))) {
+                  fallbackMatchedItem = candidate;
+                }
+              }
+              const matchedSource = directMatchedItem || fallbackMatchedItem;
+              const isMatched = Boolean(matchedSource);
+              const isDirectIdMatch = Boolean(matchedSource && (matchedSource as any).isDirectIdMatch);
+              const score = matchedSource ? ((matchedSource as any).score || 80) : 0;
 
-            groups.push({
-              id: parentId,
-              name: groupDetails.name,
-              type: 'group',
-              meta: {
-                total: siblingItems.length,
-                serviced: servicedCount,
-                toWin: opportunityCount
-              },
-               sites: siblingItems.map(site => ({
+              return {
                 id: site.id,
                 type: site.type,
                 companyName: site.data.companyName,
-                prospectPlusId: site.data.prospectPlusId || null,
+                prospectPlusId: site.data.prospectPlusId || site.data.prospectplusId || site.data.prospect_plus_id || null,
                 entityId: site.data.entityId || site.data.customerEntityId || null,
                 status: site.data.status || 'New',
                 customerStatus: site.data.customerStatus || site.data.status || 'New',
@@ -1260,10 +1376,57 @@ export async function GET(req: NextRequest) {
                 accountManagerAssigned: site.data.accountManagerAssigned || 'Unassigned',
                 address: resolveAddress(site.data),
                 lastInvoiceDate: site.data.lastInvoiceDate || null,
-                lastInvoiceNumber: site.data.lastInvoiceNumber || site.data._matchedInvoiceNumber || null,
-                matchedCallId: site.data._matchedCallId || site.data.callId || site.data.aircallId || null,
-                matchedCallDetails: site.data._matchedCallDetails || null,
-               }))
+                lastInvoiceNumber: site.data.lastInvoiceNumber || site.data._matchedInvoiceNumber || matchedSource?.data?._matchedInvoiceNumber || null,
+                matchedCallId: site.data._matchedCallId || matchedSource?.data?._matchedCallId || site.data.callId || site.data.aircallId || null,
+                matchedCallDetails: site.data._matchedCallDetails || matchedSource?.data?._matchedCallDetails || null,
+                isMatched,
+                isDirectIdMatch,
+                score,
+                _normIds: normIds,
+              };
+            });
+
+            // Deduplicate leads that have a corresponding company record in the same group
+            const groupCompanyNormIds = new Set<string>();
+            enrichedSiblings.forEach(s => {
+              if (s.type === 'company') {
+                s._normIds.forEach((nId: string) => groupCompanyNormIds.add(nId));
+              }
+            });
+
+            const deduplicatedSites = enrichedSiblings.filter(s => {
+              if (s.type !== 'lead') return true;
+              return !s._normIds.some((nId: string) => groupCompanyNormIds.has(nId));
+            });
+
+            // Sort sites: Matched sites ALWAYS at the top (by direct ID match & score desc), then serviced companies, then alphabetical
+            deduplicatedSites.sort((a, b) => {
+              if (a.isMatched !== b.isMatched) return a.isMatched ? -1 : 1;
+              if (a.isDirectIdMatch !== b.isDirectIdMatch) return a.isDirectIdMatch ? -1 : 1;
+              if ((b.score || 0) !== (a.score || 0)) return (b.score || 0) - (a.score || 0);
+              const aServiced = a.type === 'company' || a.customerStatus === 'Won';
+              const bServiced = b.type === 'company' || b.customerStatus === 'Won';
+              if (aServiced !== bServiced) return aServiced ? -1 : 1;
+              return String(a.companyName || '').localeCompare(String(b.companyName || ''));
+            });
+
+            const servicedCount = deduplicatedSites.filter(i => i.type === 'company' || i.status === 'Won' || i.customerStatus === 'Won').length;
+            const opportunityCount = deduplicatedSites.length - servicedCount;
+            const matchedCount = deduplicatedSites.filter(i => i.isMatched).length;
+            const maxGroupScore = deduplicatedSites.reduce((max, s) => Math.max(max, s.score || 0), 0);
+
+            groups.push({
+              id: parentId,
+              name: groupDetails.name,
+              type: 'group',
+              score: maxGroupScore,
+              meta: {
+                total: deduplicatedSites.length,
+                serviced: servicedCount,
+                toWin: opportunityCount,
+                matched: matchedCount,
+              },
+              sites: deduplicatedSites.map(({ _normIds, ...cleanSite }) => cleanSite),
             });
           }
         }
@@ -1276,7 +1439,7 @@ export async function GET(req: NextRequest) {
           id: item.id,
           type: item.type,
           companyName: item.data.companyName,
-          prospectPlusId: item.data.prospectPlusId || null,
+          prospectPlusId: item.data.prospectPlusId || item.data.prospectplusId || item.data.prospect_plus_id || null,
           entityId: item.data.entityId || item.data.customerEntityId || null,
           status: item.data.status || 'New',
           customerStatus: item.data.customerStatus || item.data.status || 'New',
@@ -1287,10 +1450,15 @@ export async function GET(req: NextRequest) {
           lastInvoiceNumber: item.data.lastInvoiceNumber || item.data._matchedInvoiceNumber || null,
           matchedCallId: item.data._matchedCallId || item.data.callId || item.data.aircallId || null,
           matchedCallDetails: item.data._matchedCallDetails || null,
+          isMatched: true,
+          isDirectIdMatch: Boolean((item as any).isDirectIdMatch),
           score: (item as any).score || 0,
         });
       }
     }
+
+    // Sort groups by highest matched site score
+    groups.sort((a, b) => (b.score || 0) - (a.score || 0));
 
     // Sort individual items by relevance score
     individualItems.sort((a, b) => (b.score || 0) - (a.score || 0));

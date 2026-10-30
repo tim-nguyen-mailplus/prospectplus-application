@@ -255,7 +255,14 @@ export default function SignedCustomersPage() {
     return allMapData.filter(item => {
         if (!item.isCompany) return false;
         
-        const companyMatch = filters.companyName ? item.companyName.toLowerCase().includes(filters.companyName.toLowerCase()) : true;
+        const searchTerm = filters.companyName.trim().toLowerCase();
+        const companyMatch = searchTerm
+          ? (item.companyName || '').toLowerCase().includes(searchTerm) ||
+            String((item as any).prospectPlusId || '').toLowerCase().includes(searchTerm) ||
+            String((item as any).customerEntityId || '').toLowerCase().includes(searchTerm) ||
+            String((item as any).entityId || '').toLowerCase().includes(searchTerm) ||
+            String(item.id || '').toLowerCase().includes(searchTerm)
+          : true;
         const franchiseeMatch = filters.franchisee.length === 0 || (item.franchisee && filters.franchisee.includes(item.franchisee));
         
         const prospectedStatusMatch = filters.prospectedStatus === 'all' || 
@@ -1132,8 +1139,8 @@ export default function SignedCustomersPage() {
             <CollapsibleContent>
                 <CardContent className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 items-end">
                     <div className="space-y-2">
-                        <Label htmlFor="companyName">Company Name</Label>
-                        <Input id="companyName" value={filters.companyName} onChange={(e) => handleFilterChange('companyName', e.target.value)} />
+                        <Label htmlFor="companyName">Company Name / Prospect+ ID</Label>
+                        <Input id="companyName" placeholder="Search by name, Prospect+ ID, or Customer ID..." value={filters.companyName} onChange={(e) => handleFilterChange('companyName', e.target.value)} />
                     </div>
                     {!isFranchisee && (
                       <div className="space-y-2">

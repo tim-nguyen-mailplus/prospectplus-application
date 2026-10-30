@@ -24,7 +24,9 @@ import {
   ShieldCheck,
   Tag,
   Info,
-  CornerDownLeft
+  CornerDownLeft,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { useOnboarding } from '@/components/onboarding/onboarding-provider';
 import { useAuth } from '@/hooks/use-auth';
@@ -59,6 +61,9 @@ interface Site {
     recordingUrl?: string;
     unassigned?: boolean;
   } | null;
+  isMatched?: boolean;
+  isDirectIdMatch?: boolean;
+  score?: number;
 }
 
 interface Group {
@@ -69,6 +74,7 @@ interface Group {
     total: number;
     serviced: number;
     toWin: number;
+    matched?: number;
   };
   sites: Site[];
 }
@@ -97,6 +103,8 @@ export default function AccountLookupPage() {
     individuals: [],
     tickets: [],
   });
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const [groupSiteFilter, setGroupSiteFilter] = useState<Record<string, string>>({});
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
@@ -193,6 +201,8 @@ export default function AccountLookupPage() {
           individuals: data.individuals || [],
           tickets: data.tickets || [],
         });
+        setExpandedGroups({});
+        setGroupSiteFilter({});
       } catch (err: any) {
         if (err.name !== 'AbortError') {
           console.error('Account lookup failed:', err);
@@ -244,6 +254,8 @@ export default function AccountLookupPage() {
     setResults({ groups: [], individuals: [], tickets: [] });
     setPackageResult(null);
     setShowScans(false);
+    setExpandedGroups({});
+    setGroupSiteFilter({});
   };
 
   const getStatusColorClass = (status: string) => {
@@ -725,77 +737,193 @@ export default function AccountLookupPage() {
                   <div className="text-xs font-bold uppercase tracking-wider text-[#4a5a50] px-1">
                     Group Matches
                   </div>
-                  {results.groups.map((group) => (
-                    <div key={group.id} className="border border-[#e3e8e0] rounded-xl p-4 bg-white shadow-sm space-y-4">
-                      <div className="flex items-center justify-between p-3 rounded-lg bg-[#f3f7f1]">
-                        <div>
-                          <div className="font-semibold text-[#15251d] text-lg">{group.name} <span className="text-sm font-normal text-gray-500 font-mono ml-2">(Parent ID: {group.id})</span></div>
-                          <div className="text-xs text-[#4a5a50] mt-0.5">
-                            Group · {group.meta.total} site{group.meta.total !== 1 ? 's' : ''} ·{' '}
-                            {group.meta.serviced} serviced ·{' '}
-                            <span className="text-[#9a6b12] font-semibold">{group.meta.toWin} to win</span>
+                  {results.groups.map((group) => {
+                    const matchedSites = group.sites.filter((s) => s.isMatched);
+                    const otherSites = group.sites.filter((s) => !s.isMatched);
+                    const isExpanded = Boolean(expandedGroups[group.id]);
+                    const localFilter = (groupSiteFilter[group.id] || '').trim().toLowerCase();
+
+                    const filterSiteFn = (s: Site) => {
+                      if (!localFilter) return true;
+                      const hay = `${s.companyName || ''} ${s.prospectPlusId || ''} ${s.entityId || ''} ${formatAddress(s.address)} ${s.franchisee || ''}`.toLowerCase();
+                      return localFilter.split(/\s+/).every((w) => hay.includes(w));
+                    };
+
+                    const visibleMatchedSites = (matchedSites.length > 0 ? matchedSites : group.sites).filter(filterSiteFn);
+                    const visibleOtherSites = otherSites.filter(filterSiteFn);
+                    const showLocalFilter = group.sites.length > 5 && (isExpanded || matchedSites.length > 5 || matchedSites.length === 0);
+
+                    const renderSiteRow = (site: Site, highlightMatch: boolean) => (
+                      <Link
+                        key={`${site.type}-${site.id}`}
+                        href={site.type === 'company' ? `/companies/${site.id}` : `/leads/${site.id}`}
+                        className={`flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-lg border transition-all group ${
+                          highlightMatch
+                            ? 'border-[#095c7b]/30 bg-[#f0f7f9]/60 hover:bg-[#e6f3f7]/80 hover:border-[#095c7b]/50 shadow-2xs'
+                            : 'border-transparent hover:border-[#e3e8e0] hover:bg-[#f8faf6]'
+                        }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <span className={`mt-0.5 text-base ${site.type === 'company' || site.customerStatus === 'Won' ? 'text-[#d3e24a]' : 'text-gray-300'}`}>
+                            ★
+                          </span>
+                          <div>
+                            <div className="font-semibold text-sm text-[#15251d] group-hover:text-[#17414d] flex flex-wrap items-center gap-1.5 transition-colors">
+                              <span>{site.companyName}</span>
+                              {highlightMatch && (
+                                <span
+                                  className={`text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-full ${
+                                    site.isDirectIdMatch
+                                      ? 'bg-[#095c7b] text-white'
+                                      : 'bg-[#095c7b]/15 text-[#095c7b] border border-[#095c7b]/25'
+                                  }`}
+                                >
+                                  {site.isDirectIdMatch ? 'Exact ID Match' : 'Matched Site'}
+                                </span>
+                              )}
+                              <ArrowRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+                            </div>
+                            <div className="text-xs text-[#4a5a50] mt-0.5 font-mono">
+                              {site.entityId ? `NetSuite ${site.entityId}` : 'No NetSuite ID'}
+                              {site.prospectPlusId && (
+                                <>
+                                  {' '}· <span className="text-[#17414d] font-semibold">{site.prospectPlusId}</span>
+                                </>
+                              )}
+                              {' '}· <span className="text-xs font-sans text-gray-500">{formatAddress(site.address)}</span>
+                            </div>
                           </div>
                         </div>
-                        <span className="text-[10px] tracking-wider font-bold bg-[#17414d] text-white px-2.5 py-1 rounded-full uppercase">
-                          Group
-                        </span>
-                      </div>
 
-                      <div className="pl-4 space-y-3">
-                        {group.sites.map((site) => (
-                          <Link
-                            key={site.id}
-                            href={site.type === 'company' ? `/companies/${site.id}` : `/leads/${site.id}`}
-                            className="flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-lg border border-transparent hover:border-[#e3e8e0] hover:bg-[#f8faf6] transition-all group"
-                          >
-                            <div className="flex items-start gap-3">
-                              <span className={`mt-0.5 text-base ${site.type === 'company' || site.customerStatus === 'Won' ? 'text-[#d3e24a]' : 'text-gray-300'}`}>
-                                ★
-                              </span>
-                              <div>
-                                <div className="font-semibold text-sm text-[#15251d] group-hover:text-[#17414d] flex items-center gap-1.5 transition-colors">
-                                  {site.companyName}
-                                  <ArrowRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                                </div>
-                                <div className="text-xs text-[#4a5a50] mt-0.5 font-mono">
-                                  {site.entityId ? `NetSuite ${site.entityId}` : 'No NetSuite ID'}
-                                  {site.prospectPlusId && (
-                                    <>
-                                      {' '}· <span className="text-[#17414d] font-semibold">{site.prospectPlusId}</span>
-                                    </>
-                                  )}
-                                  {' '}· <span className="text-xs font-sans text-gray-500">{formatAddress(site.address)}</span>
-                                </div>
-                              </div>
+                        <div className="mt-2 sm:mt-0 text-left sm:text-right">
+                          <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${getStatusColorClass(site.customerStatus)}`}>
+                            {site.customerStatus}
+                          </span>
+                          <div className="text-[11px] text-[#4a5a50] mt-1">
+                            Franchisee <b className="text-[#15251d] font-semibold">{site.franchisee}</b> · AM <b className="text-[#15251d] font-semibold">{site.accountManagerAssigned}</b>
+                          </div>
+                          {site.lastInvoiceNumber && (
+                            <div className="text-[10px] text-gray-500 mt-0.5">
+                              Last invoice {site.lastInvoiceNumber} · {site.lastInvoiceDate}
                             </div>
-
-                            <div className="mt-2 sm:mt-0 text-left sm:text-right">
-                              <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${getStatusColorClass(site.customerStatus)}`}>
-                                {site.customerStatus}
-                              </span>
-                              <div className="text-[11px] text-[#4a5a50] mt-1">
-                                Franchisee <b className="text-[#15251d] font-semibold">{site.franchisee}</b> · AM <b className="text-[#15251d] font-semibold">{site.accountManagerAssigned}</b>
-                              </div>
-                              {site.lastInvoiceNumber && (
-                                <div className="text-[10px] text-gray-500 mt-0.5">
-                                  Last invoice {site.lastInvoiceNumber} · {site.lastInvoiceDate}
-                                </div>
-                              )}
-                              {site.matchedCallId && (
-                                <div className="text-[10px] font-semibold text-[#095c7b] bg-[#e0f2fe] px-2 py-0.5 rounded mt-1 inline-flex items-center gap-1">
-                                  <Phone className="h-2.5 w-2.5" />
-                                  <span>AirCall Call #{site.matchedCallId}</span>
-                                  {site.matchedCallDetails?.duration && (
-                                    <span className="text-slate-500 font-normal">({site.matchedCallDetails.duration})</span>
-                                  )}
-                                </div>
+                          )}
+                          {site.matchedCallId && (
+                            <div className="text-[10px] font-semibold text-[#095c7b] bg-[#e0f2fe] px-2 py-0.5 rounded mt-1 inline-flex items-center gap-1">
+                              <Phone className="h-2.5 w-2.5" />
+                              <span>AirCall Call #{site.matchedCallId}</span>
+                              {site.matchedCallDetails?.duration && (
+                                <span className="text-slate-500 font-normal">({site.matchedCallDetails.duration})</span>
                               )}
                             </div>
-                          </Link>
-                        ))}
+                          )}
+                        </div>
+                      </Link>
+                    );
+
+                    return (
+                      <div key={group.id} className="border border-[#e3e8e0] rounded-xl p-4 bg-white shadow-sm space-y-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-lg bg-[#f3f7f1]">
+                          <div>
+                            <div className="font-semibold text-[#15251d] text-lg">
+                              {group.name}{' '}
+                              <span className="text-sm font-normal text-gray-500 font-mono ml-2">(Parent ID: {group.id})</span>
+                            </div>
+                            <div className="text-xs text-[#4a5a50] mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                              {matchedSites.length > 0 && (
+                                <>
+                                  <span className="font-bold text-[#095c7b]">
+                                    {matchedSites.length} matched site{matchedSites.length !== 1 ? 's' : ''}
+                                  </span>
+                                  <span>·</span>
+                                </>
+                              )}
+                              <span>
+                                {group.meta.total} total site{group.meta.total !== 1 ? 's' : ''}
+                              </span>
+                              <span>·</span>
+                              <span>{group.meta.serviced} serviced</span>
+                              <span>·</span>
+                              <span className="text-[#9a6b12] font-semibold">{group.meta.toWin} to win</span>
+                            </div>
+                          </div>
+                          <span className="self-start sm:self-center text-[10px] tracking-wider font-bold bg-[#17414d] text-white px-2.5 py-1 rounded-full uppercase">
+                            Group
+                          </span>
+                        </div>
+
+                        {showLocalFilter && (
+                          <div className="pl-4">
+                            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50/70">
+                              <Search className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                              <input
+                                type="text"
+                                value={groupSiteFilter[group.id] || ''}
+                                onChange={(e) =>
+                                  setGroupSiteFilter((prev) => ({ ...prev, [group.id]: e.target.value }))
+                                }
+                                placeholder={`Filter sites within ${group.name} by name, suburb, or ID...`}
+                                className="w-full text-xs bg-transparent border-none outline-none text-slate-800 placeholder-slate-400"
+                              />
+                              {groupSiteFilter[group.id] && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setGroupSiteFilter((prev) => ({ ...prev, [group.id]: '' }))
+                                  }
+                                  className="text-slate-400 hover:text-slate-600"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="pl-4 space-y-2.5">
+                          {/* Matched Sites pinned at the top */}
+                          {visibleMatchedSites.map((site) => renderSiteRow(site, Boolean(site.isMatched)))}
+
+                          {/* Collapsible Sibling Sites when only specific site(s) in the group matched */}
+                          {matchedSites.length > 0 && otherSites.length > 0 && (
+                            <div className="pt-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedGroups((prev) => ({ ...prev, [group.id]: !prev[group.id] }))
+                                }
+                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#095c7b] hover:text-[#17414d] bg-[#f6f8f4] hover:bg-[#eaf0e6] border border-[#e3e8e0] px-3 py-1.5 rounded-lg transition-colors"
+                              >
+                                {isExpanded ? (
+                                  <>
+                                    <ChevronUp className="h-3.5 w-3.5" />
+                                    <span>
+                                      Hide {otherSites.length} other sibling site{otherSites.length !== 1 ? 's' : ''} under {group.name}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <ChevronDown className="h-3.5 w-3.5" />
+                                    <span>
+                                      Show {otherSites.length} other sibling site{otherSites.length !== 1 ? 's' : ''} under {group.name}
+                                    </span>
+                                  </>
+                                )}
+                              </button>
+
+                              {isExpanded && (
+                                <div className="mt-2.5 space-y-2 border-t border-dashed border-[#e3e8e0] pt-2.5">
+                                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-1">
+                                    Other Sibling Sites ({visibleOtherSites.length})
+                                  </div>
+                                  {visibleOtherSites.map((site) => renderSiteRow(site, false))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 

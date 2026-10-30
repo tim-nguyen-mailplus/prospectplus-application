@@ -5121,9 +5121,15 @@ export function CreateInvoiceWorkbench({
                   </div>
                   <div className="text-right">
                     <h2 className="text-xl font-light text-slate-800 tracking-tight">Tax Invoice</h2>
-                    <span className="text-[10px] text-amber-600 font-semibold bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                      Draft Preview
-                    </span>
+                    {isInvoiceLocked ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                        Submitted{submittedInvoiceId && submittedInvoiceId !== 'Submitted' ? ` • #${submittedInvoiceId}` : ''}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-amber-600 font-semibold bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                        Draft Preview
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -5173,7 +5179,12 @@ export function CreateInvoiceWorkbench({
                       {/* Invoice Details Block */}
                       <div className="text-right space-y-0.5">
                         <div className="text-xs font-bold text-slate-900">
-                          Invoice #: <span className="font-mono text-slate-500">[Pending Submit]</span>
+                          Invoice #:{" "}
+                          {isInvoiceLocked && submittedInvoiceId ? (
+                            <span className="font-mono text-emerald-700">#{submittedInvoiceId}</span>
+                          ) : (
+                            <span className="font-mono text-slate-500">[Pending Submit]</span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-600">
                           Date: <strong className="text-slate-800">{invoiceDateStr}</strong>

@@ -65,6 +65,10 @@ import {
   CheckCircle2,
   ExternalLink,
   ArrowUpRight,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  X,
   FileText,
   Loader2,
   ArrowRight,
@@ -1417,6 +1421,84 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
   const [isProspecting, setIsProspecting] = useState(false);
   const [isEditLeadDialogOpen, setIsEditLeadDialogOpen] = useState(false);
+  const [isEditInvoicingRulesOpen, setIsEditInvoicingRulesOpen] = useState(false);
+  const [adminFeeNotApplicableDraft, setAdminFeeNotApplicableDraft] = useState('');
+  const [customerInvoiceTermsDraft, setCustomerInvoiceTermsDraft] = useState('');
+  const [fuelSurchargeDraft, setFuelSurchargeDraft] = useState('');
+  const [fuelSurchargeValueDraft, setFuelSurchargeValueDraft] = useState('');
+  const [maapBankAcctNoDraft, setMaapBankAcctNoDraft] = useState('');
+  const [savingInvoicingRules, setSavingInvoicingRules] = useState(false);
+
+  const handleOpenEditInvoicingRules = () => {
+    setAdminFeeNotApplicableDraft(lead.accountAdminFeeNotApplicable || 'No');
+    setCustomerInvoiceTermsDraft(lead.customerInvoiceTerms || lead.invoiceTerms || 'Net 15 Days');
+    setFuelSurchargeDraft(lead.serviceFuelSurcharge || 'Yes');
+    setFuelSurchargeValueDraft(
+      lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null
+        ? String(lead.serviceFuelSurchargeValue)
+        : ''
+    );
+    setMaapBankAcctNoDraft(lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo || '');
+    setIsEditInvoicingRulesOpen(true);
+  };
+
+  const handleSaveInvoicingRules = async () => {
+    try {
+      setSavingInvoicingRules(true);
+      const parsedFuelRate = fuelSurchargeValueDraft.trim()
+        ? (parseFloat(fuelSurchargeValueDraft.trim()) || fuelSurchargeValueDraft.trim())
+        : '';
+      const updates: Partial<Lead> = {
+        accountAdminFeeNotApplicable: adminFeeNotApplicableDraft,
+        customerInvoiceTerms: customerInvoiceTermsDraft,
+        serviceFuelSurcharge: fuelSurchargeDraft,
+        serviceFuelSurchargeValue: parsedFuelRate as any,
+        maapBankAcctNo: maapBankAcctNoDraft.trim(),
+      };
+
+      await updateLeadDetails(lead.id, lead, updates);
+
+      for (const colName of ['companies', 'leads'] as const) {
+        try {
+          const refDoc = doc(firestore, colName, lead.id);
+          const snap = await getDoc(refDoc);
+          if (snap.exists()) {
+            await updateDoc(refDoc, {
+              accountAdminFeeNotApplicable: adminFeeNotApplicableDraft,
+              customerInvoiceTerms: customerInvoiceTermsDraft,
+              serviceFuelSurcharge: fuelSurchargeDraft,
+              serviceFuelSurchargeValue: fuelSurchargeValueDraft.trim() ? parsedFuelRate : null,
+              maapBankAcctNo: maapBankAcctNoDraft.trim(),
+            });
+          }
+        } catch {}
+      }
+
+      setLead(prev => ({
+        ...prev!,
+        accountAdminFeeNotApplicable: adminFeeNotApplicableDraft,
+        customerInvoiceTerms: customerInvoiceTermsDraft,
+        serviceFuelSurcharge: fuelSurchargeDraft,
+        serviceFuelSurchargeValue: fuelSurchargeValueDraft.trim() ? (parsedFuelRate as any) : undefined,
+        maapBankAcctNo: maapBankAcctNoDraft.trim(),
+      }));
+
+      toast({
+        title: 'Invoicing & Fee Rules Updated',
+        description: 'Customer payment terms and fee rules have been saved successfully.',
+      });
+      setIsEditInvoicingRulesOpen(false);
+    } catch (e: any) {
+      console.error(e);
+      toast({
+        title: 'Update Failed',
+        description: e.message || 'Failed to update invoicing rules.',
+        variant: 'destructive',
+      });
+    } finally {
+      setSavingInvoicingRules(false);
+    }
+  };
   const [isDiscoveryQuestionsOpen, setIsDiscoveryQuestionsOpen] = useState(false);
   const [isScheduleAppointmentOpen, setIsScheduleAppointmentOpen] = useState(false);
   const [selectedAddress, setSelectedAddress] = useState<string | null>(null);
@@ -1824,6 +1906,61 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [expandedInvoiceIds, setExpandedInvoiceIds] = useState<Set<string>>(new Set());
   const [isCreateInvoiceOpen, setIsCreateInvoiceOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+  const [invoiceSortBy, setInvoiceSortBy] = useState<'date' | 'invoiceId'>('date');
+  const [invoiceSortOrder, setInvoiceSortOrder] = useState<'desc' | 'asc'>('desc');
+  const [invoiceIdFilter, setInvoiceIdFilter] = useState('');
+  const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('all');
+  const [invoiceDateFrom, setInvoiceDateFrom] = useState('');
+  const [invoiceDateTo, setInvoiceDateTo] = useState('');
+
+  const getInvoiceTimestampMs = useCallback((inv: any): number => {
+    if (!inv) return 0;
+    const raw = inv.invoiceDate || inv.tranDate || inv.periodEndDate || inv.createdAt || inv.updatedAt;
+    if (!raw) return 0;
+    const parsed = parseDateString(raw);
+    if (parsed && isValid(parsed)) {
+      return parsed.getTime();
+    }
+    if (typeof raw === 'object' && 'seconds' in raw) {
+      return Number(raw.seconds) * 1000;
+    }
+    const s = String(raw).trim();
+    if (s.includes('/')) {
+      const parts = s.split('/');
+      if (parts.length === 3) {
+        const d = parseInt(parts[0], 10);
+        const m = parseInt(parts[1], 10) - 1;
+        const y = parts[2].length === 2 ? 2000 + parseInt(parts[2], 10) : parseInt(parts[2], 10);
+        const dt = new Date(y, m, d);
+        if (!isNaN(dt.getTime())) return dt.getTime();
+      }
+    }
+    const fallback = Date.parse(s);
+    return isNaN(fallback) ? 0 : fallback;
+  }, []);
+
+  const getInvoiceCreatedTimestampMs = useCallback((inv: any): number => {
+    if (!inv) return 0;
+    const raw = inv.createdAt || inv.updatedAt;
+    if (!raw) return 0;
+    const parsed = parseDateString(raw);
+    if (parsed && isValid(parsed)) return parsed.getTime();
+    if (typeof raw === 'object' && 'seconds' in raw) return Number(raw.seconds) * 1000;
+    const fallback = Date.parse(String(raw));
+    return isNaN(fallback) ? 0 : fallback;
+  }, []);
+
+  const getInvoiceDisplayId = useCallback((inv: any): string => {
+    return String(inv?.invoiceDocumentID || inv?.documentId || inv?.id || '').trim();
+  }, []);
+
+  const compareInvoicesByDateDesc = useCallback((a: any, b: any): number => {
+    const diff = getInvoiceTimestampMs(b) - getInvoiceTimestampMs(a);
+    if (diff !== 0) return diff;
+    const createdDiff = getInvoiceCreatedTimestampMs(b) - getInvoiceCreatedTimestampMs(a);
+    if (createdDiff !== 0) return createdDiff;
+    return getInvoiceDisplayId(b).localeCompare(getInvoiceDisplayId(a), undefined, { numeric: true, sensitivity: 'base' });
+  }, [getInvoiceTimestampMs, getInvoiceCreatedTimestampMs, getInvoiceDisplayId]);
 
   // Multi-branch filtering & view state
   const [showAllBranches, setShowAllBranches] = useState(false);
@@ -1832,8 +1969,28 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const hasInvoiceRolePermission = canCreateInvoiceFromCompanyProfile(userProfile, isSuperAdmin);
   const canCreateInvoice = hasInvoiceRolePermission && isSignedOrWonCompany(lead);
 
+  const sortedInvoices = useMemo(() => {
+    if (!invoices || invoices.length === 0) return [];
+    const copy = [...invoices];
+    copy.sort((a, b) => {
+      if (invoiceSortBy === 'invoiceId') {
+        const idCompare = getInvoiceDisplayId(a).localeCompare(getInvoiceDisplayId(b), undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        });
+        if (idCompare !== 0) {
+          return invoiceSortOrder === 'asc' ? idCompare : -idCompare;
+        }
+        return compareInvoicesByDateDesc(a, b);
+      }
+      const dateDesc = compareInvoicesByDateDesc(a, b);
+      return invoiceSortOrder === 'asc' ? -dateDesc : dateDesc;
+    });
+    return copy;
+  }, [invoices, invoiceSortBy, invoiceSortOrder, getInvoiceDisplayId, compareInvoicesByDateDesc]);
+
   const { recentInvoices, olderInvoices } = useMemo(() => {
-    if (!invoices || invoices.length === 0) return { recentInvoices: [], olderInvoices: [] };
+    if (!sortedInvoices || sortedInvoices.length === 0) return { recentInvoices: [], olderInvoices: [] };
     const oneYearAgo = new Date();
     oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
     const cutoffTime = oneYearAgo.getTime();
@@ -1841,13 +1998,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     const recent: any[] = [];
     const older: any[] = [];
 
-    invoices.forEach(inv => {
-      if (!inv.invoiceDate) {
-        recent.push(inv);
-        return;
-      }
-      const invTime = new Date(inv.invoiceDate).getTime();
-      if (isNaN(invTime) || invTime >= cutoffTime) {
+    sortedInvoices.forEach(inv => {
+      const invTime = getInvoiceTimestampMs(inv);
+      if (!invTime || invTime >= cutoffTime) {
         recent.push(inv);
       } else {
         older.push(inv);
@@ -1855,9 +2008,66 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     });
 
     return { recentInvoices: recent, olderInvoices: older };
+  }, [sortedInvoices, getInvoiceTimestampMs]);
+
+  const availableInvoiceStatuses = useMemo(() => {
+    const statusSet = new Set<string>();
+    (invoices || []).forEach(inv => {
+      const s = String(inv?.invoiceStatus || inv?.status || '').trim();
+      if (s) statusSet.add(s);
+    });
+    return Array.from(statusSet).sort((a, b) => a.localeCompare(b));
   }, [invoices]);
 
-  const displayedInvoices = showAllInvoices ? invoices : recentInvoices;
+  const hasActiveInvoiceFilters = Boolean(
+    invoiceIdFilter.trim() ||
+    invoiceStatusFilter !== 'all' ||
+    invoiceDateFrom ||
+    invoiceDateTo
+  );
+
+  const displayedInvoices = useMemo(() => {
+    const baseList = showAllInvoices || hasActiveInvoiceFilters ? sortedInvoices : recentInvoices;
+    if (!hasActiveInvoiceFilters) return baseList;
+
+    const idQuery = invoiceIdFilter.trim().toLowerCase();
+    const fromTime = invoiceDateFrom ? new Date(`${invoiceDateFrom}T00:00:00`).getTime() : null;
+    const toTime = invoiceDateTo ? new Date(`${invoiceDateTo}T23:59:59.999`).getTime() : null;
+
+    return baseList.filter(inv => {
+      if (idQuery) {
+        const displayId = getInvoiceDisplayId(inv).toLowerCase();
+        const internalId = String(inv?.invoiceInternalID || inv?.id || '').toLowerCase();
+        if (!displayId.includes(idQuery) && !internalId.includes(idQuery)) {
+          return false;
+        }
+      }
+      if (invoiceStatusFilter !== 'all') {
+        const statusStr = String(inv?.invoiceStatus || inv?.status || 'N/A').trim().toLowerCase();
+        if (statusStr !== invoiceStatusFilter.toLowerCase()) {
+          return false;
+        }
+      }
+      if (fromTime !== null || toTime !== null) {
+        const invTime = getInvoiceTimestampMs(inv);
+        if (!invTime) return false;
+        if (fromTime !== null && !isNaN(fromTime) && invTime < fromTime) return false;
+        if (toTime !== null && !isNaN(toTime) && invTime > toTime) return false;
+      }
+      return true;
+    });
+  }, [
+    showAllInvoices,
+    hasActiveInvoiceFilters,
+    sortedInvoices,
+    recentInvoices,
+    invoiceIdFilter,
+    invoiceStatusFilter,
+    invoiceDateFrom,
+    invoiceDateTo,
+    getInvoiceDisplayId,
+    getInvoiceTimestampMs,
+  ]);
 
   const monthlyInvoiceData = useMemo(() => {
     if (!invoices || invoices.length === 0) return [];
@@ -2979,8 +3189,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           id: doc.id,
           ...doc.data()
         }));
-        // Sort manually or use orderBy if index exists
-        invoicesData.sort((a: any, b: any) => new Date(b.invoiceDate).getTime() - new Date(a.invoiceDate).getTime());
+        // Sort with robust date parsing so the latest invoice is always on top
+        invoicesData.sort(compareInvoicesByDateDesc);
         setInvoices(invoicesData);
         setInvoicesLoaded(true);
       } catch (error) {
@@ -2991,7 +3201,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     };
     
     fetchInvoices();
-  }, [lead.id, isCompanyProfile, activeTab, invoicesLoaded]);
+  }, [lead.id, isCompanyProfile, activeTab, invoicesLoaded, compareInvoicesByDateDesc]);
 
 
 
@@ -9875,7 +10085,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => setIsEditLeadDialogOpen(true)}
+                          onClick={handleOpenEditInvoicingRules}
                           className="h-7 text-xs text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/5 font-semibold"
                         >
                           <Edit className="w-3.5 h-3.5 mr-1" /> Edit Fee Settings
@@ -9896,7 +10106,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             : 'No (Fee Applicable)'
                         }
                         actionIcon={canManageInvoicingRules ? Edit : undefined}
-                        onActionClick={canManageInvoicingRules ? () => setIsEditLeadDialogOpen(true) : undefined}
+                        onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                         actionClassName="text-primary hover:text-primary/80 h-6 w-6"
                       />
                       <DetailItem
@@ -9904,7 +10114,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         label="Customer Invoice Terms"
                         value={lead.customerInvoiceTerms || lead.invoiceTerms || 'Net 15 Days (Default)'}
                         actionIcon={canManageInvoicingRules ? Edit : undefined}
-                        onActionClick={canManageInvoicingRules ? () => setIsEditLeadDialogOpen(true) : undefined}
+                        onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                         actionClassName="text-primary hover:text-primary/80 h-6 w-6"
                       />
                       <DetailItem
@@ -9916,7 +10126,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             : 'Yes (Applied)'
                         }
                         actionIcon={canManageInvoicingRules ? Edit : undefined}
-                        onActionClick={canManageInvoicingRules ? () => setIsEditLeadDialogOpen(true) : undefined}
+                        onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                         actionClassName="text-primary hover:text-primary/80 h-6 w-6"
                       />
                       <DetailItem
@@ -9928,7 +10138,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             : 'MailPlus Monthly Default'
                         }
                         actionIcon={canManageInvoicingRules ? Edit : undefined}
-                        onActionClick={canManageInvoicingRules ? () => setIsEditLeadDialogOpen(true) : undefined}
+                        onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                         actionClassName="text-primary hover:text-primary/80 h-6 w-6"
                       />
                       <DetailItem
@@ -9937,7 +10147,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         value={lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo || '-'}
                         copyable={Boolean(lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo)}
                         actionIcon={canManageInvoicingRules ? Edit : undefined}
-                        onActionClick={canManageInvoicingRules ? () => setIsEditLeadDialogOpen(true) : undefined}
+                        onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                         actionClassName="text-primary hover:text-primary/80 h-6 w-6"
                       />
                     </div>
@@ -10073,6 +10283,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           ? 'Loading invoice records...'
                           : invoices.length === 0
                           ? 'No invoices recorded for this company.'
+                          : hasActiveInvoiceFilters
+                          ? `Showing ${displayedInvoices.length} matching invoice${displayedInvoices.length === 1 ? '' : 's'} (of ${invoices.length} total)`
                           : showAllInvoices
                           ? `Showing all ${invoices.length} invoices`
                           : `Showing ${recentInvoices.length} invoice${recentInvoices.length === 1 ? '' : 's'} from the last 12 months${olderInvoices.length > 0 ? ` (${olderInvoices.length} older invoice${olderInvoices.length === 1 ? '' : 's'} hidden)` : ''}`}
@@ -10101,7 +10313,111 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       )}
                     </div>
                   </CardHeader>
-                  <CardContent className="pt-6">
+                  <CardContent className="pt-5 space-y-4">
+                    {!loadingInvoices && invoices.length > 0 && (
+                      <div className="flex flex-wrap items-end gap-3 p-3 rounded-xl border bg-muted/20">
+                        <div className="flex-1 min-w-[180px]">
+                          <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                            Filter by Invoice ID
+                          </Label>
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <Input
+                              value={invoiceIdFilter}
+                              onChange={(e) => setInvoiceIdFilter(e.target.value)}
+                              placeholder="e.g. INV1368520 or 5514789..."
+                              className="h-8 pl-8 text-xs bg-white"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="w-full sm:w-[155px]">
+                          <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                            Status
+                          </Label>
+                          <Select value={invoiceStatusFilter} onValueChange={setInvoiceStatusFilter}>
+                            <SelectTrigger className="h-8 text-xs bg-white">
+                              <SelectValue placeholder="All Statuses" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="all">All Statuses</SelectItem>
+                              {availableInvoiceStatuses.map((statusOption) => (
+                                <SelectItem key={statusOption} value={statusOption}>
+                                  {statusOption}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="w-[140px]">
+                          <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                            From Date
+                          </Label>
+                          <Input
+                            type="date"
+                            value={invoiceDateFrom}
+                            onChange={(e) => setInvoiceDateFrom(e.target.value)}
+                            className="h-8 text-xs bg-white"
+                          />
+                        </div>
+
+                        <div className="w-[140px]">
+                          <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                            To Date
+                          </Label>
+                          <Input
+                            type="date"
+                            value={invoiceDateTo}
+                            onChange={(e) => setInvoiceDateTo(e.target.value)}
+                            className="h-8 text-xs bg-white"
+                          />
+                        </div>
+
+                        <div className="w-full sm:w-[195px]">
+                          <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                            Sort By
+                          </Label>
+                          <Select
+                            value={`${invoiceSortBy}:${invoiceSortOrder}`}
+                            onValueChange={(val) => {
+                              const [by, order] = val.split(':') as ['date' | 'invoiceId', 'desc' | 'asc'];
+                              setInvoiceSortBy(by);
+                              setInvoiceSortOrder(order);
+                            }}
+                          >
+                            <SelectTrigger className="h-8 text-xs bg-white">
+                              <SelectValue placeholder="Sort invoices" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="date:desc">Date: Latest First</SelectItem>
+                              <SelectItem value="date:asc">Date: Oldest First</SelectItem>
+                              <SelectItem value="invoiceId:desc">Invoice ID: High → Low</SelectItem>
+                              <SelectItem value="invoiceId:asc">Invoice ID: Low → High</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        {hasActiveInvoiceFilters && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setInvoiceIdFilter('');
+                              setInvoiceStatusFilter('all');
+                              setInvoiceDateFrom('');
+                              setInvoiceDateTo('');
+                            }}
+                            className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1 px-2.5"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            Clear
+                          </Button>
+                        )}
+                      </div>
+                    )}
+
                     {loadingInvoices ? (
                       <div className="flex flex-col items-center justify-center py-12 text-center">
                         <Loader className="w-8 h-8 text-primary animate-spin mb-3" />
@@ -10114,8 +10430,56 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             <TableHeader className="bg-muted/50">
                               <TableRow>
                                 <TableHead className="w-10"></TableHead>
-                                <TableHead>Date</TableHead>
-                                <TableHead>Invoice ID</TableHead>
+                                <TableHead>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (invoiceSortBy === 'date') {
+                                        setInvoiceSortOrder(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                                      } else {
+                                        setInvoiceSortBy('date');
+                                        setInvoiceSortOrder('desc');
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1.5 font-semibold hover:text-foreground transition-colors cursor-pointer"
+                                  >
+                                    <span>Date</span>
+                                    {invoiceSortBy === 'date' ? (
+                                      invoiceSortOrder === 'desc' ? (
+                                        <ArrowDown className="h-3.5 w-3.5 text-primary" />
+                                      ) : (
+                                        <ArrowUp className="h-3.5 w-3.5 text-primary" />
+                                      )
+                                    ) : (
+                                      <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
+                                    )}
+                                  </button>
+                                </TableHead>
+                                <TableHead>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (invoiceSortBy === 'invoiceId') {
+                                        setInvoiceSortOrder(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                                      } else {
+                                        setInvoiceSortBy('invoiceId');
+                                        setInvoiceSortOrder('desc');
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1.5 font-semibold hover:text-foreground transition-colors cursor-pointer"
+                                  >
+                                    <span>Invoice ID</span>
+                                    {invoiceSortBy === 'invoiceId' ? (
+                                      invoiceSortOrder === 'desc' ? (
+                                        <ArrowDown className="h-3.5 w-3.5 text-primary" />
+                                      ) : (
+                                        <ArrowUp className="h-3.5 w-3.5 text-primary" />
+                                      )
+                                    ) : (
+                                      <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
+                                    )}
+                                  </button>
+                                </TableHead>
                                 <TableHead>Status</TableHead>
                                 <TableHead className="text-center">Items</TableHead>
                                 <TableHead className="text-right">Total</TableHead>
@@ -10247,7 +10611,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           </Table>
                         </div>
 
-                        {!showAllInvoices && olderInvoices.length > 0 && (
+                        {!showAllInvoices && !hasActiveInvoiceFilters && olderInvoices.length > 0 && (
                           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 rounded-xl border bg-muted/20 mt-4">
                             <div className="text-xs text-muted-foreground text-center sm:text-left">
                               Showing <strong className="text-foreground">{recentInvoices.length}</strong> invoice{recentInvoices.length === 1 ? '' : 's'} from the last 12 months.
@@ -10268,13 +10632,32 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     ) : (
                       <div className="flex flex-col items-center justify-center py-12 text-center bg-muted/20 rounded-xl border border-dashed">
                         <FileText className="w-10 h-10 text-muted-foreground/40 mb-3" />
-                        <h4 className="text-sm font-semibold text-foreground">No Invoices Found</h4>
+                        <h4 className="text-sm font-semibold text-foreground">
+                          {hasActiveInvoiceFilters ? 'No Matching Invoices' : 'No Invoices Found'}
+                        </h4>
                         <p className="text-xs text-muted-foreground mt-1 max-w-sm">
-                          {showAllInvoices || olderInvoices.length === 0
+                          {hasActiveInvoiceFilters
+                            ? 'No invoices match your active date, Invoice ID, or status filters.'
+                            : showAllInvoices || olderInvoices.length === 0
                             ? 'No invoice records have been uploaded or synced for this company yet.'
                             : 'No invoices found within the last 12 months.'}
                         </p>
-                        {!showAllInvoices && olderInvoices.length > 0 && (
+                        {hasActiveInvoiceFilters ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setInvoiceIdFilter('');
+                              setInvoiceStatusFilter('all');
+                              setInvoiceDateFrom('');
+                              setInvoiceDateTo('');
+                            }}
+                            className="mt-4 gap-2"
+                          >
+                            <X className="h-4 w-4" />
+                            Clear Filters
+                          </Button>
+                        ) : !showAllInvoices && olderInvoices.length > 0 ? (
                           <Button
                             variant="outline"
                             size="sm"
@@ -10284,7 +10667,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             <History className="h-4 w-4" />
                             View Older Invoices ({olderInvoices.length})
                           </Button>
-                        )}
+                        ) : null}
                       </div>
                     )}
                   </CardContent>
@@ -11382,6 +11765,131 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             <EditLeadForm lead={lead} onLeadUpdated={handleLeadUpdated} />
         </DialogContent>
     </Dialog>
+    <Dialog open={isEditInvoicingRulesOpen} onOpenChange={setIsEditInvoicingRulesOpen}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-800">
+            <Receipt className="w-4 h-4 text-[#095c7b]" />
+            Edit Invoicing &amp; Fee Rules
+          </DialogTitle>
+          <DialogDescription className="text-xs text-slate-500">
+            Configure customer payment terms, admin fee exemption, and fuel surcharge settings. Restricted to Admin and Finance roles.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 py-2">
+          <div>
+            <Label className="text-xs font-semibold text-slate-700">Customer Invoice Terms</Label>
+            <Select
+              value={customerInvoiceTermsDraft}
+              onValueChange={setCustomerInvoiceTermsDraft}
+            >
+              <SelectTrigger className="h-8 text-xs mt-1 bg-white border-slate-300">
+                <SelectValue placeholder="Select terms" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Net 15 Days">Net 15 Days (Default - Due in 15 days)</SelectItem>
+                <SelectItem value="Net 7 Days">Net 7 Days (Due in 7 days)</SelectItem>
+                <SelectItem value="Net 14 Days">Net 14 Days (Due in 14 days)</SelectItem>
+                <SelectItem value="Net 30 Days">Net 30 Days (Due in 30 days)</SelectItem>
+                <SelectItem value="Net 45 Days">Net 45 Days (Due in 45 days)</SelectItem>
+                <SelectItem value="Net 60 Days">Net 60 Days (Due in 60 days)</SelectItem>
+                <SelectItem value="Due on Receipt">Due on Receipt / COD (Immediate)</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-[10px] text-slate-500 mt-1">
+              Calculates the invoice payment due date automatically from the invoice date.
+            </p>
+          </div>
+
+          <div>
+            <Label className="text-xs font-semibold text-slate-700">Account Admin Fee Not Applicable</Label>
+            <Select
+              value={adminFeeNotApplicableDraft || 'No'}
+              onValueChange={setAdminFeeNotApplicableDraft}
+            >
+              <SelectTrigger className="h-8 text-xs mt-1 bg-white border-slate-300">
+                <SelectValue placeholder="Select admin fee status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="No">No - Fee Applicable (Add $9.00 Standard Fee)</SelectItem>
+                <SelectItem value="Yes">Yes - Fee Not Applicable (Do NOT add $9.00 Fee)</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-[10px] text-slate-500 mt-1">
+              If set to <strong>Yes</strong>, the $9.00 Account Administration Fee is not added to invoices.
+            </p>
+          </div>
+
+          <div>
+            <Label className="text-xs font-semibold text-slate-700">Service Fuel Surcharge</Label>
+            <Select
+              value={fuelSurchargeDraft || 'Yes'}
+              onValueChange={setFuelSurchargeDraft}
+            >
+              <SelectTrigger className="h-8 text-xs mt-1 bg-white border-slate-300">
+                <SelectValue placeholder="Select surcharge status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Yes">Yes - Apply Fuel Surcharge (Default)</SelectItem>
+                <SelectItem value="No">No - Exempt from Fuel Surcharge</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-[10px] text-slate-500 mt-1">
+              If set to <strong>No</strong>, fuel surcharge is not added to invoices for this customer.
+            </p>
+          </div>
+
+          <div>
+            <Label className="text-xs font-semibold text-slate-700">Custom Fuel Surcharge Rate (%)</Label>
+            <Input
+              value={fuelSurchargeValueDraft}
+              onChange={e => setFuelSurchargeValueDraft(e.target.value)}
+              placeholder="e.g. 28.60 (leave blank for MailPlus monthly rate)"
+              className="h-8 text-xs mt-1 bg-white border-slate-300"
+            />
+            <p className="text-[10px] text-slate-500 mt-1">
+              Fixed percentage override. If left blank, uses the official monthly rate from mailplus.com.au/surcharges.
+            </p>
+          </div>
+
+          <div>
+            <Label className="text-xs font-semibold text-slate-700">MAAP Bank Account No.</Label>
+            <Input
+              value={maapBankAcctNoDraft}
+              onChange={e => setMaapBankAcctNoDraft(e.target.value)}
+              placeholder="Enter MAAP Bank Account No."
+              className="h-8 text-xs mt-1 bg-white border-slate-300"
+            />
+            <p className="text-[10px] text-slate-500 mt-1">
+              Customer direct deposit MAAP bank account number displayed on invoices.
+            </p>
+          </div>
+        </div>
+
+        <DialogFooter className="gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setIsEditInvoicingRulesOpen(false)}
+            className="text-xs"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            onClick={handleSaveInvoicingRules}
+            disabled={savingInvoicingRules}
+            className="text-xs bg-[#095c7b] hover:bg-[#074760] text-white"
+          >
+            {savingInvoicingRules ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : null}
+            Save Invoicing Rules
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
     <Dialog open={isEmailDialogOpen} onOpenChange={(open) => { if(!open) resetEmailDialog(); }}>
         <DialogContent className="max-w-3xl bg-card border w-full max-h-[90vh] overflow-y-auto">
             <DialogHeader>
@@ -12262,7 +12770,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               id: doc.id,
               ...doc.data()
             }));
-            invoicesData.sort((a: any, b: any) => new Date(b.invoiceDate).getTime() - new Date(a.invoiceDate).getTime());
+            invoicesData.sort(compareInvoicesByDateDesc);
             setInvoices(invoicesData);
           });
         }}

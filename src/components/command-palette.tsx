@@ -112,9 +112,12 @@ export function CommandPalette() {
         const companyIdsSet = new Set<string>();
         const combinedAccounts: any[] = [];
 
-        // Extract sites from groups first
+        // Extract matched sites from groups first (omit unmatched sibling sites in Command Palette)
         (data.groups || []).forEach((group: any) => {
-          (group.sites || []).forEach((site: any) => {
+          const allSites = group.sites || [];
+          const matchedOnly = allSites.filter((s: any) => s.isMatched);
+          const sitesToInclude = matchedOnly.length > 0 ? matchedOnly : allSites;
+          sitesToInclude.forEach((site: any) => {
             const key = `${site.type}-${site.id}`;
             if (!seenIds.has(key)) {
               seenIds.add(key);
@@ -133,6 +136,13 @@ export function CommandPalette() {
             seenIds.add(key);
             combinedAccounts.push(item);
           }
+        });
+
+        // Sort combined accounts by match status and relevance score descending
+        combinedAccounts.sort((a: any, b: any) => {
+          if (Boolean(a.isDirectIdMatch) !== Boolean(b.isDirectIdMatch)) return a.isDirectIdMatch ? -1 : 1;
+          if ((b.score || 0) !== (a.score || 0)) return (b.score || 0) - (a.score || 0);
+          return 0;
         });
 
         combinedAccounts.forEach((item: any) => {
