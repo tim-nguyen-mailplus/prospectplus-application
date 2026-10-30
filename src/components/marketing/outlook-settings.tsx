@@ -273,10 +273,10 @@ export function OutlookSettings() {
     <div className="space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
       {/* Settings Form Left */}
-      <Card className="lg:col-span-2 bg-card">
-        <CardHeader className="border-b px-6 py-4">
-          <CardTitle className="text-sm font-semibold text-slate-800">Integration & Brand Settings</CardTitle>
-          <CardDescription className="text-xs">
+      <Card className="lg:col-span-2 bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <CardHeader className="border-b border-slate-100 px-6 py-4 bg-white">
+          <CardTitle className="text-base font-semibold text-slate-900">Integration &amp; Brand Settings</CardTitle>
+          <CardDescription className="text-xs text-slate-500">
             Authenticate the MailPlus domain and manage global brand assets used in emails.
           </CardDescription>
         </CardHeader>
@@ -427,17 +427,17 @@ export function OutlookSettings() {
             </>
           )}
         </CardContent>
-        <CardFooter className="border-t px-6 py-4 flex justify-between">
+        <CardFooter className="border-t border-slate-100 px-6 py-4 flex justify-between bg-slate-50/50">
           <Button
             type="button"
             variant="outline"
             onClick={handleTestConnection}
             disabled={testing || loading || !senderEmail.endsWith('@mailplus.com.au')}
-            className="border-primary text-primary hover:bg-primary/5 h-9"
+            className="border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 h-9 text-xs font-semibold cursor-pointer"
           >
             {testing ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> Testing Connection...
+                <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> Testing Connection...
               </>
             ) : (
               'Test Connection'
@@ -448,20 +448,20 @@ export function OutlookSettings() {
             type="button"
             onClick={handleSaveConfig}
             disabled={saving || loading || !senderEmail.endsWith('@mailplus.com.au')}
-            className="bg-primary hover:bg-primary/90 text-primary-foreground h-9"
+            className="bg-[#095c7b] hover:bg-[#074b64] text-white h-9 text-xs font-semibold cursor-pointer"
           >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save Integration'}
+            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Integration'}
           </Button>
         </CardFooter>
       </Card>
 
       {/* Diagnostics Panel Right */}
-      <Card className="lg:col-span-1 bg-card flex flex-col justify-between">
-        <CardHeader className="border-b px-6 py-4">
-          <CardTitle className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-            <HelpCircle className="h-4 w-4 text-slate-500" /> Integration Diagnostics
+      <Card className="lg:col-span-1 bg-white rounded-xl border border-slate-200/80 shadow-sm flex flex-col justify-between overflow-hidden">
+        <CardHeader className="border-b border-slate-100 px-6 py-4 bg-white">
+          <CardTitle className="text-base font-semibold text-slate-900 flex items-center gap-2">
+            <HelpCircle className="h-4 w-4 text-[#095c7b]" aria-hidden="true" /> Integration Diagnostics
           </CardTitle>
-          <CardDescription className="text-xs">Connection status & permission escalations</CardDescription>
+          <CardDescription className="text-xs text-slate-500">Connection status &amp; permission escalations</CardDescription>
         </CardHeader>
         <CardContent className="p-6 flex-1 flex flex-col justify-center items-center">
           {testResult ? (
@@ -512,13 +512,13 @@ export function OutlookSettings() {
     </div>
 
     {/* Inbound Email Sync & Subscriptions Card */}
-    <Card className="bg-card border border-slate-200 shadow-sm">
-      <CardHeader className="border-b px-6 py-4 flex flex-row items-center justify-between">
+    <Card className="bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+      <CardHeader className="border-b border-slate-100 px-6 py-4 flex flex-row items-center justify-between bg-white">
         <div>
-          <CardTitle className="text-sm font-semibold text-slate-800 flex items-center gap-2">
-            <Inbox className="h-4 w-4 text-[#095c7b]" /> Inbound Email Sync & Webhook Subscriptions (Microsoft Graph)
+          <CardTitle className="text-base font-semibold text-slate-900 flex items-center gap-2">
+            <Inbox className="h-4 w-4 text-[#095c7b]" aria-hidden="true" /> Inbound Email Sync &amp; Webhook Subscriptions (Microsoft Graph)
           </CardTitle>
-          <CardDescription className="text-xs mt-1">
+          <CardDescription className="text-xs text-slate-500 mt-1">
             Automatically captures customer replies to your outbound emails or quotes, attaches them to the Lead record under the Emails tab, and triggers AI intent analysis.
           </CardDescription>
         </div>
@@ -527,9 +527,9 @@ export function OutlookSettings() {
           size="sm"
           onClick={fetchSubscriptionDiagnostics}
           disabled={loadingSub}
-          className="h-8 px-2.5 text-xs text-slate-600 gap-1.5"
+          className="h-8 px-3 text-xs text-slate-700 gap-1.5 cursor-pointer"
         >
-          <RefreshCw className={cn('h-3.5 w-3.5', loadingSub && 'animate-spin')} />
+          <RefreshCw className={cn('h-3.5 w-3.5', loadingSub && 'animate-spin')} aria-hidden="true" />
           Refresh Status
         </Button>
       </CardHeader>

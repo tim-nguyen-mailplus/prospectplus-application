@@ -3199,7 +3199,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           defaultPassword: d.defaultPassword,
           email: d.email || d.lpoContactEmail,
           lpoPlusStatus: d.lpoPlusStatus,
-          notUsingLpoPlus: Boolean(d.notUsingLpoPlus || d.status === 'Not Using LPO.Plus'),
+          notUsingLpoPlus: Boolean(
+            d.status === 'Not Using LPO.Plus' ||
+              (!['LPO.Plus Access Sent', 'LPO.Plus Logged In'].includes(String(d.status || '')) && d.notUsingLpoPlus)
+          ),
         });
 
         // 1. Direct field check
@@ -3260,6 +3263,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [isProvisioningLpoPlus, setIsProvisioningLpoPlus] = useState(false);
   const [lpoSuburbs, setLpoSuburbs] = useState<any[]>([]);
   const [loadingLpoSuburbs, setLoadingLpoSuburbs] = useState(false);
+  const [lpoDbRecord, setLpoDbRecord] = useState<{
+    existsInLpoCollection: boolean;
+    isActive: boolean;
+    hasLoggedIn?: boolean;
+    userEmail?: string | null;
+  } | null>(null);
 
   const isLpoParentLeadDoc = Boolean(
     lead?.isParentLead ||
@@ -3273,6 +3282,41 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     lead?.companyName?.includes(' - Parent') ||
     linkedLpoDoc
   );
+
+  // Check if LPO document already exists in lpoconnect 'lpo' collection
+  useEffect(() => {
+    if (!lead?.id || !isLpoParentLeadDoc) return;
+    let cancelled = false;
+    fetch(`/api/lpo/${encodeURIComponent(lead.id)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled || !data?.success) return;
+        const exists = Boolean(data.existsInLpoCollection);
+        const active = Boolean(data.isActive);
+        setLpoDbRecord({
+          existsInLpoCollection: exists,
+          isActive: active,
+          hasLoggedIn: Boolean(data.hasLoggedIn),
+          userEmail: data.userEmail || null,
+        });
+
+        // Auto-heal stale notUsingLpoPlus flag or missing lpoPlusStatus if already in lpoconnect DB
+        if (exists && active && ((lead as any).notUsingLpoPlus || (lead as any).not_using_lpo_plus || lead.lpoPlusStatus !== 'Provisioned')) {
+          const targetCol = isCompanyProfile ? 'companies' : 'leads';
+          updateDoc(doc(firestore, targetCol, lead.id), {
+            lpoPlusStatus: 'Provisioned',
+            notUsingLpoPlus: false,
+          }).catch(() => {});
+          setLead((prev: any) =>
+            prev ? { ...prev, lpoPlusStatus: 'Provisioned', notUsingLpoPlus: false, not_using_lpo_plus: false } : prev
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [lead?.id, isLpoParentLeadDoc, isCompanyProfile]);
 
   useEffect(() => {
     if (!lead?.id || !isLpoParentLeadDoc) return;
@@ -3401,12 +3445,29 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               try { suburbs = JSON.parse(suburbs); } catch (e) {}
             }
             if (Array.isArray(suburbs) && suburbs.length > 0) {
-              extractedSuburbs.push(...suburbs);
+              const matchingByParentLpo = suburbs.filter((s: any) =>
+                s?.parent_lpo_id && parentIdSet.has(String(s.parent_lpo_id).trim())
+              );
+              const suburbsToUse =
+                matchingByParentLpo.length > 0
+                  ? matchingByParentLpo
+                  : suburbs.filter((s: any) => !s?.parent_lpo_id || s.parent_lpo_id === '- None -');
+              extractedSuburbs.push(...suburbsToUse);
             }
           }
         }
 
-        setLpoSuburbs(extractedSuburbs);
+        // Deduplicate by suburb|state|post_code as in mp_sl2.0_resync_lpo.js
+        const seenSuburbs = new Set<string>();
+        const uniqueSuburbs = extractedSuburbs.filter((item: any) => {
+          if (!item) return false;
+          const key = `${item.suburbs || item.suburb || ''}|${item.state || ''}|${item.post_code || item.postcode || ''}`.toLowerCase();
+          if (seenSuburbs.has(key)) return false;
+          seenSuburbs.add(key);
+          return true;
+        });
+
+        setLpoSuburbs(uniqueSuburbs);
       } catch (err) {
         console.error('Error checking LPO franchisee suburbs in lead profile:', err);
       } finally {
@@ -3467,10 +3528,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         const targetCollection = isCompanyProfile ? 'companies' : 'leads';
         const updatedFields = {
           lpoPlusStatus: 'Provisioned',
+          notUsingLpoPlus: false,
           defaultPassword: 'MailPlus2026!',
           lpoPlusProvisionedAt: new Date().toISOString(),
           status: 'LPO.Plus Access Sent' as LeadStatus
         };
+        setLpoDbRecord({
+          existsInLpoCollection: true,
+          isActive: true,
+          userEmail: email,
+        });
 
         try {
           const docRef = doc(firestore, targetCollection, lead.id);
@@ -3523,52 +3590,46 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const handleSyncLpoSuburbs = async () => {
     if (!lead?.id) return;
 
-    if (lpoSuburbs.length === 0) {
-      toast({
-        variant: 'destructive',
-        title: 'No Suburbs Found',
-        description: 'Linked franchisee does not have active Australia Post suburb mappings (ausPostSuburbsJson).'
-      });
-      return;
-    }
-
     setIsSyncingLpoSuburbs(true);
     try {
-      const res = await fetch('/api/lpo-plus/sync-territory', {
+      const res = await fetch('/api/lpo-plus/resync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          customerInternalId: lead.id,
           netsuiteId: lead.id,
-          territorySuburbs: lpoSuburbs
+          lpoName: lead.companyName,
+          address1: lead.address?.address1 || '',
+          street: lead.address?.street || lead.street || '',
+          city: lead.address?.city || lead.city || '',
+          state: lead.address?.state || lead.state || '',
+          zip: lead.address?.zip || lead.zip || '',
+          latitude: lead.address?.lat ?? lead.latitude ?? '',
+          longitude: lead.address?.lng ?? lead.longitude ?? '',
+          ampoRate: (lead as any).ampoRate,
+          pmpoRate: (lead as any).pmpoRate,
+          packageRate: (lead as any).packageRate,
+          additionalBagRate: (lead as any).additionalBagRate,
+          territorySuburbs: lpoSuburbs,
+          upsert: true,
         })
       });
 
       const data = await res.json();
       if (data.success) {
         toast({
-          title: 'Territory Suburbs Synced',
-          description: `Successfully synced ${data.count || lpoSuburbs.length} suburb mapping(s) into mp-lpo-connect database.`
+          title: 'Parent LPO Details Resynced',
+          description: `Successfully resynced Parent LPO details, rates, address, and ${data.count ?? lpoSuburbs.length} suburb mapping(s) into mp-lpo-connect database.`
         });
-
-        const targetCollection = isCompanyProfile ? 'companies' : 'leads';
-        await logActivity(
-          lead.id,
-          {
-            type: 'Update',
-            notes: `Synced ${data.count || lpoSuburbs.length} franchisee LPO suburb mapping(s) into 'franchiseeTerritoryJSON' in mp-lpo-connect DB.`,
-            author: userProfile?.displayName || userProfile?.email || 'System User',
-          },
-          targetCollection
-        );
       } else {
-        throw new Error(data.error || 'Failed to sync territory suburbs');
+        throw new Error(data.error || data.message || 'Failed to resync Parent LPO details');
       }
     } catch (err: any) {
-      console.error('Error syncing LPO territory suburbs:', err);
+      console.error('Error resyncing LPO details:', err);
       toast({
         variant: 'destructive',
-        title: 'Sync Error',
-        description: err.message || 'Failed to sync LPO territory suburbs.'
+        title: 'Resync Error',
+        description: err.message || 'Failed to resync Parent LPO details to LPO.Plus database.'
       });
     } finally {
       setIsSyncingLpoSuburbs(false);
@@ -3577,19 +3638,32 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
   const renderLpoCredentialsCard = () => {
     const leadStatus = String(lead.status || '');
-    const isNotUsingLpoPlus = 
-      leadStatus === 'Not Using LPO.Plus' || 
-      Boolean((lead as any).notUsingLpoPlus) || 
-      Boolean((lead as any).not_using_lpo_plus) ||
-      linkedLpoDoc?.status === 'Not Using LPO.Plus' ||
-      Boolean(linkedLpoDoc?.notUsingLpoPlus);
+    const lpoExistsAndActive = Boolean(lpoDbRecord?.existsInLpoCollection && lpoDbRecord?.isActive);
 
-    const isLeadSignedUp = 
-      (lead.status as string) === 'Signed' || 
-      (lead.customerStatus as string) === 'Signed' || 
-      lead.status === 'Won' || 
-      lead.customerStatus === 'Won' || 
-      lead.lpoPlusStatus === 'Provisioned' || 
+    const isPositiveLpoPlusStatus =
+      lpoExistsAndActive ||
+      leadStatus === 'LPO.Plus Access Sent' ||
+      leadStatus === 'LPO.Plus Logged In' ||
+      linkedLpoDoc?.status === 'LPO.Plus Access Sent' ||
+      linkedLpoDoc?.status === 'LPO.Plus Logged In' ||
+      (lead.lpoPlusStatus === 'Provisioned' &&
+        !['Operations Setup', 'SCF Sent', 'Quote Accepted', 'Lost', 'Lost Customer', 'Not Using LPO.Plus'].includes(leadStatus)) ||
+      (linkedLpoDoc?.lpoPlusStatus === 'Provisioned' &&
+        !['Operations Setup', 'SCF Sent', 'Not Using LPO.Plus'].includes(linkedLpoDoc?.status || ''));
+
+    const isNotUsingLpoPlus =
+      !isPositiveLpoPlusStatus &&
+      (leadStatus === 'Not Using LPO.Plus' ||
+        linkedLpoDoc?.status === 'Not Using LPO.Plus' ||
+        (!linkedLpoDoc?.status && (Boolean((lead as any).notUsingLpoPlus) || Boolean((lead as any).not_using_lpo_plus))));
+
+    const isLeadSignedUp =
+      isPositiveLpoPlusStatus ||
+      (lead.status as string) === 'Signed' ||
+      (lead.customerStatus as string) === 'Signed' ||
+      lead.status === 'Won' ||
+      lead.customerStatus === 'Won' ||
+      lead.lpoPlusStatus === 'Provisioned' ||
       linkedLpoDoc?.status === 'LPO.Plus Logged In' ||
       linkedLpoDoc?.status === 'LPO.Plus Access Sent' ||
       linkedLpoDoc?.lpoPlusStatus === 'Provisioned' ||
@@ -3598,17 +3672,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
     if (!isLpoParentLeadDoc || !isLeadSignedUp) return null;
 
-    const isAccountActive = 
-      !isNotUsingLpoPlus && (
-        leadStatus === 'LPO.Plus Access Sent' || 
-        leadStatus === 'LPO.Plus Logged In' ||
-        linkedLpoDoc?.status === 'LPO.Plus Access Sent' ||
-        linkedLpoDoc?.status === 'LPO.Plus Logged In' ||
-        (lead.lpoPlusStatus === 'Provisioned' && !['Operations Setup', 'SCF Sent', 'Quote Accepted', 'Lost', 'Lost Customer', 'Not Using LPO.Plus'].includes(leadStatus)) ||
-        (linkedLpoDoc?.lpoPlusStatus === 'Provisioned' && !['Operations Setup', 'SCF Sent', 'Not Using LPO.Plus'].includes(linkedLpoDoc?.status || ''))
-      );
+    const isAccountActive = isPositiveLpoPlusStatus;
 
-    const displayEmail = lead.contacts?.[0]?.email || lead.customerServiceEmail || (lead as any).customerEmail || (lead as any).email || linkedLpoDoc?.email || 'N/A';
+    const displayEmail =
+      lpoDbRecord?.userEmail ||
+      lead.contacts?.[0]?.email ||
+      lead.customerServiceEmail ||
+      (lead as any).customerEmail ||
+      (lead as any).email ||
+      linkedLpoDoc?.email ||
+      'N/A';
     const displayPassword = lead.defaultPassword || linkedLpoDoc?.defaultPassword || 'MailPlus2026!';
 
     return (
@@ -3690,12 +3763,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     {isSyncingLpoSuburbs ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                        Syncing Suburbs...
+                        Resyncing LPO Details...
                       </>
                     ) : (
                       <>
                         <RefreshCw className="w-3.5 h-3.5 mr-1.5 text-[#095c7b]" />
-                        Sync Suburb Mapping ({lpoSuburbs.length})
+                        Resync LPO Details ({lpoSuburbs.length} Suburbs)
                       </>
                     )}
                   </Button>

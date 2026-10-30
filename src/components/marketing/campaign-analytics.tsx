@@ -21,7 +21,7 @@ import {
   UserMinus, RefreshCw, Sparkles, CheckCircle2, Download, EyeOff,
   Clock, History, ExternalLink, ArrowRight, CheckCircle, Send,
   Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
-  Copy, Check, Users, Eye, X
+  Copy, Check, Users, Eye, X, Zap, BarChart3, Filter
 } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, BarChart, Bar } from 'recharts';
 import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
@@ -652,94 +652,39 @@ export function CampaignAnalytics() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Real-time Simulator Panel */}
-      <Card className="border border-blue-200 bg-blue-50/50">
-        <CardHeader className="py-3 px-4 flex flex-row items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <Sparkles className="h-5 w-5 text-blue-600" />
+    <div className="space-y-5">
+      {/* Campaign Filter & Validation Sandbox Control Bar */}
+      <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+          <div className="flex items-start gap-3">
+            <div className="h-9 w-9 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0 mt-0.5">
+              <Filter className="h-4 w-4" aria-hidden="true" />
+            </div>
             <div>
-              <CardTitle className="text-sm font-semibold text-blue-800">Outbound Campaign Validation Simulator</CardTitle>
-              <CardDescription className="text-[10px] text-blue-600">Simulate recipient reactions to test real-time analytics and opt-out suppressions instantly</CardDescription>
+              <h2 className="text-base font-semibold text-slate-900">Campaign &amp; Audience Attribution Filters</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Filter real-time delivery telemetry, open rates, and interactive button clicks by campaign, nurture journey, or client company
+              </p>
             </div>
           </div>
-          <Button 
-            size="sm" 
-            variant="outline" 
-            onClick={fetchAnalyticsData} 
-            className="h-8 bg-white border-blue-200 text-blue-700 hover:bg-blue-100/50 gap-1.5"
-          >
-            <RefreshCw className="h-3.5 w-3.5" /> Sync Data
-          </Button>
-        </CardHeader>
-        <CardContent className="py-2.5 px-4 flex flex-wrap gap-2.5 items-center">
-          <Button
-            size="sm"
-            onClick={() => handleTriggerSimulate('open')}
-            disabled={simulating !== null || deliveries.length === 0}
-            className="bg-blue-600 hover:bg-blue-700 text-white gap-1.5 text-xs h-8 shadow-xs"
-          >
-            {simulating === 'open' ? <Loader2 className="h-3 w-3 animate-spin" /> : <MailOpen className="h-3.5 w-3.5" />}
-            Simulate Email Open
-          </Button>
 
-          <Button
-            size="sm"
-            onClick={() => handleTriggerSimulate('button_click', Object.keys(buttonStatsMap)[0] || 'Action Button')}
-            disabled={simulating !== null || deliveries.length === 0}
-            className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 text-xs h-8 shadow-xs font-semibold"
-            title="Simulate recipient clicking an action button inside the email template"
-          >
-            {simulating === 'button_click' ? <Loader2 className="h-3 w-3 animate-spin" /> : <MousePointerClick className="h-3.5 w-3.5 text-emerald-300" />}
-            ⚡ Simulate Button Click
-          </Button>
-          
-          <Button
-            size="sm"
-            onClick={() => handleTriggerSimulate('click', 'Generic Link')}
-            disabled={simulating !== null || deliveries.length === 0}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white gap-1 text-xs h-8"
-          >
-            {simulating === 'click' ? <Loader2 className="h-3 w-3 animate-spin" /> : <MousePointerClick className="h-3.5 w-3.5" />}
-            Simulate Generic Link Click
-          </Button>
-
-          <Button
-            size="sm"
-            onClick={() => handleTriggerSimulate('unsubscribe')}
-            disabled={simulating !== null || deliveries.length === 0}
-            className="bg-amber-600 hover:bg-amber-700 text-white gap-1 text-xs h-8"
-          >
-            {simulating === 'unsubscribe' ? <Loader2 className="h-3 w-3 animate-spin" /> : <UserMinus className="h-3.5 w-3.5" />}
-            Simulate Unsubscribe Click
-          </Button>
-        </CardContent>
-      </Card>
-
-      {/* Campaign Selector / Filter Card */}
-      <Card>
-        <CardContent className="py-4 px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-800">Campaign Analytics Filtering</h3>
-            <p className="text-xs text-muted-foreground">Filter dispatch statistics and engagement logs by campaign</p>
-          </div>
-          <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto">
             <div className="w-full sm:w-64">
               <Select value={selectedCampaignId} onValueChange={setSelectedCampaignId}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="w-full h-9 text-xs bg-slate-50/70 border-slate-200/90 cursor-pointer">
                   <SelectValue placeholder="All Campaigns & Journeys" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Campaigns & Journeys</SelectItem>
+                  <SelectItem value="all">All Campaigns &amp; Journeys</SelectItem>
                   {campaigns.map(c => (
                     <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-            <div className="w-full sm:w-64">
+            <div className="w-full sm:w-56">
               <Select value={selectedCompany} onValueChange={setSelectedCompany}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="w-full h-9 text-xs bg-slate-50/70 border-slate-200/90 cursor-pointer">
                   <SelectValue placeholder="All Companies" />
                 </SelectTrigger>
                 <SelectContent>
@@ -750,112 +695,268 @@ export function CampaignAnalytics() {
                 </SelectContent>
               </Select>
             </div>
+            {(selectedCampaignId !== 'all' || selectedCompany !== 'all') && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setSelectedCampaignId('all');
+                  setSelectedCompany('all');
+                }}
+                className="h-9 px-2.5 text-xs text-slate-500 hover:text-slate-800 gap-1 cursor-pointer shrink-0"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" /> Reset
+              </Button>
+            )}
+            <Button 
+              size="sm" 
+              variant="outline" 
+              onClick={fetchAnalyticsData}
+              disabled={loading}
+              className="h-9 px-3 bg-white border-slate-200/90 text-slate-700 hover:text-[#095c7b] hover:bg-slate-50 gap-1.5 text-xs font-medium cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" /> Sync Data
+            </Button>
           </div>
-        </CardContent>
-      </Card>
+        </div>
 
-      {/* Aggregate Statistics */}
+        {/* Sandboxed Validation Simulator Toolbar */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50/80 border border-slate-200/70 rounded-lg px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center justify-center h-6 w-6 rounded-md bg-[#095c7b]/10 text-[#095c7b] shrink-0">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+            <div>
+              <span className="text-xs font-semibold text-slate-800">Outbound Validation Simulator</span>
+              <span className="text-[11px] text-slate-500 hidden sm:inline ml-2">
+                Simulate recipient events to verify real-time pixel opens, button clicks, and opt-out suppressions
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => handleTriggerSimulate('open')}
+              disabled={simulating !== null || deliveries.length === 0}
+              className="bg-white hover:bg-emerald-50 text-emerald-700 border-emerald-200 gap-1.5 text-xs h-8 font-medium cursor-pointer shadow-2xs"
+            >
+              {simulating === 'open' ? <Loader2 className="h-3 w-3 animate-spin" /> : <MailOpen className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />}
+              Simulate Open
+            </Button>
+
+            <Button
+              size="sm"
+              onClick={() => handleTriggerSimulate('button_click', Object.keys(buttonStatsMap)[0] || 'Action Button')}
+              disabled={simulating !== null || deliveries.length === 0}
+              className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 text-xs h-8 shadow-2xs font-semibold cursor-pointer"
+              title="Simulate recipient clicking an action button inside the email template"
+            >
+              {simulating === 'button_click' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />}
+              Simulate Button Click
+            </Button>
+            
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => handleTriggerSimulate('click', 'Generic Link')}
+              disabled={simulating !== null || deliveries.length === 0}
+              className="bg-white hover:bg-blue-50 text-blue-700 border-blue-200 gap-1.5 text-xs h-8 font-medium cursor-pointer shadow-2xs"
+            >
+              {simulating === 'click' ? <Loader2 className="h-3 w-3 animate-spin" /> : <MousePointerClick className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />}
+              Simulate Link Click
+            </Button>
+
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => handleTriggerSimulate('unsubscribe')}
+              disabled={simulating !== null || deliveries.length === 0}
+              className="bg-white hover:bg-amber-50 text-amber-700 border-amber-200 gap-1.5 text-xs h-8 font-medium cursor-pointer shadow-2xs"
+            >
+              {simulating === 'unsubscribe' ? <Loader2 className="h-3 w-3 animate-spin" /> : <UserMinus className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />}
+              Simulate Opt-Out
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Executive Aggregate KPI Cards (Clickable Table Filters) */}
       {loading ? (
-        <div className="flex h-20 items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        <div className="bg-white rounded-xl border border-slate-200/80 p-8 shadow-sm flex items-center justify-center">
+          <Loader2 className="h-6 w-6 animate-spin text-[#095c7b]" />
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          <Card className="bg-card shadow-xs">
-            <CardContent className="pt-4 pb-3 text-center">
-              <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Total Dispatched</span>
-              <span className="text-2xl font-bold text-slate-800">{totalSent}</span>
-              <span className="text-[10px] text-muted-foreground block">{totalDelivered} delivered</span>
-            </CardContent>
-          </Card>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+          <button
+            type="button"
+            onClick={() => setStatusFilter('all')}
+            className={`text-left bg-white rounded-xl border p-4 shadow-sm hover:shadow-md transition-all cursor-pointer flex flex-col justify-between ${
+              statusFilter === 'all' ? 'border-[#095c7b] ring-2 ring-[#095c7b]/20' : 'border-slate-200/80 hover:border-slate-300'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full mb-2">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500">Dispatched</span>
+              <div className="h-7 w-7 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              </div>
+            </div>
+            <div>
+              <span className="text-2xl font-bold text-slate-900 block">{totalSent.toLocaleString()}</span>
+              <span className="text-[11px] text-slate-500 font-medium mt-0.5 block">{totalDelivered.toLocaleString()} delivered</span>
+            </div>
+          </button>
           
-          <Card className="bg-card border-l-4 border-emerald-500 shadow-xs">
-            <CardContent className="pt-4 pb-3 text-center">
-              <span className="text-[10px] uppercase font-bold text-emerald-600 block mb-1">Opened</span>
-              <span className="text-2xl font-bold text-emerald-700">{openRate}%</span>
-              <span className="text-[10px] text-emerald-600 font-medium block">{totalOpened} opened</span>
-            </CardContent>
-          </Card>
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === 'opened' ? 'all' : 'opened')}
+            className={`text-left bg-white rounded-xl border p-4 shadow-sm hover:shadow-md transition-all cursor-pointer flex flex-col justify-between ${
+              statusFilter === 'opened' ? 'border-emerald-600 ring-2 ring-emerald-500/20' : 'border-slate-200/80 hover:border-emerald-300'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full mb-2">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-700">Open Rate</span>
+              <div className="h-7 w-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <MailOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              </div>
+            </div>
+            <div>
+              <span className="text-2xl font-bold text-emerald-700 block">{openRate}%</span>
+              <span className="text-[11px] text-emerald-600 font-medium mt-0.5 block">{totalOpened.toLocaleString()} opened</span>
+            </div>
+          </button>
 
-          <Card className="bg-card border-l-4 border-slate-400 bg-slate-50/50 shadow-xs">
-            <CardContent className="pt-4 pb-3 text-center">
-              <span className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Didn't Open</span>
-              <span className="text-2xl font-bold text-slate-700">{unopenedRate}%</span>
-              <span className="text-[10px] text-slate-500 font-medium block">{totalUnopened} unopened</span>
-            </CardContent>
-          </Card>
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === 'unopened' ? 'all' : 'unopened')}
+            className={`text-left bg-white rounded-xl border p-4 shadow-sm hover:shadow-md transition-all cursor-pointer flex flex-col justify-between ${
+              statusFilter === 'unopened' ? 'border-slate-700 ring-2 ring-slate-400/30' : 'border-slate-200/80 hover:border-slate-300'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full mb-2">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-slate-600">Didn&apos;t Open</span>
+              <div className="h-7 w-7 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+              </div>
+            </div>
+            <div>
+              <span className="text-2xl font-bold text-slate-800 block">{unopenedRate}%</span>
+              <span className="text-[11px] text-slate-500 font-medium mt-0.5 block">{totalUnopened.toLocaleString()} unopened</span>
+            </div>
+          </button>
 
-          <Card className="bg-card border-l-4 border-blue-500 shadow-xs">
-            <CardContent className="pt-4 pb-3 text-center">
-              <span className="text-[10px] uppercase font-bold text-blue-600 block mb-1">Click-Through (CTR)</span>
-              <span className="text-2xl font-bold text-blue-700">{clickRate}%</span>
-              <span className="text-[10px] text-blue-600 font-medium block">{totalClicked} clicks</span>
-            </CardContent>
-          </Card>
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === 'clicked' ? 'all' : 'clicked')}
+            className={`text-left bg-white rounded-xl border p-4 shadow-sm hover:shadow-md transition-all cursor-pointer flex flex-col justify-between ${
+              statusFilter === 'clicked' ? 'border-blue-600 ring-2 ring-blue-500/20' : 'border-slate-200/80 hover:border-blue-300'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full mb-2">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-blue-700">Click Rate (CTR)</span>
+              <div className="h-7 w-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                <MousePointerClick className="h-3.5 w-3.5" aria-hidden="true" />
+              </div>
+            </div>
+            <div>
+              <span className="text-2xl font-bold text-blue-700 block">{clickRate}%</span>
+              <span className="text-[11px] text-blue-600 font-medium mt-0.5 block">{totalClicked.toLocaleString()} clicked</span>
+            </div>
+          </button>
 
-          <Card className="bg-card border-l-4 border-destructive shadow-xs">
-            <CardContent className="pt-4 pb-3 text-center">
-              <span className="text-[10px] uppercase font-bold text-destructive block mb-1">Bounce Rate</span>
-              <span className="text-2xl font-bold text-destructive">{bounceRate}%</span>
-              <span className="text-[10px] text-destructive/80 font-medium block">{totalBounced} bounces</span>
-            </CardContent>
-          </Card>
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === 'bounced' ? 'all' : 'bounced')}
+            className={`text-left bg-white rounded-xl border p-4 shadow-sm hover:shadow-md transition-all cursor-pointer flex flex-col justify-between ${
+              statusFilter === 'bounced' ? 'border-rose-600 ring-2 ring-rose-500/20' : 'border-slate-200/80 hover:border-rose-300'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full mb-2">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-rose-700">Bounce Rate</span>
+              <div className="h-7 w-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+              </div>
+            </div>
+            <div>
+              <span className="text-2xl font-bold text-rose-600 block">{bounceRate}%</span>
+              <span className="text-[11px] text-rose-600/80 font-medium mt-0.5 block">{totalBounced.toLocaleString()} bounced</span>
+            </div>
+          </button>
 
-          <Card className="bg-card border-l-4 border-amber-500 shadow-xs">
-            <CardContent className="pt-4 pb-3 text-center">
-              <span className="text-[10px] uppercase font-bold text-amber-600 block mb-1">Unsubscribe Rate</span>
-              <span className="text-2xl font-bold text-amber-700">{unsubscribeRate}%</span>
-              <span className="text-[10px] text-amber-600 font-medium block">{totalUnsubscribed} opted out</span>
-            </CardContent>
-          </Card>
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === 'unsubscribed' ? 'all' : 'unsubscribed')}
+            className={`text-left bg-white rounded-xl border p-4 shadow-sm hover:shadow-md transition-all cursor-pointer flex flex-col justify-between ${
+              statusFilter === 'unsubscribed' ? 'border-amber-600 ring-2 ring-amber-500/20' : 'border-slate-200/80 hover:border-amber-300'
+            }`}
+          >
+            <div className="flex items-center justify-between w-full mb-2">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-amber-700">Opt-Out Rate</span>
+              <div className="h-7 w-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                <UserMinus className="h-3.5 w-3.5" aria-hidden="true" />
+              </div>
+            </div>
+            <div>
+              <span className="text-2xl font-bold text-amber-700 block">{unsubscribeRate}%</span>
+              <span className="text-[11px] text-amber-600 font-medium mt-0.5 block">{totalUnsubscribed.toLocaleString()} opted out</span>
+            </div>
+          </button>
         </div>
       )}
 
       {/* High-Fidelity Charts Row */}
       {!loading && filteredDeliveries.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {/* Recharts Area: Engagement Over Time */}
-          <Card className="lg:col-span-2 bg-card">
-            <CardHeader className="py-4 px-6 border-b">
-              <CardTitle className="text-sm font-semibold text-slate-800">Outbound Engagement & Deliveries Timeline</CardTitle>
+          <Card className="lg:col-span-2 bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+            <CardHeader className="py-4 px-6 border-b border-slate-100 flex flex-row items-center justify-between">
+              <div>
+                <CardTitle className="text-sm font-semibold text-slate-900">Outbound Engagement &amp; Deliveries Timeline</CardTitle>
+                <CardDescription className="text-xs text-slate-500 mt-0.5">Daily progression of email opens and CTA clicks</CardDescription>
+              </div>
+              <div className="h-8 w-8 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
+                <BarChart3 className="h-4 w-4" aria-hidden="true" />
+              </div>
             </CardHeader>
             <CardContent className="pt-6 h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={getTimelineData()} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                   <defs>
                     <linearGradient id="colorOpens" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.2}/>
+                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.22}/>
                       <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
                     </linearGradient>
                     <linearGradient id="colorClicks" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.2}/>
-                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
+                      <stop offset="5%" stopColor="#095c7b" stopOpacity={0.22}/>
+                      <stop offset="95%" stopColor="#095c7b" stopOpacity={0}/>
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis dataKey="name" stroke="#94a3b8" fontSize={10} tickLine={false} />
-                  <YAxis stroke="#94a3b8" fontSize={10} tickLine={false} />
-                  <Tooltip contentStyle={{ fontSize: '11px', borderRadius: '8px' }} />
-                  <Legend wrapperStyle={{ fontSize: '10px' }} />
+                  <XAxis dataKey="name" stroke="#64748b" fontSize={10} tickLine={false} />
+                  <YAxis stroke="#64748b" fontSize={10} tickLine={false} />
+                  <Tooltip contentStyle={{ fontSize: '11px', borderRadius: '8px', borderColor: '#e2e8f0' }} />
+                  <Legend wrapperStyle={{ fontSize: '11px' }} />
                   <Area type="monotone" dataKey="Opens" stroke="#10b981" strokeWidth={2} fillOpacity={1} fill="url(#colorOpens)" />
-                  <Area type="monotone" dataKey="Clicks" stroke="#3b82f6" strokeWidth={2} fillOpacity={1} fill="url(#colorClicks)" />
+                  <Area type="monotone" dataKey="Clicks" stroke="#095c7b" strokeWidth={2} fillOpacity={1} fill="url(#colorClicks)" />
                 </AreaChart>
               </ResponsiveContainer>
             </CardContent>
           </Card>
 
           {/* Recharts Bar: Metrics breakdown */}
-          <Card className="lg:col-span-1 bg-card">
-            <CardHeader className="py-4 px-6 border-b">
-              <CardTitle className="text-sm font-semibold text-slate-800">Dispatch Status Overview</CardTitle>
+          <Card className="lg:col-span-1 bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+            <CardHeader className="py-4 px-6 border-b border-slate-100">
+              <CardTitle className="text-sm font-semibold text-slate-900">Dispatch Status Funnel</CardTitle>
+              <CardDescription className="text-xs text-slate-500 mt-0.5">Breakdown across delivery lifecycle stages</CardDescription>
             </CardHeader>
             <CardContent className="pt-6 h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={getOverviewData()} layout="vertical" margin={{ top: 0, right: 10, left: 10, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
-                  <XAxis type="number" fontSize={10} tickLine={false} stroke="#94a3b8" />
-                  <YAxis dataKey="name" type="category" fontSize={10} tickLine={false} stroke="#94a3b8" width={65} />
-                  <Tooltip contentStyle={{ fontSize: '11px', borderRadius: '8px' }} />
+                  <XAxis type="number" fontSize={10} tickLine={false} stroke="#64748b" />
+                  <YAxis dataKey="name" type="category" fontSize={10} tickLine={false} stroke="#475569" width={70} />
+                  <Tooltip contentStyle={{ fontSize: '11px', borderRadius: '8px', borderColor: '#e2e8f0' }} />
                   <Bar dataKey="count" radius={[0, 4, 4, 0]} />
                 </BarChart>
               </ResponsiveContainer>
@@ -866,35 +967,39 @@ export function CampaignAnalytics() {
 
       {/* Tracked Action Buttons & Click Engagement Card */}
       {!loading && filteredDeliveries.length > 0 && Object.keys(buttonStatsMap).length > 0 && (
-        <Card className="bg-card border-t-2 border-t-[#095c7b] shadow-xs">
-          <CardHeader className="py-3.5 px-6 border-b flex flex-row items-center justify-between">
-            <div>
-              <CardTitle className="text-sm font-semibold text-slate-800 flex items-center gap-2">
-                <MousePointerClick className="h-4 w-4 text-[#095c7b]" />
-                Email Template Action Buttons &amp; Click Analytics
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Real-time engagement tracking for interactive buttons embedded in your email templates. Click any button to view which recipients clicked it.
-              </CardDescription>
+        <Card className="bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <CardHeader className="py-4 px-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="h-9 w-9 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0 mt-0.5">
+                <MousePointerClick className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-semibold text-slate-900">
+                  Email Template Action Buttons &amp; Click Analytics
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500 mt-0.5">
+                  Interactive buttons embedded in your email templates. Click any button card to inspect which recipients clicked it.
+                </CardDescription>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               {selectedButtonFilter && (
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={() => setSelectedButtonFilter(null)}
-                  className="h-6 text-[10px] text-slate-500 hover:text-slate-800 px-2 gap-1"
+                  className="h-7 text-xs text-slate-500 hover:text-slate-800 px-2.5 gap-1 cursor-pointer"
                 >
-                  <X className="h-3 w-3" /> Clear Table Filter
+                  <X className="h-3.5 w-3.5" aria-hidden="true" /> Clear Table Filter
                 </Button>
               )}
-              <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
+              <span className="text-xs font-semibold text-[#095c7b] bg-[#095c7b]/10 px-2.5 py-1 rounded-full">
                 {Object.keys(buttonStatsMap).length} Button{Object.keys(buttonStatsMap).length === 1 ? '' : 's'} Tracked
               </span>
             </div>
           </CardHeader>
-          <CardContent className="p-4 sm:p-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <CardContent className="p-5 sm:p-6 bg-slate-50/40">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {Object.entries(buttonStatsMap).map(([btnName, stats]) => {
                 const uniqueClicks = stats.uniqueRecipients.size;
                 const btnCtr = totalDelivered > 0 ? ((uniqueClicks / totalDelivered) * 100).toFixed(1) : '0.0';
@@ -918,48 +1023,48 @@ export function CampaignAnalytics() {
                         setButtonSearchQuery('');
                       }
                     }}
-                    className={`p-3.5 rounded-lg border transition-all cursor-pointer group relative ${
+                    className={`p-4 rounded-xl border transition-all cursor-pointer group relative bg-white ${
                       isFilterActive
-                        ? 'border-[#095c7b] bg-blue-50/70 shadow-sm ring-2 ring-[#095c7b]/30'
+                        ? 'border-[#095c7b] shadow-md ring-2 ring-[#095c7b]/25'
                         : hasClicks
-                        ? 'border-blue-200 bg-blue-50/30 hover:bg-blue-50/70 hover:border-[#095c7b]/60 hover:shadow-xs'
-                        : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/70'
+                        ? 'border-slate-200/90 hover:border-[#095c7b]/60 hover:shadow-md'
+                        : 'border-slate-200/80 opacity-85 hover:opacity-100'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2 mb-2">
+                    <div className="flex items-start justify-between gap-2 mb-3">
                       <div className="min-w-0 flex-1">
-                        <span className="inline-flex items-center gap-1.5 font-bold text-xs text-slate-800 truncate block">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-xs text-slate-900 truncate block">
                           <span className="w-2 h-2 rounded-full bg-[#095c7b] shrink-0" />
                           [{cleanName}]
                         </span>
-                        <span className="text-[10px] text-muted-foreground block mt-0.5">
+                        <span className="text-[10px] text-slate-500 block mt-0.5">
                           {hasClicks && stats.lastClickedAt 
                             ? `Last clicked: ${new Date(stats.lastClickedAt).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
                             : 'Listening for recipient clicks'}
                         </span>
                       </div>
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        hasClicks ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                        hasClicks ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-slate-100 text-slate-600'
                       }`}>
                         {hasClicks ? `${btnCtr}% CTR` : '0% CTR'}
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                    <div className="flex items-center justify-between pt-2.5 border-t border-slate-100 text-xs">
                       <div>
-                        <span className="text-lg font-bold text-slate-900">{stats.count}</span>
-                        <span className="text-[10px] text-muted-foreground ml-1">total click{stats.count === 1 ? '' : 's'}</span>
+                        <span className="text-xl font-bold text-slate-900">{stats.count}</span>
+                        <span className="text-[11px] text-slate-500 ml-1">total click{stats.count === 1 ? '' : 's'}</span>
                       </div>
                       <div className="text-right">
-                        <span className="text-sm font-semibold text-slate-700">{uniqueClicks}</span>
-                        <span className="text-[10px] text-muted-foreground ml-1">recipient{uniqueClicks === 1 ? '' : 's'}</span>
+                        <span className="text-sm font-bold text-[#095c7b]">{uniqueClicks}</span>
+                        <span className="text-[11px] text-slate-500 ml-1">recipient{uniqueClicks === 1 ? '' : 's'}</span>
                       </div>
                     </div>
 
                     {/* Interactive Bottom Footer */}
                     {!hasClicks ? (
-                      <div className="mt-2.5 pt-2 border-t border-dashed border-slate-200 flex items-center justify-between">
-                        <span className="text-[10px] text-muted-foreground italic">No clicks recorded</span>
+                      <div className="mt-3 pt-2.5 border-t border-dashed border-slate-200 flex items-center justify-between">
+                        <span className="text-[10px] text-slate-400 italic">No clicks recorded</span>
                         <Button
                           size="sm"
                           variant="ghost"
@@ -968,20 +1073,20 @@ export function CampaignAnalytics() {
                             handleTriggerSimulate('button_click', btnName);
                           }}
                           disabled={simulating !== null}
-                          className="h-6 text-[10px] text-[#095c7b] hover:bg-[#095c7b]/10 gap-1 px-2"
+                          className="h-6 text-[10px] text-[#095c7b] hover:bg-[#095c7b]/10 gap-1 px-2 cursor-pointer"
                         >
-                          <MousePointerClick className="h-3 w-3" /> Test Click
+                          <MousePointerClick className="h-3 w-3" aria-hidden="true" /> Test Click
                         </Button>
                       </div>
                     ) : (
-                      <div className="mt-2.5 pt-2 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
-                        <span className="text-[#095c7b] font-medium inline-flex items-center gap-1 group-hover:underline">
-                          <Users className="h-3 w-3" />
+                      <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                        <span className="text-[#095c7b] font-semibold inline-flex items-center gap-1 group-hover:underline">
+                          <Users className="h-3 w-3" aria-hidden="true" />
                           View {uniqueClicks} recipient{uniqueClicks === 1 ? '' : 's'}
                         </span>
-                        <span className="inline-flex items-center gap-0.5 text-[#095c7b] text-[10.5px] font-semibold group-hover:translate-x-0.5 transition-transform">
+                        <span className="inline-flex items-center gap-0.5 text-[#095c7b] text-[11px] font-semibold group-hover:translate-x-0.5 transition-transform">
                           <span>Inspect</span>
-                          <ArrowRight className="h-3 w-3" />
+                          <ArrowRight className="h-3 w-3" aria-hidden="true" />
                         </span>
                       </div>
                     )}
@@ -994,13 +1099,13 @@ export function CampaignAnalytics() {
       )}
 
       {/* Recipient Deliveries Logs Table */}
-      <Card id="recipient-delivery-logs" className="bg-card shadow-sm border overflow-hidden">
-        <CardHeader className="py-3.5 px-4 sm:px-6 border-b space-y-3">
+      <Card id="recipient-delivery-logs" className="bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <CardHeader className="py-4 px-4 sm:px-6 border-b border-slate-100 space-y-3.5 bg-white">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
-              <CardTitle className="text-sm font-semibold text-slate-800">Recipient Delivery Logs</CardTitle>
-              <CardDescription className="text-xs">
-                Individual engagement and button tracking for all campaign dispatches
+              <CardTitle className="text-base font-semibold text-slate-900">Recipient Delivery Logs</CardTitle>
+              <CardDescription className="text-xs text-slate-500 mt-0.5">
+                Individual engagement, pixel open timestamps, and button tracking for all campaign dispatches
               </CardDescription>
             </div>
             
@@ -1010,10 +1115,10 @@ export function CampaignAnalytics() {
                   size="sm"
                   onClick={() => setResendCampaignId(selectedCampaignId)}
                   disabled={totalUnopened === 0}
-                  className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 text-xs h-8 shadow-xs"
+                  className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 text-xs h-8 font-semibold shadow-xs cursor-pointer"
                   title={totalUnopened === 0 ? "All delivered emails have already been opened!" : `Resend campaign email to ${totalUnopened} unopened recipient(s)`}
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   Resend to Unopened ({totalUnopened})
                 </Button>
               )}
@@ -1022,19 +1127,19 @@ export function CampaignAnalytics() {
                 size="sm"
                 onClick={exportToCSV}
                 disabled={displayedDeliveries.length === 0}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs h-8"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs h-8 font-semibold shadow-xs cursor-pointer"
                 title="Export current delivery list to CSV"
               >
-                <Download className="h-3.5 w-3.5" /> Export to CSV
+                <Download className="h-3.5 w-3.5" aria-hidden="true" /> Export CSV
               </Button>
             </div>
           </div>
 
           {/* Active Button Filter Notice */}
           {selectedButtonFilter && (
-            <div className="flex items-center justify-between bg-blue-50/90 border border-blue-200 px-3.5 py-2 rounded-lg text-xs text-blue-950 shadow-2xs">
+            <div className="flex items-center justify-between bg-[#095c7b]/5 border border-[#095c7b]/25 px-3.5 py-2.5 rounded-lg text-xs text-slate-900">
               <div className="flex items-center gap-2">
-                <MousePointerClick className="h-4 w-4 text-[#095c7b] shrink-0" />
+                <MousePointerClick className="h-4 w-4 text-[#095c7b] shrink-0" aria-hidden="true" />
                 <span>
                   Filtered to recipients who clicked{' '}
                   <strong className="font-semibold text-[#095c7b]">
@@ -1051,17 +1156,17 @@ export function CampaignAnalytics() {
                     setSelectedButtonModal(selectedButtonFilter);
                     setButtonSearchQuery('');
                   }}
-                  className="h-6 text-[11px] text-[#095c7b] hover:bg-[#095c7b]/10 gap-1 px-2 font-medium"
+                  className="h-7 text-xs text-[#095c7b] hover:bg-[#095c7b]/10 gap-1 px-2.5 font-semibold cursor-pointer"
                 >
-                  <Users className="h-3 w-3" /> View Clickers Modal
+                  <Users className="h-3.5 w-3.5" aria-hidden="true" /> View Clickers Modal
                 </Button>
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={() => setSelectedButtonFilter(null)}
-                  className="h-6 text-[11px] text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 px-2 gap-1"
+                  className="h-7 text-xs text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 px-2.5 gap-1 cursor-pointer"
                 >
-                  <X className="h-3 w-3" /> Clear Filter
+                  <X className="h-3.5 w-3.5" aria-hidden="true" /> Clear Filter
                 </Button>
               </div>
             </div>
@@ -1069,12 +1174,12 @@ export function CampaignAnalytics() {
 
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-1">
             {/* Status Filter Tabs */}
-            <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs">
+            <div className="flex flex-wrap items-center bg-slate-100/80 p-1 rounded-lg border border-slate-200/80 text-xs gap-1">
               <button
                 type="button"
                 onClick={() => setStatusFilter('all')}
-                className={`px-2.5 py-1 rounded text-xs font-semibold transition-all ${
-                  statusFilter === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                  statusFilter === 'all' ? 'bg-[#095c7b] text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 All ({filteredDeliveries.length})
@@ -1082,8 +1187,8 @@ export function CampaignAnalytics() {
               <button
                 type="button"
                 onClick={() => setStatusFilter('opened')}
-                className={`px-2.5 py-1 rounded text-xs font-semibold transition-all ${
-                  statusFilter === 'opened' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-emerald-700'
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                  statusFilter === 'opened' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-slate-600 hover:text-emerald-700'
                 }`}
               >
                 Opened ({totalOpened})
@@ -1091,17 +1196,17 @@ export function CampaignAnalytics() {
               <button
                 type="button"
                 onClick={() => setStatusFilter('unopened')}
-                className={`px-2.5 py-1 rounded text-xs font-semibold transition-all ${
-                  statusFilter === 'unopened' ? 'bg-slate-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                  statusFilter === 'unopened' ? 'bg-slate-700 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Didn't Open ({totalUnopened})
+                Didn&apos;t Open ({totalUnopened})
               </button>
               <button
                 type="button"
                 onClick={() => setStatusFilter('clicked')}
-                className={`px-2.5 py-1 rounded text-xs font-semibold transition-all ${
-                  statusFilter === 'clicked' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-blue-700'
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                  statusFilter === 'clicked' ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600 hover:text-blue-700'
                 }`}
               >
                 Clicked ({totalClicked})
@@ -1110,8 +1215,8 @@ export function CampaignAnalytics() {
                 <button
                   type="button"
                   onClick={() => setStatusFilter('bounced')}
-                  className={`px-2.5 py-1 rounded text-xs font-semibold transition-all ${
-                    statusFilter === 'bounced' ? 'bg-red-600 text-white shadow-xs' : 'text-slate-600 hover:text-red-700'
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                    statusFilter === 'bounced' ? 'bg-rose-600 text-white shadow-2xs' : 'text-slate-600 hover:text-rose-700'
                   }`}
                 >
                   Bounced ({totalBounced})
@@ -1121,8 +1226,8 @@ export function CampaignAnalytics() {
                 <button
                   type="button"
                   onClick={() => setStatusFilter('unsubscribed')}
-                  className={`px-2.5 py-1 rounded text-xs font-semibold transition-all ${
-                    statusFilter === 'unsubscribed' ? 'bg-amber-600 text-white shadow-xs' : 'text-slate-600 hover:text-amber-700'
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                    statusFilter === 'unsubscribed' ? 'bg-amber-600 text-white shadow-2xs' : 'text-slate-600 hover:text-amber-700'
                   }`}
                 >
                   Opted Out ({totalUnsubscribed})
@@ -1131,15 +1236,25 @@ export function CampaignAnalytics() {
             </div>
 
             {/* Quick Search */}
-            <div className="relative w-full lg:w-64">
-              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+            <div className="relative w-full lg:w-72">
+              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" aria-hidden="true" />
               <Input
                 type="text"
                 placeholder="Search recipient, email, client..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="h-8 pl-8 pr-3 text-xs w-full bg-white border-slate-200"
+                className="h-8 pl-8 pr-7 text-xs w-full bg-slate-50/70 focus-visible:bg-white border-slate-200/90"
               />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute right-2 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           </div>
         </CardHeader>
@@ -1453,29 +1568,31 @@ export function CampaignAnalytics() {
 
       {/* Recipient Engagement Audit Dialog */}
       <Dialog open={!!selectedAuditDelivery} onOpenChange={(open) => !open && setSelectedAuditDelivery(null)}>
-        <DialogContent className="sm:max-w-[560px]">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-slate-800">
-              <History className="h-5 w-5 text-[#095c7b]" />
+        <DialogContent className="sm:max-w-[560px] p-0 overflow-hidden bg-white border-slate-200 rounded-xl shadow-xl">
+          <DialogHeader className="px-6 py-4 bg-slate-900 text-white border-b border-slate-800">
+            <DialogTitle className="flex items-center gap-2 text-base font-bold text-white">
+              <div className="h-7 w-7 rounded-lg bg-[#095c7b] text-white flex items-center justify-center shrink-0">
+                <History className="h-4 w-4" aria-hidden="true" />
+              </div>
               Recipient Engagement Audit Trail
             </DialogTitle>
-            <DialogDescription className="text-xs">
+            <DialogDescription className="text-xs text-slate-300 mt-1">
               Complete chronological dispatch, open, and button click timeline for {selectedAuditDelivery?.leadName || selectedAuditDelivery?.leadEmail}
             </DialogDescription>
           </DialogHeader>
 
           {selectedAuditDelivery && (
-            <div className="space-y-4 py-2 text-xs">
+            <div className="space-y-4 px-6 py-4 text-xs">
               {/* Recipient summary card */}
-              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 grid grid-cols-2 gap-2 text-xs">
+              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200/80 grid grid-cols-2 gap-3 text-xs">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Recipient</span>
-                  <span className="font-bold text-slate-800">{selectedAuditDelivery.leadName || 'Contact'}</span>
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">Recipient</span>
+                  <span className="font-bold text-slate-900 mt-0.5 block">{selectedAuditDelivery.leadName || 'Contact'}</span>
                   <span className="text-[11px] text-slate-500 block">{selectedAuditDelivery.leadEmail}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Client / Franchisee</span>
-                  <span className="font-semibold text-slate-700">{selectedAuditDelivery.companyName || '-'}</span>
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">Client / Franchisee</span>
+                  <span className="font-semibold text-slate-800 mt-0.5 block">{selectedAuditDelivery.companyName || '-'}</span>
                   <span className="text-[10px] text-slate-400 block mt-0.5">Campaign: {selectedAuditDelivery.campaignId || 'General'}</span>
                 </div>
               </div>
@@ -1624,7 +1741,7 @@ export function CampaignAnalytics() {
             </div>
           )}
 
-          <DialogFooter className="flex items-center justify-between">
+          <DialogFooter className="px-6 py-3.5 bg-slate-50 border-t border-slate-200/80 flex items-center justify-between">
             {returnToButtonModal ? (
               <Button
                 size="sm"
@@ -1635,15 +1752,16 @@ export function CampaignAnalytics() {
                   setReturnToButtonModal(null);
                   setSelectedButtonModal(btn);
                 }}
-                className="gap-1.5 text-xs text-[#095c7b] border-slate-200"
+                className="gap-1.5 text-xs text-[#095c7b] border-slate-200 bg-white cursor-pointer"
               >
-                <ChevronLeft className="h-3.5 w-3.5" />
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 Back to Button Clickers
               </Button>
             ) : <div />}
             <Button 
               size="sm" 
               variant="outline" 
+              className="bg-white border-slate-200 text-xs cursor-pointer"
               onClick={() => {
                 setSelectedAuditDelivery(null);
                 setReturnToButtonModal(null);
@@ -1657,7 +1775,7 @@ export function CampaignAnalytics() {
 
       {/* Button Clickers Inspection Dialog */}
       <Dialog open={!!selectedButtonModal} onOpenChange={(open) => !open && setSelectedButtonModal(null)}>
-        <DialogContent className="sm:max-w-[740px] max-h-[90vh] flex flex-col p-0 overflow-hidden">
+        <DialogContent className="sm:max-w-[740px] max-h-[90vh] flex flex-col p-0 overflow-hidden bg-white border-slate-200 rounded-xl shadow-xl">
           {selectedButtonModal && buttonStatsMap[selectedButtonModal] && (() => {
             const currentStat = buttonStatsMap[selectedButtonModal];
             const cleanName = cleanButtonLabel(currentStat.rawName);
@@ -1673,20 +1791,20 @@ export function CampaignAnalytics() {
 
             return (
               <>
-                <DialogHeader className="p-5 pb-3 border-b shrink-0 bg-slate-50/50">
+                <DialogHeader className="p-5 pb-4 border-b border-slate-800 shrink-0 bg-slate-900 text-white">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-3">
-                      <div className="w-9 h-9 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0 mt-0.5">
-                        <MousePointerClick className="h-5 w-5" />
+                      <div className="w-9 h-9 rounded-lg bg-[#095c7b] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+                        <MousePointerClick className="h-5 w-5" aria-hidden="true" />
                       </div>
                       <div>
-                        <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2 flex-wrap">
+                        <DialogTitle className="text-base font-bold text-white flex items-center gap-2 flex-wrap">
                           <span>[{cleanName}]</span>
-                          <span className="text-xs font-semibold px-2 py-0.5 bg-blue-100 text-blue-800 rounded-full border border-blue-200">
+                          <span className="text-xs font-semibold px-2.5 py-0.5 bg-emerald-500/20 text-emerald-300 rounded-full border border-emerald-400/30">
                             {currentStat.uniqueRecipients.size} Recipient{currentStat.uniqueRecipients.size === 1 ? '' : 's'} Clicked
                           </span>
                         </DialogTitle>
-                        <DialogDescription className="text-xs text-slate-500 mt-0.5">
+                        <DialogDescription className="text-xs text-slate-300 mt-0.5">
                           Recipients who clicked this interactive button in outbound emails
                         </DialogDescription>
                       </div>
@@ -1694,24 +1812,24 @@ export function CampaignAnalytics() {
                   </div>
 
                   {/* Summary Metric Chips */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 text-xs">
-                    <div className="p-2.5 rounded-md bg-white border border-slate-200">
-                      <span className="text-[10px] text-muted-foreground uppercase font-bold block">Total Clicks</span>
-                      <span className="text-base font-bold text-slate-900">{currentStat.count}</span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 text-xs">
+                    <div className="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700/80">
+                      <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Total Clicks</span>
+                      <span className="text-base font-bold text-white tabular-nums">{currentStat.count}</span>
                     </div>
-                    <div className="p-2.5 rounded-md bg-white border border-slate-200">
-                      <span className="text-[10px] text-muted-foreground uppercase font-bold block">Unique Clickers</span>
-                      <span className="text-base font-bold text-slate-900">{currentStat.uniqueRecipients.size}</span>
+                    <div className="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700/80">
+                      <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Unique Clickers</span>
+                      <span className="text-base font-bold text-white tabular-nums">{currentStat.uniqueRecipients.size}</span>
                     </div>
-                    <div className="p-2.5 rounded-md bg-white border border-slate-200">
-                      <span className="text-[10px] text-muted-foreground uppercase font-bold block">Click-Through Rate</span>
-                      <span className="text-base font-bold text-emerald-600">
+                    <div className="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700/80">
+                      <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Click-Through Rate</span>
+                      <span className="text-base font-bold text-emerald-400 tabular-nums">
                         {totalDelivered > 0 ? ((currentStat.uniqueRecipients.size / totalDelivered) * 100).toFixed(1) : '0.0'}%
                       </span>
                     </div>
-                    <div className="p-2.5 rounded-md bg-white border border-slate-200">
-                      <span className="text-[10px] text-muted-foreground uppercase font-bold block">Last Clicked</span>
-                      <span className="text-xs font-semibold text-slate-700 font-mono block truncate" title={formatExactDateTime(currentStat.lastClickedAt)}>
+                    <div className="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700/80">
+                      <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Last Clicked</span>
+                      <span className="text-xs font-semibold text-slate-200 font-mono block truncate mt-0.5" title={formatExactDateTime(currentStat.lastClickedAt)}>
                         {currentStat.lastClickedAt 
                           ? new Date(currentStat.lastClickedAt).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) 
                           : 'Never'}

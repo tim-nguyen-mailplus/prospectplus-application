@@ -187,16 +187,26 @@ export function SnippetBuilder() {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 h-[calc(100vh-180px)]">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:h-[calc(100vh-220px)] min-h-[680px]">
       {/* Sidebar */}
-      <Card className="lg:col-span-1 flex flex-col h-full bg-card overflow-hidden">
-        <CardHeader className="border-b px-4 py-3 flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className="text-lg">Banners & Footers</CardTitle>
-            <CardDescription className="text-xs">Manage reusable blocks</CardDescription>
+      <Card className="lg:col-span-4 xl:col-span-3 flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <CardHeader className="border-b border-slate-100 px-4 py-3.5 flex flex-row items-center justify-between bg-white shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="h-8 w-8 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
+              <AlignLeft className="h-4 w-4" aria-hidden="true" />
+            </div>
+            <div>
+              <div className="flex items-center gap-1.5">
+                <CardTitle className="text-sm font-semibold text-slate-900">Banners &amp; Footers</CardTitle>
+                <span className="text-[10px] font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-full">
+                  {snippets.length}
+                </span>
+              </div>
+              <CardDescription className="text-[11px] text-slate-500">Manage reusable blocks</CardDescription>
+            </div>
           </div>
-          <Button size="sm" onClick={handleNewSnippet} className="h-8 bg-primary hover:bg-primary/90 text-primary-foreground gap-1">
-            <Plus className="h-4 w-4" /> New
+          <Button size="sm" onClick={handleNewSnippet} className="h-8 bg-[#095c7b] hover:bg-[#074b64] text-white gap-1 text-xs font-semibold cursor-pointer shadow-xs">
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" /> New
           </Button>
         </CardHeader>
         <CardContent className="flex-1 p-0 overflow-y-auto">
@@ -206,132 +216,152 @@ export function SnippetBuilder() {
             </div>
           ) : snippets.length === 0 ? (
             <div className="flex flex-col h-60 items-center justify-center p-6 text-center text-muted-foreground gap-2">
-              <AlignLeft className="h-8 w-8 opacity-40" />
-              <span className="text-sm">No snippets built yet. Click 'New' to start.</span>
+              <div className="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center">
+                <AlignLeft className="h-5 w-5 text-slate-400" aria-hidden="true" />
+              </div>
+              <span className="text-xs font-semibold text-slate-700">No snippets built yet</span>
+              <span className="text-[11px] text-slate-500">Click &quot;New&quot; to create a reusable banner or footer.</span>
             </div>
           ) : (
-            <div className="divide-y">
-              {snippets.map(s => (
-                <div
-                  key={s.id}
-                  onClick={() => handleSelectSnippet(s)}
-                  className={`p-4 cursor-pointer hover:bg-slate-50 transition-colors flex items-center justify-between ${
-                    selectedSnippet?.id === s.id ? 'bg-slate-100 border-l-4 border-primary' : ''
-                  }`}
-                >
-                  <div className="flex flex-col gap-1 min-w-0 pr-2">
-                    <span className="font-medium text-sm truncate">{s.name}</span>
-                    <span className="text-xs text-muted-foreground uppercase flex items-center gap-1">
-                      {s.type === 'banner' ? <ImageIcon className="h-3 w-3" /> : <AlignLeft className="h-3 w-3" />}
-                      {s.type}
-                    </span>
-                    <span className="text-[10px] text-muted-foreground">
-                      Updated {new Date(s.updatedAt).toLocaleDateString()}
-                    </span>
+            <div className="divide-y divide-slate-100">
+              {snippets.map(s => {
+                const isSelected = selectedSnippet?.id === s.id;
+                return (
+                  <div
+                    key={s.id}
+                    onClick={() => handleSelectSnippet(s)}
+                    className={`p-3.5 cursor-pointer transition-all flex items-center justify-between gap-2 ${
+                      isSelected
+                        ? 'bg-[#095c7b]/5 border-l-4 border-l-[#095c7b]'
+                        : 'hover:bg-slate-50/80 border-l-4 border-l-transparent'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-1 min-w-0 pr-2">
+                      <span className={`text-xs truncate ${isSelected ? 'font-bold text-[#095c7b]' : 'font-semibold text-slate-800'}`}>{s.name}</span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                        {s.type === 'banner' ? <ImageIcon className="h-3 w-3 text-[#095c7b]" aria-hidden="true" /> : <AlignLeft className="h-3 w-3 text-teal-600" aria-hidden="true" />}
+                        {s.type}
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        Updated {new Date(s.updatedAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-slate-400 hover:text-[#095c7b] hover:bg-[#095c7b]/10 cursor-pointer"
+                        onClick={(e) => handleDuplicate(s, e)}
+                        title="Duplicate Snippet"
+                        aria-label={`Duplicate ${s.name}`}
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-slate-400 hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                        onClick={(e) => handleDelete(s.id!, e)}
+                        title="Delete Snippet"
+                        aria-label={`Delete ${s.name}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-8 w-8 text-muted-foreground hover:text-primary hover:bg-primary/10"
-                      onClick={(e) => handleDuplicate(s, e)}
-                      title="Duplicate Snippet"
-                    >
-                      <Copy className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                      onClick={(e) => handleDelete(s.id!, e)}
-                      title="Delete Snippet"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardContent>
       </Card>
 
       {/* Editor */}
-      <Card className="lg:col-span-3 flex flex-col h-full bg-card overflow-hidden">
-        <CardHeader className="border-b px-6 py-4 flex flex-row items-center justify-between shrink-0">
+      <Card className="lg:col-span-8 xl:col-span-9 flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <CardHeader className="border-b border-slate-100 px-5 py-3.5 flex flex-row items-center justify-between shrink-0 bg-white">
           <div>
-            <CardTitle className="text-lg">
-              {selectedSnippet?.id ? `Edit ${type === 'banner' ? 'Banner' : 'Footer'}: ${name}` : 'New Snippet'}
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#095c7b]/10 text-[#095c7b] uppercase tracking-wider">
+              {type === 'banner' ? 'Header Banner Block' : 'Legal / Brand Footer Block'}
+            </span>
+            <CardTitle className="text-base font-semibold text-slate-900 mt-1">
+              {selectedSnippet?.id ? `Edit ${type === 'banner' ? 'Banner' : 'Footer'}: ${name}` : 'New Reusable Snippet'}
             </CardTitle>
-            <CardDescription className="text-xs">Create reusable blocks for templates</CardDescription>
           </div>
           <div className="flex gap-2 items-center">
-            <Button onClick={handleSave} disabled={saving} className="bg-primary hover:bg-primary/90 text-primary-foreground gap-2 h-9">
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save
+            <Button onClick={handleSave} disabled={saving} className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 h-8 text-xs font-semibold shadow-xs cursor-pointer">
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" aria-hidden="true" />}
+              Save Snippet
             </Button>
           </div>
         </CardHeader>
 
-        <div className="flex-1 p-6 flex flex-col gap-6 overflow-y-auto">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Snippet Name</label>
+        <div className="flex-1 p-5 flex flex-col gap-5 overflow-y-auto bg-slate-50/50">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">Snippet Name</label>
               <Input
                 placeholder="e.g. EOFY Promo Banner"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="bg-slate-50 focus-visible:bg-white transition-colors"
+                className="h-9 text-xs bg-slate-50/70 focus-visible:bg-white transition-colors"
               />
             </div>
             
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Type</label>
-              <div className="flex border rounded-md overflow-hidden bg-slate-50">
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">Block Type</label>
+              <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-lg border border-slate-200/80">
                 <Button
                   type="button"
                   variant={type === 'banner' ? 'default' : 'ghost'}
-                  className="flex-1 rounded-none h-10"
+                  className={`h-7 text-xs rounded-md cursor-pointer ${
+                    type === 'banner' ? 'bg-[#095c7b] text-white hover:bg-[#074b64]' : 'text-slate-600 hover:text-slate-900'
+                  }`}
                   onClick={() => setType('banner')}
                 >
-                  <ImageIcon className="h-4 w-4 mr-2" /> Banner
+                  <ImageIcon className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" /> Banner
                 </Button>
                 <Button
                   type="button"
                   variant={type === 'footer' ? 'default' : 'ghost'}
-                  className="flex-1 rounded-none h-10"
+                  className={`h-7 text-xs rounded-md cursor-pointer ${
+                    type === 'footer' ? 'bg-[#095c7b] text-white hover:bg-[#074b64]' : 'text-slate-600 hover:text-slate-900'
+                  }`}
                   onClick={() => setType('footer')}
                 >
-                  <AlignLeft className="h-4 w-4 mr-2" /> Footer
+                  <AlignLeft className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" /> Footer
                 </Button>
               </div>
             </div>
           </div>
 
-          <div className="space-y-2 flex-1 flex flex-col min-h-[400px]">
-            <div className="flex justify-between items-center shrink-0 flex-wrap gap-2">
-              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Content</label>
-              <div className="flex border rounded-md overflow-hidden bg-slate-100">
+          <div className="space-y-2.5 flex-1 flex flex-col min-h-[400px] bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
+            <div className="flex justify-between items-center shrink-0 flex-wrap gap-2 pb-2 border-b border-slate-100">
+              <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">Snippet Content</label>
+              <div className="flex border border-slate-200/80 rounded-lg overflow-hidden bg-slate-100 p-0.5 gap-0.5">
                 <Button
                   size="sm"
                   variant={editorMode === 'visual' ? 'default' : 'ghost'}
                   onClick={() => setEditorMode('visual')}
-                  className="h-7 text-xs px-3 rounded-none"
+                  className={`h-7 text-xs px-3 rounded-md cursor-pointer ${
+                    editorMode === 'visual' ? 'bg-[#095c7b] text-white hover:bg-[#074b64]' : 'text-slate-600 hover:text-slate-900'
+                  }`}
                 >
-                  Visual
+                  Visual Preview
                 </Button>
                 <Button
                   size="sm"
                   variant={editorMode === 'code' ? 'default' : 'ghost'}
                   onClick={() => setEditorMode('code')}
-                  className="h-7 text-xs px-3 rounded-none"
+                  className={`h-7 text-xs px-3 rounded-md cursor-pointer ${
+                    editorMode === 'code' ? 'bg-[#095c7b] text-white hover:bg-[#074b64]' : 'text-slate-600 hover:text-slate-900'
+                  }`}
                 >
-                  HTML Code
+                  HTML Source
                 </Button>
               </div>
             </div>
             
-            <div className="flex-1 flex flex-col relative bg-slate-50">
+            <div className="flex-1 flex flex-col relative bg-slate-50 rounded-lg overflow-hidden border border-slate-200/80">
                {editorMode === 'visual' ? (
                   <VisualIframeEditor 
                     body={content} 
@@ -345,7 +375,7 @@ export function SnippetBuilder() {
                     placeholder="HTML content..."
                     value={content}
                     onChange={(e) => setContent(e.target.value)}
-                    className="flex-1 font-mono text-sm bg-slate-50 focus-visible:bg-white transition-colors p-4 resize-none border-slate-300 shadow-sm min-h-[400px]"
+                    className="flex-1 font-mono text-xs bg-slate-950 text-slate-100 p-4 resize-none border-0 min-h-[400px]"
                   />
                 )}
             </div>

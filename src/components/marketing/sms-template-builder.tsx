@@ -8,7 +8,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { useToast } from '@/hooks/use-toast';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, addDoc, doc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { Loader2, Plus, Save, Trash2, FileText, Copy, ChevronDown, MessageSquare, ChevronRight, TestTube, Send } from 'lucide-react';
+import { Loader2, Plus, Save, Trash2, FileText, Copy, ChevronDown, MessageSquare, ChevronRight, TestTube, Send, Search, X, Folder, Smartphone } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -352,31 +352,54 @@ export function SmsTemplateBuilder() {
   });
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 h-[calc(100vh-180px)]">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:h-[calc(100vh-220px)] min-h-[700px]">
       {/* Templates Sidebar */}
-      <Card className="lg:col-span-1 flex flex-col h-full bg-card overflow-hidden">
-        <CardHeader className="border-b px-4 py-3 flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className="text-lg">SMS Templates</CardTitle>
-            <CardDescription className="text-xs">Manage your SMS campaigns</CardDescription>
+      <Card className="lg:col-span-4 xl:col-span-3 flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <CardHeader className="border-b border-slate-100 px-4 py-3.5 flex flex-row items-center justify-between bg-white shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="h-8 w-8 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
+              <MessageSquare className="h-4 w-4" aria-hidden="true" />
+            </div>
+            <div>
+              <div className="flex items-center gap-1.5">
+                <CardTitle className="text-sm font-semibold text-slate-900">SMS Templates</CardTitle>
+                <span className="text-[10px] font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-full">
+                  {templates.length}
+                </span>
+              </div>
+              <CardDescription className="text-[11px] text-slate-500">Manage outbound SMS copy</CardDescription>
+            </div>
           </div>
           <div className="flex gap-1.5 shrink-0">
-            <Button size="sm" onClick={handleNewTemplate} className="h-8 bg-primary hover:bg-primary/90 text-primary-foreground gap-1">
-              <Plus className="h-4 w-4" /> New
+            <Button size="sm" onClick={handleNewTemplate} className="h-8 bg-[#095c7b] hover:bg-[#074b64] text-white gap-1 text-xs font-semibold cursor-pointer shadow-xs">
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" /> New
             </Button>
           </div>
         </CardHeader>
 
         {/* Search & Filter bar */}
-        <div className="p-3 border-b bg-slate-50/50 space-y-2 shrink-0">
-          <Input 
-            placeholder="Search templates..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-8 text-xs bg-white"
-          />
+        <div className="p-3 border-b border-slate-100 bg-slate-50/60 space-y-2 shrink-0">
+          <div className="relative">
+            <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" aria-hidden="true" />
+            <Input 
+              placeholder="Search SMS templates..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="h-8 pl-8 pr-7 text-xs bg-white border-slate-200/90"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
           <Select value={selectedCampaignId} onValueChange={setSelectedCampaignId}>
-            <SelectTrigger className="h-8 text-xs bg-white">
+            <SelectTrigger className="h-8 text-xs bg-white border-slate-200/90 cursor-pointer">
               <SelectValue placeholder="Filter by Campaign..." />
             </SelectTrigger>
             <SelectContent>
@@ -395,8 +418,13 @@ export function SmsTemplateBuilder() {
             </div>
           ) : filteredTemplates.length === 0 ? (
             <div className="flex flex-col h-60 items-center justify-center p-6 text-center text-muted-foreground gap-3">
-              <MessageSquare className="h-8 w-8 opacity-40 text-green-500" />
-              <span className="text-sm font-medium">No SMS templates match criteria.</span>
+              <div className="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center">
+                <MessageSquare className="h-5 w-5 text-slate-400" aria-hidden="true" />
+              </div>
+              <div>
+                <span className="text-xs font-semibold text-slate-700 block">No SMS templates match criteria</span>
+                <span className="text-[11px] text-slate-500 mt-0.5 block">Click &quot;New&quot; above to draft a text template.</span>
+              </div>
             </div>
           ) : (
             (() => {
@@ -431,69 +459,90 @@ export function SmsTemplateBuilder() {
               };
 
               return (
-                <div className="divide-y">
+                <div className="divide-y divide-slate-100">
                   {groupedData.map(group => {
                     const isCollapsed = collapsedGroups[group.campaignId] !== false;
                     return (
                       <div key={group.campaignId} className="flex flex-col">
                         <div 
+                          role="button"
+                          tabIndex={0}
+                          aria-expanded={!isCollapsed}
                           onClick={() => toggleGroup(group.campaignId)}
-                          className="flex items-center justify-between px-4 py-2 bg-slate-50 border-b cursor-pointer hover:bg-slate-100 transition-colors select-none"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              toggleGroup(group.campaignId);
+                            }
+                          }}
+                          className="flex items-center justify-between px-3.5 py-2.5 bg-slate-50/90 border-b border-slate-100 cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
                         >
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
                             {isCollapsed ? (
-                              <ChevronRight className="h-3.5 w-3.5 text-slate-500" />
+                              <ChevronRight className="h-3.5 w-3.5 text-slate-500 shrink-0" aria-hidden="true" />
                             ) : (
-                              <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+                              <ChevronDown className="h-3.5 w-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
                             )}
-                            <span className="font-semibold text-xs text-slate-700">{group.campaignName}</span>
-                            <span className="text-[9px] bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded-full font-bold">
-                              {group.templates.length}
-                            </span>
+                            <Folder className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                            <span className="font-semibold text-xs text-slate-700 truncate">{group.campaignName}</span>
                           </div>
+                          <span className="text-[10px] bg-white border border-slate-200/80 text-slate-600 px-1.5 py-0.2 rounded-full font-bold shrink-0">
+                            {group.templates.length}
+                          </span>
                         </div>
 
                         {!isCollapsed && (
-                          <div className="divide-y pl-1">
-                            {group.templates.map(t => (
-                              <div
-                                key={t.id}
-                                onClick={() => handleSelectTemplate(t)}
-                                className={`p-4 cursor-pointer hover:bg-slate-50/50 transition-colors flex items-center justify-between ${
-                                  selectedTemplate?.id === t.id ? 'bg-slate-100 border-l-4 border-primary' : ''
-                                }`}
-                              >
-                                <div className="flex flex-col gap-1 min-w-0 pr-2 flex-1">
-                                  <span className="font-medium text-sm break-words whitespace-normal leading-snug">{t.name}</span>
-                                  <span className="text-xs text-muted-foreground break-words whitespace-normal line-clamp-2">{t.body}</span>
-                                  <span className="text-[10px] text-muted-foreground">
-                                    Updated {new Date(t.updatedAt).toLocaleDateString()}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    className="h-8 w-8 text-muted-foreground hover:text-primary hover:bg-primary/10"
-                                    onClick={(e) => handleDuplicate(t, e)}
-                                    title="Duplicate Template"
-                                  >
-                                    <Copy className="h-4 w-4" />
-                                  </Button>
-                                  {canEditTemplate(t) && (
+                          <div className="divide-y divide-slate-100 bg-white">
+                            {group.templates.map(t => {
+                              const isSelected = selectedTemplate?.id === t.id;
+                              return (
+                                <div
+                                  key={t.id}
+                                  onClick={() => handleSelectTemplate(t)}
+                                  className={`p-3.5 cursor-pointer transition-all flex items-start justify-between gap-2 ${
+                                    isSelected
+                                      ? 'bg-[#095c7b]/5 border-l-4 border-l-[#095c7b]'
+                                      : 'hover:bg-slate-50/80 border-l-4 border-l-transparent'
+                                  }`}
+                                >
+                                  <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                                    <span className={`text-xs break-words whitespace-normal leading-snug ${isSelected ? 'font-bold text-[#095c7b]' : 'font-semibold text-slate-800'}`}>
+                                      {t.name}
+                                    </span>
+                                    <span className="text-[11px] text-slate-500 break-words whitespace-normal line-clamp-2">
+                                      {t.body}
+                                    </span>
+                                    <span className="text-[10px] text-slate-400 mt-0.5">
+                                      Updated {new Date(t.updatedAt).toLocaleDateString()}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-0.5 shrink-0">
                                     <Button
                                       size="icon"
                                       variant="ghost"
-                                      className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                      onClick={(e) => handleDelete(t.id!, e)}
-                                      title="Delete Template"
+                                      className="h-7 w-7 text-slate-400 hover:text-[#095c7b] hover:bg-[#095c7b]/10 cursor-pointer"
+                                      onClick={(e) => handleDuplicate(t, e)}
+                                      title="Duplicate Template"
+                                      aria-label={`Duplicate ${t.name}`}
                                     >
-                                      <Trash2 className="h-4 w-4" />
+                                      <Copy className="h-3.5 w-3.5" />
                                     </Button>
-                                  )}
+                                    {canEditTemplate(t) && (
+                                      <Button
+                                        size="icon"
+                                        variant="ghost"
+                                        className="h-7 w-7 text-slate-400 hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                                        onClick={(e) => handleDelete(t.id!, e)}
+                                        title="Delete Template"
+                                        aria-label={`Delete ${t.name}`}
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </Button>
+                                    )}
+                                  </div>
                                 </div>
-                              </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
                       </div>
@@ -507,66 +556,88 @@ export function SmsTemplateBuilder() {
       </Card>
 
       {/* Editor Combined */}
-      <Card className="lg:col-span-3 flex flex-col h-full bg-card overflow-hidden">
-        <CardHeader className="border-b px-6 py-4 flex flex-row items-center justify-between shrink-0">
+      <Card className="lg:col-span-8 xl:col-span-9 flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <CardHeader className="border-b border-slate-100 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 bg-white">
           <div>
-            <CardTitle className="text-lg flex items-center gap-2">
-              {selectedTemplate?.id ? `Edit SMS Template: ${name}` : 'New SMS Template'}
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                selectedTemplate?.id
+                  ? 'bg-[#095c7b]/10 text-[#095c7b]'
+                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
+              }`}>
+                {selectedTemplate?.id ? 'Editing SMS Template' : 'New SMS Draft'}
+              </span>
               {!isEditable && (
-                <span className="text-xs font-semibold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
+                <span className="text-[10px] font-semibold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
                   Read-Only
                 </span>
               )}
+            </div>
+            <CardTitle className="text-base font-semibold text-slate-900 mt-1">
+              {selectedTemplate?.id ? (name || 'Untitled SMS Template') : (name || 'New SMS Template')}
             </CardTitle>
-            <CardDescription className="text-xs">Draft your text message using placeholders</CardDescription>
           </div>
-          <div className="flex gap-2 items-center">
+          <div className="flex gap-2 items-center shrink-0">
             <Button
               type="button"
               variant="outline"
               onClick={() => setIsTestModalOpen(true)}
-              className="h-9 border-purple-200 text-purple-700 hover:bg-purple-50 gap-1.5"
+              className="h-8 text-xs border-purple-200 text-purple-700 hover:bg-purple-50 gap-1.5 cursor-pointer"
             >
-              <TestTube className="h-4 w-4 text-purple-600" />
+              <TestTube className="h-3.5 w-3.5 text-purple-600" aria-hidden="true" />
               Send Test SMS
             </Button>
-            <Button onClick={handleSave} disabled={saving || !isEditable} className="bg-primary hover:bg-primary/90 text-primary-foreground gap-2 h-9">
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save
+            <Button
+              onClick={handleSave}
+              disabled={saving || !isEditable}
+              className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 h-8 text-xs font-semibold shadow-xs cursor-pointer"
+            >
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" aria-hidden="true" />}
+              Save Template
             </Button>
           </div>
         </CardHeader>
 
-        <div className="flex-1 flex flex-col overflow-hidden bg-slate-50">
+        <div className="flex-1 flex flex-col overflow-hidden bg-slate-50/70">
           {/* Metadata Section */}
-          <div className="p-4 border-b bg-white shrink-0 shadow-sm z-10 grid grid-cols-1 gap-4">
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Template Name</label>
+          <div className="p-4 border-b border-slate-200/80 bg-white shrink-0 grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">Template Name</label>
               <Input
                 placeholder="e.g. Appointment Reminder"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="bg-slate-50 focus-visible:bg-white transition-colors max-w-md"
+                className="h-9 text-xs bg-slate-50/70 focus-visible:bg-white border-slate-200/90 transition-colors"
                 disabled={!isEditable}
               />
+            </div>
+            <div className="flex items-center justify-between md:justify-end gap-3 text-xs">
+              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200/80 px-3 py-1.5 rounded-lg">
+                <Smartphone className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                <span className="font-semibold text-slate-700">{body.length} chars</span>
+                <span className="text-slate-300">|</span>
+                <span className="text-[11px] text-slate-500">
+                  ~{Math.max(1, Math.ceil((body.length || 1) / 160))} SMS segment{Math.max(1, Math.ceil((body.length || 1) / 160)) === 1 ? '' : 's'}
+                </span>
+              </div>
             </div>
           </div>
 
           {/* Editor Toolbar */}
-          <div className="px-4 py-2 border-b bg-white shrink-0 flex justify-between items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-4 text-sm text-slate-500">
-              Message Body ({body.length} characters)
+          <div className="px-4 py-2.5 border-b border-slate-200/80 bg-slate-50/90 shrink-0 flex justify-between items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
+              <span>Personalize your SMS copy with dynamic CRM merge tags</span>
             </div>
             
             <div className="flex gap-2 flex-wrap">
               {/* Placeholders */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button size="sm" variant="outline" className="h-8 text-xs px-3" disabled={!isEditable}>
-                    Insert Placeholder <ChevronDown className="ml-1 h-3 w-3" />
+                  <Button size="sm" variant="outline" className="h-8 text-xs px-3 bg-white cursor-pointer" disabled={!isEditable}>
+                    + Insert Placeholder <ChevronDown className="ml-1 h-3 w-3" aria-hidden="true" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
+                <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto w-60">
                   <DropdownMenuItem onClick={() => insertContent('{{Lead.GeneralBookingLink}}')}>+ General Booking Link</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{Contact.Name}}')}>+ Contact Name</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{Contact.FirstName}}')}>+ Contact First Name</DropdownMenuItem>
@@ -590,19 +661,44 @@ export function SmsTemplateBuilder() {
             </div>
           </div>
 
-          {/* Editor Canvas */}
-          <div className="flex-1 overflow-y-auto p-4 md:p-8 flex justify-center items-start bg-slate-200/50">
-            <div className="bg-white rounded-lg shadow-xl border overflow-hidden flex flex-col w-full max-w-2xl min-h-[400px]">
-                <div className="p-6 md:p-10 flex-1 flex flex-col">
-                  <Textarea
-                    ref={bodyTextareaRef}
-                    placeholder="Enter your SMS message here..."
-                    value={body}
-                    onChange={(e) => setBody(e.target.value)}
-                    className="flex-1 min-h-[300px] text-sm bg-slate-50 focus-visible:bg-white transition-colors p-4 resize-y border-slate-300 shadow-sm w-full"
-                    disabled={!isEditable}
-                  />
+          {/* Editor & Live Mobile Preview Canvas */}
+          <div className="flex-1 overflow-y-auto p-4 md:p-6 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start bg-slate-100/80">
+            <div className="xl:col-span-7 bg-white rounded-xl shadow-sm border border-slate-200/90 overflow-hidden flex flex-col">
+              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200/70 flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">SMS Message Editor</span>
+                <span className="text-[10px] text-slate-400">Supports dynamic merge tags</span>
+              </div>
+              <div className="p-5 flex-1 flex flex-col">
+                <Textarea
+                  ref={bodyTextareaRef}
+                  placeholder="Enter your SMS message here..."
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  className="flex-1 min-h-[320px] text-sm bg-slate-50/60 focus-visible:bg-white transition-colors p-4 resize-y border-slate-200/90 rounded-lg w-full leading-relaxed"
+                  disabled={!isEditable}
+                />
+              </div>
+            </div>
+
+            {/* Live Handset Bubble Preview */}
+            <div className="xl:col-span-5 flex flex-col items-center justify-center">
+              <div className="w-full max-w-[320px] bg-slate-900 rounded-[28px] p-3 shadow-xl border-4 border-slate-800">
+                <div className="bg-slate-50 rounded-[20px] overflow-hidden flex flex-col min-h-[360px]">
+                  <div className="bg-white border-b border-slate-200/80 px-4 py-3 text-center">
+                    <div className="w-8 h-8 rounded-full bg-[#095c7b]/15 text-[#095c7b] font-bold text-xs flex items-center justify-center mx-auto">
+                      MP
+                    </div>
+                    <span className="text-[11px] font-semibold text-slate-800 block mt-1">MailPlus Australia</span>
+                    <span className="text-[9px] text-slate-400 block">Text Message · Today</span>
+                  </div>
+                  <div className="p-4 flex-1 flex flex-col justify-end bg-slate-100/70">
+                    <div className="bg-[#095c7b] text-white text-xs leading-relaxed p-3.5 rounded-2xl rounded-bl-xs shadow-xs break-words whitespace-pre-wrap">
+                      {body || 'Your SMS message preview will appear here...'}
+                    </div>
+                    <span className="text-[9px] text-slate-400 mt-1.5 pl-1">Delivered</span>
+                  </div>
                 </div>
+              </div>
             </div>
           </div>
         </div>
@@ -610,47 +706,54 @@ export function SmsTemplateBuilder() {
 
       {/* Test SMS Modal */}
       <Dialog open={isTestModalOpen} onOpenChange={setIsTestModalOpen}>
-        <DialogContent className="sm:max-w-[450px]">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <TestTube className="h-5 w-5 text-purple-600" /> Send Test SMS
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Manually enter a mobile number to test this SMS template immediately.
-            </DialogDescription>
+        <DialogContent className="sm:max-w-[460px] p-0 overflow-hidden bg-white border border-slate-200 shadow-2xl sm:rounded-2xl">
+          <DialogHeader className="px-6 py-4 bg-slate-900 text-white border-b border-slate-800">
+            <div className="flex items-center gap-2.5">
+              <div className="h-8 w-8 rounded-lg bg-purple-600 flex items-center justify-center text-white shrink-0">
+                <TestTube className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div>
+                <DialogTitle className="text-base font-semibold text-white">
+                  Send Test SMS
+                </DialogTitle>
+                <DialogDescription className="text-xs text-slate-300 mt-0.5">
+                  Dispatch a live test of this SMS template to an Australian mobile number.
+                </DialogDescription>
+              </div>
+            </div>
           </DialogHeader>
-          <div className="space-y-4 py-3">
-            <div className="space-y-1">
+          <div className="space-y-4 px-6 py-5 bg-white">
+            <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700">Recipient Mobile Number</label>
               <Input
                 type="tel"
                 placeholder="e.g. 0412 345 678 or +61412345678"
                 value={testRecipientMobile}
                 onChange={(e) => setTestRecipientMobile(e.target.value)}
-                className="bg-white text-xs"
+                className="bg-slate-50 focus-visible:bg-white text-xs h-9"
               />
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700">SMS Message Content</label>
               <Textarea
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
                 placeholder="SMS message text..."
-                className="bg-white text-xs min-h-[90px]"
+                className="bg-slate-50 focus-visible:bg-white text-xs min-h-[100px]"
               />
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setIsTestModalOpen(false)}>
+          <DialogFooter className="px-6 py-3.5 bg-slate-50 border-t border-slate-200/80">
+            <Button variant="outline" size="sm" onClick={() => setIsTestModalOpen(false)} className="h-8 text-xs cursor-pointer">
               Cancel
             </Button>
             <Button
               size="sm"
               disabled={sendingTest}
               onClick={handleSendTestSms}
-              className="bg-purple-600 hover:bg-purple-700 text-white gap-2"
+              className="h-8 text-xs bg-purple-600 hover:bg-purple-700 text-white gap-1.5 cursor-pointer"
             >
-              {sendingTest ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              {sendingTest ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" aria-hidden="true" />}
               Send Test SMS
             </Button>
           </DialogFooter>

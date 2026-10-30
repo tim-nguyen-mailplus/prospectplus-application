@@ -35,6 +35,14 @@ export async function POST(request: NextRequest) {
     const customersSnap = await lpoConnectDb.collectionGroup('customers').get();
     const usersSnap = await lpoConnectDb.collection('users').get();
 
+    // Index lpo docs in lpoconnect DB
+    const lpoByDocId = new Map<string, any>();
+    lpoDocsSnap.forEach((lDoc) => {
+      const d = lDoc.data() || {};
+      lpoByDocId.set(String(lDoc.id).trim(), d);
+      if (d.lpo_id) lpoByDocId.set(String(d.lpo_id).trim(), d);
+    });
+
     // Index customers in lpoconnect DB
     const custByLpoAndEntity = new Map<string, any>();
     const custByEntityId = new Map<string, any>();
@@ -90,10 +98,16 @@ export async function POST(request: NextRequest) {
       const email = lead.email ? String(lead.email).trim().toLowerCase() : '';
 
       // Match logic
+      const createdParentLeadId = lead.createdParentLeadId ? String(lead.createdParentLeadId).trim() : '';
       let matchedCust = linkedCustId ? (custByLpoAndEntity.get(`${linkedLeadId}_${linkedCustId}`) || custByEntityId.get(linkedCustId) || custByCompanyId.get(linkedCustId)) : undefined;
-      const targetLpoId = linkedLeadId || lpoInternalId;
+      const targetLpoId = createdParentLeadId || linkedLeadId || lpoInternalId || leadId;
       const lpoUsers = targetLpoId ? usersByLpoId.get(targetLpoId) : undefined;
       const matchedUser = email ? usersByEmail.get(email) : undefined;
+      const matchedLpoDoc =
+        (createdParentLeadId ? lpoByDocId.get(createdParentLeadId) : undefined) ||
+        (linkedLeadId ? lpoByDocId.get(linkedLeadId) : undefined) ||
+        (lpoInternalId ? lpoByDocId.get(lpoInternalId) : undefined) ||
+        lpoByDocId.get(leadId);
 
       let calculatedStatus: string | null = null;
       let reason = '';
@@ -125,16 +139,21 @@ export async function POST(request: NextRequest) {
           calculatedStatus = 'LPO.Plus Access Sent';
           reason = `User email '${email}' exists but not logged in`;
         }
+      } else if (matchedLpoDoc && !matchedLpoDoc.disabled && matchedLpoDoc.status !== 'Lost') {
+        calculatedStatus = 'LPO.Plus Access Sent';
+        reason = `LPO document '${targetLpoId}' exists in lpoconnect 'lpo' collection`;
       }
 
       if (calculatedStatus) {
         if (calculatedStatus === 'LPO.Plus Logged In') loggedInCount++;
         if (calculatedStatus === 'LPO.Plus Access Sent') accessSentCount++;
 
-        // Only write update if status changed or lastPortalSyncAt missing
-        if (currentStatus !== calculatedStatus) {
+        // Only write update if status changed or stale notUsingLpoPlus flag or lastPortalSyncAt missing
+        if (currentStatus !== calculatedStatus || lead.notUsingLpoPlus === true) {
           batch.update(leadDoc.ref, {
             status: calculatedStatus,
+            notUsingLpoPlus: false,
+            lpoPlusStatus: 'Provisioned',
             lastPortalSyncAt: FieldValue.serverTimestamp(),
             updatedAt: FieldValue.serverTimestamp(),
           });
@@ -148,6 +167,8 @@ export async function POST(request: NextRequest) {
           });
         } else {
           batch.update(leadDoc.ref, {
+            notUsingLpoPlus: false,
+            lpoPlusStatus: 'Provisioned',
             lastPortalSyncAt: FieldValue.serverTimestamp(),
           });
         }

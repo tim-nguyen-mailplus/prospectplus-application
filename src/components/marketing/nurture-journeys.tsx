@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { useToast } from '@/hooks/use-toast';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, addDoc, doc, deleteDoc, updateDoc } from 'firebase/firestore';
-import { Loader2, Plus, Trash2, Play, Pause, AlertCircle, Copy, ArrowRight, HelpCircle, Settings, Mail, FileText, CheckCircle, Pencil, Users, Clock, GitBranch, ExternalLink, MessageSquare, ChevronRight, ChevronDown, Eye } from 'lucide-react';
+import { Loader2, Plus, Trash2, Play, Pause, AlertCircle, Copy, ArrowRight, HelpCircle, Settings, Mail, FileText, CheckCircle, Pencil, Users, Clock, GitBranch, ExternalLink, MessageSquare, ChevronRight, ChevronDown, Eye, Search, X, Folder, Sparkles } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { getMergedCancellationHierarchy } from '@/lib/cancellation-reasons-mapper';
@@ -106,23 +106,25 @@ const AVAILABLE_CAMPAIGNS = [
 const getStepIcon = (type: JourneyNode['type'], config?: any) => {
   switch (type) {
     case 'trigger':
-      return <Play className="h-3.5 w-3.5 text-emerald-500 fill-emerald-500" />;
+      return <Play className="h-3.5 w-3.5 text-emerald-600 fill-emerald-600" aria-hidden="true" />;
     case 'action':
       return config?.actionType === 'sms' ? (
-        <MessageSquare className="h-3.5 w-3.5 text-blue-500" />
+        <MessageSquare className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
       ) : (
-        <Mail className="h-3.5 w-3.5 text-blue-500" />
+        <Mail className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
       );
     case 'wait':
-      return <Clock className="h-3.5 w-3.5 text-amber-500" />;
+      return <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />;
     case 'condition':
-      return <GitBranch className="h-3.5 w-3.5 text-indigo-500" />;
+      return <GitBranch className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />;
+    case 'email_open_condition':
+      return <Eye className="h-3.5 w-3.5 text-violet-600" aria-hidden="true" />;
     case 'action_button':
-      return <ExternalLink className="h-3.5 w-3.5 text-rose-500" />;
+      return <ExternalLink className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />;
     case 'end_action':
-      return <CheckCircle className="h-3.5 w-3.5 text-teal-500" />;
+      return <CheckCircle className="h-3.5 w-3.5 text-teal-600" aria-hidden="true" />;
     default:
-      return <Settings className="h-3.5 w-3.5 text-slate-500" />;
+      return <Settings className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />;
   }
 };
 
@@ -136,6 +138,8 @@ const getStepDescription = (type: JourneyNode['type'], config?: any) => {
       return `Wait: ${config?.duration || 1} ${config?.unit || 'days'}`;
     case 'condition':
       return `Condition: Check if ${config?.field || 'status'} equals ${config?.value || ''}`;
+    case 'email_open_condition':
+      return `Open Trigger: Wait ${config?.timeoutHours || 72}h for Email Open`;
     case 'action_button':
       return `Button Link: ${config?.name || 'Link'}`;
     case 'end_action':
@@ -155,6 +159,8 @@ const getStepColorClass = (type: JourneyNode['type']) => {
       return 'bg-amber-50 border-amber-200 hover:bg-amber-100';
     case 'condition':
       return 'bg-indigo-50 border-indigo-200 hover:bg-indigo-100';
+    case 'email_open_condition':
+      return 'bg-violet-50 border-violet-200 hover:bg-violet-100';
     case 'action_button':
       return 'bg-rose-50 border-rose-200 hover:bg-rose-100';
     case 'end_action':
@@ -461,51 +467,138 @@ export function NurtureJourneys() {
     setEdges([]);
   };
 
+  const totalJourneys = journeys.length;
+  const activeJourneysCount = journeys.filter(j => j.status === 'active').length;
+  const pausedOrDraftCount = journeys.filter(j => j.status !== 'active').length;
+  const linkedCampaignsCount = campaigns.filter(c => (c.nurtureJourneyIds || []).length > 0).length;
+
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h2 className="text-xl font-medium tracking-tight">Nurture Journeys</h2>
-          <p className="text-xs text-muted-foreground">Automate trigger-based lead sequences and reassignment logic</p>
-          <div className="mt-1 flex items-center gap-1.5 text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full inline-flex">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-            </span>
-            Engine Status: Active (Runs automatically at the top of every hour)
+    <div className="space-y-5">
+      {/* Executive KPI Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Total Journeys</span>
+            <span className="text-2xl font-bold text-slate-900 tabular-nums mt-1 block">{totalJourneys}</span>
+            <span className="text-[11px] text-slate-500 mt-0.5 block">Configured drip sequences</span>
+          </div>
+          <div className="h-10 w-10 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
+            <GitBranch className="h-5 w-5" aria-hidden="true" />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 block">Active Sequences</span>
+            <span className="text-2xl font-bold text-slate-900 tabular-nums mt-1 block">{activeJourneysCount}</span>
+            <span className="text-[11px] text-slate-500 mt-0.5 block">Enrolling &amp; dispatching live</span>
+          </div>
+          <div className="h-10 w-10 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-200/60 flex items-center justify-center shrink-0">
+            <Play className="h-5 w-5 fill-emerald-600/20" aria-hidden="true" />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-600 block">Paused / Drafts</span>
+            <span className="text-2xl font-bold text-slate-900 tabular-nums mt-1 block">{pausedOrDraftCount}</span>
+            <span className="text-[11px] text-slate-500 mt-0.5 block">Standby or in staging</span>
+          </div>
+          <div className="h-10 w-10 rounded-lg bg-amber-50 text-amber-600 border border-amber-200/60 flex items-center justify-center shrink-0">
+            <Pause className="h-5 w-5" aria-hidden="true" />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 block">Linked Campaigns</span>
+            <span className="text-2xl font-bold text-slate-900 tabular-nums mt-1 block">{linkedCampaignsCount}</span>
+            <span className="text-[11px] text-slate-500 mt-0.5 block">Parent campaign folders</span>
+          </div>
+          <div className="h-10 w-10 rounded-lg bg-blue-50 text-blue-600 border border-blue-200/60 flex items-center justify-center shrink-0">
+            <Folder className="h-5 w-5" aria-hidden="true" />
+          </div>
+        </div>
+      </div>
+
+      {/* Unified Search, Filter & Primary Action Toolbar */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200/80 shadow-sm">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1">
+          <div className="relative flex-1 max-w-md">
+            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+            <Input 
+              placeholder="Search journeys by name..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full h-9 pl-9 pr-8 text-xs bg-slate-50/70 border-slate-200 focus:bg-white"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Clear search query"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <div className="w-full sm:w-64">
+            <Select value={selectedCampaignId} onValueChange={setSelectedCampaignId}>
+              <SelectTrigger className="w-full h-9 text-xs bg-slate-50/70 border-slate-200 cursor-pointer">
+                <SelectValue placeholder="Filter by Campaign..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all" className="text-xs">All Campaigns</SelectItem>
+                {campaigns.map(c => (
+                  <SelectItem key={c.id} value={c.id} className="text-xs">{c.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
 
         <Dialog open={isOpen} onOpenChange={(open) => { setIsOpen(open); if(!open) resetForm(); }}>
           <DialogTrigger asChild>
-            <Button className="bg-primary hover:bg-primary/90 text-primary-foreground gap-2">
-              <Plus className="h-4 w-4" /> Create Drip Journey
+            <Button className="h-9 bg-[#095c7b] hover:bg-[#074860] text-white text-xs font-semibold gap-2 shadow-xs cursor-pointer shrink-0">
+              <Plus className="h-4 w-4" aria-hidden="true" /> Create Drip Journey
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-w-4xl overflow-y-auto max-h-[90vh]">
-            <form onSubmit={handleSaveJourney}>
-              <DialogHeader>
-                <DialogTitle>{editingJourneyId ? 'Edit Lead Nurture Journey' : 'Create Lead Nurture Journey'}</DialogTitle>
-                <DialogDescription>
+          <DialogContent className="max-w-4xl p-0 overflow-hidden max-h-[90vh] flex flex-col bg-white border-slate-200 rounded-xl shadow-xl">
+            <form onSubmit={handleSaveJourney} className="flex flex-col max-h-[90vh] overflow-hidden">
+              <DialogHeader className="px-6 py-4 bg-slate-900 text-white border-b border-slate-800 shrink-0">
+                <DialogTitle className="flex items-center gap-2 text-base font-bold text-white">
+                  <div className="h-7 w-7 rounded-lg bg-[#095c7b] text-white flex items-center justify-center shrink-0">
+                    <GitBranch className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  {editingJourneyId ? 'Edit Lead Nurture Journey' : 'Create Lead Nurture Journey'}
+                </DialogTitle>
+                <DialogDescription className="text-xs text-slate-300 mt-1">
                   Configure automated drip schedules, criteria branches, and action reassignments.
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="space-y-4 py-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">Journey Name</label>
+              <div className="space-y-4 px-6 py-5 overflow-y-auto flex-1">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600 block">Journey Name</label>
                   <Input 
                     placeholder="e.g. Inbound Marketing Drip v1"
                     value={journeyName}
                     onChange={(e) => setJourneyName(e.target.value)}
+                    className="h-10 bg-white border-slate-200 font-medium"
                   />
                 </div>
 
-                <div className="border rounded-xl p-4 bg-slate-50 space-y-4">
-                  <h3 className="text-sm font-bold text-slate-800 border-b pb-1.5 flex justify-between items-center">
-                    <span>Journey Flow Sequence</span>
-                    <span className="text-[10px] text-muted-foreground font-normal">Sequential Execution Flow</span>
-                  </h3>
+                <div className="border border-slate-200/80 rounded-xl p-4 bg-slate-50/70 space-y-4">
+                  <div className="border-b border-slate-200/80 pb-2.5 flex justify-between items-center">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-slate-900">Journey Flow Sequence</span>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">
+                        {nodes.length} Step{nodes.length === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-500 font-medium">Sequential Execution Flow</span>
+                  </div>
 
                   {/* Nodes list */}
                   <div className="space-y-4">
@@ -1124,8 +1217,11 @@ export function NurtureJourneys() {
                                     placeholder="e.g. 72 (3 days)"
                                   />
                                 </div>
-                                <div className="col-span-2 text-xs text-slate-500 bg-slate-50 p-2.5 rounded border border-slate-200">
-                                  💡 <strong>Branching Logic:</strong> If the recipient opens any previous email step within <strong>{node.config.timeoutHours || '72'} hours</strong>, the lead proceeds down the <strong>Opened (Yes)</strong> branch. If unanswered after timeout, the lead proceeds down the <strong>Unopened (No)</strong> branch.
+                                <div className="col-span-2 text-xs text-slate-600 bg-indigo-50/60 p-3 rounded-lg border border-indigo-200/80 flex items-start gap-2.5">
+                                  <GitBranch className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" aria-hidden="true" />
+                                  <div>
+                                    <strong className="text-indigo-900">Branching Logic:</strong> If the recipient opens any previous email step within <strong>{node.config.timeoutHours || '72'} hours</strong>, the lead proceeds down the <strong>Opened (Yes)</strong> branch. If unanswered after timeout, the lead proceeds down the <strong>Unopened (No)</strong> branch.
+                                  </div>
                                 </div>
                               </div>
                             )}
@@ -1268,32 +1364,41 @@ export function NurtureJourneys() {
                   </div>
 
                   {/* Add node buttons */}
-                  <div className="pt-4 border-t flex flex-wrap gap-2 justify-center">
-                    <Button type="button" size="sm" variant="outline" onClick={() => handleAddStep('action')} className="text-xs">
+                  <div className="pt-4 border-t border-slate-200/80 flex flex-wrap gap-2 justify-center">
+                    <Button type="button" size="sm" variant="outline" onClick={() => handleAddStep('action')} className="text-xs bg-white border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 cursor-pointer">
                       + Add Action (Email/SMS)
                     </Button>
-                    <Button type="button" size="sm" variant="outline" onClick={() => handleAddStep('wait')} className="text-xs">
+                    <Button type="button" size="sm" variant="outline" onClick={() => handleAddStep('wait')} className="text-xs bg-white border-slate-200 hover:border-amber-300 hover:bg-amber-50/40 cursor-pointer">
                       + Add Wait
                     </Button>
-                    <Button type="button" size="sm" variant="outline" onClick={() => handleAddStep('condition')} className="text-xs">
+                    <Button type="button" size="sm" variant="outline" onClick={() => handleAddStep('condition')} className="text-xs bg-white border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 cursor-pointer">
                       + Add Field Condition
                     </Button>
-                    <Button type="button" size="sm" variant="outline" onClick={() => handleAddStep('email_open_condition')} className="text-xs text-indigo-700 border-indigo-200 bg-indigo-50/50 hover:bg-indigo-100">
+                    <Button type="button" size="sm" variant="outline" onClick={() => handleAddStep('email_open_condition')} className="text-xs text-indigo-700 border-indigo-200 bg-indigo-50/60 hover:bg-indigo-100 cursor-pointer">
                       + Add Email Open Trigger
                     </Button>
-                    <Button type="button" size="sm" variant="outline" onClick={() => handleAddStep('action_button')} className="text-xs">
+                    <Button type="button" size="sm" variant="outline" onClick={() => handleAddStep('action_button')} className="text-xs bg-white border-slate-200 hover:border-rose-300 hover:bg-rose-50/40 cursor-pointer">
                       + Add Action Button Link
                     </Button>
-                    <Button type="button" size="sm" variant="outline" onClick={() => handleAddStep('end_action')} className="text-xs">
+                    <Button type="button" size="sm" variant="outline" onClick={() => handleAddStep('end_action')} className="text-xs bg-white border-slate-200 hover:border-teal-300 hover:bg-teal-50/40 cursor-pointer">
                       + Add End Action
                     </Button>
                   </div>
                 </div>
               </div>
 
-              <DialogFooter>
-                <Button type="submit" disabled={submitting} className="w-full md:w-auto">
-                  {submitting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null} {editingJourneyId ? 'Update Journey Schema' : 'Save Journey Schema'}
+              <DialogFooter className="px-6 py-3.5 bg-slate-50 border-t border-slate-200/80 shrink-0 flex items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => { setIsOpen(false); resetForm(); }}
+                  className="h-9 text-xs bg-white border-slate-200 cursor-pointer"
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={submitting} className="h-9 bg-[#095c7b] hover:bg-[#074860] text-white text-xs font-semibold cursor-pointer">
+                  {submitting ? <Loader2 className="h-4 w-4 animate-spin mr-2" aria-hidden="true" /> : null}
+                  {editingJourneyId ? 'Update Journey Schema' : 'Save Journey Schema'}
                 </Button>
               </DialogFooter>
             </form>
@@ -1301,40 +1406,20 @@ export function NurtureJourneys() {
         </Dialog>
       </div>
 
-      {/* Search & Filter controls */}
-      <div className="flex flex-col md:flex-row gap-4 bg-white p-4 rounded-xl border shadow-sm shrink-0">
-        <div className="flex-1">
-          <Input 
-            placeholder="Search journeys by name..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-10 bg-white"
-          />
-        </div>
-        <div className="w-full md:w-64">
-          <Select value={selectedCampaignId} onValueChange={setSelectedCampaignId}>
-            <SelectTrigger className="w-full h-10 bg-white">
-              <SelectValue placeholder="Filter by Campaign..." />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Campaigns</SelectItem>
-              {campaigns.map(c => (
-                <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
       {loading ? (
-        <div className="flex h-36 items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-blue-500" />
+        <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm flex h-48 items-center justify-center">
+          <div className="flex flex-col items-center gap-2">
+            <Loader2 className="h-6 w-6 animate-spin text-[#095c7b]" aria-hidden="true" />
+            <span className="text-xs text-slate-500 font-medium">Loading nurture sequences...</span>
+          </div>
         </div>
       ) : journeys.length === 0 ? (
-        <Card className="p-8 text-center border-dashed">
-          <AlertCircle className="h-8 w-8 text-amber-500 mx-auto mb-2" />
-          <h3 className="font-semibold text-slate-700">No Journeys Configured</h3>
-          <p className="text-xs text-muted-foreground mt-1">Configure your first automated email drip sequence and conditional branch pathways.</p>
+        <Card className="p-10 text-center bg-white border border-dashed border-slate-300 rounded-xl shadow-sm">
+          <div className="h-12 w-12 rounded-full bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto mb-3">
+            <AlertCircle className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h3 className="font-bold text-slate-800 text-sm">No Journeys Configured</h3>
+          <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">Configure your first automated email drip sequence and conditional branch pathways using the Create Drip Journey button above.</p>
         </Card>
       ) : (() => {
         const filteredJourneys = journeys.filter(j => {
@@ -1355,10 +1440,12 @@ export function NurtureJourneys() {
 
         if (filteredJourneys.length === 0) {
           return (
-            <Card className="p-8 text-center border-dashed">
-              <AlertCircle className="h-8 w-8 text-amber-500 mx-auto mb-2" />
-              <h3 className="font-semibold text-slate-700">No matching journeys found</h3>
-              <p className="text-xs text-muted-foreground mt-1">Try adjusting your search query or campaign filter criteria.</p>
+            <Card className="p-10 text-center bg-white border border-dashed border-slate-300 rounded-xl shadow-sm">
+              <div className="h-12 w-12 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mx-auto mb-3">
+                <Search className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <h3 className="font-bold text-slate-800 text-sm">No matching journeys found</h3>
+              <p className="text-xs text-slate-500 mt-1">Try adjusting your search query or campaign filter criteria.</p>
             </Card>
           );
         }
@@ -1394,124 +1481,157 @@ export function NurtureJourneys() {
         };
 
         return (
-          <div className="space-y-6">
+          <div className="space-y-4">
             {groupedData.map(group => {
               const isCollapsed = collapsedGroups[group.campaignId] !== false;
+              const activeInGroup = group.journeys.filter(j => j.status === 'active').length;
               return (
                 <div key={group.campaignId} className="space-y-3">
                   <div 
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={!isCollapsed}
                     onClick={() => toggleGroup(group.campaignId)}
-                    className="flex items-center justify-between p-3.5 bg-slate-50/85 border border-slate-100 rounded-xl cursor-pointer hover:bg-slate-100/60 transition-colors select-none"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleGroup(group.campaignId);
+                      }
+                    }}
+                    className="flex items-center justify-between px-4 py-3.5 bg-white border border-slate-200/80 rounded-xl shadow-xs cursor-pointer hover:border-[#095c7b]/40 transition-all select-none"
                   >
+                    <div className="flex items-center gap-2.5">
+                      <div className="h-7 w-7 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
+                        {isCollapsed ? (
+                          <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </div>
+                      <Folder className="h-4 w-4 text-slate-400 shrink-0" aria-hidden="true" />
+                      <span className="font-bold text-sm text-slate-800">{group.campaignName}</span>
+                      <span className="text-[11px] bg-slate-100 text-slate-700 border border-slate-200/80 px-2.5 py-0.5 rounded-full font-bold tabular-nums">
+                        {group.journeys.length} {group.journeys.length === 1 ? 'Journey' : 'Journeys'}
+                      </span>
+                    </div>
                     <div className="flex items-center gap-2">
-                      {isCollapsed ? (
-                        <ChevronRight className="h-4 w-4 text-slate-500" />
-                      ) : (
-                        <ChevronDown className="h-4 w-4 text-slate-500" />
+                      {activeInGroup > 0 && (
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                          {activeInGroup} Active
+                        </span>
                       )}
-                      <span className="font-semibold text-sm text-slate-700">{group.campaignName}</span>
-                      <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full font-bold">
-                        {group.journeys.length}
+                      <span className="text-[11px] text-slate-400 font-medium hidden sm:inline">
+                        {isCollapsed ? 'Click to expand' : 'Click to collapse'}
                       </span>
                     </div>
                   </div>
 
                   {!isCollapsed && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pl-2">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pl-2 sm:pl-4">
                       {group.journeys.map(journey => (
-                        <Card key={journey.id} className="group relative overflow-hidden bg-white border border-slate-100 rounded-xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between">
+                        <Card key={journey.id} className="group relative overflow-hidden bg-white border border-slate-200/80 rounded-xl shadow-sm hover:shadow-md hover:border-[#095c7b]/40 transition-all duration-200 flex flex-col justify-between">
                           <div className="p-5 space-y-4">
                             <div className="flex items-start justify-between gap-4">
-                              <div className="space-y-1.5">
-                                <CardTitle className="text-base font-bold text-slate-800 tracking-tight group-hover:text-primary transition-colors">
+                              <div className="space-y-1.5 min-w-0">
+                                <CardTitle className="text-base font-bold text-slate-900 tracking-tight group-hover:text-[#095c7b] transition-colors truncate">
                                   {journey.name}
                                 </CardTitle>
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-2 flex-wrap">
                                   {journey.status === 'active' ? (
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
-                                      <span className="relative flex h-1.5 w-1.5">
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                      <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
                                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                                         <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
                                       </span>
                                       Active
                                     </span>
                                   ) : journey.status === 'paused' ? (
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-100">
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
                                       Paused
                                     </span>
                                   ) : (
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-50 text-slate-600 border border-slate-100">
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200">
                                       Draft
+                                    </span>
+                                  )}
+                                  {journey.nodes?.[0]?.config?.autoEnroll && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                                      <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+                                      Auto-Enroll
                                     </span>
                                   )}
                                 </div>
                               </div>
                               
-                              <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-lg border border-slate-100 shrink-0">
+                              <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-lg border border-slate-200/80 shrink-0">
                                 <Button 
                                   size="icon" 
                                   variant="ghost" 
                                   title="Edit Journey"
+                                  aria-label={`Edit ${journey.name}`}
                                   onClick={() => handleEditJourney(journey)}
-                                  className="h-7 w-7 rounded-md text-slate-500 hover:text-slate-800 hover:bg-white hover:shadow-sm transition-all"
+                                  className="h-7 w-7 rounded-md text-slate-500 hover:text-[#095c7b] hover:bg-white hover:shadow-2xs transition-all cursor-pointer"
                                 >
-                                  <Pencil className="h-3.5 w-3.5" />
+                                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                                 </Button>
                                 <Button 
                                   size="icon" 
                                   variant="ghost" 
                                   title={journey.status === 'active' ? 'Pause Journey' : 'Activate Journey'}
+                                  aria-label={journey.status === 'active' ? `Pause ${journey.name}` : `Activate ${journey.name}`}
                                   onClick={() => toggleJourneyStatus(journey.id, journey.status)}
-                                  className="h-7 w-7 rounded-md text-slate-500 hover:text-slate-800 hover:bg-white hover:shadow-sm transition-all"
+                                  className="h-7 w-7 rounded-md text-slate-500 hover:text-slate-800 hover:bg-white hover:shadow-2xs transition-all cursor-pointer"
                                 >
                                   {journey.status === 'active' ? (
-                                    <Pause className="h-3.5 w-3.5 text-amber-500 fill-amber-500/20" />
+                                    <Pause className="h-3.5 w-3.5 text-amber-600 fill-amber-500/20" aria-hidden="true" />
                                   ) : (
-                                    <Play className="h-3.5 w-3.5 text-emerald-500 fill-emerald-500/20" />
+                                    <Play className="h-3.5 w-3.5 text-emerald-600 fill-emerald-500/20" aria-hidden="true" />
                                   )}
                                 </Button>
                                 <Button 
                                   size="icon" 
                                   variant="ghost" 
                                   title="Delete Journey"
+                                  aria-label={`Delete ${journey.name}`}
                                   onClick={() => deleteJourney(journey.id)}
-                                  className="h-7 w-7 rounded-md text-slate-500 hover:text-destructive hover:bg-white hover:shadow-sm transition-all"
+                                  className="h-7 w-7 rounded-md text-slate-500 hover:text-rose-600 hover:bg-white hover:shadow-2xs transition-all cursor-pointer"
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                 </Button>
                               </div>
                             </div>
 
-                            <div className="pt-2">
-                              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
-                                Journey Flow
+                            <div className="pt-1">
+                              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                                Sequence Flow Preview
                               </div>
                               <MiniFlowPreview nodes={journey.nodes || []} />
                             </div>
                           </div>
 
-                          <div className="px-5 py-3.5 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between gap-3">
-                            <div className="text-[11px] text-slate-500 font-medium">
+                          <div className="px-5 py-3 bg-slate-50/70 border-t border-slate-200/80 flex items-center justify-between gap-3">
+                            <div className="text-xs text-slate-600 font-semibold tabular-nums">
                               {journey.nodes?.length || 0} step{journey.nodes?.length === 1 ? '' : 's'} configured
                             </div>
                             {journey.status === 'active' ? (
                               <Button 
                                 variant="outline" 
                                 size="sm" 
-                                className="h-8 text-xs bg-white hover:bg-slate-100 hover:text-slate-900 border-slate-200 text-slate-700 shadow-sm shrink-0 gap-1.5" 
+                                className="h-8 text-xs font-semibold bg-[#095c7b] hover:bg-[#074860] border-[#095c7b] text-white shadow-2xs shrink-0 gap-1.5 cursor-pointer" 
                                 onClick={() => router.push(`/admin/marketing/nurture-journeys/${journey.id}/enroll`)}
                               >
-                                <Users className="h-3.5 w-3.5" />
+                                <Users className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>Enroll Leads</span>
                               </Button>
                             ) : (
                               <Button 
                                 variant="outline" 
                                 size="sm" 
-                                className="h-8 text-xs bg-white hover:bg-slate-100 hover:text-slate-900 border-slate-200 text-slate-600 shadow-sm shrink-0 gap-1.5" 
+                                className="h-8 text-xs font-semibold bg-white hover:bg-slate-100 hover:text-slate-900 border-slate-200 text-slate-700 shadow-2xs shrink-0 gap-1.5 cursor-pointer" 
                                 onClick={() => router.push(`/admin/marketing/nurture-journeys/${journey.id}/enroll`)}
                               >
-                                <Eye className="h-3.5 w-3.5 text-indigo-500" />
+                                <Eye className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
                                 <span>Preview Leads</span>
                               </Button>
                             )}

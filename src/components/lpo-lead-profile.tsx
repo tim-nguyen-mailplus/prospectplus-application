@@ -211,12 +211,28 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
               try { suburbs = JSON.parse(suburbs); } catch (e) {}
             }
             if (Array.isArray(suburbs) && suburbs.length > 0) {
-              extractedSuburbs.push(...suburbs);
+              const matchingByParentLpo = suburbs.filter((s: any) =>
+                s?.parent_lpo_id && parentIdSet.has(String(s.parent_lpo_id).trim())
+              );
+              const suburbsToUse =
+                matchingByParentLpo.length > 0
+                  ? matchingByParentLpo
+                  : suburbs.filter((s: any) => !s?.parent_lpo_id || s.parent_lpo_id === '- None -');
+              extractedSuburbs.push(...suburbsToUse);
             }
           }
         }
 
-        setLpoSuburbs(extractedSuburbs);
+        const seenSuburbs = new Set<string>();
+        const uniqueSuburbs = extractedSuburbs.filter((item: any) => {
+          if (!item) return false;
+          const key = `${item.suburbs || item.suburb || ''}|${item.state || ''}|${item.post_code || item.postcode || ''}`.toLowerCase();
+          if (seenSuburbs.has(key)) return false;
+          seenSuburbs.add(key);
+          return true;
+        });
+
+        setLpoSuburbs(uniqueSuburbs);
       } catch (err) {
         console.error('Error checking LPO franchisee suburbs:', err);
       } finally {
@@ -228,54 +244,60 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
   }, [lead?.id]);
 
   const handleSyncLpoSuburbs = async () => {
-    const targetNetsuiteId = lead?.netsuiteId || lead?.id;
+    const targetNetsuiteId = lead?.createdParentLeadId || lead?.linkedLeadId || lead?.netsuiteId || lead?.id;
     if (!targetNetsuiteId) return;
-
-    if (lpoSuburbs.length === 0) {
-      toast({
-        variant: 'destructive',
-        title: 'No Suburbs Found',
-        description: 'Linked franchisee does not have active Australia Post suburb mappings (ausPostSuburbsJson).'
-      });
-      return;
-    }
 
     setIsSyncingLpoSuburbs(true);
     try {
-      const res = await fetch('/api/lpo-plus/sync-territory', {
+      const res = await fetch('/api/lpo-plus/resync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          customerInternalId: targetNetsuiteId,
           netsuiteId: targetNetsuiteId,
-          territorySuburbs: lpoSuburbs
+          lpoId: lead.id,
+          lpoName: lead.lpoName,
+          address1: lead.address1 || '',
+          street: lead.address2 || lead.street || '',
+          city: lead.city || '',
+          state: lead.state || '',
+          zip: lead.postcode || lead.zip || '',
+          latitude: lead.lat ?? lead.latitude ?? '',
+          longitude: lead.lng ?? lead.longitude ?? '',
+          ampoRate: lead.ampoRate,
+          pmpoRate: lead.pmpoRate,
+          packageRate: lead.packageRate,
+          additionalBagRate: lead.additionalBagRate,
+          territorySuburbs: lpoSuburbs,
+          upsert: true,
         })
       });
 
       const data = await res.json();
       if (data.success) {
         toast({
-          title: 'Territory Suburbs Synced',
-          description: `Successfully synced ${data.count || lpoSuburbs.length} suburb mapping(s) into mp-lpo-connect database.`
+          title: 'Parent LPO Details Resynced',
+          description: `Successfully resynced Parent LPO details, rates, address, and ${data.count ?? lpoSuburbs.length} suburb mapping(s) into mp-lpo-connect database.`
         });
 
         await logActivity(
           lead.id,
           {
             type: 'Update',
-            notes: `Synced ${data.count || lpoSuburbs.length} franchisee LPO suburb mapping(s) into 'franchiseeTerritoryJSON' in mp-lpo-connect DB.`,
+            notes: `Resynced Parent LPO details (${lead.lpoName}), rates, address, and ${data.count ?? lpoSuburbs.length} suburb mapping(s) into mp-lpo-connect DB.`,
             author: userProfile?.displayName || userProfile?.email || 'System User',
           },
           'lpo_leads'
         );
       } else {
-        throw new Error(data.error || 'Failed to sync territory suburbs');
+        throw new Error(data.error || data.message || 'Failed to resync Parent LPO details');
       }
     } catch (err: any) {
-      console.error('Error syncing LPO territory suburbs:', err);
+      console.error('Error resyncing LPO details:', err);
       toast({
         variant: 'destructive',
-        title: 'Sync Error',
-        description: err.message || 'Failed to sync LPO territory suburbs.'
+        title: 'Resync Error',
+        description: err.message || 'Failed to resync Parent LPO details to LPO.Plus database.'
       });
     } finally {
       setIsSyncingLpoSuburbs(false);
@@ -509,6 +531,20 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
           }
         }
       }
+
+      // 2b. Also resync rates & Parent LPO details to LPO.Plus (lpoconnect) DB if record exists there
+      fetch('/api/lpo-plus/resync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerInternalId: targetParentId || lead.netsuiteId || lead.id,
+          lpoId: lead.id,
+          ampoRate: am,
+          pmpoRate: pm,
+          packageRate: pkg,
+          additionalBagRate: add,
+        }),
+      }).catch(() => {});
 
       // 3. Add activity log entry
       await addDoc(collection(firestore, 'lpo_leads', lead.id, 'activity'), {
@@ -864,9 +900,14 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
     }
   };
 
+  const isLiveLpoPlusActive =
+    status === 'LPO.Plus Logged In' ||
+    status === 'LPO.Plus Access Sent' ||
+    lead.lpoPlusStatus === 'Provisioned';
+
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
-      {(lead.status === 'Not Using LPO.Plus' || lead.notUsingLpoPlus) && (
+      {!isLiveLpoPlusActive && (lead.status === 'Not Using LPO.Plus' || lead.notUsingLpoPlus) && (
         <div className="p-4 bg-amber-50 border-2 border-amber-300 rounded-xl text-amber-950 flex items-center justify-between flex-wrap gap-3 shadow-xs">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-amber-200/60 text-amber-900 rounded-lg">
@@ -941,6 +982,16 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
         </div>
 
         <div className="flex items-center gap-3 flex-wrap">
+          <Button
+            onClick={handleSyncLpoSuburbs}
+            disabled={isSyncingLpoSuburbs || loadingLpoSuburbs}
+            variant="outline"
+            size="sm"
+            className="border-[#095c7b] text-[#095c7b] hover:bg-[#095c7b]/10 font-semibold"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isSyncingLpoSuburbs ? 'animate-spin' : ''}`} />
+            {isSyncingLpoSuburbs ? 'Resyncing LPO Details...' : `Resync LPO Details (${lpoSuburbs.length})`}
+          </Button>
           <Button
             onClick={handleRecheckLpoPlusStatus}
             disabled={isRecheckingPortal}
@@ -1023,8 +1074,8 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
 
                 {/* LPO.PLUS Account & Access Credentials */}
                 {(() => {
-                  const isNotUsing = status === 'Not Using LPO.Plus' || Boolean(lead.notUsingLpoPlus);
                   const isLiveActive = status === 'LPO.Plus Logged In' || status === 'LPO.Plus Access Sent' || lead.lpoPlusStatus === 'Provisioned';
+                  const isNotUsing = !isLiveActive && (status === 'Not Using LPO.Plus' || Boolean(lead.notUsingLpoPlus));
 
                   return (
                     <div className={`p-4 rounded-xl border shadow-sm space-y-3 ${isNotUsing ? 'bg-slate-50 border-slate-200' : 'bg-teal-50/50 border-teal-200/80'}`}>
@@ -1099,12 +1150,12 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
                                 {isSyncingLpoSuburbs ? (
                                   <>
                                     <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
-                                    Syncing...
+                                    Resyncing...
                                   </>
                                 ) : (
                                   <>
                                     <RefreshCw className="w-3.5 h-3.5 mr-1 text-[#095c7b]" />
-                                    Sync Suburbs ({lpoSuburbs.length})
+                                    Resync LPO Details ({lpoSuburbs.length})
                                   </>
                                 )}
                               </Button>

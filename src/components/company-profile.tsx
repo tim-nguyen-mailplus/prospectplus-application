@@ -584,6 +584,13 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     notUsingLpoPlus?: boolean;
   } | null>(null);
 
+  const [lpoDbRecord, setLpoDbRecord] = useState<{
+    existsInLpoCollection: boolean;
+    isActive: boolean;
+    hasLoggedIn?: boolean;
+    userEmail?: string | null;
+  } | null>(null);
+
   const isLpoParentAccount = Boolean(
     company?.isParentLead ||
     company?.bucket === 'lpo_network' ||
@@ -593,8 +600,42 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     company?.lpoLeadId ||
     (company as any)?.linkedLpoLeadId ||
     (company as any)?.parent_lpo_id ||
-    company?.companyName?.includes(' - Parent')
+    company?.companyName?.includes(' - Parent') ||
+    linkedLpoDoc
   );
+
+  // Check if LPO document already exists in lpoconnect 'lpo' collection
+  useEffect(() => {
+    if (!company?.id || !isLpoParentAccount) return;
+    let cancelled = false;
+    fetch(`/api/lpo/${encodeURIComponent(company.id)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled || !data?.success) return;
+        const exists = Boolean(data.existsInLpoCollection);
+        const active = Boolean(data.isActive);
+        setLpoDbRecord({
+          existsInLpoCollection: exists,
+          isActive: active,
+          hasLoggedIn: Boolean(data.hasLoggedIn),
+          userEmail: data.userEmail || null,
+        });
+
+        if (exists && active && ((company as any).notUsingLpoPlus || (company as any).not_using_lpo_plus || company.lpoPlusStatus !== 'Provisioned')) {
+          updateDoc(doc(firestore, 'companies', company.id), {
+            lpoPlusStatus: 'Provisioned',
+            notUsingLpoPlus: false,
+          }).catch(() => {});
+          setCompany((prev: any) =>
+            prev ? { ...prev, lpoPlusStatus: 'Provisioned', notUsingLpoPlus: false, not_using_lpo_plus: false } : prev
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [company?.id, isLpoParentAccount]);
 
   useEffect(() => {
     if (!company?.id) return;
@@ -607,7 +648,10 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
           defaultPassword: d.defaultPassword,
           email: d.email || d.lpoContactEmail,
           lpoPlusStatus: d.lpoPlusStatus,
-          notUsingLpoPlus: Boolean(d.notUsingLpoPlus || d.status === 'Not Using LPO.Plus'),
+          notUsingLpoPlus: Boolean(
+            d.status === 'Not Using LPO.Plus' ||
+              (!['LPO.Plus Access Sent', 'LPO.Plus Logged In'].includes(String(d.status || '')) && d.notUsingLpoPlus)
+          ),
         });
 
         const directId = company.lpoLeadId || (company as any).linkedLpoLeadId || (company as any).parent_lpo_id;
@@ -768,12 +812,28 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
               try { suburbs = JSON.parse(suburbs); } catch (e) {}
             }
             if (Array.isArray(suburbs) && suburbs.length > 0) {
-              extractedSuburbs.push(...suburbs);
+              const matchingByParentLpo = suburbs.filter((s: any) =>
+                s?.parent_lpo_id && parentIdSet.has(String(s.parent_lpo_id).trim())
+              );
+              const suburbsToUse =
+                matchingByParentLpo.length > 0
+                  ? matchingByParentLpo
+                  : suburbs.filter((s: any) => !s?.parent_lpo_id || s.parent_lpo_id === '- None -');
+              extractedSuburbs.push(...suburbsToUse);
             }
           }
         }
 
-        setLpoSuburbs(extractedSuburbs);
+        const seenSuburbs = new Set<string>();
+        const uniqueSuburbs = extractedSuburbs.filter((item: any) => {
+          if (!item) return false;
+          const key = `${item.suburbs || item.suburb || ''}|${item.state || ''}|${item.post_code || item.postcode || ''}`.toLowerCase();
+          if (seenSuburbs.has(key)) return false;
+          seenSuburbs.add(key);
+          return true;
+        });
+
+        setLpoSuburbs(uniqueSuburbs);
       } catch (err) {
         console.error('Error checking LPO franchisee suburbs:', err);
       } finally {
@@ -833,10 +893,16 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
       if (data.success) {
         const updatedFields = {
           lpoPlusStatus: 'Provisioned',
+          notUsingLpoPlus: false,
           defaultPassword: 'MailPlus2026!',
           lpoPlusProvisionedAt: new Date().toISOString(),
           status: 'LPO.Plus Access Sent' as LeadStatus
         };
+        setLpoDbRecord({
+          existsInLpoCollection: true,
+          isActive: true,
+          userEmail: email,
+        });
 
         try {
           const compRef = doc(firestore, 'companies', company.id);
@@ -888,51 +954,46 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const handleSyncLpoSuburbs = async () => {
     if (!company?.id) return;
 
-    if (lpoSuburbs.length === 0) {
-      toast({
-        variant: 'destructive',
-        title: 'No Suburbs Found',
-        description: 'Linked franchisee does not have active Australia Post suburb mappings (ausPostSuburbsJson).'
-      });
-      return;
-    }
-
     setIsSyncingLpoSuburbs(true);
     try {
-      const res = await fetch('/api/lpo-plus/sync-territory', {
+      const res = await fetch('/api/lpo-plus/resync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          customerInternalId: company.id,
           netsuiteId: company.id,
-          territorySuburbs: lpoSuburbs
+          lpoName: company.companyName,
+          address1: company.address?.address1 || '',
+          street: company.address?.street || company.street || '',
+          city: company.address?.city || company.city || '',
+          state: company.address?.state || company.state || '',
+          zip: company.address?.zip || company.zip || '',
+          latitude: company.address?.lat ?? company.latitude ?? '',
+          longitude: company.address?.lng ?? company.longitude ?? '',
+          ampoRate: (company as any).ampoRate,
+          pmpoRate: (company as any).pmpoRate,
+          packageRate: (company as any).packageRate,
+          additionalBagRate: (company as any).additionalBagRate,
+          territorySuburbs: lpoSuburbs,
+          upsert: true,
         })
       });
 
       const data = await res.json();
       if (data.success) {
         toast({
-          title: 'Territory Suburbs Synced',
-          description: `Successfully synced ${data.count || lpoSuburbs.length} suburb mapping(s) into mp-lpo-connect database.`
+          title: 'Parent LPO Details Resynced',
+          description: `Successfully resynced Parent LPO details, rates, address, and ${data.count ?? lpoSuburbs.length} suburb mapping(s) into mp-lpo-connect database.`
         });
-
-        await logActivity(
-          company.id,
-          {
-            type: 'Update',
-            notes: `Synced ${data.count || lpoSuburbs.length} franchisee LPO suburb mapping(s) into 'franchiseeTerritoryJSON' in mp-lpo-connect DB.`,
-            author: userProfile?.displayName || userProfile?.email || 'System User',
-          },
-          'companies'
-        );
       } else {
-        throw new Error(data.error || 'Failed to sync territory suburbs');
+        throw new Error(data.error || data.message || 'Failed to resync Parent LPO details');
       }
     } catch (err: any) {
-      console.error('Error syncing LPO territory suburbs:', err);
+      console.error('Error resyncing LPO details:', err);
       toast({
         variant: 'destructive',
-        title: 'Sync Error',
-        description: err.message || 'Failed to sync LPO territory suburbs.'
+        title: 'Resync Error',
+        description: err.message || 'Failed to resync Parent LPO details to LPO.Plus database.'
       });
     } finally {
       setIsSyncingLpoSuburbs(false);
@@ -1939,37 +2000,49 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
           )}
           {(() => {
             const companyStatus = String(company.status || '');
-            const isNotUsingLpoPlus = 
-              companyStatus === 'Not Using LPO.Plus' || 
-              Boolean((company as any).notUsingLpoPlus) || 
-              Boolean((company as any).not_using_lpo_plus) ||
-              linkedLpoDoc?.status === 'Not Using LPO.Plus' ||
-              Boolean(linkedLpoDoc?.notUsingLpoPlus);
+            const lpoExistsAndActive = Boolean(lpoDbRecord?.existsInLpoCollection && lpoDbRecord?.isActive);
 
-            const isSignedUp = 
-              (company.status as string) === 'Signed' || 
-              (company.customerStatus as string) === 'Signed' || 
-              company.status === 'Won' || 
-              company.customerStatus === 'Won' || 
-              (company.status as string) === 'Active' || 
-              (company.customerStatus as string) === 'Active' || 
+            const isPositiveLpoPlusStatus =
+              lpoExistsAndActive ||
+              companyStatus === 'LPO.Plus Logged In' ||
+              companyStatus === 'LPO.Plus Access Sent' ||
+              linkedLpoDoc?.status === 'LPO.Plus Logged In' ||
+              linkedLpoDoc?.status === 'LPO.Plus Access Sent' ||
+              (company.lpoPlusStatus === 'Provisioned' &&
+                !['Operations Setup', 'SCF Sent', 'Quote Accepted', 'Lost', 'Lost Customer', 'Not Using LPO.Plus'].includes(companyStatus)) ||
+              (linkedLpoDoc?.lpoPlusStatus === 'Provisioned' &&
+                !['Operations Setup', 'SCF Sent', 'Not Using LPO.Plus'].includes(linkedLpoDoc?.status || ''));
+
+            const isNotUsingLpoPlus =
+              !isPositiveLpoPlusStatus &&
+              (companyStatus === 'Not Using LPO.Plus' ||
+                linkedLpoDoc?.status === 'Not Using LPO.Plus' ||
+                (!linkedLpoDoc?.status && (Boolean((company as any).notUsingLpoPlus) || Boolean((company as any).not_using_lpo_plus))));
+
+            const isSignedUp =
+              isPositiveLpoPlusStatus ||
+              (company.status as string) === 'Signed' ||
+              (company.customerStatus as string) === 'Signed' ||
+              company.status === 'Won' ||
+              company.customerStatus === 'Won' ||
+              (company.status as string) === 'Active' ||
+              (company.customerStatus as string) === 'Active' ||
               company.lpoPlusStatus === 'Provisioned' ||
               isNotUsingLpoPlus ||
               isLpoParentAccount;
 
             if (!isLpoParentAccount || !isSignedUp) return null;
 
-            const isAccountActive = 
-              !isNotUsingLpoPlus && (
-                companyStatus === 'LPO.Plus Logged In' ||
-                companyStatus === 'LPO.Plus Access Sent' ||
-                linkedLpoDoc?.status === 'LPO.Plus Logged In' ||
-                linkedLpoDoc?.status === 'LPO.Plus Access Sent' ||
-                (company.lpoPlusStatus === 'Provisioned' && !['Operations Setup', 'SCF Sent', 'Quote Accepted', 'Lost', 'Lost Customer', 'Not Using LPO.Plus'].includes(companyStatus)) ||
-                (linkedLpoDoc?.lpoPlusStatus === 'Provisioned' && !['Operations Setup', 'SCF Sent', 'Not Using LPO.Plus'].includes(linkedLpoDoc?.status || ''))
-              );
+            const isAccountActive = isPositiveLpoPlusStatus;
 
-            const displayEmail = company.contacts?.[0]?.email || company.customerServiceEmail || (company as any).customerEmail || (company as any).email || linkedLpoDoc?.email || 'N/A';
+            const displayEmail =
+              lpoDbRecord?.userEmail ||
+              company.contacts?.[0]?.email ||
+              company.customerServiceEmail ||
+              (company as any).customerEmail ||
+              (company as any).email ||
+              linkedLpoDoc?.email ||
+              'N/A';
             const displayPassword = company.defaultPassword || linkedLpoDoc?.defaultPassword || 'MailPlus2026!';
 
             return (
@@ -2051,12 +2124,12 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                           {isSyncingLpoSuburbs ? (
                             <>
                               <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                              Syncing Suburbs...
+                              Resyncing LPO Details...
                             </>
                           ) : (
                             <>
                               <RefreshCw className="w-3.5 h-3.5 mr-1.5 text-[#095c7b]" />
-                              Sync Suburb Mapping ({lpoSuburbs.length})
+                              Resync LPO Details ({lpoSuburbs.length} Suburbs)
                             </>
                           )}
                         </Button>
