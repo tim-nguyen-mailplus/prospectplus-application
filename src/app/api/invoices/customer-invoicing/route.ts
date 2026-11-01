@@ -557,11 +557,49 @@ export async function GET(request: NextRequest) {
     const effectiveIsFranchisee =
       isFranchiseeParam || (userProfile ? isFranchiseeRole(userProfile) : false);
 
-    // Resolve franchisee territory name(s) and ID(s)
+    // Resolve active franchisee territory name(s) and ID(s) scoped to the global header selection
     const candidateNames = new Set<string>();
     const candidateIds = new Set<string>();
+    const authorizedNames = new Set<string>();
+    const authorizedIds = new Set<string>();
     let resolvedFranchiseeName = '';
 
+    const linkedList: Array<{ franchiseeId: string; franchiseeName: string; isDefault?: boolean }> = [];
+    if (userProfile) {
+      if (userProfile.franchisee && typeof userProfile.franchisee === 'string') {
+        const fName = userProfile.franchisee.trim();
+        if (fName) authorizedNames.add(fName);
+      }
+      if (userProfile.franchiseeId) authorizedIds.add(String(userProfile.franchiseeId).trim());
+      if (userProfile.franchiseeInternalId) {
+        authorizedIds.add(String(userProfile.franchiseeInternalId).trim());
+      }
+      if ((userProfile as any).activeFranchiseeId) {
+        authorizedIds.add(String((userProfile as any).activeFranchiseeId).trim());
+      }
+      if (Array.isArray(userProfile.linkedFranchisees)) {
+        for (const item of userProfile.linkedFranchisees as any[]) {
+          if (typeof item === 'string' && item.trim()) {
+            authorizedNames.add(item.trim());
+            linkedList.push({ franchiseeId: '', franchiseeName: item.trim() });
+          } else if (item && typeof item === 'object') {
+            const fName = String(item.franchiseeName || item.name || '').trim();
+            const fId = String(item.franchiseeId || item.franchiseeInternalId || '').trim();
+            if (fName) authorizedNames.add(fName);
+            if (fId) authorizedIds.add(fId);
+            if (fName || fId) {
+              linkedList.push({
+                franchiseeId: fId,
+                franchiseeName: fName,
+                isDefault: Boolean(item.isDefault),
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // 1. Explicit active franchisee passed from client (global header switcher)
     if (franchiseeParam && franchiseeParam !== 'all') {
       candidateNames.add(franchiseeParam);
       resolvedFranchiseeName = franchiseeParam;
@@ -570,36 +608,66 @@ export async function GET(request: NextRequest) {
       candidateIds.add(franchiseeIdParam);
     }
 
-    if (userProfile) {
+    // Enrich active franchisee name/ID from the matching entry in linkedFranchisees (only for the active selection)
+    if (linkedList.length > 0) {
+      if (candidateNames.size > 0 || candidateIds.size > 0) {
+        const paramNameLower = franchiseeParam.toLowerCase();
+        const matchedLinked = linkedList.find(
+          (item) =>
+            (franchiseeIdParam && item.franchiseeId === franchiseeIdParam) ||
+            (paramNameLower &&
+              paramNameLower !== 'all' &&
+              item.franchiseeName.toLowerCase() === paramNameLower)
+        );
+        if (matchedLinked) {
+          if (matchedLinked.franchiseeName) {
+            candidateNames.add(matchedLinked.franchiseeName);
+            if (!resolvedFranchiseeName) resolvedFranchiseeName = matchedLinked.franchiseeName;
+          }
+          if (matchedLinked.franchiseeId) {
+            candidateIds.add(matchedLinked.franchiseeId);
+          }
+        }
+      } else {
+        // No explicit param sent: pick single active/default franchisee from userProfile
+        const profileActiveId = String(
+          (userProfile as any)?.activeFranchiseeId ||
+            userProfile?.franchiseeId ||
+            userProfile?.franchiseeInternalId ||
+            ''
+        ).trim();
+        const activeLinked =
+          (profileActiveId
+            ? linkedList.find((item) => item.franchiseeId === profileActiveId)
+            : undefined) ||
+          linkedList.find((item) => item.isDefault) ||
+          linkedList[0];
+        if (activeLinked) {
+          if (activeLinked.franchiseeName) {
+            candidateNames.add(activeLinked.franchiseeName);
+            resolvedFranchiseeName = activeLinked.franchiseeName;
+          }
+          if (activeLinked.franchiseeId) {
+            candidateIds.add(activeLinked.franchiseeId);
+          }
+        }
+      }
+    } else if (candidateNames.size === 0 && candidateIds.size === 0 && userProfile) {
+      // Single-franchisee user without linkedFranchisees array
       if (userProfile.franchisee && typeof userProfile.franchisee === 'string') {
         const fName = userProfile.franchisee.trim();
         if (fName) {
           candidateNames.add(fName);
-          if (!resolvedFranchiseeName) resolvedFranchiseeName = fName;
+          resolvedFranchiseeName = fName;
         }
       }
-      if (userProfile.franchiseeId) candidateIds.add(String(userProfile.franchiseeId).trim());
-      if (userProfile.franchiseeInternalId) {
-        candidateIds.add(String(userProfile.franchiseeInternalId).trim());
-      }
-      if ((userProfile as any).activeFranchiseeId) {
-        candidateIds.add(String((userProfile as any).activeFranchiseeId).trim());
-      }
-      if (Array.isArray(userProfile.linkedFranchisees)) {
-        for (const item of userProfile.linkedFranchisees as any[]) {
-          if (typeof item === 'string' && item.trim()) {
-            candidateNames.add(item.trim());
-          } else if (item && typeof item === 'object') {
-            const fName = String(item.franchiseeName || item.name || '').trim();
-            const fId = String(item.franchiseeId || item.franchiseeInternalId || '').trim();
-            if (fName) {
-              candidateNames.add(fName);
-              if (!resolvedFranchiseeName) resolvedFranchiseeName = fName;
-            }
-            if (fId) candidateIds.add(fId);
-          }
-        }
-      }
+      const singleId = String(
+        (userProfile as any).activeFranchiseeId ||
+          userProfile.franchiseeId ||
+          userProfile.franchiseeInternalId ||
+          ''
+      ).trim();
+      if (singleId) candidateIds.add(singleId);
     }
 
     const lookupEmail = (emailParam || userProfile?.email || '').toLowerCase().trim();
@@ -620,17 +688,29 @@ export async function GET(request: NextRequest) {
           if (matchesUser) {
             const fName = String(fData.name || '').trim();
             const fId = String(fData.internalId || fDoc.id || '').trim();
-            if (fName) {
-              candidateNames.add(fName);
-              if (!resolvedFranchiseeName) resolvedFranchiseeName = fName;
+            if (fName) authorizedNames.add(fName);
+            if (fId) authorizedIds.add(fId);
+            // Only populate candidate if we haven't resolved the active franchisee yet, or if it matches candidateIds
+            if (
+              candidateIds.has(fId) ||
+              candidateIds.has(fDoc.id) ||
+              (candidateNames.size === 0 && candidateIds.size === 0)
+            ) {
+              if (fName) {
+                candidateNames.add(fName);
+                if (!resolvedFranchiseeName) resolvedFranchiseeName = fName;
+              }
+              if (fId) candidateIds.add(fId);
             }
-            if (fId) candidateIds.add(fId);
           }
         }
       }
     }
 
-    // Build effective profile for canFranchiseeAccessLead
+    for (const n of Array.from(candidateNames)) authorizedNames.add(n);
+    for (const id of Array.from(candidateIds)) authorizedIds.add(id);
+
+    // Build effective profile scoped to the active franchisee for query & lead filtering
     const effectiveProfile: UserProfile = {
       uid: uid || userProfile?.uid || '',
       email: lookupEmail || userProfile?.email || '',
@@ -642,10 +722,17 @@ export async function GET(request: NextRequest) {
       franchisee: resolvedFranchiseeName || userProfile?.franchisee || undefined,
       franchiseeId:
         franchiseeIdParam ||
-        userProfile?.franchiseeId ||
         Array.from(candidateIds)[0] ||
+        userProfile?.franchiseeId ||
         undefined,
-      linkedFranchisees: userProfile?.linkedFranchisees,
+      linkedFranchisees:
+        candidateNames.size > 0 || candidateIds.size > 0
+          ? Array.from(candidateNames).map((name) => ({
+              franchiseeId: Array.from(candidateIds)[0] || '',
+              franchiseeName: name,
+              relationship: 'owner' as const,
+            }))
+          : userProfile?.linkedFranchisees,
       linkedFranchiseeIds: Array.from(candidateIds),
     };
 
@@ -664,6 +751,13 @@ export async function GET(request: NextRequest) {
           db.collection('companies').where('franchisee_id', '==', fId).get().catch(() => null),
           db.collection('companies').where('franchiseeId', '==', fId).get().catch(() => null)
         );
+        if (!isNaN(Number(fId))) {
+          const numId = Number(fId);
+          queryPromises.push(
+            db.collection('companies').where('franchisee_id', '==', numId).get().catch(() => null),
+            db.collection('companies').where('franchiseeId', '==', numId).get().catch(() => null)
+          );
+        }
       }
 
       if (queryPromises.length > 0) {
@@ -703,13 +797,45 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const normTargetNames = new Set(
+      Array.from(candidateNames)
+        .map((n) => n.trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const normTargetIds = new Set(
+      Array.from(candidateIds)
+        .map((id) => id.trim().toLowerCase())
+        .filter(Boolean)
+    );
+
     // Transform & filter companies
     let signedCompanies: Lead[] = [];
     for (const [docId, rawData] of companyDocsMap.entries()) {
       const mapped = mapDocToCompanyLead(docId, rawData);
       if (!isSignedOrWonCompany(mapped)) continue;
-      if (effectiveIsFranchisee && !canFranchiseeAccessLead(mapped, effectiveProfile)) {
-        continue;
+      if (effectiveIsFranchisee) {
+        if (!canFranchiseeAccessLead(mapped, effectiveProfile)) {
+          continue;
+        }
+        // Strictly scope to the active global franchisee when one is resolved
+        if (normTargetNames.size > 0 || normTargetIds.size > 0) {
+          const cName = String(mapped.franchisee || '').trim().toLowerCase();
+          const cId = String(
+            mapped.franchisee_id ||
+              (mapped as any).franchiseeId ||
+              (mapped as any).franchiseeInternalId ||
+              ''
+          )
+            .trim()
+            .toLowerCase();
+          if (normTargetNames.size > 0 && cName) {
+            if (!normTargetNames.has(cName)) continue;
+          } else if (normTargetIds.size > 0 && cId) {
+            if (!normTargetIds.has(cId)) continue;
+          } else if (normTargetNames.size > 0 && !cName) {
+            if (!(normTargetIds.size > 0 && cId && normTargetIds.has(cId))) continue;
+          }
+        }
       }
       const specInfo = resolveSpecialCustomerInfo(mapped);
       if (specInfo.isSpecial && specInfo.type === 'Secure Cash') {

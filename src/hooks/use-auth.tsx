@@ -280,7 +280,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
                         if (fullProfile.linkedFranchisees && fullProfile.linkedFranchisees.length > 0) {
                             const savedFranId = typeof window !== 'undefined' ? localStorage.getItem(`activeFranchiseeId_${user.uid}`) : null;
-                            const activeFran = fullProfile.linkedFranchisees.find(f => f.franchiseeId === savedFranId) || fullProfile.linkedFranchisees[0];
+                            const activeFran =
+                                (savedFranId ? fullProfile.linkedFranchisees.find(f => f.franchiseeId === savedFranId) : undefined) ||
+                                (fullProfile.activeFranchiseeId ? fullProfile.linkedFranchisees.find(f => f.franchiseeId === fullProfile.activeFranchiseeId) : undefined) ||
+                                fullProfile.linkedFranchisees.find(f => f.isDefault) ||
+                                fullProfile.linkedFranchisees[0];
                             if (activeFran) {
                                 fullProfile.activeFranchiseeId = activeFran.franchiseeId;
                                 fullProfile.franchiseeId = activeFran.franchiseeId;
@@ -480,6 +484,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                         localStorage.setItem('last_activity_time', Date.now().toString());
                     }
                     fullProfile.activeRole = fullProfile.defaultRole || (fullProfile.assignedRoles && fullProfile.assignedRoles[0]) || fullProfile.role;
+                    if (fullProfile.linkedFranchisees && fullProfile.linkedFranchisees.length > 0) {
+                        const savedFranId = typeof window !== 'undefined' ? localStorage.getItem(`activeFranchiseeId_${loggedInUser.uid}`) : null;
+                        const activeFran =
+                            (savedFranId ? fullProfile.linkedFranchisees.find(f => f.franchiseeId === savedFranId) : undefined) ||
+                            (fullProfile.activeFranchiseeId ? fullProfile.linkedFranchisees.find(f => f.franchiseeId === fullProfile.activeFranchiseeId) : undefined) ||
+                            fullProfile.linkedFranchisees.find(f => f.isDefault) ||
+                            fullProfile.linkedFranchisees[0];
+                        if (activeFran) {
+                            fullProfile.activeFranchiseeId = activeFran.franchiseeId;
+                            fullProfile.franchiseeId = activeFran.franchiseeId;
+                            fullProfile.franchiseeInternalId = activeFran.franchiseeId;
+                            fullProfile.franchisee = activeFran.franchiseeName;
+                            fullProfile.franchiseeRole = activeFran.relationship;
+                        }
+                    }
                     setUserProfile(fullProfile);
                 }
             }
@@ -513,6 +532,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 const displayName = `${profileData.firstName || ''} ${profileData.lastName || ''}`.trim();
                 const fullProfile: UserProfile = { uid, displayName: displayName || auth.currentUser.email || '', ...profileData };
                 fullProfile.activeRole = fullProfile.defaultRole || (fullProfile.assignedRoles && fullProfile.assignedRoles[0]) || fullProfile.role;
+                if (fullProfile.linkedFranchisees && fullProfile.linkedFranchisees.length > 0) {
+                    const savedFranId = typeof window !== 'undefined' ? localStorage.getItem(`activeFranchiseeId_${uid}`) : null;
+                    const activeFran =
+                        (savedFranId ? fullProfile.linkedFranchisees.find(f => f.franchiseeId === savedFranId) : undefined) ||
+                        (fullProfile.activeFranchiseeId ? fullProfile.linkedFranchisees.find(f => f.franchiseeId === fullProfile.activeFranchiseeId) : undefined) ||
+                        fullProfile.linkedFranchisees.find(f => f.isDefault) ||
+                        fullProfile.linkedFranchisees[0];
+                    if (activeFran) {
+                        fullProfile.activeFranchiseeId = activeFran.franchiseeId;
+                        fullProfile.franchiseeId = activeFran.franchiseeId;
+                        fullProfile.franchiseeInternalId = activeFran.franchiseeId;
+                        fullProfile.franchisee = activeFran.franchiseeName;
+                        fullProfile.franchiseeRole = activeFran.relationship;
+                    }
+                }
                 setUserProfile(fullProfile);
             }
         }

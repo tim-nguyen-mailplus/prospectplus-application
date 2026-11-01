@@ -285,12 +285,78 @@ export function CustomerInvoicingClient() {
 
   const userUid = userProfile?.uid || '';
   const userEmail = userProfile?.email || '';
-  const userFranchisee = userProfile?.franchisee || '';
-  const userFranchiseeId =
-    (userProfile as any)?.activeFranchiseeId ||
-    userProfile?.franchiseeId ||
-    userProfile?.franchiseeInternalId ||
-    '';
+
+  const linkedFranchiseesList = useMemo(() => {
+    if (!userProfile || !Array.isArray(userProfile.linkedFranchisees)) return [];
+    return userProfile.linkedFranchisees.filter(
+      (f) => f && (f.franchiseeName || (f as any).name || f.franchiseeId)
+    );
+  }, [userProfile]);
+
+  const hasMultipleLinkedFranchisees = linkedFranchiseesList.length > 1;
+
+  // Resolve the active global franchisee selected in the header (FranchiseeSwitcher)
+  const activeGlobalFranchisee = useMemo(() => {
+    if (!userProfile) return { id: '', name: '' };
+    if (linkedFranchiseesList.length > 0) {
+      const targetId = String(
+        (userProfile as any).activeFranchiseeId ||
+          userProfile.franchiseeId ||
+          userProfile.franchiseeInternalId ||
+          ''
+      ).trim();
+      const targetName = String(userProfile.franchisee || '').trim().toLowerCase();
+      const matched =
+        (targetId
+          ? linkedFranchiseesList.find((f) => String(f.franchiseeId || '').trim() === targetId)
+          : undefined) ||
+        (targetName
+          ? linkedFranchiseesList.find(
+              (f) =>
+                String(f.franchiseeName || (f as any).name || '')
+                  .trim()
+                  .toLowerCase() === targetName
+            )
+          : undefined) ||
+        linkedFranchiseesList.find((f) => f.isDefault) ||
+        linkedFranchiseesList[0];
+      if (matched) {
+        return {
+          id: String(matched.franchiseeId || targetId || '').trim(),
+          name: String(
+            matched.franchiseeName || (matched as any).name || userProfile.franchisee || ''
+          ).trim(),
+        };
+      }
+    }
+    return {
+      id: String(
+        (userProfile as any)?.activeFranchiseeId ||
+          userProfile?.franchiseeId ||
+          userProfile?.franchiseeInternalId ||
+          ''
+      ).trim(),
+      name: String(userProfile?.franchisee || '').trim(),
+    };
+  }, [userProfile, linkedFranchiseesList]);
+
+  const userFranchisee = activeGlobalFranchisee.name;
+  const userFranchiseeId = activeGlobalFranchisee.id;
+
+  // Keep local filter & pagination synchronized when the global header franchisee changes
+  useEffect(() => {
+    if (userFranchisee) {
+      setResolvedFranchiseeName(userFranchisee);
+    }
+    setCurrentPage(1);
+    setFilters((prev) => ({
+      ...prev,
+      customerId: 'all',
+      ...(!isFranchisee && hasMultipleLinkedFranchisees && userFranchisee
+        ? { franchisee: userFranchisee }
+        : {}),
+    }));
+  }, [userFranchisee, userFranchiseeId, isFranchisee, hasMultipleLinkedFranchisees]);
 
   // Fetch companies & invoices (primary: server-side Admin SDK endpoint to avoid client WebChannel 404/Listen stream stalls; fallback: scoped client SDK queries)
   const fetchCompanies = useCallback(async () => {
@@ -355,9 +421,28 @@ export function CustomerInvoicingClient() {
       // List down companies with the status as signed/won only
       let signedWonOnly = data.filter((c) => isSignedOrWonCompany(c));
 
-      // Extra safety check for franchisee role
+      // Extra safety check for franchisee role (scoped strictly to the active global franchisee)
       if (isFranchisee) {
-        signedWonOnly = signedWonOnly.filter((c) => canFranchiseeAccessLead(c, userProfile));
+        const activeFranName = (franchiseeQuery || userFranchisee || '').trim();
+        const activeFranId = String(userFranchiseeId || '').trim();
+        const scopedProfile = {
+          ...userProfile,
+          franchisee: activeFranName || userProfile.franchisee,
+          franchiseeId: activeFranId || userProfile.franchiseeId,
+          franchiseeInternalId: activeFranId || userProfile.franchiseeInternalId,
+          activeFranchiseeId: activeFranId || (userProfile as any).activeFranchiseeId,
+          linkedFranchisees: activeFranName
+            ? [
+                {
+                  franchiseeId: activeFranId,
+                  franchiseeName: activeFranName,
+                  relationship: 'owner' as const,
+                },
+              ]
+            : userProfile.linkedFranchisees,
+          linkedFranchiseeIds: activeFranId ? [activeFranId] : undefined,
+        };
+        signedWonOnly = signedWonOnly.filter((c) => canFranchiseeAccessLead(c, scopedProfile));
       }
 
       // Secure Cash Special Customer rule:
@@ -465,7 +550,7 @@ export function CustomerInvoicingClient() {
   const activeFranchiseeName = useMemo(() => {
     if (isFranchisee) {
       return (
-        userProfile?.franchisee ||
+        userFranchisee ||
         resolvedFranchiseeName ||
         uniqueFranchisees[0]?.name ||
         userProfile?.displayName ||
@@ -479,13 +564,35 @@ export function CustomerInvoicingClient() {
       return uniqueFranchisees[0].name;
     }
     return 'All Territories';
-  }, [isFranchisee, userProfile, resolvedFranchiseeName, uniqueFranchisees, filters.franchisee]);
+  }, [isFranchisee, userFranchisee, userProfile, resolvedFranchiseeName, uniqueFranchisees, filters.franchisee]);
 
   // Scope companies by selected franchisee (for accurate franchisee-level completion & customer selector)
   const franchiseeScopedCompanies = useMemo(() => {
+    if (isFranchisee) {
+      const targetName = (userFranchisee || resolvedFranchiseeName || '').trim().toLowerCase();
+      const targetId = String(userFranchiseeId || '').trim().toLowerCase();
+      if (!targetName && !targetId) return companies;
+      return companies.filter((c) => {
+        const cName = String(c.franchisee || '').trim().toLowerCase();
+        const cId = String(
+          c.franchisee_id || (c as any).franchiseeId || (c as any).franchiseeInternalId || ''
+        )
+          .trim()
+          .toLowerCase();
+        if (targetName && cName) {
+          return cName === targetName;
+        }
+        if (targetId && cId) {
+          return cId === targetId;
+        }
+        return targetName ? cName === targetName : true;
+      });
+    }
     if (filters.franchisee === 'all') return companies;
-    return companies.filter((c) => (c.franchisee || '').trim() === filters.franchisee);
-  }, [companies, filters.franchisee]);
+    return companies.filter(
+      (c) => (c.franchisee || '').trim().toLowerCase() === filters.franchisee.trim().toLowerCase()
+    );
+  }, [companies, filters.franchisee, isFranchisee, userFranchisee, resolvedFranchiseeName, userFranchiseeId]);
 
   // Synchronously derive monthly invoice status & last invoice maps from in-memory `groupedInvoices`
   const { monthInvoicesMap, lastInvoicesMap } = useMemo(() => {
@@ -1387,7 +1494,7 @@ export function CustomerInvoicingClient() {
                 <SelectContent className="max-h-[300px]">
                   <SelectItem value="all" className="font-semibold text-slate-700 text-xs">
                     {isFranchisee
-                      ? `${activeFranchiseeName} (${companies.length})`
+                      ? `${activeFranchiseeName} (${franchiseeScopedCompanies.length})`
                       : `All Franchisees (${companies.length})`}
                   </SelectItem>
                   {!isFranchisee &&

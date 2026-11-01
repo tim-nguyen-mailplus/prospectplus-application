@@ -126,6 +126,11 @@ export default function CreateCompanyInvoicePage() {
             if (
               parsed &&
               parsed.billingMonth === activeMonth &&
+              (!parsed.franchisee ||
+                parsed.franchisee === 'All Territories' ||
+                !companyData.franchisee ||
+                String(parsed.franchisee).trim().toLowerCase() ===
+                  String(companyData.franchisee).trim().toLowerCase()) &&
               Array.isArray(parsed.customers) &&
               parsed.customers.some((c: any) => c.id === id)
             ) {
