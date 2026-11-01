@@ -106,14 +106,127 @@ function safeGetStatus(status: any): LeadStatus {
   return 'New';
 }
 
-function mapDocToCompanyLead(id: string, rawDocData: any): Lead {
-  const rawData = sanitizeData(rawDocData || {});
+const COMPANY_INVOICING_SELECT_FIELDS = [
+  'companyName',
+  'company',
+  'name',
+  'customerName',
+  'status',
+  'customerStatus',
+  'internalid',
+  'internalId',
+  'salesRecordInternalId',
+  'customerEntityId',
+  'entityId',
+  'prospectPlusId',
+  'prospectplusId',
+  'prospect_plus_id',
+  'address',
+  'address1',
+  'street',
+  'city',
+  'state',
+  'zip',
+  'country',
+  'postalAddress',
+  'billingAddressType',
+  'billingAddress',
+  'sofLink',
+  'sofDetails',
+  'latitude',
+  'longitude',
+  'franchisee',
+  'franchisee_id',
+  'franchiseeInternalId',
+  'franchiseeId',
+  'websiteUrl',
+  'industryCategory',
+  'customerServiceEmail',
+  'customerPhone',
+  'abn',
+  'salesRepAssigned',
+  'dialerAssigned',
+  'assignedToDialerAt',
+  'accountManagerAssigned',
+  'customerSuccessAssigned',
+  'fieldRepAssigned',
+  'fieldSales',
+  'services',
+  'runSchedule',
+  'ampoRate',
+  'pmpoRate',
+  'packageRate',
+  'customerSource',
+  'source',
+  'leadSource',
+  'netsuiteLeadStatus',
+  'bucket',
+  'specialCustomerType',
+  'specialBillingRole',
+  'linkedSpecialAccountId',
+  'linkedSpecialAccountCollection',
+  'linkedSpecialAccountName',
+  'specialCustomerGroupId',
+  'accountAdminFee',
+  'accountAdminFeeNotApplicable',
+  'customerInvoiceTerms',
+  'invoiceTerms',
+  'maapBankAcctNo',
+  'maap_bank_acct_no',
+  'maapBankAccountNo',
+  'customerPO',
+  'customerPo',
+  'poNumber',
+  'purchaseOrderNumber',
+  'serviceFuelSurcharge',
+  'serviceFuelSurchargeValue',
+  'hasInvoiceTemplate',
+  'cancellationRequested',
+  'pricingNotes',
+  'pricing_notes',
+  'multiSiteLocations',
+  'parentLeadId',
+] as const;
+
+const INVOICE_SUMMARY_SELECT_FIELDS = [
+  'invoiceDocumentID',
+  'invoiceInternalID',
+  'documentId',
+  'invoiceNum',
+  'id',
+  'invoiceDate',
+  'tranDate',
+  'periodStartDate',
+  'periodEndDate',
+  'billingMonth',
+  'invoiceTotal',
+  'totalAmount',
+  'totalIncGst',
+  'subtotal',
+  'taxTotal',
+  'invoiceURL',
+  'invoiceStatus',
+  'status',
+  'syncedWithNetSuite',
+  'invoiceType',
+  'type',
+  'invoice_type',
+  'companyId',
+  'leadId',
+  'items',
+  'lineItems',
+  'createdAt',
+  'updatedAt',
+] as const;
+
+function mapDocToCompanyLead(id: string, rawDocData: any, fullSanitize = false): Lead {
+  const rawData = fullSanitize ? sanitizeData(rawDocData || {}) : (rawDocData || {});
   const lat = parseFloat(rawData.latitude);
   const lng = parseFloat(rawData.longitude);
 
   let address: Address | undefined;
   if (rawData.address && typeof rawData.address === 'object') {
-    address = rawData.address;
+    address = fullSanitize ? rawData.address : sanitizeData(rawData.address);
   } else if (rawData.street || rawData.city || rawData.state || rawData.zip || rawData.country) {
     address = {
       address1: rawData.address1,
@@ -155,11 +268,11 @@ function mapDocToCompanyLead(id: string, rawDocData: any): Lead {
     customerStatus: rawStatus,
     profile: `A company profile for ${companyName}.`,
     address,
-    postalAddress: rawData.postalAddress,
+    postalAddress: fullSanitize ? rawData.postalAddress : sanitizeData(rawData.postalAddress),
     billingAddressType: rawData.billingAddressType,
-    billingAddress: rawData.billingAddress,
+    billingAddress: fullSanitize ? rawData.billingAddress : sanitizeData(rawData.billingAddress),
     sofLink: rawData.sofLink,
-    sofDetails: rawData.sofDetails,
+    sofDetails: fullSanitize ? rawData.sofDetails : sanitizeData(rawData.sofDetails),
     latitude: isNaN(lat) ? undefined : lat,
     longitude: isNaN(lng) ? undefined : lng,
     franchisee: rawData.franchisee,
@@ -172,23 +285,23 @@ function mapDocToCompanyLead(id: string, rawDocData: any): Lead {
     abn: rawData.abn,
     salesRepAssigned: rawData.salesRepAssigned,
     dialerAssigned: rawData.dialerAssigned,
-    assignedToDialerAt: rawData.assignedToDialerAt,
+    assignedToDialerAt: fullSanitize ? rawData.assignedToDialerAt : sanitizeData(rawData.assignedToDialerAt),
     accountManagerAssigned: rawData.accountManagerAssigned,
     customerSuccessAssigned: rawData.customerSuccessAssigned,
     fieldRepAssigned: rawData.fieldRepAssigned,
     fieldSales: rawData.fieldSales,
-    services: rawData.services || [],
-    runSchedule: rawData.runSchedule,
+    services: (fullSanitize ? rawData.services : sanitizeData(rawData.services)) || [],
+    runSchedule: fullSanitize ? rawData.runSchedule : sanitizeData(rawData.runSchedule),
     ampoRate: rawData.ampoRate,
     pmpoRate: rawData.pmpoRate,
     packageRate: rawData.packageRate,
-    lastProspected: rawData.lastProspected,
-    dateLeadEntered: rawData.dateLeadEntered,
-    dateRegistrationSent: rawData.dateRegistrationSent,
-    registrationSentAt: rawData.registrationSentAt,
-    localMileRegistrationSentAt: rawData.localMileRegistrationSentAt,
-    dateLocalmileAccepted: rawData.dateLocalmileAccepted,
-    localMileAcceptedAt: rawData.localMileAcceptedAt,
+    lastProspected: fullSanitize ? rawData.lastProspected : sanitizeData(rawData.lastProspected),
+    dateLeadEntered: fullSanitize ? rawData.dateLeadEntered : sanitizeData(rawData.dateLeadEntered),
+    dateRegistrationSent: fullSanitize ? rawData.dateRegistrationSent : sanitizeData(rawData.dateRegistrationSent),
+    registrationSentAt: fullSanitize ? rawData.registrationSentAt : sanitizeData(rawData.registrationSentAt),
+    localMileRegistrationSentAt: fullSanitize ? rawData.localMileRegistrationSentAt : sanitizeData(rawData.localMileRegistrationSentAt),
+    dateLocalmileAccepted: fullSanitize ? rawData.dateLocalmileAccepted : sanitizeData(rawData.dateLocalmileAccepted),
+    localMileAcceptedAt: fullSanitize ? rawData.localMileAcceptedAt : sanitizeData(rawData.localMileAcceptedAt),
     customerSource: rawData.customerSource || rawData.source || rawData.leadSource,
     visitNoteID: rawData.visitNoteID,
     netsuiteLeadStatus: rawData.netsuiteLeadStatus,
@@ -207,11 +320,11 @@ function mapDocToCompanyLead(id: string, rawDocData: any): Lead {
     cancellationWhyId: rawData.cancellationWhyId,
     cancellationReason: rawData.cancellationReason,
     cancellationReasonId: rawData.cancellationReasonId,
-    cancellationdate: rawData.cancellationdate || rawData.cancellationDate,
-    cancellationDate: rawData.cancellationDate || rawData.cancellationdate,
-    serviceCancelledOnDate: rawData.serviceCancelledOnDate,
+    cancellationdate: fullSanitize ? (rawData.cancellationdate || rawData.cancellationDate) : sanitizeData(rawData.cancellationdate || rawData.cancellationDate),
+    cancellationDate: fullSanitize ? (rawData.cancellationDate || rawData.cancellationdate) : sanitizeData(rawData.cancellationDate || rawData.cancellationdate),
+    serviceCancelledOnDate: fullSanitize ? rawData.serviceCancelledOnDate : sanitizeData(rawData.serviceCancelledOnDate),
     serviceCancelledBy: rawData.serviceCancelledBy,
-    territoryAudit: rawData.territoryAudit,
+    territoryAudit: fullSanitize ? rawData.territoryAudit : sanitizeData(rawData.territoryAudit),
     specialCustomerType: rawData.specialCustomerType,
     specialBillingRole: rawData.specialBillingRole,
     linkedSpecialAccountId:
@@ -247,7 +360,7 @@ function mapDocToCompanyLead(id: string, rawDocData: any): Lead {
     hasInvoiceTemplate: rawData.hasInvoiceTemplate,
     cancellationRequested: rawData.cancellationRequested,
     pricingNotes: rawData.pricingNotes || rawData.pricing_notes || '',
-    multiSiteLocations: rawData.multiSiteLocations,
+    multiSiteLocations: fullSanitize ? rawData.multiSiteLocations : sanitizeData(rawData.multiSiteLocations),
     parentLeadId: rawData.parentLeadId,
   } as Lead;
 }
@@ -449,7 +562,7 @@ export async function GET(request: NextRequest) {
       }
 
       const rawData = docSnap.data() || {};
-      const company = mapDocToCompanyLead(docSnap.id, rawData);
+      const company = mapDocToCompanyLead(docSnap.id, rawData, true);
 
       const [contactsSnap, invoicesSnap, addressesSnap, scfsSnap] = await Promise.all([
         db.collection(colName).doc(companyIdParam).collection('contacts').get().catch(() => null),
@@ -533,12 +646,139 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    const onlyInvoicesParam = searchParams.get('onlyInvoices') === 'true';
+    const includeInvoicesParam = searchParams.get('includeInvoices');
+    const companyIdsParam = searchParams.get('companyIds')?.trim() || '';
+
+    // Mode 1B: Scoped batch invoice fetch for specific company IDs (fast pagination / territory slice)
+    if (onlyInvoicesParam && companyIdsParam) {
+      const targetCompanyIds = companyIdsParam
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 300);
+
+      const groupedInvoices: Record<string, Invoice[]> = {};
+      const BATCH_SIZE = 50;
+      for (let i = 0; i < targetCompanyIds.length; i += BATCH_SIZE) {
+        const batch = targetCompanyIds.slice(i, i + BATCH_SIZE);
+        await Promise.all(
+          batch.map(async (cid) => {
+            const invSnap = await db
+              .collection('companies')
+              .doc(cid)
+              .collection('invoices')
+              .limit(50)
+              .get()
+              .catch(() => null);
+            if (!invSnap || invSnap.empty) return;
+            const list = invSnap.docs.map((d) => mapDocToInvoice(d.id, d.data()));
+            list.sort((a, b) => {
+              const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
+              if (diff !== 0) return diff;
+              return String(b.id || '').localeCompare(String(a.id || ''));
+            });
+            groupedInvoices[cid] = list;
+          })
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        groupedInvoices,
+      });
+    }
+
+    // Mode 1C: Global invoice summary fetch for Admin / SuperAdmin KPI totals
+    if (onlyInvoicesParam && !companyIdsParam) {
+      const groupedInvoices: Record<string, Invoice[]> = {};
+      try {
+        // Use the indexed invoiceDate DESCENDING collectionGroup index with lightweight field projection
+        let cgSnap;
+        try {
+          cgSnap = await db
+            .collectionGroup('invoices')
+            .select(...INVOICE_SUMMARY_SELECT_FIELDS)
+            .orderBy('invoiceDate', 'desc')
+            .limit(12000)
+            .get();
+        } catch {
+          cgSnap = await db
+            .collectionGroup('invoices')
+            .select(...INVOICE_SUMMARY_SELECT_FIELDS)
+            .limit(12000)
+            .get();
+        }
+
+        const latestByCompany: Record<string, { ts: number; docId: string; rawData: any }> = {};
+        const matchedDocsByCompany: Record<string, Array<{ docId: string; rawData: any }>> = {};
+
+        for (const docSnap of cgSnap.docs) {
+          const rawData = docSnap.data() || {};
+          const parentCompanyId =
+            docSnap.ref.parent?.parent?.id ||
+            (rawData.companyId ? String(rawData.companyId) : '') ||
+            (rawData.leadId ? String(rawData.leadId) : '');
+          if (!parentCompanyId) continue;
+
+          if (isExcludedCustomerInvoicingInvoice(rawData)) continue;
+
+          const yms = extractInvoiceYearMonth(rawData);
+          const matchesTargetMonth = billingMonthParam ? yms.includes(billingMonthParam) : true;
+
+          if (matchesTargetMonth) {
+            if (!matchedDocsByCompany[parentCompanyId]) {
+              matchedDocsByCompany[parentCompanyId] = [];
+            }
+            matchedDocsByCompany[parentCompanyId].push({ docId: docSnap.id, rawData });
+          }
+
+          const ts = parseInvoiceTimestamp(rawData);
+          const prevLatest = latestByCompany[parentCompanyId];
+          if (!prevLatest || ts > prevLatest.ts) {
+            latestByCompany[parentCompanyId] = { ts, docId: docSnap.id, rawData };
+          }
+        }
+
+        const allCompanyIds = new Set<string>([
+          ...Object.keys(matchedDocsByCompany),
+          ...Object.keys(latestByCompany),
+        ]);
+
+        for (const cid of Array.from(allCompanyIds)) {
+          const listMap = new Map<string, Invoice>();
+          const monthDocs = matchedDocsByCompany[cid] || [];
+          for (const item of monthDocs) {
+            listMap.set(item.docId, mapDocToInvoice(item.docId, item.rawData));
+          }
+          const latest = latestByCompany[cid];
+          if (latest && !listMap.has(latest.docId)) {
+            listMap.set(latest.docId, mapDocToInvoice(latest.docId, latest.rawData));
+          }
+          const list = Array.from(listMap.values());
+          list.sort((a, b) => {
+            const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
+            if (diff !== 0) return diff;
+            return String(b.id || '').localeCompare(String(a.id || ''));
+          });
+          groupedInvoices[cid] = list;
+        }
+      } catch (cgErr) {
+        console.warn('[GET /api/invoices/customer-invoicing] onlyInvoices summary error:', cgErr);
+      }
+
+      return NextResponse.json({
+        success: true,
+        groupedInvoices,
+      });
+    }
+
     // Mode 2: Customer Invoicing Hub / Franchisee Invoicing Portal list fetch
     const uid = searchParams.get('uid')?.trim() || '';
     const emailParam = searchParams.get('email')?.trim() || '';
     const franchiseeParam = searchParams.get('franchisee')?.trim() || '';
     const franchiseeIdParam = searchParams.get('franchiseeId')?.trim() || '';
-    const isFranchiseeParam = searchParams.get('isFranchisee') === 'true';
+    const isFranchiseeQuery = searchParams.get('isFranchisee');
 
     let userProfile: Partial<UserProfile> | null = null;
     if (uid) {
@@ -555,7 +795,11 @@ export async function GET(request: NextRequest) {
     }
 
     const effectiveIsFranchisee =
-      isFranchiseeParam || (userProfile ? isFranchiseeRole(userProfile) : false);
+      isFranchiseeQuery !== null
+        ? isFranchiseeQuery === 'true'
+        : userProfile
+          ? isFranchiseeRole(userProfile)
+          : false;
 
     // Resolve active franchisee territory name(s) and ID(s) scoped to the global header selection
     const candidateNames = new Set<string>();
@@ -743,19 +987,44 @@ export async function GET(request: NextRequest) {
 
       for (const fName of Array.from(candidateNames)) {
         queryPromises.push(
-          db.collection('companies').where('franchisee', '==', fName).get().catch(() => null)
+          db
+            .collection('companies')
+            .where('franchisee', '==', fName)
+            .select(...COMPANY_INVOICING_SELECT_FIELDS)
+            .get()
+            .catch(() => null)
         );
       }
       for (const fId of Array.from(candidateIds)) {
         queryPromises.push(
-          db.collection('companies').where('franchisee_id', '==', fId).get().catch(() => null),
-          db.collection('companies').where('franchiseeId', '==', fId).get().catch(() => null)
+          db
+            .collection('companies')
+            .where('franchisee_id', '==', fId)
+            .select(...COMPANY_INVOICING_SELECT_FIELDS)
+            .get()
+            .catch(() => null),
+          db
+            .collection('companies')
+            .where('franchiseeId', '==', fId)
+            .select(...COMPANY_INVOICING_SELECT_FIELDS)
+            .get()
+            .catch(() => null)
         );
         if (!isNaN(Number(fId))) {
           const numId = Number(fId);
           queryPromises.push(
-            db.collection('companies').where('franchisee_id', '==', numId).get().catch(() => null),
-            db.collection('companies').where('franchiseeId', '==', numId).get().catch(() => null)
+            db
+              .collection('companies')
+              .where('franchisee_id', '==', numId)
+              .select(...COMPANY_INVOICING_SELECT_FIELDS)
+              .get()
+              .catch(() => null),
+            db
+              .collection('companies')
+              .where('franchiseeId', '==', numId)
+              .select(...COMPANY_INVOICING_SELECT_FIELDS)
+              .get()
+              .catch(() => null)
           );
         }
       }
@@ -772,7 +1041,10 @@ export async function GET(request: NextRequest) {
 
       // Fallback: if exact field queries returned 0 docs (e.g. case sensitivity or whitespace differences), scan companies and match via canFranchiseeAccessLead
       if (companyDocsMap.size === 0) {
-        const allCompSnap = await db.collection('companies').get();
+        const allCompSnap = await db
+          .collection('companies')
+          .select(...COMPANY_INVOICING_SELECT_FIELDS)
+          .get();
         for (const d of allCompSnap.docs) {
           const data = d.data();
           const mapped = mapDocToCompanyLead(d.id, data);
@@ -788,9 +1060,13 @@ export async function GET(request: NextRequest) {
         compSnap = await db
           .collection('companies')
           .where('franchisee', '==', franchiseeParam)
+          .select(...COMPANY_INVOICING_SELECT_FIELDS)
           .get();
       } else {
-        compSnap = await db.collection('companies').get();
+        compSnap = await db
+          .collection('companies')
+          .select(...COMPANY_INVOICING_SELECT_FIELDS)
+          .get();
       }
       for (const d of compSnap.docs) {
         companyDocsMap.set(d.id, d.data());
@@ -811,8 +1087,16 @@ export async function GET(request: NextRequest) {
     // Transform & filter companies
     let signedCompanies: Lead[] = [];
     for (const [docId, rawData] of companyDocsMap.entries()) {
+      const rawStatus = rawData?.customerStatus || rawData?.status;
+      if (
+        !isSignedOrWonCompany({
+          status: safeGetStatus(rawStatus),
+          customerStatus: rawStatus,
+        })
+      ) {
+        continue;
+      }
       const mapped = mapDocToCompanyLead(docId, rawData);
-      if (!isSignedOrWonCompany(mapped)) continue;
       if (effectiveIsFranchisee) {
         if (!canFranchiseeAccessLead(mapped, effectiveProfile)) {
           continue;
@@ -855,11 +1139,13 @@ export async function GET(request: NextRequest) {
       resolvedFranchiseeName = signedCompanies[0].franchisee;
     }
 
-    // Fetch invoices for the matched signed companies
+    // Fetch invoices for the matched signed companies when appropriate
     const groupedInvoices: Record<string, Invoice[]> = {};
-    const signedIdsSet = new Set(signedCompanies.map((c) => c.id));
+    const shouldIncludeInvoices =
+      includeInvoicesParam === 'true' ||
+      (includeInvoicesParam !== 'false' && signedCompanies.length <= 300);
 
-    if (signedCompanies.length > 0 && signedCompanies.length <= 300) {
+    if (shouldIncludeInvoices && signedCompanies.length > 0 && signedCompanies.length <= 300) {
       // Fast-path: fetch subcollections directly in parallel batches
       const BATCH_SIZE = 50;
       for (let i = 0; i < signedCompanies.length; i += BATCH_SIZE) {
@@ -883,31 +1169,6 @@ export async function GET(request: NextRequest) {
             groupedInvoices[c.id] = list;
           })
         );
-      }
-    } else if (signedCompanies.length > 300) {
-      // Global Admin view: single server-side collectionGroup query filtered to signedCompanyIds
-      const cgSnap = await db.collectionGroup('invoices').get();
-      for (const docSnap of cgSnap.docs) {
-        const rawData = docSnap.data() || {};
-        const parentCompanyId =
-          docSnap.ref.parent?.parent?.id ||
-          (rawData.companyId ? String(rawData.companyId) : '') ||
-          (rawData.leadId ? String(rawData.leadId) : '');
-        if (!parentCompanyId || !signedIdsSet.has(parentCompanyId)) continue;
-
-        const inv = mapDocToInvoice(docSnap.id, rawData);
-        if (!groupedInvoices[parentCompanyId]) {
-          groupedInvoices[parentCompanyId] = [];
-        }
-        groupedInvoices[parentCompanyId].push(inv);
-      }
-
-      for (const companyId of Object.keys(groupedInvoices)) {
-        groupedInvoices[companyId].sort((a, b) => {
-          const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
-          if (diff !== 0) return diff;
-          return String(b.id || '').localeCompare(String(a.id || ''));
-        });
       }
     }
 

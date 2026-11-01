@@ -4522,7 +4522,14 @@ function mapDocToInvoice(docSnap: { id: string; data: () => any }): Invoice {
 }
 
 async function getAllCompanyInvoicesFromFirebase(): Promise<Record<string, Invoice[]>> {
-    const snap = await getDocs(collectionGroup(firestore, 'invoices'));
+    let snap;
+    try {
+        snap = await getDocs(
+            query(collectionGroup(firestore, 'invoices'), orderBy('invoiceDate', 'desc'), limit(5000))
+        );
+    } catch {
+        snap = await getDocs(query(collectionGroup(firestore, 'invoices'), limit(5000)));
+    }
     const grouped: Record<string, Invoice[]> = {};
 
     for (const docSnap of snap.docs) {

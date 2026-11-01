@@ -382,14 +382,14 @@ function LineRateInput({
 }) {
   const numVal = Number(value || 0);
   const [localStr, setLocalStr] = useState<string>(numVal > 0 ? numVal.toFixed(2) : '');
-  const [isFocused, setIsFocused] = useState(false);
+  const isFocusedRef = useRef(false);
 
   useEffect(() => {
-    if (!isFocused) {
+    if (!isFocusedRef.current) {
       const nextVal = Number(value || 0);
       setLocalStr(nextVal > 0 ? nextVal.toFixed(2) : '');
     }
-  }, [value, isFocused]);
+  }, [value]);
 
   if (isFixed) {
     return (
@@ -406,7 +406,7 @@ function LineRateInput({
 
   return (
     <div className={`h-7 flex items-center border rounded-md bg-white shadow-xs hover:border-[#095c7b] focus-within:border-[#095c7b] focus-within:ring-1 focus-within:ring-[#095c7b]/30 overflow-hidden transition-all ${
-      numVal <= 0 && !isFocused ? 'border-amber-400 ring-1 ring-amber-400/20' : 'border-slate-300'
+      numVal <= 0 ? 'border-amber-400 ring-1 ring-amber-400/20' : 'border-slate-300'
     }`}>
       <span className="h-full bg-slate-50 text-slate-500 text-[11px] font-bold px-1.5 flex items-center border-r border-slate-200 select-none">
         $
@@ -417,30 +417,42 @@ function LineRateInput({
         value={localStr}
         placeholder="0.00"
         title="Click to enter or edit rate"
-        onFocus={(e) => {
-          setIsFocused(true);
-          e.target.select();
+        onFocus={() => {
+          if (!isFocusedRef.current) {
+            isFocusedRef.current = true;
+            setLocalStr((prev) => {
+              if (!prev || prev === '0' || prev === '0.00') return '';
+              if (prev.endsWith('.00')) return prev.slice(0, -3);
+              if (prev.includes('.') && prev.endsWith('0')) return prev.replace(/0+$/, '');
+              return prev;
+            });
+          }
         }}
         onChange={(e) => {
           const val = e.target.value;
-          if (/^\d*\.?\d{0,2}$/.test(val)) {
+          if (/^\d*\.?\d*$/.test(val)) {
             setLocalStr(val);
             const parsed = parseFloat(val);
             if (!isNaN(parsed)) {
-              onChange(parsed);
+              onChange(Math.round(parsed * 100) / 100);
             } else if (val === '' || val === '.') {
               onChange(0);
             }
           }
         }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.currentTarget.blur();
+          }
+        }}
         onBlur={() => {
-          setIsFocused(false);
+          isFocusedRef.current = false;
           const parsed = parseFloat(localStr);
-          const finalVal = isNaN(parsed) ? 0 : Math.max(0, parsed);
+          const finalVal = isNaN(parsed) ? 0 : Math.max(0, Math.round(parsed * 100) / 100);
           setLocalStr(finalVal > 0 ? finalVal.toFixed(2) : '');
           onChange(finalVal);
         }}
-        className="w-16 h-full text-xs font-bold text-right px-1.5 focus:outline-none bg-transparent font-mono text-slate-900 placeholder:text-slate-300 placeholder:font-normal"
+        className="w-20 h-full text-xs font-bold text-right px-1.5 focus:outline-none bg-transparent font-mono text-slate-900 placeholder:text-slate-300 placeholder:font-normal"
       />
     </div>
   );
@@ -457,39 +469,58 @@ function LineQtyInput({
   onChange: (val: number) => void;
 }) {
   const [localStr, setLocalStr] = useState<string>(String(value ?? 0));
-  const [isFocused, setIsFocused] = useState(false);
+  const isFocusedRef = useRef(false);
 
   useEffect(() => {
-    if (!isFocused) {
+    if (!isFocusedRef.current) {
       setLocalStr(String(value ?? 0));
     }
-  }, [value, isFocused]);
+  }, [value]);
 
   return (
     <input
       type="text"
       inputMode="numeric"
       value={localStr}
-      onFocus={(e) => {
-        setIsFocused(true);
-        e.target.select();
+      onFocus={() => {
+        if (!isFocusedRef.current) {
+          isFocusedRef.current = true;
+          setLocalStr((prev) => (prev === '0' ? '' : prev));
+        }
       }}
       onChange={(e) => {
-        const val = e.target.value;
-        if (/^\d*$/.test(val)) {
-          setLocalStr(val);
-          const parsed = parseInt(val, 10);
+        const rawVal = e.target.value;
+        if (/^\d*$/.test(rawVal)) {
+          setLocalStr(rawVal);
+          const parsed = parseInt(rawVal, 10);
           onChange(isNaN(parsed) ? 0 : parsed);
         }
       }}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          const current = parseInt(localStr, 10);
+          const next = (isNaN(current) ? 0 : current) + 1;
+          setLocalStr(String(next));
+          onChange(next);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          const current = parseInt(localStr, 10);
+          const next = Math.max(0, (isNaN(current) ? 0 : current) - 1);
+          setLocalStr(String(next));
+          onChange(next);
+        } else if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        }
+      }}
       onBlur={() => {
-        setIsFocused(false);
+        isFocusedRef.current = false;
         const parsed = parseInt(localStr, 10);
         const finalVal = isNaN(parsed) ? 0 : Math.max(0, parsed);
         setLocalStr(String(finalVal));
         onChange(finalVal);
       }}
-      className="h-7 w-12 text-xs font-bold text-center bg-white border border-slate-300 rounded-md focus:border-[#095c7b] focus:ring-1 focus:ring-[#095c7b]/30 focus:outline-none font-mono text-slate-900"
+      className="h-7 w-16 text-xs font-bold text-center bg-white border border-slate-300 rounded-md focus:border-[#095c7b] focus:ring-1 focus:ring-[#095c7b]/30 focus:outline-none font-mono text-slate-900"
       placeholder="0"
     />
   );
@@ -809,11 +840,13 @@ export function CreateInvoiceWorkbench({
   const [loadingServices, setLoadingServices] = useState<boolean>(false);
 
   // Live company services from Firestore 'companies' collection
-  const [liveCompanyServices, setLiveCompanyServices] = useState<ServiceSelection[]>(company.services || []);
+  const [liveCompanyServices, setLiveCompanyServices] = useState<ServiceSelection[]>(
+    Array.isArray(company.services) ? company.services : []
+  );
 
   useEffect(() => {
-    setLiveCompanyServices(company.services || []);
-  }, [company.id, company.services]);
+    setLiveCompanyServices(Array.isArray(company.services) ? company.services : []);
+  }, [company.id]);
 
   // Role permissions for managing invoice terms (Admin, Super Admin & Finance only; never Franchisee)
   const canEditInvoiceTerms = canEditCompanyInvoicingAndFuelRules(userProfile, isSuperAdmin);
@@ -903,6 +936,9 @@ export function CreateInvoiceWorkbench({
   const [includeAdminFee, setIncludeAdminFee] = useState<boolean>(true);
   const [adminFeeQty, setAdminFeeQty] = useState<number>(1);
   const [adminFeeRate, setAdminFeeRate] = useState<number>(9.00);
+  const [liveAdminFeeNotApplicable, setLiveAdminFeeNotApplicable] = useState<string | undefined>(
+    company.accountAdminFeeNotApplicable
+  );
 
   // Fuel Surcharge state
   const [includeFuelSurcharge, setIncludeFuelSurcharge] = useState<boolean>(false);
@@ -912,6 +948,45 @@ export function CreateInvoiceWorkbench({
   const [fuelSurchargeLoading, setFuelSurchargeLoading] = useState<boolean>(false);
   const [fuelSurchargeSource, setFuelSurchargeSource] = useState<'company' | 'mailplus' | 'none'>('mailplus');
   const [fuelSurchargeSourceMonth, setFuelSurchargeSourceMonth] = useState<string>('');
+  const [liveServiceFuelSurcharge, setLiveServiceFuelSurcharge] = useState<string | undefined>(
+    company.serviceFuelSurcharge
+  );
+
+  useEffect(() => {
+    setLiveAdminFeeNotApplicable(company.accountAdminFeeNotApplicable);
+    setLiveServiceFuelSurcharge(company.serviceFuelSurcharge);
+  }, [company.id, company.accountAdminFeeNotApplicable, company.serviceFuelSurcharge]);
+
+  // Customer-level eligibility for Admin Fee ("Yes" on accountAdminFeeNotApplicable blocks it)
+  const isAdminFeeAllowed = useMemo(() => {
+    const notApplicableVal = String(
+      liveAdminFeeNotApplicable ?? company?.accountAdminFeeNotApplicable ?? ''
+    ).trim().toLowerCase();
+    if (notApplicableVal === 'yes') return false;
+    const legacyAdminFee = String((company as any)?.accountAdminFee ?? '').trim().toLowerCase();
+    if (legacyAdminFee === 'no') return false;
+    return true;
+  }, [liveAdminFeeNotApplicable, company]);
+
+  // Customer-level eligibility for Fuel Surcharge ("No" on serviceFuelSurcharge blocks it)
+  const isFuelSurchargeAllowed = useMemo(() => {
+    const rawFuelSurcharge = String(
+      liveServiceFuelSurcharge ?? (company as any)?.serviceFuelSurcharge ?? ''
+    ).trim().toLowerCase();
+    return rawFuelSurcharge !== 'no';
+  }, [liveServiceFuelSurcharge, company]);
+
+  useEffect(() => {
+    if (!isAdminFeeAllowed && includeAdminFee) {
+      setIncludeAdminFee(false);
+    }
+  }, [isAdminFeeAllowed, includeAdminFee]);
+
+  useEffect(() => {
+    if (!isFuelSurchargeAllowed && includeFuelSurcharge) {
+      setIncludeFuelSurcharge(false);
+    }
+  }, [isFuelSurchargeAllowed, includeFuelSurcharge]);
 
   useEffect(() => {
     if (!isEditingFuelRate) {
@@ -1177,7 +1252,7 @@ export function CreateInvoiceWorkbench({
     return () => {
       isMounted = false;
     };
-  }, [open, company]);
+  }, [open, company?.id]);
 
   // Fetch linked counterpart account for Secure Cash customer
   useEffect(() => {
@@ -1327,7 +1402,15 @@ export function CreateInvoiceWorkbench({
         };
       }
     }
-    return result;
+    const seenIds = new Set<string>();
+    return result.map((line, idx) => {
+      let resolvedId = line.id || `line-item-${idx}-${line.itemId || line.itemCode || idx}`;
+      if (seenIds.has(resolvedId)) {
+        resolvedId = `${resolvedId}-${idx}`;
+      }
+      seenIds.add(resolvedId);
+      return resolvedId === line.id ? line : { ...line, id: resolvedId };
+    });
   }, []);
 
   // Fetch Firestore 'services' collection when dialog opens
@@ -1352,11 +1435,14 @@ export function CreateInvoiceWorkbench({
               const netsuiteItemId = String(data.netsuiteItemId || data.id || doc.id).trim();
               const netsuiteItemName = String(data.netsuiteItemName || data.name || code).trim();
 
-              // Fuel Surcharge is an invoice-level setting, never a catalog service item
+              // Fuel Surcharge and Account Administration Fee are invoice-level settings, never catalog line items
               if (
                 netsuiteItemName.toLowerCase().includes('fuel surcharge') ||
                 code.toLowerCase().includes('fuel surcharge') ||
-                netsuiteItemId === 'fuel_surcharge'
+                netsuiteItemId === 'fuel_surcharge' ||
+                netsuiteItemId === '10909' ||
+                netsuiteItemName.toLowerCase().includes('administration fee') ||
+                code.toLowerCase() === 'admin fee'
               ) {
                 return null;
               }
@@ -1572,7 +1658,7 @@ export function CreateInvoiceWorkbench({
           : 'parent';
 
         initialLines.push({
-          id: `line-${idx}-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
+          id: `line-init-${idx}-${resolvedItemId || resolvedCode}`,
           itemId: resolvedItemId,
           itemName: resolvedItemName,
           itemCode: resolvedCode,
@@ -1601,7 +1687,7 @@ export function CreateInvoiceWorkbench({
         const cbCompanyRate = getCompanyServiceRate(cbCat);
         const defaultRate = cbCompanyRate !== null ? cbCompanyRate : 0;
         initialLines.unshift({
-          id: `line-cb-default-${Date.now()}`,
+          id: `line-cb-default-${cbCat?.netsuiteItemId || cbCat?.itemId || '30'}`,
           itemId: cbCat?.netsuiteItemId || cbCat?.itemId || '30',
           itemName: cbCat?.netsuiteItemName || cbCat?.itemName || 'Counter Banking',
           itemCode: cbCat?.code || 'CB',
@@ -1716,7 +1802,7 @@ export function CreateInvoiceWorkbench({
         : ((l as any).billingTarget || 'parent');
 
       return {
-        id: l.id || `line-tmpl-${idx}-${Date.now()}`,
+        id: l.id || `line-tmpl-${idx}-${resolvedItemId || resolvedCode}`,
         itemId: resolvedItemId,
         itemName: resolvedItemName,
         itemCode: resolvedCode,
@@ -1738,9 +1824,24 @@ export function CreateInvoiceWorkbench({
     setLines(deduplicateDraftLines(mappedLines, catalogItems));
   }, [customerState, isSecureCashParent, catalogItems, company, isCompanyAccountAdminFeeApplicable, deduplicateDraftLines, getCompanyServiceRate]);
 
-  // Initialize dialog values when opened and auto-resolve Franchisee
+  const initializedDialogKeyRef = useRef<string | null>(null);
+  const lastCalcPeriodKeyRef = useRef<string>('');
+
+  // Keep franchisee details synced when franchiseesList or userProfile loads without resetting lines
+  useEffect(() => {
+    if (!open || !company?.id) return;
+    const resolvedFran = resolveFranchiseeDetails(company, franchiseesList, userProfile);
+    if (resolvedFran?.id) {
+      setFranchiseeId(prev => prev || resolvedFran.id);
+      setFranchiseeName(prev => prev || resolvedFran.name);
+    }
+  }, [open, company?.id, franchiseesList, userProfile]);
+
+  // Initialize dialog values ONCE when opened for a given company + billing month
   useEffect(() => {
     if (!open) {
+      initializedDialogKeyRef.current = null;
+      lastCalcPeriodKeyRef.current = '';
       setErrorMessage(null);
       setErrorDetails(null);
       setTemplate(null);
@@ -1748,6 +1849,12 @@ export function CreateInvoiceWorkbench({
       setHasUnsavedChanges(false);
       return;
     }
+
+    const dialogInitKey = `${company?.id || ''}::${initialBillingMonth || ''}`;
+    if (initializedDialogKeyRef.current === dialogInitKey) {
+      return;
+    }
+    initializedDialogKeyRef.current = dialogInitKey;
 
     // 1. Resolve NetSuite Customer ID (Same value as companyId / company.id)
     const resolvedCustomerId = 
@@ -1795,10 +1902,45 @@ export function CreateInvoiceWorkbench({
           if (snap.exists()) {
             const liveData = snap.data();
             if (Array.isArray(liveData?.services)) {
-              setLiveCompanyServices(liveData.services);
+              setLiveCompanyServices(prev => {
+                if (JSON.stringify(prev) === JSON.stringify(liveData.services)) {
+                  return prev;
+                }
+                return liveData.services;
+              });
+              // Backfill any missing service rates in-place without resetting line IDs or user-entered quantities
+              setLines(prevLines => {
+                if (prevLines.length === 0) return prevLines;
+                let changed = false;
+                const updated = prevLines.map(line => {
+                  if (line.itemType !== 'service' || line.rate > 0) return line;
+                  const matched = liveData.services.find((s: any) =>
+                    areSameServiceItem(s, line.itemCode || line.itemName, catalogItems)
+                  );
+                  const liveRate = Number(matched?.rate ?? matched?.price ?? 0);
+                  if (!isNaN(liveRate) && liveRate > 0) {
+                    changed = true;
+                    return {
+                      ...line,
+                      rate: liveRate,
+                      amount: Number(((line.qty || 0) * liveRate).toFixed(2)),
+                    };
+                  }
+                  return line;
+                });
+                return changed ? updated : prevLines;
+              });
+            }
+            if (liveData?.accountAdminFeeNotApplicable !== undefined) {
+              const liveAdminNotApplicable = String(liveData.accountAdminFeeNotApplicable ?? '').trim();
+              setLiveAdminFeeNotApplicable(liveAdminNotApplicable);
+              if (liveAdminNotApplicable.toLowerCase() === 'yes') {
+                setIncludeAdminFee(false);
+              }
             }
             if (liveData?.serviceFuelSurcharge !== undefined) {
               const liveFuelStatus = String(liveData.serviceFuelSurcharge ?? '').trim().toLowerCase();
+              setLiveServiceFuelSurcharge(String(liveData.serviceFuelSurcharge ?? '').trim());
               if (liveFuelStatus === 'no') {
                 setIncludeFuelSurcharge(false);
                 setFuelSurchargePercent(0);
@@ -1894,6 +2036,8 @@ export function CreateInvoiceWorkbench({
     sStart = format(startOfMonth(targetMonth), 'dd/MM/yyyy');
     sEnd = format(endOfMonth(targetMonth), 'dd/MM/yyyy');
     invDate = format(endOfMonth(targetMonth), 'dd/MM/yyyy');
+    const resolvedState = normalizeState(initState || 'NSW');
+    lastCalcPeriodKeyRef.current = `${sStart}|${sEnd}|${resolvedState}`;
     setPeriodPreset(isFirstTwoWeeks ? 'lastMonth' : 'thisMonth');
     setStartDateStr(sStart);
     setEndDateStr(sEnd);
@@ -1956,7 +2100,7 @@ export function CreateInvoiceWorkbench({
         setLoadingTemplate(false);
       });
 
-  }, [open, company, userProfile, isFranchiseeRole, initialBillingMonth, setPresetDates, buildDefaultCompanyLines, applyTemplateToDialog]);
+  }, [open, company?.id, initialBillingMonth]);
 
   const applyExistingInvoiceToDialog = useCallback((inv: any) => {
     if (!inv || typeof inv !== 'object') return;
@@ -2051,7 +2195,7 @@ export function CreateInvoiceWorkbench({
           : 'parent';
 
         return {
-          id: `line-existing-${idx}-${Date.now()}`,
+          id: `line-existing-${idx}-${resolvedItemId || resolvedCode}`,
           itemId: resolvedItemId,
           itemName: resolvedItemName,
           itemCode: resolvedCode,
@@ -2151,14 +2295,19 @@ export function CreateInvoiceWorkbench({
     return () => {
       isMounted = false;
     };
-  }, [open, company, currentBillingMonth]);
+  }, [open, company?.id, currentBillingMonth]);
 
-  // Recalculate quantities when dates or frequency changes for services
+  // Recalculate quantities when dates or state changes for services
   useEffect(() => {
     if (!startDateStr || !endDateStr || lines.length === 0) return;
 
-    setLines(prevLines =>
-      prevLines.map(line => {
+    const currentPeriodKey = `${startDateStr}|${endDateStr}|${customerState}`;
+    if (lastCalcPeriodKeyRef.current === currentPeriodKey) return;
+    lastCalcPeriodKeyRef.current = currentPeriodKey;
+
+    setLines(prevLines => {
+      let hasChanged = false;
+      const nextLines = prevLines.map(line => {
         if (!line.isAutoCalculated) return line;
 
         const calc = calculateServiceWorkingDays(
@@ -2171,15 +2320,20 @@ export function CreateInvoiceWorkbench({
         const newQty = calc.billableDaysCount;
         const newAmount = Number((newQty * line.rate).toFixed(2));
 
-        return {
-          ...line,
-          qty: newQty,
-          amount: newAmount,
-          calcBreakdown: calc
-        };
-      })
-    );
-  }, [startDateStr, endDateStr, customerState]);
+        if (line.qty !== newQty || line.amount !== newAmount) {
+          hasChanged = true;
+          return {
+            ...line,
+            qty: newQty,
+            amount: newAmount,
+            calcBreakdown: calc
+          };
+        }
+        return line;
+      });
+      return hasChanged ? nextLines : prevLines;
+    });
+  }, [startDateStr, endDateStr, customerState, lines.length]);
 
   // Helper to find a catalog item by code or name
   const findItemInCatalog = useCallback((nameOrCode: string): ServiceCatalogItem | undefined => {
@@ -5448,28 +5602,38 @@ export function CreateInvoiceWorkbench({
                 <div className="flex items-center gap-2">
                   <Checkbox
                     id="adminFeeCheck"
-                    checked={includeAdminFee}
+                    checked={isAdminFeeAllowed ? includeAdminFee : false}
+                    disabled={!isAdminFeeAllowed}
                     onCheckedChange={checked => {
+                      if (!isAdminFeeAllowed) return;
                       setIncludeAdminFee(Boolean(checked));
                       setHasUnsavedChanges(true);
                     }}
                   />
-                  <label htmlFor="adminFeeCheck" className="text-xs font-semibold text-slate-800 cursor-pointer">
+                  <label
+                    htmlFor="adminFeeCheck"
+                    className={`text-xs font-semibold flex items-center gap-1.5 ${
+                      isAdminFeeAllowed
+                        ? 'text-slate-800 cursor-pointer'
+                        : 'text-slate-400 cursor-not-allowed select-none'
+                    }`}
+                  >
                     Include Account Administration Fee
+                    {!isAdminFeeAllowed && <Lock className="w-3 h-3 text-slate-400" />}
                   </label>
-                  {!includeAdminFee && !isCompanyAccountAdminFeeApplicable(company) && (
-                    <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-600 border-slate-200 ml-1">
-                      Exempt in Company Profile
+                  {!isAdminFeeAllowed && (
+                    <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-300 ml-1">
+                      Blocked &bull; Not Applicable in Customer Settings
                     </Badge>
                   )}
-                  {isSecureCashParent && (
+                  {isSecureCashParent && isAdminFeeAllowed && (
                     <Badge variant="outline" className="text-[10px] bg-teal-50 text-teal-800 border-teal-300 ml-1">
                       Billed to Linked Account
                     </Badge>
                   )}
                 </div>
 
-                {includeAdminFee && (
+                {isAdminFeeAllowed && includeAdminFee && (
                   <div className="flex items-center gap-2.5">
                     <div className="flex items-center gap-1">
                       <span className="text-xs text-slate-500">Rate: $</span>
@@ -5495,7 +5659,13 @@ export function CreateInvoiceWorkbench({
                 )}
               </div>
 
-              {isSecureCashParent && includeAdminFee && (
+              {!isAdminFeeAllowed && (
+                <div className="text-[11px] text-slate-400 italic">
+                  Account Administration Fee Not Applicable is set to &ldquo;Yes&rdquo; on the customer page and cannot be added.
+                </div>
+              )}
+
+              {isSecureCashParent && isAdminFeeAllowed && includeAdminFee && (
                 <div className="flex items-center gap-1.5 text-[11px] text-teal-800 bg-teal-50 border border-teal-200/80 rounded px-2.5 py-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                   <span>
@@ -5504,7 +5674,7 @@ export function CreateInvoiceWorkbench({
                 </div>
               )}
 
-              {includeAdminFee && lines.length === 0 && (
+              {isAdminFeeAllowed && includeAdminFee && lines.length === 0 && (
                 <div className="flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200/80 rounded px-2.5 py-1.5">
                   <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                   <span>
@@ -5520,26 +5690,41 @@ export function CreateInvoiceWorkbench({
                 <div className="flex items-center gap-2">
                   <Checkbox
                     id="fuelSurchargeCheck"
-                    checked={includeFuelSurcharge}
+                    checked={isFuelSurchargeAllowed ? includeFuelSurcharge : false}
+                    disabled={!isFuelSurchargeAllowed}
                     onCheckedChange={checked => {
+                      if (!isFuelSurchargeAllowed) return;
                       setIncludeFuelSurcharge(Boolean(checked));
                       setHasUnsavedChanges(true);
                     }}
                   />
-                  <label htmlFor="fuelSurchargeCheck" className="text-xs font-semibold text-slate-800 cursor-pointer flex items-center gap-1.5">
+                  <label
+                    htmlFor="fuelSurchargeCheck"
+                    className={`text-xs font-semibold flex items-center gap-1.5 ${
+                      isFuelSurchargeAllowed
+                        ? 'text-slate-800 cursor-pointer'
+                        : 'text-slate-400 cursor-not-allowed select-none'
+                    }`}
+                  >
                     Include Fuel Surcharge
-                    {fuelSurchargeLoading && (
+                    {!isFuelSurchargeAllowed && <Lock className="w-3 h-3 text-slate-400" />}
+                    {isFuelSurchargeAllowed && fuelSurchargeLoading && (
                       <Loader2 className="w-3 h-3 animate-spin text-[#095c7b]" />
                     )}
                   </label>
-                  {isSecureCashParent && (
+                  {!isFuelSurchargeAllowed && (
+                    <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-300 ml-1">
+                      Blocked &bull; Exempt in Customer Settings
+                    </Badge>
+                  )}
+                  {isSecureCashParent && isFuelSurchargeAllowed && (
                     <Badge variant="outline" className="text-[10px] bg-teal-50 text-teal-800 border-teal-300 ml-1">
                       Billed to Linked Account
                     </Badge>
                   )}
                 </div>
 
-                {includeFuelSurcharge && (
+                {isFuelSurchargeAllowed && includeFuelSurcharge && (
                   <div className="flex items-center gap-2.5">
                     <div className="flex items-center gap-1">
                       <span className="text-xs text-slate-500">Rate:</span>
@@ -5565,7 +5750,7 @@ export function CreateInvoiceWorkbench({
                 )}
               </div>
 
-              {includeFuelSurcharge && (
+              {isFuelSurchargeAllowed && includeFuelSurcharge && (
                 <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500 pt-1 border-t border-slate-100">
                   <span>
                     Calculated on {isSecureCashParent ? 'linked account services' : 'entire invoice'} (${(isSecureCashParent ? linkedLinesSubtotal : subtotalBeforeFuel).toFixed(2)})
@@ -5582,9 +5767,9 @@ export function CreateInvoiceWorkbench({
                 </div>
               )}
 
-              {!includeFuelSurcharge && String((company as any)?.serviceFuelSurcharge ?? '').trim().toLowerCase() === 'no' && (
+              {!isFuelSurchargeAllowed && (
                 <div className="text-[11px] text-slate-400 italic">
-                  Fuel surcharge is set to &ldquo;No&rdquo; in company profile.
+                  Service Fuel Surcharge is set to &ldquo;No&rdquo; on the customer page and cannot be added.
                 </div>
               )}
             </div>

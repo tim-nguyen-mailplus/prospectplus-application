@@ -201,10 +201,13 @@ export function canEditSignedCustomerAddress(
 
 export function isFranchiseeRole(userProfile: Partial<UserProfile> | null | undefined): boolean {
   if (!userProfile) return false;
-  const role = userProfile.activeRole || userProfile.role || '';
+  const role = userProfile.activeRole || userProfile.defaultRole || userProfile.role || '';
   const roleLower = role.toLowerCase().trim();
+  if (roleLower) {
+    return roleLower === 'franchisee';
+  }
   const assignedRoles = (userProfile.assignedRoles || []).map(r => String(r).toLowerCase().trim());
-  return roleLower === 'franchisee' || assignedRoles.includes('franchisee');
+  return assignedRoles.includes('franchisee');
 }
 
 export function canFranchiseeAccessLead(

@@ -855,9 +855,11 @@ export function InvoiceDetailsDialog({
                               type="number"
                               min={0}
                               step={1}
-                              value={row.qty}
+                              placeholder="0"
+                              value={row.qty === 0 ? '' : row.qty}
                               onChange={(e) => {
-                                const val = Math.max(0, parseInt(e.target.value || '0', 10) || 0);
+                                const raw = e.target.value;
+                                const val = raw === '' ? 0 : Math.max(0, parseInt(raw, 10) || 0);
                                 setEditLines((prev) =>
                                   prev.map((it) =>
                                     it.id === row.id
@@ -870,7 +872,7 @@ export function InvoiceDetailsDialog({
                                   )
                                 );
                               }}
-                              className="h-7 w-16 text-xs text-center font-mono font-bold mx-auto bg-white"
+                              className="h-7 w-20 text-xs text-center font-mono font-bold mx-auto bg-white"
                             />
                           </td>
                           <td className="py-2 px-2">
@@ -928,9 +930,11 @@ export function InvoiceDetailsDialog({
                               type="number"
                               min={0}
                               step="0.01"
-                              value={row.rate}
+                              placeholder="0.00"
+                              value={row.rate === 0 ? '' : row.rate}
                               onChange={(e) => {
-                                const val = Math.max(0, parseFloat(e.target.value || '0') || 0);
+                                const raw = e.target.value;
+                                const val = raw === '' ? 0 : Math.max(0, parseFloat(raw) || 0);
                                 setEditLines((prev) =>
                                   prev.map((it) => (it.id === row.id ? { ...it, rate: val } : it))
                                 );

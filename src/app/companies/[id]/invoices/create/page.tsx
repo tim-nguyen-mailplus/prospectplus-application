@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { notFound, useParams, useRouter, useSearchParams } from 'next/navigation';
 import {
   getCompanyFromFirebase,
@@ -46,6 +46,7 @@ export default function CreateCompanyInvoicePage() {
   const [customerQueue, setCustomerQueue] = useState<CustomerQueueItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const loadedContextKeyRef = useRef<string | null>(null);
 
   const activeMonth = useMemo(() => {
     const paramMonth = searchParams?.get('month');
@@ -70,6 +71,11 @@ export default function CreateCompanyInvoicePage() {
 
     if (!hasAccess) {
       setLoading(false);
+      return;
+    }
+
+    const contextKey = `${id}::${activeMonth}`;
+    if (loadedContextKeyRef.current === contextKey && company?.id === id) {
       return;
     }
 
@@ -114,6 +120,7 @@ export default function CreateCompanyInvoicePage() {
         }
 
         if (!isMounted) return;
+        loadedContextKeyRef.current = contextKey;
         setCompany(companyData);
         setExistingMonthInvoice(monthInv);
 
