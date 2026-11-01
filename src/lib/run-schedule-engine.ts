@@ -282,7 +282,7 @@ export function classifyServiceShifts(
     nameUpper.includes('LOCALMILE') ||
     nameUpper.includes('SHIPMATE') ||
     nameUpper.includes('AFTERNOON') ||
-    ['2', '21', '22', '506'].includes(idStr)
+    ['2', '21', '22', '506', '8981'].includes(idStr)
   ) {
     return ['PM'];
   }

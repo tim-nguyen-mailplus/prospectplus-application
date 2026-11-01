@@ -317,17 +317,38 @@ export async function POST(req: NextRequest) {
         return false;
       });
 
-      // Priority: matched.netsuiteItemId -> matched.id -> l.itemId
+      const catalogMatch = resolveServiceCatalogItem(
+        candidateCode || candidateName || candidateId,
+        firestoreServices
+      );
+
+      // Priority: matched.netsuiteItemId -> matched.id -> catalogMatch.netsuiteItemId -> l.itemId
       const finalItemId = matched?.netsuiteItemId 
         ? String(matched.netsuiteItemId).trim() 
-        : (matched?.id ? String(matched.id).trim() : (candidateId || '501'));
+        : matched?.id
+          ? String(matched.id).trim()
+          : catalogMatch?.netsuiteItemId
+            ? String(catalogMatch.netsuiteItemId).trim()
+            : catalogMatch?.itemId
+              ? String(catalogMatch.itemId).trim()
+              : (candidateId || '501');
 
-      // Priority: matched.netsuiteItemName -> matched.name -> l.itemName
+      // Priority: matched.netsuiteItemName -> matched.name -> catalogMatch.netsuiteItemName -> l.itemName
       const finalItemName = matched?.netsuiteItemName 
         ? String(matched.netsuiteItemName).trim() 
-        : (matched?.name ? String(matched.name).trim() : (candidateName || 'Service'));
+        : matched?.name
+          ? String(matched.name).trim()
+          : catalogMatch?.netsuiteItemName
+            ? String(catalogMatch.netsuiteItemName).trim()
+            : catalogMatch?.itemName
+              ? String(catalogMatch.itemName).trim()
+              : (candidateName || 'Service');
 
-      const finalCode = matched?.code ? String(matched.code).trim() : (candidateCode || 'Service');
+      const finalCode = matched?.code
+        ? String(matched.code).trim()
+        : catalogMatch?.code
+          ? String(catalogMatch.code).trim()
+          : (candidateCode || 'Service');
 
       return {
         qty: l.qty ?? '1',

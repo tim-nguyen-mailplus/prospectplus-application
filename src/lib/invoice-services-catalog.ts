@@ -156,17 +156,17 @@ export const STANDARD_NETSUITE_SERVICES: ServiceCatalogItem[] = [
     description: 'Point to Point Interoffice Transport' 
   },
   { 
-    itemId: '506', 
-    code: 'Parcel Pickup',
-    itemName: 'Parcel Pickup', 
-    netsuiteItemId: '506',
-    netsuiteItemName: 'Parcel Pickup',
+    itemId: '8981', 
+    code: 'MP Parcel Pickup',
+    itemName: 'MP Parcel Pickup', 
+    netsuiteItemId: '8981',
+    netsuiteItemName: 'MP Parcel Pickup',
     defaultRate: 5.00, 
     category: 'Parcels', 
     itemType: 'service',
     isFixedRate: false,
     defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
-    description: 'LocalMile / Standard Parcel Pickup' 
+    description: 'MP Parcel Pickup' 
   },
   { 
     itemId: '509', 
@@ -623,8 +623,36 @@ export function resolveServiceCatalogItem(
       return pool.find(s => (s.code || '').toLowerCase() === 'interoffice' || s.itemId === '505') || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '505') || null;
     }
     if (lower.includes('parcel') || lower.includes('localmile')) {
-      return pool.find(s => (s.code || '').toLowerCase() === 'parcel' || s.itemId === '506') || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '506') || null;
+      return (
+        pool.find(
+          s =>
+            (s.code || '').toLowerCase() === 'mp parcel pickup' ||
+            (s.itemName || '').toLowerCase() === 'mp parcel pickup' ||
+            (s.netsuiteItemName || '').toLowerCase() === 'mp parcel pickup' ||
+            String(s.itemId || '').trim() === '8981' ||
+            String(s.netsuiteItemId || '').trim() === '8981' ||
+            (s.code || '').toLowerCase().includes('parcel pickup') ||
+            (s.itemName || '').toLowerCase().includes('parcel pickup')
+        ) ||
+        STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '8981' || s.code === 'MP Parcel Pickup') ||
+        null
+      );
     }
+  }
+
+  if (lower === '506' || lower === '8981') {
+    return (
+      pool.find(
+        s =>
+          (s.code || '').toLowerCase() === 'mp parcel pickup' ||
+          (s.itemName || '').toLowerCase() === 'mp parcel pickup' ||
+          (s.netsuiteItemName || '').toLowerCase() === 'mp parcel pickup' ||
+          String(s.itemId || '').trim() === '8981' ||
+          String(s.netsuiteItemId || '').trim() === '8981'
+      ) ||
+      STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '8981' || s.code === 'MP Parcel Pickup') ||
+      null
+    );
   }
 
   return null;
