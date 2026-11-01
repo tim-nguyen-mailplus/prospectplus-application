@@ -36,10 +36,11 @@ export async function POST(request: Request) {
     const challengeRef = db.collection('_two_factor_challenges').doc(uid);
     await challengeRef.delete();
 
-    // 3. Update user doc (clear verification timestamp, reset TOTP secret & confirmation)
+    // 3. Update user doc (clear verification timestamp, method, TOTP secret & confirmation)
     const userRef = db.collection('users').doc(uid);
     const updatePayload: Record<string, any> = {
       twoFactorVerifiedAt: null,
+      twoFactorMethod: null,
       totpSecret: null,
       totpConfirmed: false,
     };

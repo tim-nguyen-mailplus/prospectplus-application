@@ -3060,13 +3060,25 @@ async function updateLeadServices(id: string, s: ServiceSelection[]): Promise<vo
     const colName = await getLeadOrCompanyCollection(id);
     const leadRef = doc(firestore, colName, id);
     const mrr = calculateMonthlyValue({ services: s, customerStatus: 'Won' }, true);
-    await updateDoc(leadRef, { 
-        services: s, 
+    const updatePayload = {
+        services: s,
         monthlyValue: mrr,
         mrr: mrr,
         estimatedMrr: mrr,
-        updatedAt: new Date() 
-    });
+        updatedAt: new Date()
+    };
+    await updateDoc(leadRef, updatePayload);
+
+    const altCol = colName === 'companies' ? 'leads' : 'companies';
+    try {
+        const altRef = doc(firestore, altCol, id);
+        const altSnap = await getDoc(altRef);
+        if (altSnap.exists()) {
+            await updateDoc(altRef, updatePayload);
+        }
+    } catch {
+        // Ignore if mirror doc does not exist or cannot be updated
+    }
 }
 
 async function updateLeadCommReg(id: string, commRegId: string, dynamicScfUrl: string): Promise<void> {

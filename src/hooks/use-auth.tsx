@@ -435,28 +435,42 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                         throw { code: 'auth/user-disabled-custom', message: 'Your account has been disabled. Please contact an administrator.' };
                     }
 
+                    const isSessionVerified = check2FAVerified(loggedInUser.uid);
+                    const isRevoked = profileData.twoFactorVerifiedAt === null;
+                    if (isRevoked) {
+                        clear2FAVerifiedStorage(loggedInUser.uid);
+                    }
+                    const needsChallenge = !isSessionVerified || isRevoked;
+
                     // Check 2FA requirement via server (checks franchisee2FAEnabled setting and user requires2FA)
                     const sendRes = await fetch('/api/auth/2fa/send', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ uid: loggedInUser.uid, email: loggedInUser.email, action: 'check_status' }),
+                        body: JSON.stringify({
+                            uid: loggedInUser.uid,
+                            email: loggedInUser.email,
+                            action: needsChallenge ? 'init_challenge' : 'check_status',
+                        }),
                     });
                     const sendData = await sendRes.json();
 
+                    if (sendData && !sendData.success && needsChallenge) {
+                        throw {
+                            code: sendData.code || 'auth/2fa-error',
+                            message: sendData.message || 'Failed to initialize two-factor authentication.',
+                        };
+                    }
+
                     if (sendData && sendData.requires2FA) {
-                        const isSessionVerified = check2FAVerified(loggedInUser.uid);
-                        const isRevoked = profileData.twoFactorVerifiedAt === null;
-                        if (isRevoked) {
-                            clear2FAVerifiedStorage(loggedInUser.uid);
-                        }
-                        if (!isSessionVerified || isRevoked) {
+                        if (needsChallenge) {
                             setIs2FAVerified(false);
                             return {
                                 requires2FA: true,
                                 uid: loggedInUser.uid,
                                 isFranchisee: Boolean(sendData.isFranchisee),
+                                hasSavedMethod: Boolean(sendData.hasSavedMethod),
                                 hasMobile: Boolean(sendData.hasMobile),
-                                method: sendData.method || (sendData.isFranchisee ? undefined : (profileData.twoFactorMethod || 'totp')),
+                                method: sendData.method || (sendData.isFranchisee ? 'select_method' : (profileData.twoFactorMethod || 'totp')),
                                 maskedMobile: sendData.maskedMobile,
                                 lastDigits: sendData.lastDigits,
                                 secret: sendData.secret,
@@ -570,7 +584,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         const res = await fetch('/api/auth/2fa/send', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uid }),
+            body: JSON.stringify({ uid, method: 'sms', action: 'force_send' }),
         });
         const data = await res.json();
         if (!data.success) {
@@ -668,6 +682,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 phoneNumber: userData.mobileNumber || userData.phoneNumber || null,
                 mobileNumber: userData.mobileNumber || userData.phoneNumber || null,
                 requires2FA: Boolean(userData.requires2FA) || false,
+                ...(userData.twoFactorMethod ? { twoFactorMethod: userData.twoFactorMethod } : {}),
                 aircallPhoneNumber: userData.aircallPhoneNumber || null,
                 aircallUserId: userData.aircallUserId || null,
                 dialpadPhoneNumber: userData.dialpadPhoneNumber || null,

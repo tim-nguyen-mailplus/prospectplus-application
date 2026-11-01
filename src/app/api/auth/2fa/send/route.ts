@@ -88,25 +88,58 @@ export async function POST(request: Request) {
     const maskedMobile = maskMobileNumberWithLastDigits(mobileNumber, 4);
     const totpConfigured = Boolean(userData.totpConfirmed && userData.totpSecret);
 
-    // ONLY Franchisee users get to choose their 2FA method on login (and only if not already specified)
-    if (isFranchisee && (action === 'check_status' || action === 'init_challenge' || !requestedMethod)) {
+    // Check if the Franchisee user has already selected and verified their 2FA method after the 1st login
+    const savedMethod: 'sms' | 'totp' | null =
+      userData.twoFactorMethod === 'totp' || userData.twoFactorMethod === 'sms'
+        ? userData.twoFactorMethod
+        : null;
+    const hasCompletedFirstTime2FA = Boolean(
+      savedMethod &&
+      (
+        Boolean(userData.twoFactorVerifiedAt) ||
+        (savedMethod === 'totp' && totpConfigured)
+      ) &&
+      (savedMethod === 'totp' || Boolean(mobileNumber))
+    );
+
+    // Lightweight status check (used by onAuthStateChanged on page loads — must not dispatch SMS)
+    if (action === 'check_status') {
       return NextResponse.json({
         success: true,
         requires2FA: true,
-        isFranchisee: true,
+        isFranchisee,
+        hasSavedMethod: isFranchisee ? hasCompletedFirstTime2FA : true,
         hasMobile: Boolean(mobileNumber),
         lastDigits,
         maskedMobile,
         totpConfirmed: totpConfigured,
-        preferredMethod: userData.twoFactorMethod || (mobileNumber ? 'sms' : 'totp'),
+        method: isFranchisee
+          ? (hasCompletedFirstTime2FA ? savedMethod : 'select_method')
+          : (userData.twoFactorMethod || 'totp'),
+        preferredMethod: savedMethod || (mobileNumber ? 'sms' : 'totp'),
+      });
+    }
+
+    // ONLY Franchisee users logging in for the 1st time (before a method is verified/saved) get to choose their 2FA method
+    if (isFranchisee && !requestedMethod && !hasCompletedFirstTime2FA) {
+      return NextResponse.json({
+        success: true,
+        requires2FA: true,
+        isFranchisee: true,
+        hasSavedMethod: false,
+        method: 'select_method',
+        hasMobile: Boolean(mobileNumber),
+        lastDigits,
+        maskedMobile,
+        totpConfirmed: totpConfigured,
+        preferredMethod: savedMethod || (mobileNumber ? 'sms' : 'totp'),
         message: 'Franchisee 2FA method selection required.',
       });
     }
 
-    // For non-Franchisees (or Franchisee who has already selected their method):
-    // Non-franchisees NEVER select; they use their configured method strictly.
+    // For non-Franchisees, or Franchisees who have already selected & saved their 2FA method:
     const effectiveMethod = isFranchisee
-      ? (requestedMethod || userData.twoFactorMethod || (mobileNumber ? 'sms' : 'totp'))
+      ? (requestedMethod || savedMethod || (mobileNumber ? 'sms' : 'totp'))
       : (userData.twoFactorMethod || 'totp');
 
     // 4. Handle TOTP (Google Authenticator)
@@ -117,6 +150,8 @@ export async function POST(request: Request) {
           requires2FA: true,
           method: 'totp',
           isFranchisee,
+          hasSavedMethod: isFranchisee ? hasCompletedFirstTime2FA : true,
+          totpConfirmed: true,
           message: 'Please enter the 6-digit code from Google Authenticator.',
         });
       }
@@ -142,6 +177,7 @@ export async function POST(request: Request) {
         requires2FA: true,
         method: 'totp_setup_needed',
         isFranchisee,
+        hasSavedMethod: isFranchisee ? hasCompletedFirstTime2FA : true,
         secret,
         qrDataUrl,
         message: 'Scan the QR code in Google Authenticator to complete setup.',
@@ -161,20 +197,21 @@ export async function POST(request: Request) {
       );
     }
 
-    // For franchisee users, we require Step 1A mobile confirmation before sending SMS
-    if (isFranchisee && action !== 'force_send') {
+    // For 1st-time franchisee users selecting SMS, require Step 1A mobile confirmation before sending SMS
+    if (isFranchisee && !hasCompletedFirstTime2FA && action !== 'force_send') {
       return NextResponse.json({
         success: true,
         requires2FA: true,
         method: 'sms_confirm_needed',
         isFranchisee: true,
+        hasSavedMethod: false,
         lastDigits,
         maskedMobile,
         message: `Please confirm your mobile number ending in ...${lastDigits}`,
       });
     }
 
-    // Standard / direct send flow (for non-franchisee or after confirmation)
+    // Standard / direct send flow (for non-franchisee, or franchisee with saved SMS method, or after confirmation)
     // Rate-limit check (30 seconds)
     const challengeRef = db.collection('_two_factor_challenges').doc(uid);
     const existingChallenge = await challengeRef.get();
@@ -182,6 +219,20 @@ export async function POST(request: Request) {
       const challengeData = existingChallenge.data() || {};
       const lastSent = challengeData.createdAt ? challengeData.createdAt.toMillis() : 0;
       if (Date.now() - lastSent < 30000) {
+        // If this is an automatic login init_challenge and a valid code was just sent, reuse it cleanly
+        if (action === 'init_challenge' && challengeData.code && challengeData.expiresAt > Date.now()) {
+          return NextResponse.json({
+            success: true,
+            requires2FA: true,
+            isFranchisee,
+            hasSavedMethod: isFranchisee ? hasCompletedFirstTime2FA : true,
+            method: 'sms',
+            maskedMobile,
+            lastDigits,
+            expiresAt: challengeData.expiresAt,
+            message: 'Verification code sent.',
+          });
+        }
         const waitSec = Math.ceil((30000 - (Date.now() - lastSent)) / 1000);
         return NextResponse.json(
           {
@@ -234,6 +285,8 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       requires2FA: true,
+      isFranchisee,
+      hasSavedMethod: isFranchisee ? hasCompletedFirstTime2FA : true,
       method: 'sms',
       maskedMobile,
       lastDigits,

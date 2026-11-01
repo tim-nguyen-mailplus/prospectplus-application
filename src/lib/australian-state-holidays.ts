@@ -282,13 +282,16 @@ export function normalizeFrequencyDays(freq: any): ('Mon' | 'Tue' | 'Wed' | 'Thu
   
   if (Array.isArray(freq)) {
     if (freq.length === 0) return [];
+    if (freq.some(f => typeof f === 'string' && ['adhoc', 'ad-hoc', 'ad hoc', '0'].includes(f.trim().toLowerCase()))) {
+      return 'Adhoc';
+    }
     const filtered = freq.filter(f => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(f));
     return filtered.length > 0 ? (filtered as any) : [];
   }
 
   const str = String(freq).trim().toLowerCase();
   if (!str || str === '' || str === 'none') return [];
-  if (str === 'adhoc' || str === 'ad-hoc' || str === '0') return 'Adhoc';
+  if (str === 'adhoc' || str === 'ad-hoc' || str === 'ad hoc' || str === '0') return 'Adhoc';
 
   // 1. Check for specific weekday mentions (e.g. "Mon,Wed,Fri", "Tue, Thu", "Monday & Thursday")
   const days: ('Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri')[] = [];

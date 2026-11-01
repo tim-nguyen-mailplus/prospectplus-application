@@ -187,7 +187,11 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
           ...values,
           role: effectiveRole,
           requires2FA: values.twoFactorOption !== 'disabled',
-          twoFactorMethod: values.twoFactorOption === 'totp' ? 'totp' : 'sms',
+          twoFactorMethod: values.twoFactorOption === 'totp'
+            ? 'totp'
+            : values.twoFactorOption === 'sms'
+              ? 'sms'
+              : undefined,
           addressDetails: {
             street: values.street || '',
             suburb: values.suburb || '',

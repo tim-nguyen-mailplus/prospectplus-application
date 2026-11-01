@@ -1019,6 +1019,8 @@ export function CreateInvoiceWorkbench({
   const [activePickerRowId, setActivePickerRowId] = useState<string | null>(null);
   const [pickerSearchQuery, setPickerSearchQuery] = useState<string>('');
   const [expandedMemoRowIds, setExpandedMemoRowIds] = useState<Record<string, boolean>>({});
+  const [rateDecisionByLineId, setRateDecisionByLineId] = useState<Record<string, 'moving_forward' | 'one_off'>>({});
+  const [isRateDiffDialogOpen, setIsRateDiffDialogOpen] = useState<boolean>(false);
 
   // Company-scoped addresses (Only addresses belonging to this company and its sites/branches/parent)
   const [companyAddresses, setCompanyAddresses] = useState<Array<{
@@ -1617,6 +1619,69 @@ export function CreateInvoiceWorkbench({
     return parsed;
   }, [liveCompanyServices, company.services, linkedCompany?.services, catalogItems]);
 
+  // Compare a service line's invoice rate against the rate stored in the companies collection
+  const getLineRateDiffFromCompany = useCallback((line: InvoiceLineDraft): {
+    isDifferent: boolean;
+    companyRate: number | null;
+    invoiceRate: number;
+    existsOnCompany: boolean;
+  } => {
+    const invoiceRate = Number((Number(line.rate) || 0).toFixed(2));
+    if (line.itemType !== 'service') {
+      return { isDifferent: false, companyRate: null, invoiceRate, existsOnCompany: false };
+    }
+
+    const primaryServices = Array.isArray(liveCompanyServices) && liveCompanyServices.length > 0
+      ? liveCompanyServices
+      : (Array.isArray(company.services) ? company.services : []);
+    const linkedServices = Array.isArray(linkedCompany?.services) ? linkedCompany.services : [];
+    const combinedServices = [...primaryServices, ...linkedServices];
+
+    const matched = combinedServices.find((s: any) =>
+      areSameServiceItem(s, line.itemCode || line.itemName || line, catalogItems)
+    );
+
+    if (!matched) {
+      return {
+        isDifferent: invoiceRate > 0,
+        companyRate: null,
+        invoiceRate,
+        existsOnCompany: false,
+      };
+    }
+
+    const rawRate = (matched as any).rate ?? (matched as any).price;
+    const parsed = rawRate !== undefined && rawRate !== null && String(rawRate).trim() !== ''
+      ? Number(rawRate)
+      : 0;
+    const companyRate = !isNaN(parsed) && parsed >= 0 ? Number(parsed.toFixed(2)) : 0;
+
+    return {
+      isDifferent: Math.abs(invoiceRate - companyRate) > 0.005,
+      companyRate,
+      invoiceRate,
+      existsOnCompany: true,
+    };
+  }, [liveCompanyServices, company.services, linkedCompany?.services, catalogItems]);
+
+  // Resolve the company's existing frequency for a service from the companies collection
+  const getCompanyServiceFrequency = useCallback((serviceItem: ServiceCatalogItem | string): string | null => {
+    const primaryServices = Array.isArray(liveCompanyServices) && liveCompanyServices.length > 0
+      ? liveCompanyServices
+      : (Array.isArray(company.services) ? company.services : []);
+    const linkedServices = Array.isArray(linkedCompany?.services) ? linkedCompany.services : [];
+    const combinedServices = [...primaryServices, ...linkedServices];
+    if (combinedServices.length === 0) return null;
+
+    const matched = combinedServices.find((s: any) => areSameServiceItem(s, serviceItem, catalogItems));
+    if (!matched || matched.frequency === undefined || matched.frequency === null) return null;
+
+    const norm = normalizeFrequencyDays(matched.frequency);
+    if (norm === 'Adhoc') return 'Adhoc';
+    if (Array.isArray(norm) && norm.length > 0) return norm.join(',');
+    return null;
+  }, [liveCompanyServices, company.services, linkedCompany?.services, catalogItems]);
+
   // Helper to build standard line items from company services
   const buildDefaultCompanyLines = useCallback((sStart: string, sEnd: string): InvoiceLineDraft[] => {
     const initialLines: InvoiceLineDraft[] = [];
@@ -1632,8 +1697,14 @@ export function CreateInvoiceWorkbench({
           return;
         }
         const cat = resolveServiceCatalogItem(s.name || (s as any).code || (s as any).service, catalogItems);
+        const normFreq = normalizeFrequencyDays(s.frequency);
+        const isAdhocFreq = normFreq === 'Adhoc';
         let freq = '';
-        if (Array.isArray(s.frequency) && s.frequency.length > 0) {
+        if (isAdhocFreq) {
+          freq = 'Adhoc';
+        } else if (Array.isArray(normFreq) && normFreq.length > 0) {
+          freq = normFreq.join(',');
+        } else if (Array.isArray(s.frequency) && s.frequency.length > 0) {
           freq = s.frequency.join(',');
         } else if (typeof s.frequency === 'string' && s.frequency.trim()) {
           freq = s.frequency.trim();
@@ -1644,7 +1715,7 @@ export function CreateInvoiceWorkbench({
         const companyRate = s.rate != null && !isNaN(Number(s.rate)) && Number(s.rate) > 0 ? Number(s.rate) : 0;
         const rate = isFixed ? (cat?.defaultRate || 0) : companyRate;
 
-        const calc = (!isExtra && freq) ? calculateServiceWorkingDays(sStart, sEnd, freq, customerState) : undefined;
+        const calc = (!isExtra && freq && !isAdhocFreq) ? calculateServiceWorkingDays(sStart, sEnd, freq, customerState) : undefined;
         const computedQty = isExtra ? 1 : (calc ? calc.billableDaysCount : 0);
         const computedAmount = Number((computedQty * rate).toFixed(2));
 
@@ -1665,12 +1736,12 @@ export function CreateInvoiceWorkbench({
           displayName: resolvedItemName,
           itemType: isExtra ? 'extra' : 'service',
           isFixedRate: isFixed,
-          frequency: isExtra ? 'Adhoc' : freq,
+          frequency: isExtra ? 'Adhoc' : (isAdhocFreq ? 'Adhoc' : freq),
           qty: computedQty,
           rate: rate,
           amount: computedAmount,
           itemDetails: '',
-          isAutoCalculated: !isExtra && Boolean(freq),
+          isAutoCalculated: !isExtra && Boolean(freq) && !isAdhocFreq,
           calcBreakdown: calc,
           billingTarget,
           gstApplicable: cat?.gstApplicable ?? 'Yes'
@@ -1784,12 +1855,15 @@ export function CreateInvoiceWorkbench({
         ? Number(l.rate)
         : (resolvedItemType === 'service' ? (getCompanyServiceRate(resolvedCode || resolvedItemName) ?? 0) : 0);
 
+      const isAdhocFreq = normalizeFrequencyDays(l.frequency) === 'Adhoc';
+      const resolvedFrequency = isAdhocFreq ? 'Adhoc' : (l.frequency || '');
+
       let qty = l.qty || 0;
       let amount = l.amount || 0;
       let calc: ServiceFrequencyCalculation | undefined;
 
-      if (l.isAutoCalculated && l.frequency && resolvedItemType === 'service') {
-        calc = calculateServiceWorkingDays(sStart, sEnd, l.frequency, customerState);
+      if (l.isAutoCalculated && resolvedFrequency && !isAdhocFreq && resolvedItemType === 'service') {
+        calc = calculateServiceWorkingDays(sStart, sEnd, resolvedFrequency, customerState);
         qty = calc.billableDaysCount;
         amount = Number((qty * resolvedRate).toFixed(2));
       } else {
@@ -1809,12 +1883,12 @@ export function CreateInvoiceWorkbench({
         displayName: resolvedItemName || l.displayName || l.itemName || '',
         itemType: resolvedItemType,
         isFixedRate: resolvedItemType === 'extra' ? Boolean(l.isFixedRate) : false,
-        frequency: l.frequency || '',
+        frequency: resolvedFrequency,
         qty,
         rate: resolvedRate,
         amount,
         itemDetails: l.itemDetails || '',
-        isAutoCalculated: Boolean(l.isAutoCalculated),
+        isAutoCalculated: Boolean(l.isAutoCalculated) && !isAdhocFreq,
         calcBreakdown: calc,
         billingTarget: target,
         gstApplicable: l.gstApplicable ?? (cat?.gstApplicable ?? 'Yes')
@@ -1847,6 +1921,8 @@ export function CreateInvoiceWorkbench({
       setTemplate(null);
       setIsTemplateApplied(false);
       setHasUnsavedChanges(false);
+      setRateDecisionByLineId({});
+      setIsRateDiffDialogOpen(false);
       return;
     }
 
@@ -1855,6 +1931,8 @@ export function CreateInvoiceWorkbench({
       return;
     }
     initializedDialogKeyRef.current = dialogInitKey;
+    setRateDecisionByLineId({});
+    setIsRateDiffDialogOpen(false);
 
     // 1. Resolve NetSuite Customer ID (Same value as companyId / company.id)
     const resolvedCustomerId = 
@@ -2194,6 +2272,11 @@ export function CreateInvoiceWorkbench({
           ? (isAllowedOnParent ? 'parent' : 'linked')
           : 'parent';
 
+        const resolvedFreq =
+          it.frequency ||
+          (!isExtra ? getCompanyServiceFrequency(resolvedCode || resolvedItemName) : null) ||
+          (isExtra ? 'Adhoc' : 'Mon,Tue,Wed,Thu,Fri');
+
         return {
           id: `line-existing-${idx}-${resolvedItemId || resolvedCode}`,
           itemId: resolvedItemId,
@@ -2202,7 +2285,7 @@ export function CreateInvoiceWorkbench({
           displayName: resolvedItemName,
           itemType: isExtra ? 'extra' : 'service',
           isFixedRate: isFixed,
-          frequency: it.frequency || (isExtra ? 'Adhoc' : 'Mon,Tue,Wed,Thu,Fri'),
+          frequency: normalizeFrequencyDays(resolvedFreq) === 'Adhoc' ? 'Adhoc' : resolvedFreq,
           qty: isNaN(qty) ? 1 : qty,
           rate: isNaN(rate) ? 0 : rate,
           amount: isNaN(amount) ? 0 : amount,
@@ -2217,7 +2300,7 @@ export function CreateInvoiceWorkbench({
       originalInvoiceLinesRef.current = mappedExistingLines;
       setLines(mappedExistingLines);
     }
-  }, [catalogItems, isSecureCashParent]);
+  }, [catalogItems, isSecureCashParent, getCompanyServiceFrequency]);
 
   useEffect(() => {
     if (!validExistingMonthInvoice || loadingTemplate) return;
@@ -2356,14 +2439,20 @@ export function CreateInvoiceWorkbench({
         const isExtra = catalogItem.itemType === 'extra';
         const isFixed = isExtra ? (catalogItem.isFixedRate ?? false) : false;
         const defaultRate = catalogItem.defaultRate;
-        const defaultFreq = catalogItem.defaultFrequency || (isExtra ? 'Adhoc' : 'Mon,Tue,Wed,Thu,Fri');
+        const companyFreq = !isExtra ? getCompanyServiceFrequency(catalogItem) : null;
+        const defaultFreq = companyFreq || catalogItem.defaultFrequency || (isExtra ? 'Adhoc' : 'Mon,Tue,Wed,Thu,Fri');
+        const isAdhocFreq = normalizeFrequencyDays(defaultFreq) === 'Adhoc';
 
         let newQty = item.qty;
         let calc: ServiceFrequencyCalculation | undefined;
 
         if (!isExtra) {
-          calc = calculateServiceWorkingDays(startDateStr, endDateStr, defaultFreq, customerState);
-          newQty = calc.billableDaysCount;
+          if (isAdhocFreq) {
+            newQty = 0;
+          } else {
+            calc = calculateServiceWorkingDays(startDateStr, endDateStr, defaultFreq, customerState);
+            newQty = calc.billableDaysCount;
+          }
         } else {
           newQty = item.qty > 0 ? item.qty : 1;
         }
@@ -2390,11 +2479,11 @@ export function CreateInvoiceWorkbench({
           displayName: finalItemName,
           itemType: catalogItem.itemType,
           isFixedRate: isFixed,
-          frequency: defaultFreq,
+          frequency: isAdhocFreq ? 'Adhoc' : defaultFreq,
           qty: newQty,
           rate: rate,
           amount: amount,
-          isAutoCalculated: !isExtra,
+          isAutoCalculated: !isExtra && !isAdhocFreq,
           calcBreakdown: calc,
           billingTarget,
           gstApplicable: catalogItem.gstApplicable ?? 'Yes'
@@ -2405,11 +2494,25 @@ export function CreateInvoiceWorkbench({
     setActivePickerRowId(null);
     setPickerSearchQuery('');
     setHasUnsavedChanges(true);
+    setRateDecisionByLineId(prev => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   };
 
   // Handler to update a line item field
   const updateLine = (id: string, field: keyof InvoiceLineDraft, value: any) => {
     setHasUnsavedChanges(true);
+    if (field === 'rate') {
+      setRateDecisionByLineId(prev => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
     setLines(prev =>
       prev.map(item => {
         if (item.id !== id) return item;
@@ -2434,23 +2537,33 @@ export function CreateInvoiceWorkbench({
 
         if (field === 'frequency') {
           if (updated.itemType === 'service') {
-            const hasFreq = String(value || '').trim().length > 0;
-            if (hasFreq) {
-              const calc = calculateServiceWorkingDays(
-                startDateStr,
-                endDateStr,
-                value,
-                customerState
-              );
-              updated.qty = calc.billableDaysCount;
-              updated.amount = Number((calc.billableDaysCount * updated.rate).toFixed(2));
-              updated.calcBreakdown = calc;
-              updated.isAutoCalculated = true;
-            } else {
-              updated.qty = 0;
-              updated.amount = 0;
+            const normFreq = normalizeFrequencyDays(value);
+            if (normFreq === 'Adhoc') {
+              updated.frequency = 'Adhoc';
+              const preservedQty = !item.isAutoCalculated && item.qty > 0 ? item.qty : 0;
+              updated.qty = preservedQty;
+              updated.amount = Number((preservedQty * updated.rate).toFixed(2));
               updated.calcBreakdown = undefined;
               updated.isAutoCalculated = false;
+            } else {
+              const hasFreq = String(value || '').trim().length > 0;
+              if (hasFreq) {
+                const calc = calculateServiceWorkingDays(
+                  startDateStr,
+                  endDateStr,
+                  value,
+                  customerState
+                );
+                updated.qty = calc.billableDaysCount;
+                updated.amount = Number((calc.billableDaysCount * updated.rate).toFixed(2));
+                updated.calcBreakdown = calc;
+                updated.isAutoCalculated = true;
+              } else {
+                updated.qty = 0;
+                updated.amount = 0;
+                updated.calcBreakdown = undefined;
+                updated.isAutoCalculated = false;
+              }
             }
           }
         }
@@ -2464,12 +2577,17 @@ export function CreateInvoiceWorkbench({
   const handleAddService = (serviceItem?: ServiceCatalogItem, targetOverride?: 'parent' | 'linked') => {
     setHasUnsavedChanges(true);
     const selected = serviceItem || availableServices[0] || DEFAULT_SERVICES[0];
-    const calc = calculateServiceWorkingDays(
-      startDateStr,
-      endDateStr,
-      selected.defaultFrequency || 'Mon,Tue,Wed,Thu,Fri',
-      customerState
-    );
+    const companyFreq = getCompanyServiceFrequency(selected);
+    const resolvedFreq = companyFreq || selected.defaultFrequency || 'Mon,Tue,Wed,Thu,Fri';
+    const isAdhocFreq = normalizeFrequencyDays(resolvedFreq) === 'Adhoc';
+    const calc = isAdhocFreq
+      ? undefined
+      : calculateServiceWorkingDays(
+          startDateStr,
+          endDateStr,
+          resolvedFreq,
+          customerState
+        );
 
     const finalItemId = selected.netsuiteItemId || selected.itemId;
     const finalItemName = selected.netsuiteItemName || selected.itemName;
@@ -2485,6 +2603,7 @@ export function CreateInvoiceWorkbench({
 
     const companyRate = getCompanyServiceRate(selected);
     const resolvedRate = companyRate !== null ? companyRate : 0;
+    const resolvedQty = calc ? calc.billableDaysCount : 0;
 
     const newLine: InvoiceLineDraft = {
       id: `line-srv-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
@@ -2494,12 +2613,12 @@ export function CreateInvoiceWorkbench({
       displayName: finalItemName,
       itemType: 'service',
       isFixedRate: false,
-      frequency: selected.defaultFrequency || 'Mon,Tue,Wed,Thu,Fri',
-      qty: calc.billableDaysCount,
+      frequency: isAdhocFreq ? 'Adhoc' : resolvedFreq,
+      qty: resolvedQty,
       rate: resolvedRate,
-      amount: Number((calc.billableDaysCount * resolvedRate).toFixed(2)),
+      amount: Number((resolvedQty * resolvedRate).toFixed(2)),
       itemDetails: '',
-      isAutoCalculated: true,
+      isAutoCalculated: !isAdhocFreq,
       calcBreakdown: calc,
       billingTarget: target,
       gstApplicable: selected.gstApplicable ?? 'Yes'
@@ -2736,22 +2855,29 @@ export function CreateInvoiceWorkbench({
         adminFeeRate,
         includeFuelSurcharge,
         fuelSurchargePercent,
-        lines: lines.map(l => ({
-          id: l.id,
-          itemId: String(l.itemId || '').trim(),
-          itemName: String(l.itemName || '').trim(),
-          itemCode: String(l.itemCode || '').trim(),
-          displayName: l.displayName || l.itemName || '',
-          itemType: l.itemType,
-          isFixedRate: l.isFixedRate,
-          frequency: l.frequency || '',
-          qty: l.qty || 0,
-          rate: l.rate || 0,
-          amount: l.amount || 0,
-          itemDetails: l.itemDetails || '',
-          isAutoCalculated: l.isAutoCalculated,
-          gstApplicable: l.gstApplicable ?? 'Yes'
-        }))
+        lines: lines.map(l => {
+          const isOneOff = l.itemType === 'service' && rateDecisionByLineId[l.id] === 'one_off';
+          const rateDiff = l.itemType === 'service' ? getLineRateDiffFromCompany(l) : null;
+          const templateRate = (isOneOff && rateDiff?.existsOnCompany && rateDiff.companyRate !== null)
+            ? rateDiff.companyRate
+            : (l.rate || 0);
+          return {
+            id: l.id,
+            itemId: String(l.itemId || '').trim(),
+            itemName: String(l.itemName || '').trim(),
+            itemCode: String(l.itemCode || '').trim(),
+            displayName: l.displayName || l.itemName || '',
+            itemType: l.itemType,
+            isFixedRate: l.isFixedRate,
+            frequency: l.frequency || '',
+            qty: l.qty || 0,
+            rate: templateRate,
+            amount: Number(((l.qty || 0) * templateRate).toFixed(2)),
+            itemDetails: l.itemDetails || '',
+            isAutoCalculated: l.isAutoCalculated,
+            gstApplicable: l.gstApplicable ?? 'Yes'
+          };
+        })
       };
 
       const saved = await saveCustomerInvoiceTemplate(
@@ -2801,6 +2927,7 @@ export function CreateInvoiceWorkbench({
 
       const defaultLines = buildDefaultCompanyLines(startDateStr, endDateStr);
       setLines(defaultLines);
+      setRateDecisionByLineId({});
 
       setIncludeAdminFee(isCompanyAccountAdminFeeApplicable(company));
       setAdminFeeQty(1);
@@ -2842,6 +2969,7 @@ export function CreateInvoiceWorkbench({
   const handleResetToDefaults = () => {
     const defaultLines = buildDefaultCompanyLines(startDateStr, endDateStr);
     setLines(defaultLines);
+    setRateDecisionByLineId({});
 
     setIncludeAdminFee(isCompanyAccountAdminFeeApplicable(company));
     setAdminFeeQty(1);
@@ -2871,8 +2999,42 @@ export function CreateInvoiceWorkbench({
     });
   };
 
+  // Active service lines whose invoice rate differs from the companies collection rate
+  const differingServiceLines = useMemo(() => {
+    return lines
+      .filter(l => {
+        if (l.itemType !== 'service') return false;
+        const id = String(l.itemId || '').toLowerCase().trim();
+        const name = String(l.itemName || l.displayName || '').toLowerCase().trim();
+        const code = String(l.itemCode || '').toLowerCase().trim();
+        if (
+          id === 'fuel_surcharge' ||
+          id.includes('fuel_surcharge') ||
+          code.includes('fuel_surcharge') ||
+          name.includes('fuel surcharge')
+        ) {
+          return false;
+        }
+        if (isEditingExistingInvoice && (l.qty ?? 0) <= 0) {
+          return false;
+        }
+        return getLineRateDiffFromCompany(l).isDifferent;
+      })
+      .map(l => ({
+        line: l,
+        diff: getLineRateDiffFromCompany(l),
+      }));
+  }, [lines, isEditingExistingInvoice, getLineRateDiffFromCompany]);
+
   // Submit or Update invoice in NetSuite
-  const handleSubmitInvoice = async () => {
+  const executeSubmitInvoice = async (
+    overrideDecisions?: Record<string, 'moving_forward' | 'one_off'>
+  ) => {
+    const effectiveDecisions = overrideDecisions || rateDecisionByLineId;
+    const shouldUpdateLineRateMovingForward = (lineId: string): boolean => {
+      return (effectiveDecisions[lineId] ?? 'moving_forward') !== 'one_off';
+    };
+
     if (isInvoiceLocked) {
       toast({
         title: 'Invoice Locked',
@@ -2994,9 +3156,11 @@ export function CreateInvoiceWorkbench({
             itemId: String(l.itemId || '').trim(),
             itemName: String(l.itemName || '').trim(),
             itemCode: String(l.itemCode || '').trim(),
+            itemType: l.itemType || 'service',
             rate: Number(l.rate || 0).toFixed(2),
             itemDetails: l.itemDetails || '',
             frequency: l.frequency || '',
+            updateRateMovingForward: shouldUpdateLineRateMovingForward(l.id),
             gstApplicable: l.gstApplicable ?? 'Yes',
           })),
           removedLines: removedLines.map(l => ({
@@ -3055,6 +3219,40 @@ export function CreateInvoiceWorkbench({
         const activeRemainingLines = lines.filter(l => (l.qty ?? 0) > 0);
         setLines(activeRemainingLines);
         originalInvoiceLinesRef.current = activeRemainingLines;
+
+        if (company) {
+          const baseServices = Array.isArray(liveCompanyServices) && liveCompanyServices.length > 0
+            ? [...liveCompanyServices]
+            : (Array.isArray(company.services) ? [...company.services] : []);
+          const updatedServices = deduplicateCompanyServices(baseServices, catalogItems);
+          activeRemainingLines.forEach(l => {
+            if (l.itemType === 'extra') return;
+            const identity = resolveCanonicalServiceIdentity(l, catalogItems);
+            const canonicalCode = identity.code || l.itemCode || l.itemName;
+            const match = updatedServices.find(s => areSameServiceItem(s, l, catalogItems));
+            const normFreq = normalizeFrequencyDays(l.frequency);
+            const freqVal = normFreq === 'Adhoc'
+              ? 'Adhoc'
+              : (Array.isArray(normFreq) && normFreq.length > 0
+                  ? normFreq
+                  : (l.frequency ? (l.frequency.includes(',') ? l.frequency.split(',').map(s => s.trim()) : [l.frequency.trim()]) : []));
+            const shouldUpdateRate = shouldUpdateLineRateMovingForward(l.id);
+            if (match) {
+              if (canonicalCode) match.name = canonicalCode as any;
+              if (freqVal && (freqVal === 'Adhoc' || freqVal.length > 0)) match.frequency = freqVal as any;
+              if (shouldUpdateRate && l.rate > 0) match.rate = l.rate;
+            } else if (canonicalCode) {
+              updatedServices.push({
+                name: canonicalCode as any,
+                frequency: (freqVal && (freqVal === 'Adhoc' || freqVal.length > 0) ? freqVal : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) as any,
+                rate: shouldUpdateRate ? l.rate : 0
+              });
+            }
+          });
+          const dedupedServices = deduplicateCompanyServices(updatedServices, catalogItems);
+          (company as any).services = dedupedServices;
+          setLiveCompanyServices(dedupedServices);
+        }
 
         if (data.invoice) {
           appliedExistingInvoiceIdRef.current = String(
@@ -3181,9 +3379,11 @@ export function CreateInvoiceWorkbench({
                 itemId: String(l.itemId || '').trim(),
                 itemName: String(l.itemName || '').trim(),
                 itemCode: String(l.itemCode || '').trim(),
+                itemType: l.itemType || 'service',
                 rate: Number(l.rate || 0).toFixed(2),
                 itemDetails: l.itemDetails || '',
                 frequency: l.frequency || '',
+                updateRateMovingForward: shouldUpdateLineRateMovingForward(l.id),
                 gstApplicable: l.gstApplicable ?? 'Yes'
               })),
             adminFeeRows: [], // Parent account strictly receives only Counter Banking, no admin fee
@@ -3253,9 +3453,11 @@ export function CreateInvoiceWorkbench({
                 itemId: String(l.itemId || '').trim(),
                 itemName: String(l.itemName || '').trim(),
                 itemCode: String(l.itemCode || '').trim(),
+                itemType: l.itemType || 'service',
                 rate: Number(l.rate || 0).toFixed(2),
                 itemDetails: l.itemDetails || '',
                 frequency: l.frequency || '',
+                updateRateMovingForward: shouldUpdateLineRateMovingForward(l.id),
                 gstApplicable: l.gstApplicable ?? 'Yes'
               })),
             adminFeeRows: includeAdminFee
@@ -3284,6 +3486,40 @@ export function CreateInvoiceWorkbench({
         setErrorDetails(null);
         setErrorMessage(null);
 
+        if (company) {
+          const baseServices = Array.isArray(liveCompanyServices) && liveCompanyServices.length > 0
+            ? [...liveCompanyServices]
+            : (Array.isArray(company.services) ? [...company.services] : []);
+          const updatedServices = deduplicateCompanyServices(baseServices, catalogItems);
+          lines.forEach(l => {
+            if (l.itemType === 'extra') return;
+            const identity = resolveCanonicalServiceIdentity(l, catalogItems);
+            const canonicalCode = identity.code || l.itemCode || l.itemName;
+            const match = updatedServices.find(s => areSameServiceItem(s, l, catalogItems));
+            const normFreq = normalizeFrequencyDays(l.frequency);
+            const freqVal = normFreq === 'Adhoc'
+              ? 'Adhoc'
+              : (Array.isArray(normFreq) && normFreq.length > 0
+                  ? normFreq
+                  : (l.frequency ? (l.frequency.includes(',') ? l.frequency.split(',').map(s => s.trim()) : [l.frequency.trim()]) : []));
+            const shouldUpdateRate = shouldUpdateLineRateMovingForward(l.id);
+            if (match) {
+              if (canonicalCode) match.name = canonicalCode as any;
+              match.frequency = freqVal as any;
+              if (shouldUpdateRate) match.rate = l.rate;
+            } else if (canonicalCode) {
+              updatedServices.push({
+                name: canonicalCode as any,
+                frequency: freqVal as any,
+                rate: shouldUpdateRate ? l.rate : 0
+              });
+            }
+          });
+          const dedupedServices = deduplicateCompanyServices(updatedServices, catalogItems);
+          (company as any).services = dedupedServices;
+          setLiveCompanyServices(dedupedServices);
+        }
+
         // Auto-save template
         try {
           await saveCustomerInvoiceTemplate(
@@ -3300,23 +3536,31 @@ export function CreateInvoiceWorkbench({
               adminFeeRate,
               includeFuelSurcharge,
               fuelSurchargePercent,
-              lines: lines.map(l => ({
-                id: l.id,
-                itemId: String(l.itemId || '').trim(),
-                itemName: String(l.itemName || '').trim(),
-                itemCode: String(l.itemCode || '').trim(),
-                displayName: l.displayName || l.itemName || '',
-                itemType: l.itemType,
-                isFixedRate: l.isFixedRate,
-                frequency: l.frequency || '',
-                qty: l.qty || 0,
-                rate: l.rate || 0,
-                amount: l.amount || 0,
-                itemDetails: l.itemDetails || '',
-                isAutoCalculated: l.isAutoCalculated,
-                billingTarget: l.billingTarget,
-                gstApplicable: l.gstApplicable ?? 'Yes'
-              }))
+              lines: lines.map(l => {
+                const shouldUpdateRate = shouldUpdateLineRateMovingForward(l.id);
+                const companyStoredRate = l.itemType === 'service' ? getCompanyServiceRate(l.itemCode || l.itemName) : null;
+                const templateRate = shouldUpdateRate || l.itemType === 'extra'
+                  ? (l.rate || 0)
+                  : (companyStoredRate !== null ? companyStoredRate : 0);
+                const templateAmount = Number(((l.qty || 0) * templateRate).toFixed(2));
+                return {
+                  id: l.id,
+                  itemId: String(l.itemId || '').trim(),
+                  itemName: String(l.itemName || '').trim(),
+                  itemCode: String(l.itemCode || '').trim(),
+                  displayName: l.displayName || l.itemName || '',
+                  itemType: l.itemType,
+                  isFixedRate: l.isFixedRate,
+                  frequency: l.frequency || '',
+                  qty: l.qty || 0,
+                  rate: templateRate,
+                  amount: templateAmount,
+                  itemDetails: l.itemDetails || '',
+                  isAutoCalculated: l.isAutoCalculated,
+                  billingTarget: l.billingTarget,
+                  gstApplicable: l.gstApplicable ?? 'Yes'
+                };
+              })
             },
             {
               uid: user?.uid,
@@ -3407,9 +3651,11 @@ export function CreateInvoiceWorkbench({
             itemId: String(l.itemId || '').trim(),
             itemName: String(l.itemName || '').trim(),
             itemCode: String(l.itemCode || '').trim(),
+            itemType: l.itemType || 'service',
             rate: Number(l.rate || 0).toFixed(2),
             itemDetails: l.itemDetails || '',
             frequency: l.frequency || '',
+            updateRateMovingForward: shouldUpdateLineRateMovingForward(l.id),
             gstApplicable: l.gstApplicable ?? 'Yes'
           })),
         adminFeeRows: includeAdminFee
@@ -3495,16 +3741,22 @@ export function CreateInvoiceWorkbench({
           const identity = resolveCanonicalServiceIdentity(l, catalogItems);
           const canonicalCode = identity.code || l.itemCode || l.itemName;
           const match = updatedServices.find(s => areSameServiceItem(s, l, catalogItems));
-          const freqArr = l.frequency ? (l.frequency.includes(',') ? l.frequency.split(',').map(s => s.trim()) : [l.frequency.trim()]) : [];
+          const normFreq = normalizeFrequencyDays(l.frequency);
+          const freqVal = normFreq === 'Adhoc'
+            ? 'Adhoc'
+            : (Array.isArray(normFreq) && normFreq.length > 0
+                ? normFreq
+                : (l.frequency ? (l.frequency.includes(',') ? l.frequency.split(',').map(s => s.trim()) : [l.frequency.trim()]) : []));
+          const shouldUpdateRate = shouldUpdateLineRateMovingForward(l.id);
           if (match) {
             if (canonicalCode) match.name = canonicalCode as any;
-            match.frequency = freqArr as any;
-            match.rate = l.rate;
+            match.frequency = freqVal as any;
+            if (shouldUpdateRate) match.rate = l.rate;
           } else if (canonicalCode) {
             updatedServices.push({
               name: canonicalCode as any,
-              frequency: freqArr as any,
-              rate: l.rate
+              frequency: freqVal as any,
+              rate: shouldUpdateRate ? l.rate : 0
             });
           }
         });
@@ -3529,22 +3781,30 @@ export function CreateInvoiceWorkbench({
             adminFeeRate,
             includeFuelSurcharge,
             fuelSurchargePercent,
-            lines: lines.map(l => ({
-              id: l.id,
-              itemId: String(l.itemId || '').trim(),
-              itemName: String(l.itemName || '').trim(),
-              itemCode: String(l.itemCode || '').trim(),
-              displayName: l.displayName || l.itemName || '',
-              itemType: l.itemType,
-              isFixedRate: l.isFixedRate,
-              frequency: l.frequency || '',
-              qty: l.qty || 0,
-              rate: l.rate || 0,
-              amount: l.amount || 0,
-              itemDetails: l.itemDetails || '',
-              isAutoCalculated: l.isAutoCalculated,
-              gstApplicable: l.gstApplicable ?? 'Yes'
-            }))
+            lines: lines.map(l => {
+              const shouldUpdateRate = shouldUpdateLineRateMovingForward(l.id);
+              const companyStoredRate = l.itemType === 'service' ? getCompanyServiceRate(l.itemCode || l.itemName) : null;
+              const templateRate = shouldUpdateRate || l.itemType === 'extra'
+                ? (l.rate || 0)
+                : (companyStoredRate !== null ? companyStoredRate : 0);
+              const templateAmount = Number(((l.qty || 0) * templateRate).toFixed(2));
+              return {
+                id: l.id,
+                itemId: String(l.itemId || '').trim(),
+                itemName: String(l.itemName || '').trim(),
+                itemCode: String(l.itemCode || '').trim(),
+                displayName: l.displayName || l.itemName || '',
+                itemType: l.itemType,
+                isFixedRate: l.isFixedRate,
+                frequency: l.frequency || '',
+                qty: l.qty || 0,
+                rate: templateRate,
+                amount: templateAmount,
+                itemDetails: l.itemDetails || '',
+                isAutoCalculated: l.isAutoCalculated,
+                gstApplicable: l.gstApplicable ?? 'Yes'
+              };
+            })
           },
           {
             uid: user?.uid,
@@ -3592,6 +3852,37 @@ export function CreateInvoiceWorkbench({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  // Pre-submit check: if any service line rate differs from the companies collection and hasn't been decided, prompt user
+  const handleSubmitInvoice = async () => {
+    if (isInvoiceLocked) return;
+
+    const undecidedLines = differingServiceLines.filter(
+      ({ line }) => !rateDecisionByLineId[line.id]
+    );
+
+    if (undecidedLines.length > 0) {
+      setIsRateDiffDialogOpen(true);
+      return;
+    }
+
+    await executeSubmitInvoice(rateDecisionByLineId);
+  };
+
+  // Confirm rate decision from the modal for all differing service lines
+  const handleConfirmRateDecision = async (decision: 'moving_forward' | 'one_off') => {
+    const nextDecisions: Record<string, 'moving_forward' | 'one_off'> = {
+      ...rateDecisionByLineId,
+    };
+    for (const { line } of differingServiceLines) {
+      if (!nextDecisions[line.id]) {
+        nextDecisions[line.id] = decision;
+      }
+    }
+    setRateDecisionByLineId(nextDecisions);
+    setIsRateDiffDialogOpen(false);
+    await executeSubmitInvoice(nextDecisions);
   };
 
   // Copy formatted error report to clipboard
@@ -3928,6 +4219,8 @@ export function CreateInvoiceWorkbench({
           const isService = line.itemType === 'service';
           const norm = normalizeFrequencyDays(line.frequency);
           const isGstApplied = isLineGstApplied(line);
+          const rateDiffInfo = isService ? getLineRateDiffFromCompany(line) : { isDifferent: false, companyRate: null, invoiceRate: 0, existsOnCompany: false };
+          const lineRateDecision = rateDecisionByLineId[line.id];
           const hasMemoText = Boolean(line.itemDetails && line.itemDetails.trim().length > 0);
           const isMemoExpanded =
             expandedMemoRowIds[line.id] !== undefined
@@ -4144,6 +4437,18 @@ export function CreateInvoiceWorkbench({
                           </button>
                         );
                       })}
+                      <button
+                        type="button"
+                        onClick={() => updateLine(line.id, 'frequency', norm === 'Adhoc' ? '' : 'Adhoc')}
+                        title="Toggle Adhoc frequency"
+                        className={`h-6 px-2 rounded-md text-[10px] font-bold transition-all flex items-center justify-center ${
+                          norm === 'Adhoc'
+                            ? 'bg-[#095c7b] text-white shadow-xs hover:bg-[#084e68]'
+                            : 'bg-slate-100 hover:bg-slate-200 text-slate-500 border border-slate-200'
+                        }`}
+                      >
+                        Adhoc
+                      </button>
                     </div>
 
                     <DropdownMenu>
@@ -4183,6 +4488,10 @@ export function CreateInvoiceWorkbench({
                         <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Wed')} className="gap-2">
                           <Calendar className="w-3.5 h-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
                           <span>1 Day (Wed)</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Adhoc')} className="gap-2">
+                          <Calendar className="w-3.5 h-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
+                          <span>Adhoc</span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', '')} className="text-slate-500 gap-2">
@@ -4281,6 +4590,52 @@ export function CreateInvoiceWorkbench({
                   </div>
                 </div>
               </div>
+
+              {/* Rate Difference Notification Banner (when invoice rate differs from companies record) */}
+              {!isInvoiceLocked && isService && rateDiffInfo.isDifferent && rateDiffInfo.companyRate !== null && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-50/90 border border-amber-200 text-[11px] text-amber-900">
+                  <div className="flex items-start sm:items-center gap-2 min-w-0">
+                    <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
+                    <span className="leading-snug">
+                      Invoice rate <strong className="font-bold">${Number(line.rate || 0).toFixed(2)}</strong> differs from the company record rate (<strong className="font-bold">${rateDiffInfo.companyRate.toFixed(2)}</strong>). Should this rate be updated moving forward or is it a 1-off rate for this invoice only?
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRateDecisionByLineId(prev => ({
+                          ...prev,
+                          [line.id]: 'one_off',
+                        }))
+                      }
+                      className={`h-6 px-2.5 rounded-md text-[10px] font-bold border transition-all cursor-pointer ${
+                        lineRateDecision === 'one_off'
+                          ? 'bg-amber-700 text-white border-amber-700 shadow-xs'
+                          : 'bg-white text-amber-900 border-amber-300 hover:bg-amber-100'
+                      }`}
+                    >
+                      {lineRateDecision === 'one_off' ? '✓ 1-Off Rate (Current Invoice Only)' : '1-Off Rate (Current Invoice Only)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRateDecisionByLineId(prev => ({
+                          ...prev,
+                          [line.id]: 'moving_forward',
+                        }))
+                      }
+                      className={`h-6 px-2.5 rounded-md text-[10px] font-bold border transition-all cursor-pointer ${
+                        lineRateDecision === 'moving_forward'
+                          ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-xs'
+                          : 'bg-white text-[#095c7b] border-[#095c7b]/40 hover:bg-[#095c7b]/10'
+                      }`}
+                    >
+                      {lineRateDecision === 'moving_forward' ? '✓ Update Moving Forward' : 'Update Moving Forward'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Collapsible Memo Input Row (only shown when toggled open or when memo text exists) */}
               {isMemoExpanded && (
@@ -6359,6 +6714,87 @@ export function CreateInvoiceWorkbench({
                   'Delete Template'
                 )}
               </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* Service Rate Difference Confirmation Dialog */}
+        <AlertDialog open={isRateDiffDialogOpen} onOpenChange={setIsRateDiffDialogOpen}>
+          <AlertDialogContent className="max-w-lg bg-white">
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2 text-amber-800">
+                <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+                Service Rate Differs from Company Record
+              </AlertDialogTitle>
+              <AlertDialogDescription asChild>
+                <div className="text-xs text-slate-600 leading-relaxed space-y-3 pt-1">
+                  <p>
+                    The rate entered on this invoice differs from the rate stored on{' '}
+                    <strong className="text-slate-900">{company.companyName || 'this company'}</strong>&apos;s record:
+                  </p>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-2">
+                    {differingServiceLines.map(({ line, diff }) => {
+                      const currentDecision = rateDecisionByLineId[line.id];
+                      return (
+                        <div
+                          key={line.id}
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs bg-white border border-slate-200/80 rounded-md px-2.5 py-2"
+                        >
+                          <div className="font-semibold text-slate-800 truncate">
+                            {line.displayName || line.itemName}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0 font-mono text-[11px]">
+                            <span className="text-slate-500">
+                              Company: <strong className="text-slate-700">${(diff.companyRate ?? 0).toFixed(2)}</strong>
+                            </span>
+                            <span className="text-slate-400">→</span>
+                            <span className="text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded font-bold">
+                              Invoice: ${Number(line.rate || 0).toFixed(2)}
+                            </span>
+                            {currentDecision && (
+                              <Badge
+                                variant="outline"
+                                className={
+                                  currentDecision === 'moving_forward'
+                                    ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 text-[9px]'
+                                    : 'bg-amber-50 text-amber-800 border-amber-300 text-[9px]'
+                                }
+                              >
+                                {currentDecision === 'moving_forward' ? 'Moving Forward' : '1-Off Only'}
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="text-slate-700 font-medium">
+                    Does this rate need to be updated moving forward on the company &amp; lead records, or is it a 1-off rate only for the current invoice?
+                  </p>
+                </div>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="flex-col sm:flex-row gap-2 sm:justify-end">
+              <AlertDialogCancel disabled={submitting} className="mt-0">
+                Cancel
+              </AlertDialogCancel>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={submitting}
+                onClick={() => handleConfirmRateDecision('one_off')}
+                className="border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold text-xs"
+              >
+                1-Off Rate (Current Invoice Only)
+              </Button>
+              <Button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleConfirmRateDecision('moving_forward')}
+                className="bg-[#095c7b] hover:bg-[#084e68] text-white font-semibold text-xs"
+              >
+                Update Moving Forward
+              </Button>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

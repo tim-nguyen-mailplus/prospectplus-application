@@ -87,6 +87,7 @@ function SignInContent() {
   const [isResending2FA, setIsResending2FA] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [isFranchiseeMfa, setIsFranchiseeMfa] = useState(false);
+  const [hasSavedMfaMethod, setHasSavedMfaMethod] = useState(false);
   const [mfaHasMobile, setMfaHasMobile] = useState(true);
 
   const router = useRouter();
@@ -119,19 +120,21 @@ function SignInContent() {
 
   // If user is already authenticated in Firebase Auth session but requires 2FA and not yet verified
   useEffect(() => {
-    if (!authLoading && user && user.emailVerified && !is2FAVerified && !is2FAModalOpen && !mfaUid) {
+    if (!authLoading && !isSigningIn && user && user.emailVerified && !is2FAVerified && !is2FAModalOpen && !mfaUid) {
       const init2FAChallenge = async () => {
         try {
           const res = await fetch('/api/auth/2fa/send', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uid: user.uid, email: user.email, action: 'check_status' }),
+            body: JSON.stringify({ uid: user.uid, email: user.email, action: 'init_challenge' }),
           });
           const data = await res.json();
           if (data.success && data.requires2FA) {
             const isFranchisee = Boolean(data.isFranchisee);
+            const hasSaved = Boolean(data.hasSavedMethod);
             setMfaUid(user.uid);
             setIsFranchiseeMfa(isFranchisee);
+            setHasSavedMfaMethod(hasSaved);
             setMfaHasMobile(Boolean(data.hasMobile));
             setMfaLastDigits(data.lastDigits || '');
             setMfaMaskedMobile(data.maskedMobile || '');
@@ -139,12 +142,21 @@ function SignInContent() {
             setMfaQrDataUrl(data.qrDataUrl || '');
             setIs2FAModalOpen(true);
 
-            if (isFranchisee) {
-              setMfaStage('select_method');
-            } else if (data.method === 'totp') {
+            if (data.method === 'totp') {
+              setMfaMethod('totp');
               setMfaStage('totp');
             } else if (data.method === 'totp_setup_needed') {
+              setMfaMethod('totp');
               setMfaStage('totp_setup');
+            } else if (data.method === 'sms') {
+              setMfaMethod('sms');
+              setMfaStage('verify_sms');
+              setResendCooldown(30);
+            } else if (data.method === 'sms_confirm_needed') {
+              setMfaMethod('sms');
+              setMfaStage('confirm_mobile');
+            } else if (isFranchisee) {
+              setMfaStage('select_method');
             } else {
               setMfaStage('verify_sms');
             }
@@ -158,7 +170,7 @@ function SignInContent() {
       };
       init2FAChallenge();
     }
-  }, [authLoading, user, is2FAVerified, is2FAModalOpen, mfaUid, router]);
+  }, [authLoading, isSigningIn, user, is2FAVerified, is2FAModalOpen, mfaUid, router]);
 
   // Countdown timer for 2FA resend
   useEffect(() => {
@@ -184,8 +196,10 @@ function SignInContent() {
       // Check for 2FA Challenge Requirement
       if (result && result.requires2FA) {
         const isFranchisee = Boolean(result.isFranchisee);
+        const hasSaved = Boolean(result.hasSavedMethod);
         setMfaUid(result.uid);
         setIsFranchiseeMfa(isFranchisee);
+        setHasSavedMfaMethod(hasSaved);
         setMfaHasMobile(Boolean(result.hasMobile));
         setMfaLastDigits(result.lastDigits || '');
         setMfaMaskedMobile(result.maskedMobile || '');
@@ -196,13 +210,21 @@ function SignInContent() {
         setIs2FAModalOpen(true);
         setResendCooldown(30);
 
-        if (isFranchisee) {
-          // ONLY franchisee users get to choose their 2FA method
-          setMfaStage('select_method');
-        } else if (result.method === 'totp') {
+        if (result.method === 'totp') {
+          setMfaMethod('totp');
           setMfaStage('totp');
         } else if (result.method === 'totp_setup_needed') {
+          setMfaMethod('totp');
           setMfaStage('totp_setup');
+        } else if (result.method === 'sms') {
+          setMfaMethod('sms');
+          setMfaStage('verify_sms');
+        } else if (result.method === 'sms_confirm_needed') {
+          setMfaMethod('sms');
+          setMfaStage('confirm_mobile');
+        } else if (isFranchisee) {
+          // 1st-time franchisee login: choose 2FA method
+          setMfaStage('select_method');
         } else {
           setMfaStage('verify_sms');
         }
@@ -799,7 +821,7 @@ function SignInContent() {
                   </div>
 
                   <div className="flex items-center justify-between text-xs px-1">
-                    {isFranchiseeMfa ? (
+                    {isFranchiseeMfa && !hasSavedMfaMethod ? (
                       <Button
                         type="button"
                         variant="ghost"
@@ -819,7 +841,7 @@ function SignInContent() {
                         onClick={handleCancel2FA}
                         disabled={isVerifying2FA}
                       >
-                        <ArrowLeft className="h-3.5 w-3.5" /> Cancel
+                        <ArrowLeft className="h-3.5 w-3.5" /> Back to Sign In
                       </Button>
                     )}
 
@@ -913,7 +935,7 @@ function SignInContent() {
                   </div>
 
                   <div className="flex items-center justify-between text-xs px-1">
-                    {isFranchiseeMfa ? (
+                    {isFranchiseeMfa && !hasSavedMfaMethod ? (
                       <Button
                         type="button"
                         variant="ghost"
@@ -933,7 +955,7 @@ function SignInContent() {
                         onClick={handleCancel2FA}
                         disabled={isVerifying2FA}
                       >
-                        <ArrowLeft className="h-3.5 w-3.5" /> Cancel
+                        <ArrowLeft className="h-3.5 w-3.5" /> Back to Sign In
                       </Button>
                     )}
                   </div>
@@ -988,7 +1010,7 @@ function SignInContent() {
                   </div>
 
                   <div className="flex items-center justify-between text-xs px-1">
-                    {isFranchiseeMfa ? (
+                    {isFranchiseeMfa && !hasSavedMfaMethod ? (
                       <Button
                         type="button"
                         variant="ghost"
@@ -1008,7 +1030,7 @@ function SignInContent() {
                         onClick={handleCancel2FA}
                         disabled={isVerifying2FA}
                       >
-                        <ArrowLeft className="h-3.5 w-3.5" /> Cancel
+                        <ArrowLeft className="h-3.5 w-3.5" /> Back to Sign In
                       </Button>
                     )}
                   </div>

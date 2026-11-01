@@ -9,7 +9,9 @@ import {
   areSameServiceItem,
   deduplicateCompanyServices,
   resolveCanonicalServiceIdentity,
+  resolveServiceCatalogItem,
 } from '@/lib/invoice-services-catalog';
+import { calculateMonthlyValue } from '@/lib/mrr';
 import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
 import { getInvoiceLineItems } from '@/lib/utils';
 
@@ -531,7 +533,7 @@ export async function POST(req: NextRequest) {
     const invoiceTotalNumber = Number((subtotalExGstNumber + gstTotalNumber).toFixed(2));
 
     // Normalize items for Firestore (standard service and extra line items)
-    const normalizedItems = nonFuelLines.map((l: any) => {
+    const normalizedItems: any[] = nonFuelLines.map((l: any) => {
       const q = typeof l.qty === 'number' ? l.qty : parseFloat(String(l.qty || '1'));
       const r = typeof l.rate === 'number' ? l.rate : parseFloat(String(l.rate || '0'));
       const a = typeof l.amount === 'number' ? l.amount : parseFloat(String(l.amount || '0'));
@@ -541,10 +543,12 @@ export async function POST(req: NextRequest) {
         service: l.itemName || l.service || 'Service',
         itemName: l.itemName || l.service || 'Service',
         itemId: String(l.itemId || ''),
+        itemCode: String(l.itemCode || l.code || l.itemName || l.service || 'Service'),
         rate: isNaN(r) ? 0 : r,
         qty: isNaN(q) ? 1 : q,
         totalAmount: totalAmt,
         itemDetails: l.itemDetails || '',
+        ...(l.frequency ? { frequency: l.frequency } : {}),
         gstApplicable: isGst ? 'Yes' : 'No',
         gstAmount: isGst ? Number((totalAmt * 0.10).toFixed(2)) : 0
       };
@@ -726,70 +730,231 @@ export async function POST(req: NextRequest) {
     // 5. Save Document in invoices subcollection using invoiceId as doc ID
     await companyDocRef.collection('invoices').doc(String(invoiceId)).set(firestoreInvoiceDoc, { merge: true });
 
-    // 6. Update company's services in Firestore so future invoices default to the selected frequency
+    // 6. Update company's services (and any associated lead's services) in Firestore so future invoices default to the selected frequency & rate
     try {
-      const companyData = companyDocSnap.exists ? companyDocSnap.data() || {} : {};
-      let currentServices: any[] = deduplicateCompanyServices(
-        Array.isArray(companyData.services) ? [...companyData.services] : [],
-        firestoreServices
+      const primaryData = companyDocSnap.exists ? companyDocSnap.data() || {} : {};
+      const nowIso = new Date().toISOString();
+
+      const mergeInvoiceLinesIntoServices = (existingServices: any[]) => {
+        let list: any[] = deduplicateCompanyServices(
+          Array.isArray(existingServices) ? [...existingServices] : [],
+          firestoreServices
+        );
+
+        nonFuelLines.forEach((l: any) => {
+          const catMatch = resolveServiceCatalogItem(
+            l.itemCode || l.code || l.itemName || l.service || l.itemId,
+            firestoreServices
+          );
+          if (l.itemType === 'extra' || catMatch?.itemType === 'extra') {
+            return;
+          }
+
+          const identity = resolveCanonicalServiceIdentity(l, firestoreServices);
+          const canonicalCode =
+            identity.code || String(l.itemCode || l.code || l.itemName || l.service || '').trim();
+          const freqRaw = l.frequency;
+          const rateNum = typeof l.rate === 'number' ? l.rate : parseFloat(String(l.rate || '0'));
+
+          if (!canonicalCode) return;
+
+          let freqValue: any = undefined;
+          if (freqRaw !== undefined && freqRaw !== null && String(freqRaw).trim() !== '') {
+            const norm = normalizeFrequencyDays(freqRaw);
+            if (norm === 'Adhoc') {
+              freqValue = 'Adhoc';
+            } else if (Array.isArray(norm) && norm.length > 0) {
+              freqValue = norm;
+            }
+          }
+
+          const existingIdx = list.findIndex(s => areSameServiceItem(s, l, firestoreServices));
+          const shouldUpdateRate =
+            l.updateRateMovingForward !== false && body.updateServiceRatesMovingForward !== false;
+
+          if (existingIdx >= 0) {
+            list[existingIdx] = {
+              ...list[existingIdx],
+              name: canonicalCode || list[existingIdx].name,
+              frequency: freqValue !== undefined ? freqValue : list[existingIdx].frequency,
+              rate: shouldUpdateRate && !isNaN(rateNum) && rateNum > 0 ? rateNum : list[existingIdx].rate
+            };
+          } else {
+            list.push({
+              name: canonicalCode,
+              frequency: freqValue || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+              rate: shouldUpdateRate && !isNaN(rateNum) && rateNum > 0 ? rateNum : 0,
+              startDate: nowIso.split('T')[0]
+            });
+          }
+        });
+
+        return deduplicateCompanyServices(list, firestoreServices);
+      };
+
+      const companySnapsMap = new Map<string, FirebaseFirestore.DocumentSnapshot>();
+      const leadSnapsMap = new Map<string, FirebaseFirestore.DocumentSnapshot>();
+
+      if (companyDocSnap.exists) {
+        if (companyDocRef.path.startsWith('companies/')) {
+          companySnapsMap.set(companyDocSnap.id, companyDocSnap);
+        } else if (companyDocRef.path.startsWith('leads/')) {
+          leadSnapsMap.set(companyDocSnap.id, companyDocSnap);
+        }
+      }
+
+      const candidateDirectIds = Array.from(
+        new Set(
+          [
+            resolvedCompanyDocId,
+            companyId,
+            primaryData.id,
+            primaryData.leadId,
+            primaryData.originalLeadId,
+            primaryData.companyId
+          ]
+            .map(v => String(v || '').trim())
+            .filter(Boolean)
+        )
       );
 
-      nonFuelLines.forEach((l: any) => {
-        const identity = resolveCanonicalServiceIdentity(l, firestoreServices);
-        const canonicalCode = identity.code || String(l.itemCode || l.code || l.itemName || l.service || '').trim();
-        const freqRaw = l.frequency;
-        const rateNum = typeof l.rate === 'number' ? l.rate : parseFloat(String(l.rate || '0'));
+      for (const candId of candidateDirectIds) {
+        if (!companySnapsMap.has(candId)) {
+          const snap = await db.collection('companies').doc(candId).get().catch(() => null);
+          if (snap?.exists) companySnapsMap.set(snap.id, snap);
+        }
+        if (!leadSnapsMap.has(candId)) {
+          const snap = await db.collection('leads').doc(candId).get().catch(() => null);
+          if (snap?.exists) leadSnapsMap.set(snap.id, snap);
+        }
+      }
 
-        if (!canonicalCode) return;
+      const allKnownData = [
+        primaryData,
+        ...Array.from(companySnapsMap.values()).map(s => s.data() || {}),
+        ...Array.from(leadSnapsMap.values()).map(s => s.data() || {})
+      ];
 
-        // Normalize frequency to standard array or string
-        let freqValue: any = freqRaw;
-        if (typeof freqRaw === 'string') {
-          const norm = normalizeFrequencyDays(freqRaw);
-          if (Array.isArray(norm) && norm.length > 0) {
-            freqValue = norm;
-          } else if (norm === 'Adhoc') {
-            freqValue = 'Adhoc';
+      const prospectPlusIds = Array.from(
+        new Set(allKnownData.map(d => String(d.prospectPlusId || '').trim()).filter(Boolean))
+      );
+      const internalIds = Array.from(
+        new Set(
+          [
+            ...allKnownData.flatMap(d => [d.internalid, d.internalId, d.netsuiteId]),
+            resolvedCompanyDocId,
+            companyId,
+            customerId
+          ]
+            .map(v => String(v || '').trim())
+            .filter(Boolean)
+        )
+      );
+      const entityIds = Array.from(
+        new Set(
+          [
+            ...allKnownData.flatMap(d => [d.customerEntityId, d.entityId]),
+            customerId
+          ]
+            .map(v => String(v || '').trim())
+            .filter(Boolean)
+        )
+      );
+      const salesRecordIds = Array.from(
+        new Set(allKnownData.map(d => String(d.salesRecordInternalId || '').trim()).filter(Boolean))
+      );
+
+      const queryCollectionByIdentifiers = async (
+        colName: 'companies' | 'leads',
+        targetMap: Map<string, FirebaseFirestore.DocumentSnapshot>
+      ) => {
+        const queries: Promise<FirebaseFirestore.QuerySnapshot | null>[] = [];
+        for (const ppId of prospectPlusIds) {
+          queries.push(db.collection(colName).where('prospectPlusId', '==', ppId).limit(5).get().catch(() => null));
+        }
+        for (const intId of internalIds) {
+          queries.push(db.collection(colName).where('internalid', '==', intId).limit(5).get().catch(() => null));
+          queries.push(db.collection(colName).where('internalId', '==', intId).limit(5).get().catch(() => null));
+          if (!isNaN(Number(intId))) {
+            const numVal = Number(intId);
+            queries.push(db.collection(colName).where('internalid', '==', numVal).limit(5).get().catch(() => null));
+            queries.push(db.collection(colName).where('internalId', '==', numVal).limit(5).get().catch(() => null));
+          }
+        }
+        for (const entId of entityIds) {
+          queries.push(db.collection(colName).where('customerEntityId', '==', entId).limit(5).get().catch(() => null));
+          queries.push(db.collection(colName).where('entityId', '==', entId).limit(5).get().catch(() => null));
+          if (!isNaN(Number(entId))) {
+            const numVal = Number(entId);
+            queries.push(db.collection(colName).where('customerEntityId', '==', numVal).limit(5).get().catch(() => null));
+            queries.push(db.collection(colName).where('entityId', '==', numVal).limit(5).get().catch(() => null));
+          }
+        }
+        for (const srId of salesRecordIds) {
+          queries.push(db.collection(colName).where('salesRecordInternalId', '==', srId).limit(5).get().catch(() => null));
+          if (!isNaN(Number(srId))) {
+            queries.push(db.collection(colName).where('salesRecordInternalId', '==', Number(srId)).limit(5).get().catch(() => null));
           }
         }
 
-        const existingIdx = currentServices.findIndex(s =>
-          areSameServiceItem(s, l, firestoreServices)
-        );
-
-        if (existingIdx >= 0) {
-          currentServices[existingIdx] = {
-            ...currentServices[existingIdx],
-            name: canonicalCode || currentServices[existingIdx].name,
-            frequency: freqValue !== undefined && freqValue !== null && freqValue !== '' ? freqValue : currentServices[existingIdx].frequency,
-            rate: !isNaN(rateNum) && rateNum > 0 ? rateNum : currentServices[existingIdx].rate
-          };
-        } else {
-          currentServices.push({
-            name: canonicalCode,
-            frequency: freqValue || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-            rate: !isNaN(rateNum) ? rateNum : 0,
-            startDate: new Date().toISOString().split('T')[0]
-          });
+        if (queries.length > 0) {
+          const snaps = await Promise.all(queries);
+          for (const snap of snaps) {
+            if (!snap || snap.empty) continue;
+            for (const docSnap of snap.docs) {
+              if (!targetMap.has(docSnap.id)) {
+                targetMap.set(docSnap.id, docSnap);
+              }
+            }
+          }
         }
-      });
+      };
 
-      currentServices = deduplicateCompanyServices(currentServices, firestoreServices);
+      if (companySnapsMap.size === 0) {
+        await queryCollectionByIdentifiers('companies', companySnapsMap);
+      }
+      await queryCollectionByIdentifiers('leads', leadSnapsMap);
 
-      if (currentServices.length > 0) {
-        await companyDocRef.set({
-          services: currentServices,
-          updatedAt: new Date().toISOString()
-        }, { merge: true });
+      let updatedCompanyServicesFallback: any[] = mergeInvoiceLinesIntoServices(primaryData.services);
 
-        // Also update leads collection if mirror doc exists
-        const leadDocRef = db.collection('leads').doc(resolvedCompanyDocId);
-        const leadDocSnap = await leadDocRef.get();
-        if (leadDocSnap.exists) {
-          await leadDocRef.set({
-            services: currentServices,
-            updatedAt: new Date().toISOString()
-          }, { merge: true });
+      for (const [, compSnap] of companySnapsMap.entries()) {
+        const compData = compSnap.data() || {};
+        const updatedCompServices = mergeInvoiceLinesIntoServices(compData.services);
+        if (updatedCompServices.length > 0) {
+          updatedCompanyServicesFallback = updatedCompServices;
+          const compMrr = calculateMonthlyValue({ ...compData, services: updatedCompServices, customerStatus: 'Won' }, true);
+          await compSnap.ref.set(
+            {
+              services: updatedCompServices,
+              monthlyValue: compMrr,
+              mrr: compMrr,
+              estimatedMrr: compMrr,
+              updatedAt: nowIso
+            },
+            { merge: true }
+          );
+        }
+      }
+
+      for (const [, leadSnap] of leadSnapsMap.entries()) {
+        const leadData = leadSnap.data() || {};
+        const baseLeadServices =
+          Array.isArray(leadData.services) && leadData.services.length > 0
+            ? leadData.services
+            : updatedCompanyServicesFallback;
+        const updatedLeadServices = mergeInvoiceLinesIntoServices(baseLeadServices);
+        if (updatedLeadServices.length > 0) {
+          const leadMrr = calculateMonthlyValue({ ...leadData, services: updatedLeadServices, customerStatus: 'Won' }, true);
+          await leadSnap.ref.set(
+            {
+              services: updatedLeadServices,
+              monthlyValue: leadMrr,
+              mrr: leadMrr,
+              estimatedMrr: leadMrr,
+              updatedAt: nowIso
+            },
+            { merge: true }
+          );
         }
       }
     } catch (svcUpdateErr) {

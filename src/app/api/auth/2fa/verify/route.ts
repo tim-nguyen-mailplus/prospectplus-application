@@ -156,6 +156,7 @@ export async function POST(request: Request) {
       {
         twoFactorVerifiedAt: new Date(),
         twoFactorMethod: 'sms',
+        mobileVerified: true,
       },
       { merge: true }
     );

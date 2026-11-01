@@ -295,7 +295,7 @@ export function UserManagementTable() {
         title: '2FA Reset Successful',
         description: data.message || `2FA state has been reset for ${targetUser.displayName || targetUser.email}.`,
       });
-      setUsers(prev => prev.map(u => u.uid === targetUser.uid ? { ...u, requires2FA: disable ? false : u.requires2FA, totpConfirmed: false, totpSecret: undefined, twoFactorVerifiedAt: null } : u));
+      setUsers(prev => prev.map(u => u.uid === targetUser.uid ? { ...u, requires2FA: disable ? false : u.requires2FA, twoFactorMethod: undefined, totpConfirmed: false, totpSecret: undefined, twoFactorVerifiedAt: null } : u));
       if (userToEdit && userToEdit.uid === targetUser.uid) {
         if (disable) setNewTwoFactorOption('disabled');
       }
@@ -781,11 +781,13 @@ export function UserManagementTable() {
         phoneNumber: newMobileNumber, 
         mobileNumber: newMobileNumber, 
         requires2FA: newTwoFactorOption !== 'disabled',
-        twoFactorMethod: newTwoFactorOption === 'totp' 
-          ? 'totp' 
-          : newTwoFactorOption === 'sms' 
-            ? 'sms' 
-            : (userToEdit.twoFactorMethod || (newMobileNumber?.trim() ? 'sms' : 'totp')),
+        ...(newTwoFactorOption === 'totp'
+          ? { twoFactorMethod: 'totp' as const }
+          : newTwoFactorOption === 'sms'
+            ? { twoFactorMethod: 'sms' as const }
+            : userToEdit.twoFactorMethod
+              ? { twoFactorMethod: userToEdit.twoFactorMethod }
+              : {}),
         aircallPhoneNumber: effectiveAssignedRoles.includes('Franchisee') ? '' : newAircallPhoneNumber,
         dialpadPhoneNumber: effectiveAssignedRoles.includes('Franchisee') ? '' : newDialpadPhoneNumber,
         dialpadUserId: effectiveAssignedRoles.includes('Franchisee') ? '' : newDialpadUserId,
