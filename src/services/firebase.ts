@@ -4583,7 +4583,7 @@ async function getCompanyInvoicesByIdsFromFirebase(companyIds: string[]): Promis
                 if (!companyId) return;
                 try {
                     const invoicesRef = collection(firestore, 'companies', companyId, 'invoices');
-                    const snap = await getDocs(query(invoicesRef, limit(50)));
+                    const snap = await getDocs(invoicesRef);
                     if (snap.empty) return;
                     const list = snap.docs.map((docSnap) => mapDocToInvoice(docSnap));
                     list.sort((a, b) => {
@@ -4635,7 +4635,7 @@ async function getInvoiceForCompanyByMonth(companyId: string, yearMonth: string)
     if (!companyId) return { monthInvoice: null, lastInvoice: null };
     try {
         const invoicesRef = collection(firestore, 'companies', companyId, 'invoices');
-        const snap = await getDocs(query(invoicesRef, limit(50)));
+        const snap = await getDocs(invoicesRef);
         if (snap.empty) return { monthInvoice: null, lastInvoice: null };
 
         const docsList: Invoice[] = snap.docs
@@ -4706,7 +4706,7 @@ async function getLastInvoiceForCompany(companyId: string): Promise<Invoice | nu
     if (!companyId) return null;
     try {
         const invoicesRef = collection(firestore, 'companies', companyId, 'invoices');
-        const snap = await getDocs(query(invoicesRef, limit(50)));
+        const snap = await getDocs(invoicesRef);
         if (snap.empty) return null;
         const docsList: Invoice[] = snap.docs
             .map(docSnap => mapDocToInvoice(docSnap))

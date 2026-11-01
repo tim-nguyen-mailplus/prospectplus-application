@@ -3888,7 +3888,9 @@ export function CreateInvoiceWorkbench({
   // Copy formatted error report to clipboard
   const handleCopyError = () => {
     const errorText = [
-      `=== NETSUITE INVOICE CREATION ERROR REPORT ===`,
+      isEditingExistingInvoice
+        ? `=== NETSUITE INVOICE UPDATE ERROR REPORT ===`
+        : `=== NETSUITE INVOICE CREATION ERROR REPORT ===`,
       `Timestamp: ${errorDetails?.timestamp || new Date().toLocaleString('en-AU', { timeZone: 'Australia/Sydney' })}`,
       `Company Name: ${company?.companyName || 'Valued Customer'}`,
       `Company Firestore ID: ${company?.id || 'N/A'}`,
@@ -3953,12 +3955,13 @@ export function CreateInvoiceWorkbench({
   // Direct email to Ankith Ravindran
   const handleSendEmail = () => {
     const recipient = 'ankith.ravindran@mailplus.com.au';
-    const subject = encodeURIComponent(`NetSuite Invoice Creation Error - ${company?.companyName || 'Customer'} (ID: ${company?.id || customerId})`);
+    const actionLabel = isEditingExistingInvoice ? 'Update' : 'Creation';
+    const subject = encodeURIComponent(`NetSuite Invoice ${actionLabel} Error - ${company?.companyName || 'Customer'} (ID: ${company?.id || customerId})`);
     
     const bodyContent = [
       `Hi Ankith,`,
       ``,
-      `I encountered an error while trying to create and sync a customer invoice in NetSuite.`,
+      `I encountered an error while trying to ${isEditingExistingInvoice ? 'update' : 'create'} and sync a customer invoice in NetSuite.`,
       ``,
       `--- Company & Invoice Details ---`,
       `• Company Name: ${company?.companyName || 'Valued Customer'}`,
@@ -4681,7 +4684,7 @@ export function CreateInvoiceWorkbench({
                 </div>
                 <div className="space-y-1">
                   <div className="text-sm font-bold text-red-900">
-                    NetSuite Invoice Creation Failed
+                    {isEditingExistingInvoice ? 'NetSuite Invoice Update Failed' : 'NetSuite Invoice Creation Failed'}
                   </div>
                   <div className="text-xs font-semibold text-red-800 break-words leading-relaxed">
                     {errorMessage}

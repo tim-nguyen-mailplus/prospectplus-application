@@ -566,7 +566,7 @@ export async function GET(request: NextRequest) {
 
       const [contactsSnap, invoicesSnap, addressesSnap, scfsSnap] = await Promise.all([
         db.collection(colName).doc(companyIdParam).collection('contacts').get().catch(() => null),
-        db.collection(colName).doc(companyIdParam).collection('invoices').limit(50).get().catch(() => null),
+        db.collection(colName).doc(companyIdParam).collection('invoices').get().catch(() => null),
         db.collection(colName).doc(companyIdParam).collection('addresses').get().catch(() => null),
         db.collection(colName).doc(companyIdParam).collection('scfs').get().catch(() => null),
       ]);
@@ -668,7 +668,6 @@ export async function GET(request: NextRequest) {
               .collection('companies')
               .doc(cid)
               .collection('invoices')
-              .limit(50)
               .get()
               .catch(() => null);
             if (!invSnap || invSnap.empty) return;
@@ -693,27 +692,51 @@ export async function GET(request: NextRequest) {
     if (onlyInvoicesParam && !companyIdsParam) {
       const groupedInvoices: Record<string, Invoice[]> = {};
       try {
-        // Use the indexed invoiceDate DESCENDING collectionGroup index with lightweight field projection
-        let cgSnap;
+        // Use the indexed invoiceDate DESCENDING collectionGroup index with lightweight field projection,
+        // plus any DD/MM/YYYY formatted invoices starting with '0' or '1' (< '2000') that sort below ISO '20xx-' strings
+        let cgDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
         try {
-          cgSnap = await db
-            .collectionGroup('invoices')
-            .select(...INVOICE_SUMMARY_SELECT_FIELDS)
-            .orderBy('invoiceDate', 'desc')
-            .limit(12000)
-            .get();
+          const [descSnap, ddMmSnap] = await Promise.all([
+            db
+              .collectionGroup('invoices')
+              .select(...INVOICE_SUMMARY_SELECT_FIELDS)
+              .orderBy('invoiceDate', 'desc')
+              .limit(12000)
+              .get(),
+            db
+              .collectionGroup('invoices')
+              .select(...INVOICE_SUMMARY_SELECT_FIELDS)
+              .where('invoiceDate', '<', '2000')
+              .limit(2000)
+              .get()
+              .catch(() => null),
+          ]);
+          const seenPaths = new Set<string>();
+          for (const d of descSnap.docs) {
+            seenPaths.add(d.ref.path);
+            cgDocs.push(d);
+          }
+          if (ddMmSnap) {
+            for (const d of ddMmSnap.docs) {
+              if (!seenPaths.has(d.ref.path)) {
+                seenPaths.add(d.ref.path);
+                cgDocs.push(d);
+              }
+            }
+          }
         } catch {
-          cgSnap = await db
+          const fallbackSnap = await db
             .collectionGroup('invoices')
             .select(...INVOICE_SUMMARY_SELECT_FIELDS)
             .limit(12000)
             .get();
+          cgDocs = fallbackSnap.docs;
         }
 
         const latestByCompany: Record<string, { ts: number; docId: string; rawData: any }> = {};
         const matchedDocsByCompany: Record<string, Array<{ docId: string; rawData: any }>> = {};
 
-        for (const docSnap of cgSnap.docs) {
+        for (const docSnap of cgDocs) {
           const rawData = docSnap.data() || {};
           const parentCompanyId =
             docSnap.ref.parent?.parent?.id ||
@@ -1156,7 +1179,6 @@ export async function GET(request: NextRequest) {
               .collection('companies')
               .doc(c.id)
               .collection('invoices')
-              .limit(50)
               .get()
               .catch(() => null);
             if (!invSnap || invSnap.empty) return;
