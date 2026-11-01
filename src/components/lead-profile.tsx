@@ -216,6 +216,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { ServiceSelectionDialog } from './service-selection-dialog'
 import { ManageServicesDialog } from './manage-services-dialog'
+import { CustomerRunScheduleCard } from '@/components/operations/customer-run-schedule-card'
 import { LocalMileAccessDialog } from './localmile-access-dialog'
 import { LocalMileStatusBadge } from './localmile-status-badge'
 import { ReactivateLocalMileDialog } from './reactivate-localmile-dialog'
@@ -9422,6 +9423,16 @@ return (
                 </CardContent>
               </Card>
 
+              {/* Customer Run Schedule Card for Signed Customers / Company Profile */}
+              {(isCompanyProfile || isSignedCustomer(lead)) && (
+                <CustomerRunScheduleCard
+                  customer={{ ...lead, isCompany: isCompanyProfile || lead.isCompany }}
+                  onScheduleUpdated={(updates) =>
+                    setLead((prev: any) => (prev ? { ...prev, ...updates } : prev))
+                  }
+                />
+              )}
+
               {/* Scheduled Future Services (Accepted) - Only shown as a standalone card when lead already has live active services */}
               {Boolean(Array.isArray(lead.services) && lead.services.length > 0 && (lead as any).scheduledServiceChange?.services?.length) && (
                 <Card className="border-2 border-amber-200 bg-amber-50/20 dark:bg-amber-950/10">
@@ -13131,6 +13142,25 @@ return (
                     inv.invoiceInternalID,
                   ].map((v) => String(v || '').trim().replace(/^#/, ''));
                   return !candidates.includes(clean);
+                })
+              );
+            }}
+            onInvoiceUpdated={(updatedInv) => {
+              setSelectedInvoice(updatedInv);
+              const targetId = String(
+                updatedInv.id || updatedInv.documentId || updatedInv.invoiceDocumentID || ''
+              )
+                .trim()
+                .replace(/^#/, '');
+              setInvoices((prev) =>
+                prev.map((inv) => {
+                  const candidates = [
+                    inv.id,
+                    inv.documentId,
+                    inv.invoiceDocumentID,
+                    inv.invoiceInternalID,
+                  ].map((v) => String(v || '').trim().replace(/^#/, ''));
+                  return candidates.includes(targetId) ? { ...inv, ...updatedInv } : inv;
                 })
               );
             }}

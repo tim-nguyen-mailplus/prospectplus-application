@@ -42,8 +42,10 @@ if (globalWithFirebase._firestoreInstance) {
 } else {
     if (typeof window !== 'undefined') {
         // Disable persistent local cache in development to avoid "Failed to obtain primary lease" errors on hot reload/multiple tabs.
+        // Enable experimentalAutoDetectLongPolling so environments/browsers where WebChannel streaming fails (404 / Listen transport error) automatically fall back to HTTP long-polling.
         firestore = initializeFirestore(app, {
-            ignoreUndefinedProperties: true
+            ignoreUndefinedProperties: true,
+            experimentalAutoDetectLongPolling: true,
         });
     } else {
         firestore = getFirestore(app);

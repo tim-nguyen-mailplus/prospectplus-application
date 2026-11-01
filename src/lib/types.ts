@@ -810,6 +810,7 @@ export interface Lead {
   appointments?: Appointment[]
   invoices?: Invoice[]
   services?: ServiceSelection[];
+  runSchedule?: import('./run-schedule-types').CustomerRunScheduleSummary;
   scfLinks?: { id: string; url: string; createdAt: string; status: 'Pending' | 'Accepted'; acceptedAt?: string }[];
   lastSelectionType?: 'services' | 'products' | 'both' | null;
   checkinQuestions?: CheckinQuestion[];

@@ -30,7 +30,8 @@ import {
   Layers,
   Truck,
   KeyRound,
-  ShieldCheck
+  ShieldCheck,
+  CalendarClock
 } from 'lucide-react';
 
 import { AccessDenied } from '@/components/access-denied';
@@ -231,7 +232,17 @@ export default function MyFranchiseClient() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            asChild
+            size="sm"
+            className="bg-[#eaf143] hover:bg-[#dce336] text-[#095c7b] font-bold text-xs h-9 shadow-sm"
+          >
+            <Link href="/operations/run-schedules">
+              <CalendarClock className="h-4 w-4 mr-1.5" />
+              Customer Run Schedules
+            </Link>
+          </Button>
           <FranchiseeSwitcher />
         </div>
       </div>

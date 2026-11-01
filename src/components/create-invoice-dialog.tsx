@@ -519,6 +519,9 @@ export function CreateInvoiceWorkbench({
 
   // Track if invoice has been submitted in this session or already exists for the billing month
   const [submittedInvoiceId, setSubmittedInvoiceId] = useState<string | null>(null);
+  const [isEditingExistingInvoice, setIsEditingExistingInvoice] = useState<boolean>(false);
+  const originalInvoiceLinesRef = useRef<InvoiceLineDraft[]>([]);
+  const appliedExistingInvoiceIdRef = useRef<string | null>(null);
   const [isCustomerSwitcherOpen, setIsCustomerSwitcherOpen] = useState<boolean>(false);
   const [customerSwitcherQuery, setCustomerSwitcherQuery] = useState<string>('');
   const [queueFilterTab, setQueueFilterTab] = useState<'all' | 'pending' | 'invoiced'>('all');
@@ -581,6 +584,8 @@ export function CreateInvoiceWorkbench({
   useEffect(() => {
     setIsAutoAdvancing(false);
     setDeletedInvoiceOverride(false);
+    setIsEditingExistingInvoice(false);
+    appliedExistingInvoiceIdRef.current = null;
     return () => {
       if (autoAdvanceTimerRef.current) {
         clearTimeout(autoAdvanceTimerRef.current);
@@ -638,7 +643,8 @@ export function CreateInvoiceWorkbench({
     }
   }, [company?.id, activeBillingYearMonth, validExistingMonthInvoice, deletedInvoiceOverride]);
 
-  const isInvoiceLocked = Boolean(submittedInvoiceId || validExistingMonthInvoice);
+  const hasExistingInvoice = Boolean(submittedInvoiceId || validExistingMonthInvoice);
+  const isInvoiceLocked = Boolean(hasExistingInvoice && !isEditingExistingInvoice);
 
   const handleDeleteLockedInvoice = async () => {
     if (!canDeleteInvoice || isDeletingSubmittedInvoice) return;
@@ -1952,6 +1958,159 @@ export function CreateInvoiceWorkbench({
 
   }, [open, company, userProfile, isFranchiseeRole, initialBillingMonth, setPresetDates, buildDefaultCompanyLines, applyTemplateToDialog]);
 
+  const applyExistingInvoiceToDialog = useCallback((inv: any) => {
+    if (!inv || typeof inv !== 'object') return;
+    const rawItems = Array.isArray(inv.items)
+      ? inv.items
+      : Array.isArray(inv.lines)
+        ? inv.lines
+        : [];
+    if (rawItems.length === 0) return;
+
+    const isFuelLine = (it: any) => {
+      const id = String(it?.itemId || '').toLowerCase().trim();
+      const code = String(it?.itemCode || it?.code || '').toLowerCase().trim();
+      const name = String(it?.itemName || it?.service || '').toLowerCase().trim();
+      return (
+        id === 'fuel_surcharge' ||
+        id.includes('fuel_surcharge') ||
+        code === 'fuel_surcharge' ||
+        code.includes('fuel_surcharge') ||
+        name.includes('fuel surcharge')
+      );
+    };
+
+    const isAdminLine = (it: any) => {
+      const id = String(it?.itemId || '').toLowerCase().trim();
+      const code = String(it?.itemCode || it?.code || '').toLowerCase().trim();
+      const name = String(it?.itemName || it?.service || '').toLowerCase().trim();
+      return (
+        id === '10909' ||
+        code === 'admin fee' ||
+        name === 'account administration fee' ||
+        name === 'admin fee' ||
+        name.includes('administration fee')
+      );
+    };
+
+    if (Array.isArray(inv.adminFeeRows) && inv.adminFeeRows.length > 0) {
+      const af = inv.adminFeeRows[0];
+      const q = Number(af?.qty ?? 1);
+      setIncludeAdminFee(q > 0);
+      setAdminFeeQty(q > 0 ? q : 1);
+      setAdminFeeRate(Number(af?.rate ?? 9.0));
+    } else {
+      const adminItem = rawItems.find(isAdminLine);
+      if (adminItem) {
+        const q = Number(adminItem.qty ?? 1);
+        setIncludeAdminFee(q > 0);
+        setAdminFeeQty(q > 0 ? q : 1);
+        setAdminFeeRate(Number(adminItem.rate ?? 9.0));
+      } else {
+        setIncludeAdminFee(false);
+      }
+    }
+
+    if (inv.includeFuelSurcharge !== undefined) {
+      setIncludeFuelSurcharge(Boolean(inv.includeFuelSurcharge));
+      if (inv.fuelSurchargePercent !== undefined) {
+        setFuelSurchargePercent(Number(inv.fuelSurchargePercent || 0));
+      }
+    }
+
+    if (inv.customerPO || inv.poNumber) {
+      setCustomerPo(String(inv.customerPO || inv.poNumber).trim());
+    }
+
+    const mappedExistingLines: InvoiceLineDraft[] = rawItems
+      .filter((it: any) => it && !isFuelLine(it) && !isAdminLine(it))
+      .map((it: any, idx: number) => {
+        const cat = resolveServiceCatalogItem(
+          it.itemCode || it.code || it.itemName || it.service || it.itemId,
+          catalogItems
+        );
+        const resolvedItemId = String(
+          it.itemId || cat?.netsuiteItemId || cat?.itemId || '501'
+        ).trim();
+        const resolvedItemName = String(
+          it.itemName || it.service || cat?.netsuiteItemName || cat?.itemName || 'Service'
+        ).trim();
+        const resolvedCode = String(
+          it.itemCode || it.code || cat?.code || resolvedItemName
+        ).trim();
+        const isExtra = cat?.itemType === 'extra';
+        const isFixed = isExtra ? Boolean(cat?.isFixedRate) : false;
+        const qty = Number(it.qty ?? 1);
+        const rate = Number(it.rate ?? 0);
+        const amount = Number(
+          it.totalAmount ?? it.amount ?? Number((qty * rate).toFixed(2))
+        );
+        const isAllowedOnParent = isSecureCashParentAllowedService(resolvedCode || resolvedItemName);
+        const billingTarget: 'parent' | 'linked' = isSecureCashParent
+          ? (isAllowedOnParent ? 'parent' : 'linked')
+          : 'parent';
+
+        return {
+          id: `line-existing-${idx}-${Date.now()}`,
+          itemId: resolvedItemId,
+          itemName: resolvedItemName,
+          itemCode: resolvedCode,
+          displayName: resolvedItemName,
+          itemType: isExtra ? 'extra' : 'service',
+          isFixedRate: isFixed,
+          frequency: it.frequency || (isExtra ? 'Adhoc' : 'Mon,Tue,Wed,Thu,Fri'),
+          qty: isNaN(qty) ? 1 : qty,
+          rate: isNaN(rate) ? 0 : rate,
+          amount: isNaN(amount) ? 0 : amount,
+          itemDetails: String(it.itemDetails || ''),
+          isAutoCalculated: false,
+          billingTarget,
+          gstApplicable: it.gstApplicable ?? (cat?.gstApplicable ?? 'Yes'),
+        };
+      });
+
+    if (mappedExistingLines.length > 0) {
+      originalInvoiceLinesRef.current = mappedExistingLines;
+      setLines(mappedExistingLines);
+    }
+  }, [catalogItems, isSecureCashParent]);
+
+  useEffect(() => {
+    if (!validExistingMonthInvoice || loadingTemplate) return;
+    const invKey = String(
+      validExistingMonthInvoice.id ||
+        validExistingMonthInvoice.invoiceDocumentID ||
+        validExistingMonthInvoice.documentId ||
+        ''
+    );
+    if (!invKey || appliedExistingInvoiceIdRef.current === invKey) return;
+    appliedExistingInvoiceIdRef.current = invKey;
+    applyExistingInvoiceToDialog(validExistingMonthInvoice);
+  }, [validExistingMonthInvoice, loadingTemplate, applyExistingInvoiceToDialog]);
+
+  const handleStartEditExistingInvoice = useCallback(() => {
+    cancelPendingAutoAdvance();
+    if (validExistingMonthInvoice) {
+      applyExistingInvoiceToDialog(validExistingMonthInvoice);
+    } else {
+      originalInvoiceLinesRef.current = [...lines];
+    }
+    setErrorMessage(null);
+    setErrorDetails(null);
+    setIsEditingExistingInvoice(true);
+  }, [validExistingMonthInvoice, applyExistingInvoiceToDialog, lines]);
+
+  const handleCancelEditExistingInvoice = useCallback(() => {
+    setErrorMessage(null);
+    setErrorDetails(null);
+    if (validExistingMonthInvoice) {
+      applyExistingInvoiceToDialog(validExistingMonthInvoice);
+    } else if (originalInvoiceLinesRef.current.length > 0) {
+      setLines([...originalInvoiceLinesRef.current]);
+    }
+    setIsEditingExistingInvoice(false);
+  }, [validExistingMonthInvoice, applyExistingInvoiceToDialog]);
+
   // Billing month derived from invoice date / start date
   const currentBillingMonth = useMemo(() => {
     return getInvoiceBillingMonth(startDateStr || invoiceDateStr);
@@ -2558,12 +2717,12 @@ export function CreateInvoiceWorkbench({
     });
   };
 
-  // Submit invoice to NetSuite
+  // Submit or Update invoice in NetSuite
   const handleSubmitInvoice = async () => {
     if (isInvoiceLocked) {
       toast({
         title: 'Invoice Locked',
-        description: `An invoice has already been submitted for ${currentBillingMonth} and cannot be edited.`,
+        description: `Click "Edit Invoice" first if you wish to modify the invoice for ${currentBillingMonth}.`,
       });
       return;
     }
@@ -2605,13 +2764,179 @@ export function CreateInvoiceWorkbench({
       );
     };
 
-    const nonFuelLinesCount = lines.filter(l => !isFuelItem(l)).length;
-    if (nonFuelLinesCount === 0) {
+    const nonFuelLines = lines.filter(l => !isFuelItem(l));
+    if (!isEditingExistingInvoice && nonFuelLines.length === 0) {
       setErrorMessage('Invoices cannot be created with only an administration fee or fuel surcharge. Please add at least one service or extra line item.');
       return;
     }
 
     setSubmitting(true);
+
+    const targetCustomerId = String(company.id || customerId).trim();
+
+    // =========================================================================
+    // UPDATE EXISTING INVOICE IN NETSUITE & FIREBASE
+    // =========================================================================
+    if (isEditingExistingInvoice && hasExistingInvoice) {
+      try {
+        const targetInvId = String(
+          validExistingMonthInvoice?.invoiceInternalID ||
+            validExistingMonthInvoice?.id ||
+            validExistingMonthInvoice?.documentId ||
+            validExistingMonthInvoice?.invoiceDocumentID ||
+            submittedInvoiceId ||
+            ''
+        )
+          .trim()
+          .replace(/^#/, '');
+
+        if (!targetInvId) {
+          throw new Error('Could not resolve existing Invoice ID to update in NetSuite.');
+        }
+
+        const currentItemIds = new Set(
+          nonFuelLines.map(l => String(l.itemId || '').trim()).filter(Boolean)
+        );
+        const removedLines = (originalInvoiceLinesRef.current || []).filter(
+          orig => !isFuelItem(orig) && !currentItemIds.has(String(orig.itemId || '').trim())
+        );
+
+        const updatePayload = {
+          companyId: company.id,
+          customerId: targetCustomerId,
+          invoiceId: targetInvId,
+          firestoreInvoiceDocId:
+            validExistingMonthInvoice?.id ||
+            validExistingMonthInvoice?.documentId ||
+            targetInvId,
+          ...(customerPo.trim() ? { customerPo: customerPo.trim(), poNumber: customerPo.trim() } : { customerPo: '', poNumber: '' }),
+          ...(location.trim() ? { location: location.trim() } : {}),
+          ...(department.trim() ? { department: department.trim() } : {}),
+          periodStartDate: startDateStr.trim(),
+          periodEndDate: endDateStr.trim(),
+          invoiceDate: invoiceDateStr,
+          dueDate: invoiceDueDateStr,
+          terms: selectedTerms,
+          customerInvoiceTerms: selectedTerms,
+          invoiceType: invoiceType,
+          billingAddress: {
+            name: billingName,
+            companyName: billingName,
+            poBox: billingPoBox,
+            street: billingStreet1,
+            street1: billingStreet1,
+            street2: billingStreet2,
+            suburb: billingSuburb,
+            city: billingSuburb,
+            state: billingState,
+            postcode: billingPostcode,
+            postalCode: billingPostcode,
+            abn: billingAbn,
+          },
+          companyAbn: billingAbn,
+          lines: nonFuelLines.map(l => ({
+            qty: String(l.qty ?? 0),
+            amount: (l.qty ?? 0) > 0 ? Number(l.amount || 0).toFixed(2) : '0.00',
+            itemId: String(l.itemId || '').trim(),
+            itemName: String(l.itemName || '').trim(),
+            itemCode: String(l.itemCode || '').trim(),
+            rate: Number(l.rate || 0).toFixed(2),
+            itemDetails: l.itemDetails || '',
+            frequency: l.frequency || '',
+            gstApplicable: l.gstApplicable ?? 'Yes',
+          })),
+          removedLines: removedLines.map(l => ({
+            qty: '0',
+            amount: '0.00',
+            itemId: String(l.itemId || '').trim(),
+            itemName: String(l.itemName || '').trim(),
+            itemCode: String(l.itemCode || '').trim(),
+            rate: Number(l.rate || 0).toFixed(2),
+            itemDetails: l.itemDetails || '',
+          })),
+          adminFeeRows: includeAdminFee
+            ? [{ qty: String(adminFeeQty || 1), rate: Number(adminFeeRate).toFixed(2) }]
+            : [],
+          includeAdminFee,
+          includeFuelSurcharge,
+          fuelSurchargePercent,
+          fuelSurchargeAmount,
+          requestorUid: user?.uid,
+          requestorName: userProfile?.displayName || userProfile?.name || 'Administrator',
+          requestorRole: userProfile?.activeRole || 'Admin',
+          requestorEmail: user?.email || userProfile?.email || '',
+        };
+
+        console.log('🚀 [UpdateInvoice] Dispatching Update to NetSuite API:', updatePayload);
+
+        const res = await fetch('/api/invoices/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updatePayload),
+        });
+
+        const data = await res.json();
+
+        if (!res.ok || !data.success) {
+          const errorMsg =
+            data?.error || 'The invoice was not updated successfully in NetSuite.';
+          setErrorMessage(errorMsg);
+          setErrorDetails({
+            message: errorMsg,
+            rawResponse: data?.rawResponse,
+            debugPayload: data?.debugPayload || updatePayload,
+            timestamp: new Date().toLocaleString('en-AU', { timeZone: 'Australia/Sydney' }),
+          });
+          toast({
+            title: 'Invoice Not Updated',
+            description: errorMsg,
+            variant: 'destructive',
+          });
+          return;
+        }
+
+        setErrorDetails(null);
+        setErrorMessage(null);
+
+        const activeRemainingLines = lines.filter(l => (l.qty ?? 0) > 0);
+        setLines(activeRemainingLines);
+        originalInvoiceLinesRef.current = activeRemainingLines;
+
+        if (data.invoice) {
+          appliedExistingInvoiceIdRef.current = String(
+            data.invoice.id || data.invoiceId || targetInvId
+          );
+          setFetchedMonthInvoice(data.invoice);
+        }
+        setIsEditingExistingInvoice(false);
+
+        toast({
+          title: 'Invoice Updated Successfully',
+          description: `Invoice #${data.invoiceId || targetInvId} has been updated in NetSuite and Firebase.`,
+          className: 'bg-emerald-700 text-white font-medium',
+        });
+
+        if (onInvoiceCreated) {
+          onInvoiceCreated(String(data.invoiceId || targetInvId));
+        }
+      } catch (err: any) {
+        const errorMsg =
+          err?.message || 'Failed to update invoice in NetSuite. Please review line items and try again.';
+        setErrorMessage(errorMsg);
+        setErrorDetails({
+          message: errorMsg,
+          timestamp: new Date().toLocaleString('en-AU', { timeZone: 'Australia/Sydney' }),
+        });
+        toast({
+          title: 'Invoice Not Updated',
+          description: errorMsg,
+          variant: 'destructive',
+        });
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
 
     // Pre-flight check: ensure no service invoice already exists for this customer in the target billing month
     try {
@@ -2641,8 +2966,6 @@ export function CreateInvoiceWorkbench({
     } catch (preCheckErr) {
       console.warn('[CreateInvoice] Pre-flight duplicate check warning:', preCheckErr);
     }
-
-    const targetCustomerId = String(company.id || customerId).trim();
 
     // =========================================================================
     // SECURE CASH DUAL-ACCOUNT INVOICING PIPELINE
@@ -3929,14 +4252,14 @@ export function CreateInvoiceWorkbench({
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-sm font-bold text-emerald-950">
-                    Invoice Submitted &amp; Locked for {currentBillingMonth}
+                    Invoice Submitted for {currentBillingMonth}
                   </h3>
                   <Badge className="bg-emerald-600 text-white text-[11px] font-mono">
                     #{submittedInvoiceId}
                   </Badge>
                 </div>
                 <p className="text-xs text-emerald-800 mt-0.5">
-                  Once an invoice has been created for a billing period, it cannot be edited. Use the navigation controls to continue invoicing your next customer.
+                  Click <strong>Edit Invoice</strong> to modify line items in NetSuite, or use the navigation controls to continue invoicing your next customer.
                 </p>
               </div>
             </div>
@@ -3957,6 +4280,16 @@ export function CreateInvoiceWorkbench({
                   </button>
                 </div>
               )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleStartEditExistingInvoice}
+                className="border-[#095c7b]/40 bg-white text-[#095c7b] hover:bg-[#095c7b]/10 font-bold text-xs h-9 px-3.5 gap-1.5 shadow-2xs"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                Edit Invoice
+              </Button>
               {nextUninvoicedCustomer && onNavigateCustomer && (
                 <Button
                   type="button"
@@ -4016,6 +4349,62 @@ export function CreateInvoiceWorkbench({
                   Complete Monthly Invoicing
                 </Button>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* Active Edit Mode Banner for Existing Invoice */}
+        {isEditingExistingInvoice && hasExistingInvoice && (
+          <div className="mt-3 rounded-xl border-2 border-amber-300 bg-amber-50/90 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="h-10 w-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
+                <Edit3 className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-bold text-amber-950">
+                    Editing NetSuite Invoice #{submittedInvoiceId}
+                  </h3>
+                  <Badge className="bg-amber-600 text-white text-[11px]">
+                    Edit Mode
+                  </Badge>
+                </div>
+                <p className="text-xs text-amber-900 mt-0.5">
+                  Adjust quantities, rates, or line items below (setting Qty to 0 or deleting a line removes it in NetSuite), then click <strong>Update Invoice</strong>.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={submitting}
+                onClick={handleCancelEditExistingInvoice}
+                className="bg-white border-amber-300 text-amber-950 hover:bg-amber-100 font-semibold text-xs h-9 px-3"
+              >
+                Cancel Edit
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={submitting}
+                onClick={handleSubmitInvoice}
+                className="bg-[#095c7b] hover:bg-[#07475f] text-white font-bold text-xs h-9 px-4 gap-1.5 shadow-sm"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Updating NetSuite...
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5" />
+                    Update Invoice (${invoiceGrandTotalIncGst.toFixed(2)} AUD)
+                  </>
+                )}
+              </Button>
             </div>
           </div>
         )}
@@ -5614,8 +6003,17 @@ export function CreateInvoiceWorkbench({
                   <div className="space-y-2">
                     <div className="w-full h-10 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 font-bold text-xs flex items-center justify-center gap-2">
                       <Lock className="w-4 h-4 text-emerald-700" />
-                      Invoice Submitted (#{submittedInvoiceId}) — Locked
+                      Invoice Submitted (#{submittedInvoiceId})
                     </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleStartEditExistingInvoice}
+                      className="w-full h-9 border-[#095c7b]/40 bg-white text-[#095c7b] hover:bg-[#095c7b]/10 font-bold text-xs gap-1.5"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      Edit Invoice in NetSuite
+                    </Button>
                     {nextUninvoicedCustomer && onNavigateCustomer ? (
                       <Button
                         type="button"
@@ -5635,6 +6033,36 @@ export function CreateInvoiceWorkbench({
                         Complete Monthly Invoicing &amp; Notify Accounts
                       </Button>
                     ) : null}
+                  </div>
+                ) : isEditingExistingInvoice && hasExistingInvoice ? (
+                  <div className="space-y-2">
+                    <Button
+                      type="button"
+                      onClick={handleSubmitInvoice}
+                      disabled={submitting}
+                      className="w-full h-10 bg-[#095c7b] hover:bg-[#07475f] text-white font-bold gap-2 shadow-sm text-xs"
+                    >
+                      {submitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          Updating Invoice in NetSuite...
+                        </>
+                      ) : (
+                        <>
+                          <Save className="w-4 h-4" />
+                          Update Invoice (#{submittedInvoiceId} • ${invoiceGrandTotalIncGst.toFixed(2)} AUD)
+                        </>
+                      )}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleCancelEditExistingInvoice}
+                      disabled={submitting}
+                      className="w-full h-8 text-xs font-semibold text-slate-600"
+                    >
+                      Cancel Edit
+                    </Button>
                   </div>
                 ) : (
                   <Button
@@ -6051,8 +6479,18 @@ export function CreateInvoiceWorkbench({
                 <div className="flex items-center gap-2">
                   <Badge className="h-9 px-3 bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold text-xs gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-emerald-700" />
-                    Locked (#{submittedInvoiceId})
+                    Submitted (#{submittedInvoiceId})
                   </Badge>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleStartEditExistingInvoice}
+                    className="border-[#095c7b]/40 bg-white text-[#095c7b] hover:bg-[#095c7b]/10 font-bold text-xs h-9 px-3 gap-1.5"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    Edit Invoice
+                  </Button>
                   {canDeleteInvoice && (
                 <Button
                   type="button"
@@ -6086,6 +6524,38 @@ export function CreateInvoiceWorkbench({
                       Complete Month
                     </Button>
                   )}
+                </div>
+              ) : isEditingExistingInvoice && hasExistingInvoice ? (
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={submitting}
+                    onClick={handleCancelEditExistingInvoice}
+                    className="h-9 text-xs font-semibold"
+                  >
+                    Cancel Edit
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleSubmitInvoice}
+                    disabled={submitting}
+                    className="bg-[#095c7b] hover:bg-[#07475f] text-white text-xs font-bold shadow-sm px-4 gap-2 h-9"
+                  >
+                    {submitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Updating...
+                      </>
+                    ) : (
+                      <>
+                        <Save className="w-4 h-4 text-[#eaf143]" />
+                        Update Invoice (${invoiceGrandTotalIncGst.toFixed(2)} AUD)
+                      </>
+                    )}
+                  </Button>
                 </div>
               ) : (
                 <Button

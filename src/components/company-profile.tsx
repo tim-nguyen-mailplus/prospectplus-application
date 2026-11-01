@@ -116,6 +116,7 @@ import { Input } from './ui/input'
 import { CompanyScanMetrics } from './company-scan-metrics'
 import { EditAddressDialog } from './edit-address-dialog'
 import { ManageAdditionalAddressesDialog } from './manage-additional-addresses-dialog'
+import { CustomerRunScheduleCard } from '@/components/operations/customer-run-schedule-card'
 import type { TaggedAddress } from '@/lib/types'
 
 interface CompanyProfileProps {
@@ -2578,6 +2579,11 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                 )}
              </CardContent>
            </Card>
+
+           <CustomerRunScheduleCard
+             customer={company}
+             onScheduleUpdated={(updates) => setCompany((prev) => ({ ...prev, ...updates }))}
+           />
           
           {linkedVisitNote && (
             <Card>
@@ -3597,6 +3603,15 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                             const candidates = [inv.id, inv.documentId, inv.invoiceDocumentID, inv.invoiceInternalID]
                                 .map(v => String(v || '').trim().replace(/^#/, ''));
                             return !candidates.includes(clean);
+                        }));
+                    }}
+                    onInvoiceUpdated={(updatedInv) => {
+                        setSelectedInvoice(updatedInv);
+                        const targetId = String(updatedInv.id || updatedInv.documentId || updatedInv.invoiceDocumentID || '').trim().replace(/^#/, '');
+                        setInvoices(prev => prev.map(inv => {
+                            const candidates = [inv.id, inv.documentId, inv.invoiceDocumentID, inv.invoiceInternalID]
+                                .map(v => String(v || '').trim().replace(/^#/, ''));
+                            return candidates.includes(targetId) ? { ...inv, ...updatedInv } : inv;
                         }));
                     }}
                 />

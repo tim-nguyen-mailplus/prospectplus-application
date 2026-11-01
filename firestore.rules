@@ -98,27 +98,43 @@ service cloud.firestore {
     }
 
     // Leads and their subcollections
-    match /leads/{leadId}/{document=**} {
-      allow read, write: if isAuthenticated() && (
+    match /leads/{leadId} {
+      allow read, update, delete: if isAuthenticated() && (
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role != 'Franchisee' ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.franchisee == (
-          exists(/databases/$(database)/documents/leads/$(leadId)) ? 
-          get(/databases/$(database)/documents/leads/$(leadId)).data.franchisee : 
-          null
-        )
+        resource.data.franchisee == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.franchisee
       );
+      allow create: if isAuthenticated() && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role != 'Franchisee' ||
+        request.resource.data.franchisee == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.franchisee
+      );
+
+      match /{subcollection}/{docId=**} {
+        allow read, write: if isAuthenticated() && (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role != 'Franchisee' ||
+          (exists(/databases/$(database)/documents/leads/$(leadId)) &&
+           get(/databases/$(database)/documents/leads/$(leadId)).data.franchisee == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.franchisee)
+        );
+      }
     }
 
     // Companies and their subcollections
-    match /companies/{companyId}/{document=**} {
-      allow read, write: if isAuthenticated() && (
+    match /companies/{companyId} {
+      allow read, update, delete: if isAuthenticated() && (
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role != 'Franchisee' ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.franchisee == (
-          exists(/databases/$(database)/documents/companies/$(companyId)) ? 
-          get(/databases/$(database)/documents/companies/$(companyId)).data.franchisee : 
-          null
-        )
+        resource.data.franchisee == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.franchisee
       );
+      allow create: if isAuthenticated() && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role != 'Franchisee' ||
+        request.resource.data.franchisee == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.franchisee
+      );
+
+      match /{subcollection}/{docId=**} {
+        allow read, write: if isAuthenticated() && (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role != 'Franchisee' ||
+          (exists(/databases/$(database)/documents/companies/$(companyId)) &&
+           get(/databases/$(database)/documents/companies/$(companyId)).data.franchisee == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.franchisee)
+        );
+      }
     }
 
     // Visit Notes
@@ -193,6 +209,9 @@ service cloud.firestore {
       allow read, write: if isAuthenticated();
     }
     match /unassigned_calls/{callId} {
+      allow read, write: if isAuthenticated();
+    }
+    match /logins/{loginId} {
       allow read, write: if isAuthenticated();
     }
   }

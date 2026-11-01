@@ -654,6 +654,98 @@ export function canEditCompanyInvoicingAndFuelRules(
 
 export const canManageCompanyInvoicingRules = canEditCompanyInvoicingAndFuelRules;
 
+/**
+ * Determines whether a user has permission to access and manage Customer Run Schedules.
+ * Allowed roles: Operations, Operations Manager, Admin, SuperAdmin, and Franchisee.
+ */
+export function canManageRunSchedules(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (!userProfile) return false;
+  if (isSuperAdmin) return true;
+  if ((userProfile as any)?.superAdmin || (userProfile as any)?.isSuperAdmin) return true;
+  if (userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)) return true;
+
+  const roleLower = String(
+    userProfile.activeRole || userProfile.defaultRole || userProfile.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  const allowedRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super user',
+    'operations',
+    'operations manager',
+    'franchisee',
+  ];
+
+  if (allowedRoles.includes(roleLower) || roleLower.includes('operations')) {
+    return true;
+  }
+
+  const assignedRoles = (userProfile.assignedRoles || []).map((r) =>
+    String(r).toLowerCase().trim()
+  );
+  if (
+    assignedRoles.some(
+      (r) => allowedRoles.includes(r) || r.includes('operations')
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Determines whether a user can create or modify the run schedule for a specific customer.
+ * - Operations, Operations Manager, Admin, SuperAdmin: can manage any customer's run schedule.
+ * - Franchisee: strictly restricted to customers linked to their own franchisee account(s) via `canFranchiseeAccessLead`.
+ */
+export function canManageCustomerRunSchedule(
+  customer: Lead | null | undefined,
+  userProfile: UserProfile | null | undefined,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (!customer || !userProfile) return false;
+  if (!canManageRunSchedules(userProfile, isSuperAdmin)) return false;
+
+  const activeRoleLower = String(
+    userProfile.activeRole || userProfile.defaultRole || userProfile.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  // Internal Admin, SuperAdmin, and Operations roles can manage all customers
+  if (
+    isSuperAdmin ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin) ||
+    Boolean(userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)) ||
+    activeRoleLower === 'admin' ||
+    activeRoleLower === 'superadmin' ||
+    activeRoleLower === 'super admin' ||
+    activeRoleLower === 'super user' ||
+    activeRoleLower === 'operations' ||
+    activeRoleLower === 'operations manager' ||
+    activeRoleLower.includes('operations')
+  ) {
+    return true;
+  }
+
+  // Franchisee role: must own / be linked to this customer
+  if (activeRoleLower === 'franchisee' || isFranchiseeRole(userProfile)) {
+    return canFranchiseeAccessLead(customer, userProfile);
+  }
+
+  return false;
+}
+
+
 
 
 

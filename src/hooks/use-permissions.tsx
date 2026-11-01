@@ -6,7 +6,7 @@ import { firestore } from '@/lib/firebase';
 import { useAuth } from '@/hooks/use-auth';
 import { UserRole } from '@/lib/types';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
-import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
+import { canAccessCustomerInvoicing, canManageRunSchedules } from '@/lib/lead-permissions';
 
 interface PermissionsContextType {
   roleAccessMatrix: Record<string, string[]>;
@@ -60,6 +60,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   posthogReporting: ['admin', 'superadmin', 'Marketing Manager', 'marketing manager'],
   revenueAnalysis: ['admin', 'superadmin', 'super user', 'Sales Manager', 'sales manager', 'sales_manager', 'Account Managers', 'Account Manager', 'account managers'],
   customerInvoicing: ['admin', 'superadmin', 'Finance', 'Finance Manager', 'finance', 'finance manager'],
+  runSchedules: ['admin', 'superadmin', 'Operations', 'operations', 'Operations Manager', 'operations manager', 'Franchisee', 'franchisee'],
 };
 
 export const PermissionsProvider = ({ children }: { children: React.ReactNode }) => {
@@ -170,6 +171,11 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
 
                 if (!currentFeatures.customerInvoicing) {
                     currentFeatures.customerInvoicing = DEFAULT_ROLE_ACCESS.customerInvoicing;
+                    needsUpdate = true;
+                }
+
+                if (!currentFeatures.runSchedules) {
+                    currentFeatures.runSchedules = DEFAULT_ROLE_ACCESS.runSchedules;
                     needsUpdate = true;
                 }
 
@@ -297,6 +303,11 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     // Explicit override for Customer Invoicing (Admins, Superadmins, or whitelisted franchisee emails)
     if (feature === 'customerInvoicing') {
       return canAccessCustomerInvoicing(userProfile, Boolean(userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)));
+    }
+
+    // Explicit override for Customer Run Schedules (Operations, Admins, Superadmins, and Franchisees)
+    if (feature === 'runSchedules') {
+      return canManageRunSchedules(userProfile, Boolean(userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)));
     }
 
     const firestoreRoles = roleAccessMatrix[feature] || [];

@@ -1157,7 +1157,15 @@ function SignInContent() {
             </CardContent>
 
             <div className="px-6 py-4 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-800 text-xs text-center text-slate-500 leading-relaxed">
-              By signing in, you agree to MailPlus security and acceptable usage policies.
+              By signing in, you agree to our{" "}
+              <Link href="/terms" className="underline text-[#095c7b] font-semibold hover:text-[#07465e]">
+                Terms &amp; Conditions
+              </Link>{" "}
+              and{" "}
+              <Link href="/privacy-policy" className="underline text-[#095c7b] font-semibold hover:text-[#07465e]">
+                Privacy Policy
+              </Link>
+              .
             </div>
           </Card>
 
@@ -1166,6 +1174,10 @@ function SignInContent() {
             Need access or experiencing issues? Contact{" "}
             <Link href="mailto:ankith.ravindran@mailplus.com.au" className="underline text-[#095c7b] font-semibold hover:text-[#07465e]">
               Ankith Ravindran
+            </Link>{" "}
+            or{" "}
+            <Link href="mailto:operations@mailplus.com.au" className="underline text-[#095c7b] font-semibold hover:text-[#07465e]">
+              Operations
             </Link>
             .
           </div>
@@ -1174,8 +1186,16 @@ function SignInContent() {
       </div>
 
       {/* Right Footer */}
-      <div className="hidden lg:block text-center text-xs text-slate-400 pt-6">
-        Prospect+ · Powered by MailPlus Pty. Ltd
+      <div className="hidden lg:flex items-center justify-center gap-3 text-xs text-slate-400 pt-6">
+        <span>Prospect+ &middot; Powered by MailPlus Pty. Ltd</span>
+        <span>&middot;</span>
+        <Link href="/privacy-policy" className="hover:text-[#095c7b] underline transition-colors">
+          Privacy Policy
+        </Link>
+        <span>&middot;</span>
+        <Link href="/terms" className="hover:text-[#095c7b] underline transition-colors">
+          Terms &amp; Conditions
+        </Link>
       </div>
     </div>
   </div>

@@ -351,6 +351,7 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
           demoCompleted: data.demoCompleted,
           fieldSales: data.fieldSales,
           services: data.services || [],
+          runSchedule: data.runSchedule,
           lastProspected: data.lastProspected,
           dateLeadEntered: data.dateLeadEntered,
           dateRegistrationSent: data.dateRegistrationSent,
@@ -588,6 +589,7 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
           demoCompleted: data.demoCompleted,
           fieldSales: data.fieldSales,
           services: data.services || [],
+          runSchedule: data.runSchedule,
           lastProspected: data.lastProspected,
           dateLeadEntered: data.dateLeadEntered,
           dateRegistrationSent: data.dateRegistrationSent,
@@ -829,6 +831,7 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
           demoCompleted: data.demoCompleted,
           fieldSales: data.fieldSales,
           services: data.services || [],
+          runSchedule: data.runSchedule,
           lastProspected: data.lastProspected,
           dateLeadEntered: data.dateLeadEntered,
           dateRegistrationSent: data.dateRegistrationSent,
@@ -1026,6 +1029,7 @@ function subscribeLeadsFromFirebase(
           demoCompleted: data.demoCompleted,
           fieldSales: data.fieldSales,
           services: data.services || [],
+          runSchedule: data.runSchedule,
           lastProspected: data.lastProspected,
           dateLeadEntered: data.dateLeadEntered,
           dateRegistrationSent: data.dateRegistrationSent,
@@ -1147,6 +1151,7 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                     latitude: isNaN(lat) ? undefined : lat,
                     longitude: isNaN(lng) ? undefined : lng,
                     franchisee: rawData.franchisee,
+                    franchisee_id: rawData.franchisee_id || rawData.franchiseeInternalId || rawData.franchiseeId,
                     websiteUrl: rawData.websiteUrl === 'null' ? undefined : rawData.websiteUrl,
                     industryCategory: rawData.industryCategory,
                     customerServiceEmail: rawData.customerServiceEmail,
@@ -1160,6 +1165,10 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                     fieldRepAssigned: rawData.fieldRepAssigned,
                     fieldSales: rawData.fieldSales,
                     services: sanitizeData(rawData.services) || [],
+                    runSchedule: sanitizeData(rawData.runSchedule),
+                    ampoRate: rawData.ampoRate,
+                    pmpoRate: rawData.pmpoRate,
+                    packageRate: rawData.packageRate,
                     lastProspected: sanitizeData(rawData.lastProspected),
                     dateLeadEntered: sanitizeData(rawData.dateLeadEntered),
                     dateRegistrationSent: sanitizeData(rawData.dateRegistrationSent),
@@ -4543,6 +4552,37 @@ async function getAllCompanyInvoicesFromFirebase(): Promise<Record<string, Invoi
     return grouped;
 }
 
+async function getCompanyInvoicesByIdsFromFirebase(companyIds: string[]): Promise<Record<string, Invoice[]>> {
+    if (!companyIds || companyIds.length === 0) return {};
+    const grouped: Record<string, Invoice[]> = {};
+    const BATCH_SIZE = 25;
+
+    for (let i = 0; i < companyIds.length; i += BATCH_SIZE) {
+        const batch = companyIds.slice(i, i + BATCH_SIZE);
+        await Promise.all(
+            batch.map(async (companyId) => {
+                if (!companyId) return;
+                try {
+                    const invoicesRef = collection(firestore, 'companies', companyId, 'invoices');
+                    const snap = await getDocs(query(invoicesRef, limit(50)));
+                    if (snap.empty) return;
+                    const list = snap.docs.map((docSnap) => mapDocToInvoice(docSnap));
+                    list.sort((a, b) => {
+                        const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
+                        if (diff !== 0) return diff;
+                        return String(b.id || '').localeCompare(String(a.id || ''));
+                    });
+                    grouped[companyId] = list;
+                } catch (err) {
+                    console.warn(`Failed to fetch invoices for company ${companyId}:`, err);
+                }
+            })
+        );
+    }
+
+    return grouped;
+}
+
 function resolveInvoicesForMonthFromGrouped(
     groupedInvoices: Record<string, Invoice[]>,
     companyIds: string[],
@@ -4613,9 +4653,9 @@ async function getInvoicesForCompaniesByMonth(
         return { monthInvoicesMap: {}, lastInvoicesMap: {} };
     }
 
-    // For more than a handful of companies, fetch all invoices in a single collectionGroup query
-    // instead of issuing thousands of individual subcollection queries.
-    if (companyIds.length > 5) {
+    // Only use a full-database collectionGroup scan when fetching for > 250 companies (e.g. global Admin view).
+    // For smaller sets (such as a single Franchisee's territory), batched subcollection queries are orders of magnitude faster and avoid WebChannel stream overload.
+    if (companyIds.length > 250) {
         try {
             const grouped = await getAllCompanyInvoicesFromFirebase();
             return resolveInvoicesForMonthFromGrouped(grouped, companyIds, yearMonth);
@@ -4780,7 +4820,10 @@ export {
     isMpProductsInvoice,
     hasExcludedCustomerInvoicingLineItems,
     isExcludedCustomerInvoicingInvoice,
+    mapDocToInvoice,
+    parseInvoiceTimestamp,
     getAllCompanyInvoicesFromFirebase,
+    getCompanyInvoicesByIdsFromFirebase,
     resolveInvoicesForMonthFromGrouped,
     getInvoiceForCompanyByMonth,
     getInvoicesForCompaniesByMonth,

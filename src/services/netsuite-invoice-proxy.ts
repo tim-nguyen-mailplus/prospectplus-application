@@ -53,6 +53,25 @@ export interface NetSuiteInvoiceErrorResponse {
 
 export type NetSuiteInvoiceResponse = NetSuiteInvoiceSuccessResponse | NetSuiteInvoiceErrorResponse;
 
+export interface UpdateCustomerInvoicePayload {
+  invoiceId: string;
+  lines?: NetSuiteInvoiceLineItem[];
+  adminFeeRows?: NetSuiteAdminFeeRow[];
+}
+
+export interface NetSuiteInvoiceUpdateSuccessResponse {
+  success: true;
+  invoiceUpdated: boolean | string;
+  invoiceId: string;
+  lpoInvoiceUpdated?: boolean | string;
+  lpoInvoiceId?: string;
+  rawResponse?: any;
+}
+
+export type NetSuiteInvoiceUpdateResponse =
+  | NetSuiteInvoiceUpdateSuccessResponse
+  | NetSuiteInvoiceErrorResponse;
+
 const NETSUITE_SCRIPTLET_BASE_URL = 'https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl';
 const SCRIPT_ID = '2672';
 const DEPLOY_ID = '1';
@@ -190,6 +209,143 @@ export async function createCustomerInvoiceInNetSuite(
     return {
       success: false,
       error: err?.message || 'Failed to communicate with NetSuite API.'
+    };
+  }
+}
+
+export async function updateCustomerInvoiceInNetSuite(
+  payload: UpdateCustomerInvoicePayload
+): Promise<NetSuiteInvoiceUpdateResponse> {
+  try {
+    const cleanInvoiceId = String(payload.invoiceId || '').trim().replace(/^#/, '');
+    if (!cleanInvoiceId) {
+      return {
+        success: false,
+        error: 'invoiceId is required to update an invoice in NetSuite.'
+      };
+    }
+
+    // Exclude fuel surcharge line items from being passed to NetSuite API
+    const sanitizedLines = (payload.lines || []).filter(line => {
+      const name = String(line.itemName || '').toLowerCase().trim();
+      const id = String(line.itemId || '').toLowerCase().trim();
+      const details = String(line.itemDetails || '').toLowerCase().trim();
+      return (
+        id !== 'fuel_surcharge' &&
+        !id.includes('fuel_surcharge') &&
+        !name.includes('fuel surcharge') &&
+        !details.includes('fuel surcharge')
+      );
+    });
+
+    const formattedPayload = {
+      invoiceId: cleanInvoiceId,
+      lines: sanitizedLines.map(line => {
+        const qNum = typeof line.qty === 'number' ? line.qty : parseFloat(String(line.qty ?? '0'));
+        const rNum = typeof line.rate === 'number' ? line.rate : parseFloat(String(line.rate ?? '0'));
+        const safeQty = isNaN(qNum) ? 0 : Math.max(0, qNum);
+        const safeRate = isNaN(rNum) ? 0 : Math.max(0, rNum);
+        const computedAmt =
+          safeQty === 0
+            ? '0.00'
+            : typeof line.amount === 'number'
+              ? line.amount.toFixed(2)
+              : line.amount !== undefined && String(line.amount).trim() !== ''
+                ? Number(parseFloat(String(line.amount)) || 0).toFixed(2)
+                : (safeQty * safeRate).toFixed(2);
+
+        return {
+          qty: String(safeQty),
+          amount: computedAmt,
+          itemId: String(line.itemId || '').trim(),
+          itemName: String(line.itemName || '').trim(),
+          rate: safeRate.toFixed(2),
+          itemDetails: String(line.itemDetails || '').trim()
+        };
+      }),
+      adminFeeRows: (payload.adminFeeRows || []).map(row => ({
+        qty: String(row.qty ?? '1'),
+        rate: typeof row.rate === 'number' ? row.rate.toFixed(2) : String(row.rate || '9.00')
+      }))
+    };
+
+    const queryParams = new URLSearchParams({
+      script: SCRIPT_ID,
+      deploy: DEPLOY_ID,
+      compid: COMP_ID,
+      'ns-at': NS_AT,
+      operation: 'updateCustomerInvoice',
+      requestData: JSON.stringify(formattedPayload)
+    });
+
+    const targetUrl = `${NETSUITE_SCRIPTLET_BASE_URL}?${queryParams.toString()}`;
+
+    console.log(`[NetSuite Invoice Proxy] Dispatching updateCustomerInvoice for Invoice: ${cleanInvoiceId}...`);
+
+    const response = await fetch(targetUrl, {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json'
+      },
+      cache: 'no-store'
+    });
+
+    const responseText = await response.text();
+    let responseData: any;
+
+    try {
+      responseData = JSON.parse(responseText);
+    } catch {
+      console.error('[NetSuite Invoice Proxy] Non-JSON response returned by NetSuite on update:', responseText);
+      return {
+        success: false,
+        error: `NetSuite returned a non-JSON response (HTTP ${response.status}): ${responseText.slice(0, 200)}`
+      };
+    }
+
+    // Check if error is present in response body (note: status code is still 200 on error with { error: "" })
+    if (
+      ('error' in responseData && responseData.error !== null && responseData.error !== undefined && responseData.error !== false) ||
+      ('err' in responseData && responseData.err !== null && responseData.err !== undefined && responseData.err !== false) ||
+      responseData.invoiceUpdated === false
+    ) {
+      const rawErr = responseData.error ?? responseData.err;
+      const errorMsg = typeof rawErr === 'string'
+        ? rawErr.trim()
+        : rawErr
+          ? JSON.stringify(rawErr)
+          : '';
+      console.error('[NetSuite Invoice Proxy] NetSuite returned update error:', errorMsg || responseData);
+      return {
+        success: false,
+        error: errorMsg || 'The invoice was not updated successfully in NetSuite.',
+        rawResponse: responseData
+      };
+    }
+
+    const updatedId = responseData.invoiceId || responseData.id || responseData.internalId || cleanInvoiceId;
+    if (responseData.invoiceUpdated || responseData.invoiceId) {
+      console.log(`[NetSuite Invoice Proxy] Invoice successfully updated. Invoice ID: ${updatedId}`);
+      return {
+        success: true,
+        invoiceUpdated: responseData.invoiceUpdated ?? true,
+        invoiceId: String(updatedId),
+        lpoInvoiceUpdated: responseData.lpoInvoiceUpdated,
+        lpoInvoiceId: responseData.lpoInvoiceId ? String(responseData.lpoInvoiceId) : undefined,
+        rawResponse: responseData
+      };
+    }
+
+    return {
+      success: false,
+      error: 'The invoice was not updated successfully in NetSuite.',
+      rawResponse: responseData
+    };
+  } catch (err: any) {
+    console.error('[NetSuite Invoice Proxy] Network or execution error during update:', err);
+    return {
+      success: false,
+      error: err?.message || 'Failed to communicate with NetSuite API to update invoice.'
     };
   }
 }

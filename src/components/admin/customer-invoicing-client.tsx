@@ -53,6 +53,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import {
   getCompaniesFromFirebase,
   getAllCompanyInvoicesFromFirebase,
+  getCompanyInvoicesByIdsFromFirebase,
   resolveInvoicesForMonthFromGrouped,
   extractInvoiceYearMonth,
   hasExcludedCustomerInvoicingLineItems,
@@ -282,30 +283,60 @@ export function CustomerInvoicingClient() {
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(25);
 
-  // Fetch all invoices in a single collectionGroup query (runs in parallel with fetchCompanies)
-  const refreshMonthInvoices = useCallback(async () => {
+  const userUid = userProfile?.uid || '';
+  const userEmail = userProfile?.email || '';
+  const userFranchisee = userProfile?.franchisee || '';
+  const userFranchiseeId =
+    (userProfile as any)?.activeFranchiseeId ||
+    userProfile?.franchiseeId ||
+    userProfile?.franchiseeInternalId ||
+    '';
+
+  // Fetch companies & invoices (primary: server-side Admin SDK endpoint to avoid client WebChannel 404/Listen stream stalls; fallback: scoped client SDK queries)
+  const fetchCompanies = useCallback(async () => {
+    if (!userProfile) return;
+    setLoading(true);
     setLoadingInvoices(true);
     try {
-      const grouped = await getAllCompanyInvoicesFromFirebase();
-      setGroupedInvoices(grouped);
-    } catch (err) {
-      console.error('Failed to load invoices collection group:', err);
-    } finally {
-      setLoadingInvoices(false);
-    }
-  }, []);
+      // 1. Primary: Server-side API route (/api/invoices/customer-invoicing)
+      try {
+        const params = new URLSearchParams();
+        if (userUid) params.set('uid', userUid);
+        if (userEmail) params.set('email', userEmail);
+        if (userFranchisee) params.set('franchisee', userFranchisee);
+        if (userFranchiseeId) params.set('franchiseeId', String(userFranchiseeId));
+        params.set('isFranchisee', isFranchisee ? 'true' : 'false');
 
-  // Fetch companies from Firebase
-  const fetchCompanies = useCallback(async () => {
-    setLoading(true);
-    try {
-      let franchiseeQuery = isFranchisee ? userProfile?.franchisee : undefined;
+        const res = await fetch(`/api/invoices/customer-invoicing?${params.toString()}`, {
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const payload = await res.json();
+          if (payload?.success && Array.isArray(payload.companies)) {
+            if (payload.resolvedFranchiseeName) {
+              setResolvedFranchiseeName(payload.resolvedFranchiseeName);
+            } else if (userFranchisee) {
+              setResolvedFranchiseeName(userFranchisee);
+            }
+            setCompanies(payload.companies);
+            setGroupedInvoices(payload.groupedInvoices || {});
+            setLoading(false);
+            setLoadingInvoices(false);
+            return;
+          }
+        }
+      } catch (apiErr) {
+        console.warn('Server API customer-invoicing fetch failed, falling back to client SDK:', apiErr);
+      }
+
+      // 2. Fallback: Client-side Firebase SDK
+      let franchiseeQuery = isFranchisee ? userFranchisee : undefined;
 
       // If user is a franchisee but franchisee name isn't directly on userProfile, try finding it from franchisee docs
-      if (isFranchisee && !franchiseeQuery && userProfile?.email) {
+      if (isFranchisee && !franchiseeQuery && userEmail) {
         const allFrs = await getAllFranchisees();
         const matched = allFrs.find(
-          (f) => f.email?.toLowerCase().trim() === userProfile.email?.toLowerCase().trim()
+          (f) => f.email?.toLowerCase().trim() === userEmail.toLowerCase().trim()
         );
         if (matched) {
           franchiseeQuery = matched.name;
@@ -347,6 +378,19 @@ export function CustomerInvoicingClient() {
       );
 
       setCompanies(signedWonOnly);
+      setLoading(false);
+
+      // Fetch invoices scoped to the matched companies for franchisees (avoids full-DB collectionGroup WebChannel failure)
+      const targetIds = signedWonOnly.map((c) => c.id);
+      if (targetIds.length === 0) {
+        setGroupedInvoices({});
+      } else if (isFranchisee || targetIds.length <= 250) {
+        const grouped = await getCompanyInvoicesByIdsFromFirebase(targetIds);
+        setGroupedInvoices(grouped);
+      } else {
+        const grouped = await getAllCompanyInvoicesFromFirebase();
+        setGroupedInvoices(grouped);
+      }
     } catch (error) {
       console.error('Error fetching companies for invoicing:', error);
       toast({
@@ -356,14 +400,51 @@ export function CustomerInvoicingClient() {
       });
     } finally {
       setLoading(false);
+      setLoadingInvoices(false);
     }
-  }, [isFranchisee, userProfile, toast]);
+  }, [isFranchisee, userUid, userEmail, userFranchisee, userFranchiseeId, userProfile, toast]);
 
-  // Fetch companies and invoices in parallel on initial mount
+  // Refresh invoices (uses server API or scoped company subcollections for franchisees)
+  const refreshMonthInvoices = useCallback(async () => {
+    setLoadingInvoices(true);
+    try {
+      const params = new URLSearchParams();
+      if (userUid) params.set('uid', userUid);
+      if (userEmail) params.set('email', userEmail);
+      if (userFranchisee) params.set('franchisee', userFranchisee);
+      if (userFranchiseeId) params.set('franchiseeId', String(userFranchiseeId));
+      params.set('isFranchisee', isFranchisee ? 'true' : 'false');
+
+      const res = await fetch(`/api/invoices/customer-invoicing?${params.toString()}`, {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const payload = await res.json();
+        if (payload?.success && payload.groupedInvoices) {
+          setGroupedInvoices(payload.groupedInvoices);
+          return;
+        }
+      }
+
+      const targetIds = companies.map((c) => c.id);
+      if (isFranchisee || (targetIds.length > 0 && targetIds.length <= 250)) {
+        const grouped = await getCompanyInvoicesByIdsFromFirebase(targetIds);
+        setGroupedInvoices(grouped);
+      } else {
+        const grouped = await getAllCompanyInvoicesFromFirebase();
+        setGroupedInvoices(grouped);
+      }
+    } catch (err) {
+      console.error('Failed to refresh invoices:', err);
+    } finally {
+      setLoadingInvoices(false);
+    }
+  }, [isFranchisee, userUid, userEmail, userFranchisee, userFranchiseeId, companies]);
+
+  // Fetch companies and invoices on initial mount / territory switch
   useEffect(() => {
     fetchCompanies();
-    refreshMonthInvoices();
-  }, [fetchCompanies, refreshMonthInvoices]);
+  }, [fetchCompanies]);
 
   // Unique sorted list of franchisees
   const uniqueFranchisees = useMemo(() => {
@@ -840,7 +921,6 @@ export function CustomerInvoicingClient() {
             size="sm"
             onClick={() => {
               fetchCompanies();
-              refreshMonthInvoices();
               fetchMonthCompletionStatus();
             }}
             disabled={loading || loadingInvoices}
@@ -2056,10 +2136,10 @@ export function CustomerInvoicingClient() {
                                   navigateToCustomerInvoiceWorkbench(company, filteredCompanies)
                                 }
                                 className="border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 font-semibold text-xs h-8 px-3"
-                                title="Invoice is submitted and locked for this month"
+                                title="View or edit submitted invoice for this month"
                               >
                                 <Eye className="h-3.5 w-3.5 mr-1.5 text-emerald-700" />
-                                View Submitted
+                                View / Edit
                               </Button>
                               {canDeleteInvoice && monthInvoice && (
                                 <Button
@@ -2221,6 +2301,25 @@ export function CustomerInvoicingClient() {
           companyAddress={selectedInvoiceCompany?.address}
           onInvoiceDeleted={(deletedId) => {
             removeInvoiceFromGroupedState(selectedInvoiceCompany?.id, deletedId);
+          }}
+          onInvoiceUpdated={(updatedInv) => {
+            setSelectedInvoice(updatedInv);
+            const cid = selectedInvoiceCompany?.id;
+            if (cid) {
+              setGroupedInvoices((prev) => {
+                const list = prev[cid] || [];
+                const targetId = String(
+                  updatedInv.id || updatedInv.documentId || updatedInv.invoiceDocumentID || ''
+                ).trim();
+                const updatedList = list.map((inv) => {
+                  const invId = String(
+                    inv.id || inv.documentId || inv.invoiceDocumentID || ''
+                  ).trim();
+                  return invId === targetId ? { ...inv, ...updatedInv } : inv;
+                });
+                return { ...prev, [cid]: updatedList };
+              });
+            }
           }}
         />
       )}

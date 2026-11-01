@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useMemo } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -10,14 +10,56 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Printer, ExternalLink, Download, FileText, Building2, Trash2, Loader2 } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Printer,
+  ExternalLink,
+  FileText,
+  Trash2,
+  Loader2,
+  Edit3,
+  Plus,
+  Save,
+  X,
+  RotateCcw,
+  AlertCircle,
+} from 'lucide-react';
 import type { Invoice } from '@/lib/types';
 import { safeFormatDate, getInvoiceLineItems } from '@/lib/utils';
 import { format, addDays } from 'date-fns';
 import { useAuth } from '@/hooks/use-auth';
 import { canDeleteCustomerInvoice } from '@/lib/lead-permissions';
+import {
+  canCreateCustomerInvoice,
+  STANDARD_NETSUITE_SERVICES,
+  resolveServiceCatalogItem,
+  ServiceCatalogItem,
+} from '@/lib/invoice-services-catalog';
 import { deleteCompanyInvoiceFromFirebase } from '@/services/firebase';
+import { firestore } from '@/lib/firebase';
+import { collection, getDocs } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
+
+interface EditableInvoiceLine {
+  id: string;
+  itemId: string;
+  itemName: string;
+  itemCode: string;
+  qty: number;
+  rate: number;
+  previousQty?: number;
+  itemDetails: string;
+  gstApplicable: 'Yes' | 'No';
+  isOriginal: boolean;
+}
 
 interface InvoiceDetailsDialogProps {
   isOpen: boolean;
@@ -40,7 +82,34 @@ interface InvoiceDetailsDialogProps {
   };
   franchiseeName?: string;
   onInvoiceDeleted?: (invoiceId: string) => void;
+  onInvoiceUpdated?: (updatedInvoice: Invoice) => void;
 }
+
+const isFuelSurchargeLine = (item: any): boolean => {
+  const id = String(item?.itemId || '').toLowerCase().trim();
+  const code = String(item?.itemCode || item?.code || '').toLowerCase().trim();
+  const name = String(item?.itemName || item?.service || '').toLowerCase().trim();
+  return (
+    id === 'fuel_surcharge' ||
+    id.includes('fuel_surcharge') ||
+    code === 'fuel_surcharge' ||
+    code.includes('fuel_surcharge') ||
+    name.includes('fuel surcharge')
+  );
+};
+
+const isAdminFeeLine = (item: any): boolean => {
+  const id = String(item?.itemId || '').toLowerCase().trim();
+  const code = String(item?.itemCode || item?.code || '').toLowerCase().trim();
+  const name = String(item?.itemName || item?.service || '').toLowerCase().trim();
+  return (
+    id === '10909' ||
+    code === 'admin fee' ||
+    name === 'account administration fee' ||
+    name === 'admin fee' ||
+    name.includes('administration fee')
+  );
+};
 
 export function InvoiceDetailsDialog({
   isOpen,
@@ -52,36 +121,405 @@ export function InvoiceDetailsDialog({
   companyAddress,
   franchiseeName,
   onInvoiceDeleted,
+  onInvoiceUpdated,
 }: InvoiceDetailsDialogProps) {
   const printRef = useRef<HTMLDivElement>(null);
-  const { userProfile, isSuperAdmin } = useAuth();
+  const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
+
+  const [localInvoice, setLocalInvoice] = useState<Invoice | null>(invoice);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // Edit mode state
+  const [isEditing, setIsEditing] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [editLines, setEditLines] = useState<EditableInvoiceLine[]>([]);
+  const [removedOriginalLines, setRemovedOriginalLines] = useState<EditableInvoiceLine[]>([]);
+  const [editIncludeAdminFee, setEditIncludeAdminFee] = useState(false);
+  const [editAdminFeeQty, setEditAdminFeeQty] = useState(1);
+  const [editAdminFeeRate, setEditAdminFeeRate] = useState(9.0);
+  const [catalogItems, setCatalogItems] = useState<ServiceCatalogItem[]>(STANDARD_NETSUITE_SERVICES);
+
   const canDelete = canDeleteCustomerInvoice(userProfile, isSuperAdmin);
+  const canEdit = canCreateCustomerInvoice(userProfile, isSuperAdmin);
+
+  useEffect(() => {
+    setLocalInvoice(invoice);
+  }, [invoice]);
 
   useEffect(() => {
     if (!isOpen) {
       setConfirmDelete(false);
       setIsDeleting(false);
+      setIsEditing(false);
+      setIsUpdating(false);
+      setUpdateError(null);
     }
   }, [isOpen, invoice?.id]);
 
-  if (!invoice) return null;
+  // Load Firestore services catalog when entering edit mode
+  useEffect(() => {
+    if (!isOpen || !isEditing) return;
+    let isMounted = true;
+    getDocs(collection(firestore, 'services'))
+      .then((snap) => {
+        if (!isMounted || snap.empty) return;
+        const loaded: ServiceCatalogItem[] = [...STANDARD_NETSUITE_SERVICES];
+        snap.docs.forEach((d) => {
+          const data = d.data();
+          const itemId = String(data.netsuiteItemId || data.id || d.id).trim();
+          const itemName = String(data.netsuiteItemName || data.name || data.code || '').trim();
+          if (!itemId || !itemName) return;
+          const exists = loaded.some(
+            (c) =>
+              c.itemId === itemId ||
+              (c.code && data.code && c.code.toLowerCase() === String(data.code).toLowerCase())
+          );
+          if (!exists) {
+            loaded.push({
+              itemId,
+              netsuiteItemId: itemId,
+              itemName,
+              netsuiteItemName: itemName,
+              code: data.code || itemName,
+              defaultRate: Number(data.defaultRate || data.rate || 0),
+              category: data.category || 'Services',
+              itemType: data.itemType === 'extra' ? 'extra' : 'service',
+              isFixedRate: Boolean(data.isFixedRate),
+              defaultFrequency: data.defaultFrequency || 'Mon,Tue,Wed,Thu,Fri',
+              gstApplicable: data.gstApplicable ?? 'Yes',
+            });
+          }
+        });
+        setCatalogItems(loaded);
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, isEditing]);
+
+  const activeInvoice = localInvoice || invoice;
+
+  const startEditMode = () => {
+    if (!activeInvoice) return;
+    setUpdateError(null);
+    const parsedItems = getInvoiceLineItems(activeInvoice);
+
+    // Check Admin Fee
+    const rawAdminFeeRows = (activeInvoice as any).adminFeeRows;
+    const adminLineInItems = parsedItems.find((it) => isAdminFeeLine(it));
+    if (Array.isArray(rawAdminFeeRows) && rawAdminFeeRows.length > 0) {
+      const af = rawAdminFeeRows[0];
+      const q = Number(af.qty ?? 1);
+      setEditIncludeAdminFee(q > 0);
+      setEditAdminFeeQty(q > 0 ? q : 1);
+      setEditAdminFeeRate(Number(af.rate ?? 9.0));
+    } else if (adminLineInItems) {
+      setEditIncludeAdminFee(adminLineInItems.qty > 0);
+      setEditAdminFeeQty(adminLineInItems.qty > 0 ? adminLineInItems.qty : 1);
+      setEditAdminFeeRate(adminLineInItems.rate || 9.0);
+    } else {
+      setEditIncludeAdminFee(false);
+      setEditAdminFeeQty(1);
+      setEditAdminFeeRate(9.0);
+    }
+
+    const initialEditableLines: EditableInvoiceLine[] = parsedItems
+      .filter((it) => !isFuelSurchargeLine(it) && !isAdminFeeLine(it))
+      .map((it, idx) => {
+        const cat = resolveServiceCatalogItem(
+          it.itemCode || it.itemName || it.service || it.itemId,
+          catalogItems
+        );
+        const resolvedItemId = String(
+          it.itemId || cat?.netsuiteItemId || cat?.itemId || '501'
+        ).trim();
+        const resolvedItemName = String(
+          it.itemName || it.service || cat?.netsuiteItemName || cat?.itemName || 'Service'
+        ).trim();
+        const resolvedCode = String(
+          it.itemCode || cat?.code || resolvedItemName
+        ).trim();
+        const isGst =
+          it.gstApplicable === 'No' || it.gstApplicable === 'no' || it.gstApplicable === false
+            ? 'No'
+            : (cat?.gstApplicable === 'No' ? 'No' : 'Yes');
+
+        return {
+          id: `edit-line-${idx}-${Date.now()}`,
+          itemId: resolvedItemId,
+          itemName: resolvedItemName,
+          itemCode: resolvedCode,
+          qty: Number(it.qty ?? 1),
+          previousQty: Number(it.qty ?? 1),
+          rate: Number(it.rate ?? 0),
+          itemDetails: String(it.itemDetails || ''),
+          gstApplicable: isGst,
+          isOriginal: true,
+        };
+      });
+
+    setEditLines(initialEditableLines);
+    setRemovedOriginalLines([]);
+    setIsEditing(true);
+  };
+
+  const handleCancelEdit = () => {
+    setIsEditing(false);
+    setUpdateError(null);
+  };
+
+  const handleAddEditLine = () => {
+    const defaultItem = catalogItems[0] || STANDARD_NETSUITE_SERVICES[0];
+    setEditLines((prev) => [
+      ...prev,
+      {
+        id: `edit-line-new-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        itemId: defaultItem.netsuiteItemId || defaultItem.itemId || '501',
+        itemName: defaultItem.netsuiteItemName || defaultItem.itemName || 'Pick up and Delivery from PO',
+        itemCode: defaultItem.code || defaultItem.itemName || 'AMPO',
+        qty: 1,
+        previousQty: 1,
+        rate: defaultItem.defaultRate || 0,
+        itemDetails: '',
+        gstApplicable: defaultItem.gstApplicable === 'No' ? 'No' : 'Yes',
+        isOriginal: false,
+      },
+    ]);
+  };
+
+  const handleSelectEditCatalogItem = (rowId: string, selectedItemId: string) => {
+    const matched = catalogItems.find(
+      (c) => (c.netsuiteItemId || c.itemId) === selectedItemId || c.code === selectedItemId
+    );
+    if (!matched) return;
+    setEditLines((prev) =>
+      prev.map((row) => {
+        if (row.id !== rowId) return row;
+        return {
+          ...row,
+          itemId: matched.netsuiteItemId || matched.itemId,
+          itemName: matched.netsuiteItemName || matched.itemName,
+          itemCode: matched.code || matched.itemName,
+          rate: matched.defaultRate || row.rate,
+          gstApplicable: matched.gstApplicable === 'No' ? 'No' : 'Yes',
+        };
+      })
+    );
+  };
+
+  const handleRemoveOrZeroLine = (row: EditableInvoiceLine) => {
+    if (row.isOriginal) {
+      // Setting qty to 0 tells NetSuite to remove this item from the invoice
+      setEditLines((prev) =>
+        prev.map((item) =>
+          item.id === row.id
+            ? {
+                ...item,
+                previousQty: item.qty > 0 ? item.qty : item.previousQty || 1,
+                qty: 0,
+              }
+            : item
+        )
+      );
+    } else {
+      setEditLines((prev) => prev.filter((item) => item.id !== row.id));
+    }
+  };
+
+  const handleRestoreLine = (row: EditableInvoiceLine) => {
+    setEditLines((prev) =>
+      prev.map((item) =>
+        item.id === row.id
+          ? {
+              ...item,
+              qty: item.previousQty && item.previousQty > 0 ? item.previousQty : 1,
+            }
+          : item
+      )
+    );
+  };
+
+  const editFinancials = useMemo(() => {
+    if (!activeInvoice) {
+      return { subtotal: 0, gst: 0, total: 0, fuelSurchargeAmount: 0 };
+    }
+    const linesSubtotal = editLines.reduce(
+      (acc, l) => acc + (l.qty > 0 ? Number((l.qty * l.rate).toFixed(2)) : 0),
+      0
+    );
+    const adminTotal = editIncludeAdminFee
+      ? Number((editAdminFeeQty * editAdminFeeRate).toFixed(2))
+      : 0;
+
+    const hasFuel = Boolean((activeInvoice as any).includeFuelSurcharge);
+    const fuelPct = Number((activeInvoice as any).fuelSurchargePercent || 0);
+    const fuelAmt =
+      hasFuel && fuelPct > 0
+        ? Number(((linesSubtotal + adminTotal) * (fuelPct / 100)).toFixed(2))
+        : hasFuel
+          ? Number((activeInvoice as any).fuelSurchargeAmount || 0)
+          : 0;
+
+    let gst = 0;
+    editLines.forEach((l) => {
+      if (l.qty <= 0) return;
+      const amt = Number((l.qty * l.rate).toFixed(2));
+      if (l.gstApplicable !== 'No') {
+        gst += amt * 0.1;
+      }
+    });
+    if (editIncludeAdminFee) {
+      gst += adminTotal * 0.1;
+    }
+    if (hasFuel && fuelAmt > 0) {
+      gst += fuelAmt * 0.1;
+    }
+
+    const subtotal = Number((linesSubtotal + adminTotal + fuelAmt).toFixed(2));
+    const gstRounded = Number(gst.toFixed(2));
+    const total = Number((subtotal + gstRounded).toFixed(2));
+
+    return { subtotal, gst: gstRounded, total, fuelSurchargeAmount: fuelAmt };
+  }, [
+    activeInvoice,
+    editLines,
+    editIncludeAdminFee,
+    editAdminFeeQty,
+    editAdminFeeRate,
+  ]);
+
+  const handleSaveInvoiceUpdate = async () => {
+    if (!activeInvoice || isUpdating) return;
+
+    const targetNetSuiteId = String(
+      activeInvoice.invoiceInternalID ||
+        activeInvoice.id ||
+        activeInvoice.documentId ||
+        activeInvoice.invoiceDocumentID ||
+        ''
+    )
+      .trim()
+      .replace(/^#/, '');
+
+    if (!targetNetSuiteId) {
+      setUpdateError('Could not resolve Invoice ID to update in NetSuite.');
+      return;
+    }
+
+    const targetCompId =
+      companyId ||
+      (activeInvoice as any).companyId ||
+      (activeInvoice as any).leadId ||
+      (activeInvoice as any).customerId ||
+      'any';
+
+    setIsUpdating(true);
+    setUpdateError(null);
+
+    try {
+      const payload = {
+        companyId: targetCompId,
+        customerId: (activeInvoice as any).customerId || targetCompId,
+        invoiceId: targetNetSuiteId,
+        firestoreInvoiceDocId: activeInvoice.id || activeInvoice.documentId || targetNetSuiteId,
+        lines: editLines.map((l) => ({
+          qty: String(l.qty),
+          amount: l.qty > 0 ? Number(l.qty * l.rate).toFixed(2) : '0.00',
+          itemId: l.itemId,
+          itemName: l.itemName,
+          itemCode: l.itemCode,
+          rate: Number(l.rate || 0).toFixed(2),
+          itemDetails: l.itemDetails || '',
+          gstApplicable: l.gstApplicable,
+        })),
+        removedLines: removedOriginalLines.map((l) => ({
+          qty: '0',
+          amount: '0.00',
+          itemId: l.itemId,
+          itemName: l.itemName,
+          itemCode: l.itemCode,
+          rate: Number(l.rate || 0).toFixed(2),
+          itemDetails: l.itemDetails || '',
+        })),
+        adminFeeRows: editIncludeAdminFee
+          ? [{ qty: String(editAdminFeeQty || 1), rate: Number(editAdminFeeRate || 9.0).toFixed(2) }]
+          : [],
+        includeAdminFee: editIncludeAdminFee,
+        includeFuelSurcharge: Boolean((activeInvoice as any).includeFuelSurcharge),
+        fuelSurchargePercent: Number((activeInvoice as any).fuelSurchargePercent || 0),
+        fuelSurchargeAmount: editFinancials.fuelSurchargeAmount,
+        requestorUid: userProfile?.uid || user?.uid,
+        requestorName: userProfile?.displayName || userProfile?.name || 'Administrator',
+        requestorRole: userProfile?.activeRole || userProfile?.role || 'Admin',
+        requestorEmail: user?.email || userProfile?.email || '',
+      };
+
+      const res = await fetch('/api/invoices/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        const errMsg =
+          data?.error || 'The invoice was not updated successfully in NetSuite.';
+        setUpdateError(errMsg);
+        toast({
+          title: 'Invoice Not Updated',
+          description: errMsg,
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      const updatedInv: Invoice = data.invoice || {
+        ...activeInvoice,
+        invoiceTotal: editFinancials.total,
+      };
+      setLocalInvoice(updatedInv);
+      setIsEditing(false);
+      setUpdateError(null);
+      onInvoiceUpdated?.(updatedInv);
+
+      toast({
+        title: 'Invoice Updated Successfully',
+        description: `Invoice #${data.invoiceId || targetNetSuiteId} was updated in NetSuite and Firebase.`,
+      });
+    } catch (err: any) {
+      const errMsg =
+        err?.message || 'An unexpected error occurred while updating the invoice.';
+      setUpdateError(errMsg);
+      toast({
+        title: 'Invoice Not Updated',
+        description: errMsg,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  if (!activeInvoice) return null;
 
   const rawFranchisee = String(
     franchiseeName ||
-    (invoice as any)?.franchiseeName ||
-    (invoice as any)?.franchisee ||
-    (invoice as any)?.territoryName ||
-    ''
+      (activeInvoice as any)?.franchiseeName ||
+      (activeInvoice as any)?.franchisee ||
+      (activeInvoice as any)?.territoryName ||
+      ''
   ).trim();
   const cleanFranchisee = rawFranchisee.replace(/^mail\s*plus\s*/i, '').trim();
   const displayFranchiseeWithPrefix = cleanFranchisee ? `MailPlus ${cleanFranchisee}` : 'MailPlus';
 
-  const invoiceId = invoice.invoiceDocumentID || invoice.documentId || invoice.id || 'N/A';
-  const statusStr = invoice.invoiceStatus || invoice.status || 'Open';
+  const invoiceId =
+    activeInvoice.invoiceDocumentID || activeInvoice.documentId || activeInvoice.id || 'N/A';
+  const statusStr = activeInvoice.invoiceStatus || activeInvoice.status || 'Open';
   const lowerStatus = statusStr.toLowerCase();
 
   let statusBadgeClass = 'bg-slate-50 text-slate-700 border-slate-200';
@@ -89,52 +527,117 @@ export function InvoiceDetailsDialog({
     statusBadgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
   } else if (lowerStatus.includes('overdue')) {
     statusBadgeClass = 'bg-rose-50 text-rose-700 border-rose-200';
-  } else if (lowerStatus.includes('open') || lowerStatus.includes('unpaid') || lowerStatus.includes('pending')) {
+  } else if (
+    lowerStatus.includes('open') ||
+    lowerStatus.includes('unpaid') ||
+    lowerStatus.includes('pending')
+  ) {
     statusBadgeClass = 'bg-amber-50 text-amber-700 border-amber-200';
   }
 
-  const rawInvoiceDate = invoice.invoiceDate ? new Date(invoice.invoiceDate) : new Date();
-  const formattedInvoiceDate = invoice.invoiceDate ? safeFormatDate(invoice.invoiceDate, 'd/M/yyyy') : format(new Date(), 'd/M/yyyy');
+  const rawInvoiceDate = activeInvoice.invoiceDate
+    ? new Date(activeInvoice.invoiceDate)
+    : new Date();
+  const formattedInvoiceDate = activeInvoice.invoiceDate
+    ? safeFormatDate(activeInvoice.invoiceDate, 'd/M/yyyy')
+    : format(new Date(), 'd/M/yyyy');
   const formattedDueDate = safeFormatDate(addDays(rawInvoiceDate, 15), 'd/M/yyyy');
 
-  const periodFrom = (invoice as any).periodStartDate || (invoice as any).startDate || formattedInvoiceDate;
-  const periodTo = (invoice as any).periodEndDate || (invoice as any).endDate || formattedInvoiceDate;
-  const poNumber = invoice.customerPO || (invoice as any).poNumber || (invoice as any).customerPo || '';
+  const periodFrom =
+    (activeInvoice as any).periodStartDate ||
+    (activeInvoice as any).startDate ||
+    formattedInvoiceDate;
+  const periodTo =
+    (activeInvoice as any).periodEndDate ||
+    (activeInvoice as any).endDate ||
+    formattedInvoiceDate;
+  const poNumber =
+    activeInvoice.customerPO ||
+    (activeInvoice as any).poNumber ||
+    (activeInvoice as any).customerPo ||
+    '';
 
-  const rawTotal = typeof invoice.invoiceTotal === 'number'
-    ? invoice.invoiceTotal
-    : parseFloat(String(invoice.invoiceTotal || '0'));
-  const invoiceTotal = isNaN(rawTotal) ? 0 : rawTotal;
+  const rawTotal =
+    typeof activeInvoice.invoiceTotal === 'number'
+      ? activeInvoice.invoiceTotal
+      : parseFloat(String(activeInvoice.invoiceTotal || '0'));
+  const invoiceTotal = isEditing
+    ? editFinancials.total
+    : isNaN(rawTotal)
+      ? 0
+      : rawTotal;
 
   // Calculate Subtotal and GST
-  const subtotal = Number((invoiceTotal / 1.1).toFixed(2));
-  const gstAmount = Number((invoiceTotal - subtotal).toFixed(2));
+  const subtotal = isEditing
+    ? editFinancials.subtotal
+    : Number((invoiceTotal / 1.1).toFixed(2));
+  const gstAmount = isEditing
+    ? editFinancials.gst
+    : Number((invoiceTotal - subtotal).toFixed(2));
 
-  const lineItems = getInvoiceLineItems(invoice);
+  const lineItems = getInvoiceLineItems(activeInvoice);
 
   // Address, ABN, and Company Name resolution (Invoice snapshot takes priority over live company props)
-  const invoiceAddr = (invoice as any)?.billingAddress || (invoice as any)?.companyAddress;
+  const invoiceAddr =
+    (activeInvoice as any)?.billingAddress || (activeInvoice as any)?.companyAddress;
   const hasInvoiceAddr = Boolean(
-    invoiceAddr && (
-      invoiceAddr.street || invoiceAddr.street1 || invoiceAddr.street2 ||
-      invoiceAddr.city || invoiceAddr.suburb || invoiceAddr.state ||
-      invoiceAddr.postcode || invoiceAddr.postalCode || invoiceAddr.poBox || invoiceAddr.box
-    )
+    invoiceAddr &&
+      (invoiceAddr.street ||
+        invoiceAddr.street1 ||
+        invoiceAddr.street2 ||
+        invoiceAddr.city ||
+        invoiceAddr.suburb ||
+        invoiceAddr.state ||
+        invoiceAddr.postcode ||
+        invoiceAddr.postalCode ||
+        invoiceAddr.poBox ||
+        invoiceAddr.box)
   );
 
-  const poBoxLine = invoiceAddr?.poBox || invoiceAddr?.box || (!hasInvoiceAddr ? ((companyAddress as any)?.poBox || (companyAddress as any)?.box || '') : '');
-  const streetLine = invoiceAddr?.street1 || invoiceAddr?.street || (!hasInvoiceAddr ? (companyAddress?.street || companyAddress?.street1 || '') : '');
-  const street2Line = invoiceAddr?.street2 || (!hasInvoiceAddr ? ((companyAddress as any)?.street2 || '') : '');
-  const rawCity = invoiceAddr?.city || invoiceAddr?.suburb || (!hasInvoiceAddr ? (companyAddress?.city || companyAddress?.suburb || '') : '');
-  const rawState = invoiceAddr?.state || (!hasInvoiceAddr ? (companyAddress?.state || '') : '');
-  const rawPostcode = invoiceAddr?.postcode || invoiceAddr?.postalCode || (!hasInvoiceAddr ? (companyAddress?.postcode || companyAddress?.postalCode || (companyAddress as any)?.zip || '') : '');
+  const poBoxLine =
+    invoiceAddr?.poBox ||
+    invoiceAddr?.box ||
+    (!hasInvoiceAddr ? (companyAddress as any)?.poBox || (companyAddress as any)?.box || '' : '');
+  const streetLine =
+    invoiceAddr?.street1 ||
+    invoiceAddr?.street ||
+    (!hasInvoiceAddr ? companyAddress?.street || companyAddress?.street1 || '' : '');
+  const street2Line =
+    invoiceAddr?.street2 || (!hasInvoiceAddr ? (companyAddress as any)?.street2 || '' : '');
+  const rawCity =
+    invoiceAddr?.city ||
+    invoiceAddr?.suburb ||
+    (!hasInvoiceAddr ? companyAddress?.city || companyAddress?.suburb || '' : '');
+  const rawState =
+    invoiceAddr?.state || (!hasInvoiceAddr ? companyAddress?.state || '' : '');
+  const rawPostcode =
+    invoiceAddr?.postcode ||
+    invoiceAddr?.postalCode ||
+    (!hasInvoiceAddr
+      ? companyAddress?.postcode ||
+        companyAddress?.postalCode ||
+        (companyAddress as any)?.zip ||
+        ''
+      : '');
   const cityStatePostcode = [rawCity, rawState, rawPostcode].filter(Boolean).join(' ');
 
   // ABN: Invoice snapshot takes priority over live company prop
-  const resolvedAbn = (invoice as any)?.companyAbn || (invoice as any)?.abn || invoiceAddr?.abn || companyAbn || (companyAddress as any)?.abn || '';
+  const resolvedAbn =
+    (activeInvoice as any)?.companyAbn ||
+    (activeInvoice as any)?.abn ||
+    invoiceAddr?.abn ||
+    companyAbn ||
+    (companyAddress as any)?.abn ||
+    '';
 
   // Bill To Name: Invoice snapshot takes priority over live company prop
-  const resolvedCustomerName = invoiceAddr?.companyName || invoiceAddr?.name || (invoice as any)?.companyName || (invoice as any)?.customerName || companyName || 'Valued Customer';
+  const resolvedCustomerName =
+    invoiceAddr?.companyName ||
+    invoiceAddr?.name ||
+    (activeInvoice as any)?.companyName ||
+    (activeInvoice as any)?.customerName ||
+    companyName ||
+    'Valued Customer';
 
   const handlePrint = () => {
     window.print();
@@ -143,15 +646,19 @@ export function InvoiceDetailsDialog({
   const handleDeleteInvoice = async () => {
     if (!canDelete || isDeleting) return;
     const targetInvId = String(
-      invoice.id || invoice.documentId || invoice.invoiceDocumentID || invoice.invoiceInternalID || ''
+      activeInvoice.id ||
+        activeInvoice.documentId ||
+        activeInvoice.invoiceDocumentID ||
+        activeInvoice.invoiceInternalID ||
+        ''
     ).trim();
     if (!targetInvId) return;
 
     const targetCompId =
       companyId ||
-      (invoice as any).companyId ||
-      (invoice as any).leadId ||
-      (invoice as any).customerId ||
+      (activeInvoice as any).companyId ||
+      (activeInvoice as any).leadId ||
+      (activeInvoice as any).customerId ||
       'any';
 
     setIsDeleting(true);
@@ -189,24 +696,46 @@ export function InvoiceDetailsDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl w-[95vw] max-h-[92vh] overflow-y-auto p-4 sm:p-6 bg-slate-100">
+      <DialogContent className="max-w-4xl w-[95vw] max-h-[92vh] overflow-y-auto p-4 sm:p-6 bg-slate-100">
         <DialogHeader className="flex flex-row items-center justify-between border-b pb-3 no-print">
           <div className="flex items-center gap-2">
             <FileText className="w-5 h-5 text-[#095c7b]" />
             <DialogTitle className="text-lg font-bold text-slate-900">
-              Tax Invoice Preview — #{invoiceId}
+              {isEditing ? `Edit Tax Invoice — #${invoiceId}` : `Tax Invoice Preview — #${invoiceId}`}
             </DialogTitle>
           </div>
           <div className="flex items-center gap-2">
+            {isEditing && (
+              <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-xs font-semibold">
+                Editing Mode
+              </Badge>
+            )}
             <Badge variant="outline" className={`px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass}`}>
               {statusStr}
             </Badge>
           </div>
         </DialogHeader>
 
+        {updateError && (
+          <div className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900 flex items-start gap-2.5 no-print">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <div className="font-bold text-rose-950">Invoice Not Updated in NetSuite</div>
+              <div className="mt-0.5 text-rose-800">{updateError}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setUpdateError(null)}
+              className="text-rose-500 hover:text-rose-800"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         {/* Realistic Tax Invoice Document matching NetSuite Print Layout */}
-        <div 
-          ref={printRef} 
+        <div
+          ref={printRef}
           className="bg-white text-slate-900 p-8 sm:p-10 rounded-lg shadow-sm border border-slate-200 space-y-6 font-sans text-xs print:m-0 print:p-0 print:border-none print:shadow-none"
         >
           {/* Top Header: Brand Logo & Title */}
@@ -228,14 +757,16 @@ export function InvoiceDetailsDialog({
           <div className="grid grid-cols-2 gap-6 pt-2">
             {/* Bill To */}
             <div>
-              <div className="text-[11px] font-bold text-slate-900 mb-1 uppercase tracking-wider text-slate-500">Bill To</div>
-              <div className="text-slate-900 font-bold text-xs">
-                {resolvedCustomerName}
+              <div className="text-[11px] font-bold text-slate-900 mb-1 uppercase tracking-wider text-slate-500">
+                Bill To
               </div>
+              <div className="text-slate-900 font-bold text-xs">{resolvedCustomerName}</div>
               {poBoxLine && <div className="text-slate-700 text-[11px] font-medium">{poBoxLine}</div>}
               {streetLine && <div className="text-slate-600 text-[11px]">{streetLine}</div>}
               {street2Line && <div className="text-slate-600 text-[11px]">{street2Line}</div>}
-              {cityStatePostcode && <div className="text-slate-600 text-[11px]">{cityStatePostcode}</div>}
+              {cityStatePostcode && (
+                <div className="text-slate-600 text-[11px]">{cityStatePostcode}</div>
+              )}
             </div>
 
             {/* Invoice Details */}
@@ -278,40 +809,244 @@ export function InvoiceDetailsDialog({
           </div>
 
           {/* Line Items Table */}
-          <div className="border border-slate-200 rounded overflow-hidden">
-            <table className="w-full text-xs">
-              <thead className="bg-[#e9ecef] text-slate-800 font-bold border-b border-slate-300">
-                <tr>
-                  <th className="py-2 px-3 text-center w-14">Qty</th>
-                  <th className="py-2 px-3 text-left">Item</th>
-                  <th className="py-2 px-3 text-left">Details</th>
-                  <th className="py-2 px-3 text-right w-24">Rate</th>
-                  <th className="py-2 px-3 text-right w-24">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {lineItems.length > 0 ? (
-                  lineItems.map((item, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50/50">
-                      <td className="py-2.5 px-3 text-center font-semibold text-slate-800">{item.qty}</td>
-                      <td className="py-2.5 px-3 font-medium text-slate-900">{item.service}</td>
-                      <td className="py-2.5 px-3 text-slate-500 text-[11px]">{(item as any).itemDetails || ''}</td>
-                      <td className="py-2.5 px-3 text-right text-slate-800 font-mono">${item.rate.toFixed(2)}</td>
-                      <td className="py-2.5 px-3 text-right text-slate-900 font-semibold font-mono">${item.totalAmount.toFixed(2)}</td>
+          {isEditing ? (
+            <div className="space-y-3 no-print">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-bold text-slate-800">
+                  Edit Invoice Line Items (Setting Qty to 0 removes the item in NetSuite)
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleAddEditLine}
+                  className="h-7 text-xs gap-1 border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/10"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Line Item
+                </Button>
+              </div>
+
+              <div className="border border-slate-200 rounded overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead className="bg-[#e9ecef] text-slate-800 font-bold border-b border-slate-300">
+                    <tr>
+                      <th className="py-2 px-2 text-center w-20">Qty</th>
+                      <th className="py-2 px-2 text-left">Item</th>
+                      <th className="py-2 px-2 text-left">Details</th>
+                      <th className="py-2 px-2 text-right w-28">Rate ($)</th>
+                      <th className="py-2 px-2 text-right w-24">Amount</th>
+                      <th className="py-2 px-2 text-center w-14">Action</th>
                     </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td className="py-2.5 px-3 text-center font-semibold text-slate-800">1</td>
-                    <td className="py-2.5 px-3 font-medium text-slate-900">{invoice.invoiceType || 'Standard Service'}</td>
-                    <td className="py-2.5 px-3 text-slate-500 text-[11px]">-</td>
-                    <td className="py-2.5 px-3 text-right text-slate-800 font-mono">${invoiceTotal.toFixed(2)}</td>
-                    <td className="py-2.5 px-3 text-right text-slate-900 font-semibold font-mono">${invoiceTotal.toFixed(2)}</td>
-                  </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {editLines.map((row) => {
+                      const isZeroQty = row.qty <= 0;
+                      const lineAmt = isZeroQty ? 0 : Number((row.qty * row.rate).toFixed(2));
+                      return (
+                        <tr
+                          key={row.id}
+                          className={
+                            isZeroQty ? 'bg-rose-50/60 text-slate-400' : 'hover:bg-slate-50/50'
+                          }
+                        >
+                          <td className="py-2 px-2 text-center">
+                            <Input
+                              type="number"
+                              min={0}
+                              step={1}
+                              value={row.qty}
+                              onChange={(e) => {
+                                const val = Math.max(0, parseInt(e.target.value || '0', 10) || 0);
+                                setEditLines((prev) =>
+                                  prev.map((it) =>
+                                    it.id === row.id
+                                      ? {
+                                          ...it,
+                                          previousQty: val > 0 ? val : it.previousQty,
+                                          qty: val,
+                                        }
+                                      : it
+                                  )
+                                );
+                              }}
+                              className="h-7 w-16 text-xs text-center font-mono font-bold mx-auto bg-white"
+                            />
+                          </td>
+                          <td className="py-2 px-2">
+                            <div className="flex flex-col gap-1">
+                              <Select
+                                value={row.itemId}
+                                onValueChange={(val) => handleSelectEditCatalogItem(row.id, val)}
+                              >
+                                <SelectTrigger className="h-7 text-xs bg-white">
+                                  <SelectValue placeholder={row.itemName} />
+                                </SelectTrigger>
+                                <SelectContent className="max-h-64">
+                                  {!catalogItems.some(
+                                    (c) => (c.netsuiteItemId || c.itemId) === row.itemId
+                                  ) && (
+                                    <SelectItem value={row.itemId}>
+                                      {row.itemName} (#{row.itemId})
+                                    </SelectItem>
+                                  )}
+                                  {catalogItems.map((cat) => {
+                                    const cid = cat.netsuiteItemId || cat.itemId;
+                                    return (
+                                      <SelectItem key={`${cid}-${cat.code}`} value={cid}>
+                                        {cat.code ? `${cat.code} — ${cat.itemName}` : cat.itemName}
+                                      </SelectItem>
+                                    );
+                                  })}
+                                </SelectContent>
+                              </Select>
+                              {isZeroQty && (
+                                <span className="text-[10px] font-semibold text-rose-600">
+                                  Marked for removal (Qty 0)
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-2 px-2">
+                            <Input
+                              type="text"
+                              value={row.itemDetails}
+                              placeholder="Optional details..."
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setEditLines((prev) =>
+                                  prev.map((it) =>
+                                    it.id === row.id ? { ...it, itemDetails: val } : it
+                                  )
+                                );
+                              }}
+                              className="h-7 text-xs bg-white"
+                            />
+                          </td>
+                          <td className="py-2 px-2 text-right">
+                            <Input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={row.rate}
+                              onChange={(e) => {
+                                const val = Math.max(0, parseFloat(e.target.value || '0') || 0);
+                                setEditLines((prev) =>
+                                  prev.map((it) => (it.id === row.id ? { ...it, rate: val } : it))
+                                );
+                              }}
+                              className="h-7 w-24 text-xs text-right font-mono bg-white ml-auto"
+                            />
+                          </td>
+                          <td className="py-2 px-2 text-right font-mono font-semibold">
+                            ${lineAmt.toFixed(2)}
+                          </td>
+                          <td className="py-2 px-2 text-center">
+                            {isZeroQty ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleRestoreLine(row)}
+                                className="h-7 w-7 p-0 text-emerald-700 hover:bg-emerald-50"
+                                title="Restore line item"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                              </Button>
+                            ) : (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleRemoveOrZeroLine(row)}
+                                className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50"
+                                title="Remove line item (sets Qty to 0)"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Admin Fee Row Editor */}
+              <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
+                <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-800">
+                  <Checkbox
+                    checked={editIncludeAdminFee}
+                    onCheckedChange={(checked) => setEditIncludeAdminFee(Boolean(checked))}
+                  />
+                  <span>Account Administration Fee</span>
+                </label>
+                {editIncludeAdminFee && (
+                  <div className="flex items-center gap-3 text-xs">
+                    <span className="text-slate-600">
+                      Qty: <strong>{editAdminFeeQty}</strong>
+                    </span>
+                    <span className="text-slate-600">
+                      Rate: <strong className="font-mono">${editAdminFeeRate.toFixed(2)}</strong>
+                    </span>
+                    <span className="font-mono font-bold text-slate-900">
+                      ${(editAdminFeeQty * editAdminFeeRate).toFixed(2)}
+                    </span>
+                  </div>
                 )}
-              </tbody>
-            </table>
-          </div>
+              </div>
+            </div>
+          ) : (
+            <div className="border border-slate-200 rounded overflow-hidden">
+              <table className="w-full text-xs">
+                <thead className="bg-[#e9ecef] text-slate-800 font-bold border-b border-slate-300">
+                  <tr>
+                    <th className="py-2 px-3 text-center w-14">Qty</th>
+                    <th className="py-2 px-3 text-left">Item</th>
+                    <th className="py-2 px-3 text-left">Details</th>
+                    <th className="py-2 px-3 text-right w-24">Rate</th>
+                    <th className="py-2 px-3 text-right w-24">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {lineItems.length > 0 ? (
+                    lineItems.map((item, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50/50">
+                        <td className="py-2.5 px-3 text-center font-semibold text-slate-800">
+                          {item.qty}
+                        </td>
+                        <td className="py-2.5 px-3 font-medium text-slate-900">{item.service}</td>
+                        <td className="py-2.5 px-3 text-slate-500 text-[11px]">
+                          {item.itemDetails || ''}
+                        </td>
+                        <td className="py-2.5 px-3 text-right text-slate-800 font-mono">
+                          ${item.rate.toFixed(2)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right text-slate-900 font-semibold font-mono">
+                          ${item.totalAmount.toFixed(2)}
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td className="py-2.5 px-3 text-center font-semibold text-slate-800">1</td>
+                      <td className="py-2.5 px-3 font-medium text-slate-900">
+                        {activeInvoice.invoiceType || 'Standard Service'}
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-500 text-[11px]">-</td>
+                      <td className="py-2.5 px-3 text-right text-slate-800 font-mono">
+                        ${invoiceTotal.toFixed(2)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-slate-900 font-semibold font-mono">
+                        ${invoiceTotal.toFixed(2)}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           {/* Financial Totals (Right Aligned) */}
           <div className="flex justify-end pt-1">
@@ -334,33 +1069,42 @@ export function InvoiceDetailsDialog({
           {/* Franchisee & Direct Deposit Information */}
           <div className="border-t border-slate-200 pt-6 text-[11px] text-slate-800 leading-relaxed space-y-4">
             <div>
-              <div className="font-bold text-slate-900 underline mb-1">{displayFranchiseeWithPrefix}</div>
+              <div className="font-bold text-slate-900 underline mb-1">
+                {displayFranchiseeWithPrefix}
+              </div>
               <div>GPO Box 586</div>
               <div>Sydney NSW 2001</div>
               <div>Ph: 1300 65 65 95</div>
               <div>Fax: 1300 65 65 94</div>
               <div>Email:</div>
               <div>
-                <a href="mailto:remittance@mailplus.com.au" className="text-slate-800 hover:underline">
+                <a
+                  href="mailto:remittance@mailplus.com.au"
+                  className="text-slate-800 hover:underline"
+                >
                   remittance@mailplus.com.au
                 </a>
               </div>
             </div>
 
             <div>
-              <div className="font-bold text-slate-900 underline mb-1">Direct Deposit Information</div>
+              <div className="font-bold text-slate-900 underline mb-1">
+                Direct Deposit Information
+              </div>
               <div>Commonwealth Bank of Australia</div>
               <div>Mail Plus Pty Ltd</div>
               <div>067-965</div>
-              {((invoice as any)?.maapBankAcctNo || (invoice as any)?.accountNo) ? (
-                <div>{(invoice as any)?.maapBankAcctNo || (invoice as any)?.accountNo}</div>
+              {(activeInvoice as any)?.maapBankAcctNo || (activeInvoice as any)?.accountNo ? (
+                <div>
+                  {(activeInvoice as any)?.maapBankAcctNo || (activeInvoice as any)?.accountNo}
+                </div>
               ) : null}
               <div className="pt-1">
                 <div>Pay with credit card online at</div>
-                <a 
-                  href="https://www.bpoint.com.au/pay/mailplus" 
-                  target="_blank" 
-                  rel="noopener noreferrer" 
+                <a
+                  href="https://www.bpoint.com.au/pay/mailplus"
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="text-slate-800 underline hover:text-[#095c7b] break-all"
                 >
                   https://www.bpoint.com.au/pay/mailplus
@@ -376,26 +1120,42 @@ export function InvoiceDetailsDialog({
 
         <DialogFooter className="flex flex-col sm:flex-row items-center justify-between gap-2 border-t pt-4 no-print">
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <Button 
-              type="button" 
-              variant="outline" 
-              size="sm" 
-              onClick={handlePrint}
-              className="gap-1.5 text-xs font-medium"
-            >
-              <Printer className="h-4 w-4 text-slate-600" /> Print / Save PDF
-            </Button>
+            {!isEditing && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handlePrint}
+                className="gap-1.5 text-xs font-medium"
+              >
+                <Printer className="h-4 w-4 text-slate-600" /> Print / Save PDF
+              </Button>
+            )}
 
-            {invoice.invoiceURL && (
+            {!isEditing && activeInvoice.invoiceURL && (
               <Button variant="outline" size="sm" asChild className="gap-1.5 text-xs font-medium">
-                <a href={invoice.invoiceURL} target="_blank" rel="noopener noreferrer">
+                <a href={activeInvoice.invoiceURL} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="h-4 w-4" /> NetSuite Link
                 </a>
               </Button>
             )}
 
-            {canDelete && (
-              confirmDelete ? (
+            {canEdit && !isEditing && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={startEditMode}
+                className="gap-1.5 text-xs font-semibold text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/10"
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                Edit Invoice
+              </Button>
+            )}
+
+            {canDelete &&
+              !isEditing &&
+              (confirmDelete ? (
                 <div className="inline-flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-md px-2 py-1">
                   <span className="text-[11px] font-semibold text-rose-800">
                     Delete #{invoiceId}?
@@ -439,16 +1199,55 @@ export function InvoiceDetailsDialog({
                   <Trash2 className="h-3.5 w-3.5" />
                   Delete Invoice
                 </Button>
-              )
-            )}
+              ))}
           </div>
 
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)} className="w-full sm:w-auto text-xs">
-            Close
-          </Button>
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+            {isEditing ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isUpdating}
+                  onClick={handleCancelEdit}
+                  className="text-xs"
+                >
+                  Cancel Edit
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={isUpdating}
+                  onClick={handleSaveInvoiceUpdate}
+                  className="bg-[#095c7b] hover:bg-[#07475f] text-white font-bold text-xs gap-1.5"
+                >
+                  {isUpdating ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Updating in NetSuite...
+                    </>
+                  ) : (
+                    <>
+                      <Save className="h-3.5 w-3.5" />
+                      Save &amp; Update Invoice
+                    </>
+                  )}
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onOpenChange(false)}
+                className="w-full sm:w-auto text-xs"
+              >
+                Close
+              </Button>
+            )}
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
-

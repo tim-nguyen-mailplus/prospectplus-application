@@ -679,10 +679,15 @@ export function isParentSuffixLeadOrCompany(lead?: any): boolean {
  */
 export interface NormalizedInvoiceLineItem {
   service: string;
+  itemName?: string;
+  itemId?: string;
+  itemCode?: string;
   rate: number;
   qty: number;
   totalAmount: number;
   itemDetails?: string;
+  frequency?: string;
+  gstApplicable?: string | boolean;
 }
 
 /**
@@ -799,9 +804,15 @@ export function getInvoiceLineItems(invoice: any): NormalizedInvoiceLineItem[] {
 
       return {
         service,
+        itemName: String(item.itemName || service).trim(),
+        itemId: item.itemId ? String(item.itemId).trim() : undefined,
+        itemCode: item.itemCode || item.code ? String(item.itemCode || item.code).trim() : undefined,
         rate,
         qty,
         totalAmount,
+        itemDetails: item.itemDetails ? String(item.itemDetails).trim() : undefined,
+        frequency: item.frequency ? String(item.frequency).trim() : undefined,
+        gstApplicable: item.gstApplicable,
       };
     })
     .sort((a, b) => (b.totalAmount || 0) - (a.totalAmount || 0));

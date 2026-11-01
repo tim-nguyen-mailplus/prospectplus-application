@@ -1,0 +1,805 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { adminApp } from '@/lib/firebase-admin';
+import { getFirestore } from 'firebase-admin/firestore';
+import type { Lead, LeadStatus, Address, Invoice, Contact, TaggedAddress, UserProfile } from '@/lib/types';
+import {
+  isSignedOrWonCompany,
+  isFranchiseeRole,
+  canFranchiseeAccessLead,
+} from '@/lib/lead-permissions';
+import { resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
+import { getInvoiceLineItems } from '@/lib/utils';
+
+export const dynamic = 'force-dynamic';
+
+const db = getFirestore(adminApp);
+
+function sanitizeData(data: any): any {
+  if (data === null || data === undefined || typeof data !== 'object') return data;
+
+  if (typeof data.toDate === 'function') {
+    try {
+      return data.toDate().toISOString();
+    } catch {
+      // fall through
+    }
+  }
+
+  if (
+    ('seconds' in data && 'nanoseconds' in data) ||
+    ('_seconds' in data && '_nanoseconds' in data)
+  ) {
+    try {
+      const secs = Number(data.seconds ?? data._seconds ?? 0);
+      const nanos = Number(data.nanoseconds ?? data._nanoseconds ?? 0);
+      return new Date(secs * 1000 + nanos / 1000000).toISOString();
+    } catch {
+      return data;
+    }
+  }
+
+  if (data instanceof Date) {
+    return data.toISOString();
+  }
+
+  if (Array.isArray(data)) {
+    return data.map(sanitizeData);
+  }
+
+  const sanitized: Record<string, any> = {};
+  for (const [key, value] of Object.entries(data)) {
+    sanitized[key] = sanitizeData(value);
+  }
+  return sanitized;
+}
+
+const VALID_STATUSES: LeadStatus[] = [
+  'New',
+  'Hot Lead',
+  'Priority Lead',
+  'Priority Field Lead',
+  'Contacted',
+  'Qualified',
+  'Appointment Booked',
+  'Unqualified',
+  'Lost',
+  'Lost Customer',
+  'Won',
+  'LPO Review',
+  'LPO Opportunity',
+  'In Progress',
+  'Connected',
+  'High Touch',
+  'Pre Qualified',
+  'Trialing ShipMate',
+  'Reschedule',
+  'LocalMile Pending',
+  'LocalMile Opportunity',
+  'Trialing LocalMile',
+  'Free Trial',
+  'Prospect Opportunity',
+  'Customer Opportunity',
+  'Email Brush Off',
+  'In Qualification',
+  'Quote Sent',
+  'Quote Accepted',
+  'Out of Territory',
+  'Future Follow-up',
+  'No Answer',
+  'Address Check',
+  'Address Confirmed',
+  'LocalMile Trial Stopped',
+  'ShipMate Trial Stopped',
+];
+
+function safeGetStatus(status: any): LeadStatus {
+  if (typeof status === 'string') {
+    const trimmedStatus = status.trim();
+    if (trimmedStatus === 'SUSPECT-Unqualified' || trimmedStatus === 'SUSPECT - Unqualified') {
+      return 'New';
+    }
+    const cleanStatus = trimmedStatus.replace(/^SUSPECT\s*-\s*/i, '');
+    if (cleanStatus === 'Signed') return 'Won';
+    const found = VALID_STATUSES.find((s) => s.toLowerCase() === cleanStatus.toLowerCase());
+    if (found) return found;
+  }
+  return 'New';
+}
+
+function mapDocToCompanyLead(id: string, rawDocData: any): Lead {
+  const rawData = sanitizeData(rawDocData || {});
+  const lat = parseFloat(rawData.latitude);
+  const lng = parseFloat(rawData.longitude);
+
+  let address: Address | undefined;
+  if (rawData.address && typeof rawData.address === 'object') {
+    address = rawData.address;
+  } else if (rawData.street || rawData.city || rawData.state || rawData.zip || rawData.country) {
+    address = {
+      address1: rawData.address1,
+      street: rawData.street || '',
+      city: rawData.city || '',
+      state: rawData.state || '',
+      zip: rawData.zip || '',
+      country: rawData.country || '',
+    };
+  }
+
+  const companyName =
+    rawData.companyName ||
+    rawData.company ||
+    rawData.name ||
+    rawData.customerName ||
+    'Unknown Company';
+  const rawStatus = rawData.customerStatus || rawData.status;
+
+  return {
+    id,
+    isCompany: true,
+    internalid:
+      rawData.internalid !== undefined && rawData.internalid !== null
+        ? String(rawData.internalid)
+        : rawData.internalId !== undefined && rawData.internalId !== null
+        ? String(rawData.internalId)
+        : rawData.salesRecordInternalId || '',
+    internalId:
+      rawData.internalId !== undefined && rawData.internalId !== null
+        ? String(rawData.internalId)
+        : rawData.internalid !== undefined && rawData.internalid !== null
+        ? String(rawData.internalid)
+        : rawData.salesRecordInternalId || '',
+    entityId: rawData.customerEntityId || rawData.entityId || '',
+    salesRecordInternalId: rawData.salesRecordInternalId,
+    companyName,
+    status: safeGetStatus(rawStatus),
+    customerStatus: rawStatus,
+    profile: `A company profile for ${companyName}.`,
+    address,
+    postalAddress: rawData.postalAddress,
+    billingAddressType: rawData.billingAddressType,
+    billingAddress: rawData.billingAddress,
+    sofLink: rawData.sofLink,
+    sofDetails: rawData.sofDetails,
+    latitude: isNaN(lat) ? undefined : lat,
+    longitude: isNaN(lng) ? undefined : lng,
+    franchisee: rawData.franchisee,
+    franchisee_id:
+      rawData.franchisee_id || rawData.franchiseeInternalId || rawData.franchiseeId,
+    websiteUrl: rawData.websiteUrl === 'null' ? undefined : rawData.websiteUrl,
+    industryCategory: rawData.industryCategory,
+    customerServiceEmail: rawData.customerServiceEmail,
+    customerPhone: rawData.customerPhone,
+    abn: rawData.abn,
+    salesRepAssigned: rawData.salesRepAssigned,
+    dialerAssigned: rawData.dialerAssigned,
+    assignedToDialerAt: rawData.assignedToDialerAt,
+    accountManagerAssigned: rawData.accountManagerAssigned,
+    customerSuccessAssigned: rawData.customerSuccessAssigned,
+    fieldRepAssigned: rawData.fieldRepAssigned,
+    fieldSales: rawData.fieldSales,
+    services: rawData.services || [],
+    runSchedule: rawData.runSchedule,
+    ampoRate: rawData.ampoRate,
+    pmpoRate: rawData.pmpoRate,
+    packageRate: rawData.packageRate,
+    lastProspected: rawData.lastProspected,
+    dateLeadEntered: rawData.dateLeadEntered,
+    dateRegistrationSent: rawData.dateRegistrationSent,
+    registrationSentAt: rawData.registrationSentAt,
+    localMileRegistrationSentAt: rawData.localMileRegistrationSentAt,
+    dateLocalmileAccepted: rawData.dateLocalmileAccepted,
+    localMileAcceptedAt: rawData.localMileAcceptedAt,
+    customerSource: rawData.customerSource || rawData.source || rawData.leadSource,
+    visitNoteID: rawData.visitNoteID,
+    netsuiteLeadStatus: rawData.netsuiteLeadStatus,
+    bucket: rawData.bucket || (rawData.fieldSales ? 'field_sales' : 'outbound'),
+    prospectPlusId:
+      rawData.prospectPlusId ||
+      rawData.prospectplusId ||
+      rawData.prospect_plus_id ||
+      rawData.customerEntityId ||
+      rawData.entityId ||
+      rawData.internalid ||
+      rawData.salesRecordInternalId,
+    cancellationTheme: rawData.cancellationTheme,
+    cancellationThemeId: rawData.cancellationThemeId,
+    cancellationCategory: rawData.cancellationCategory,
+    cancellationWhyId: rawData.cancellationWhyId,
+    cancellationReason: rawData.cancellationReason,
+    cancellationReasonId: rawData.cancellationReasonId,
+    cancellationdate: rawData.cancellationdate || rawData.cancellationDate,
+    cancellationDate: rawData.cancellationDate || rawData.cancellationdate,
+    serviceCancelledOnDate: rawData.serviceCancelledOnDate,
+    serviceCancelledBy: rawData.serviceCancelledBy,
+    territoryAudit: rawData.territoryAudit,
+    specialCustomerType: rawData.specialCustomerType,
+    specialBillingRole: rawData.specialBillingRole,
+    linkedSpecialAccountId:
+      rawData.linkedSpecialAccountId !== undefined && rawData.linkedSpecialAccountId !== null
+        ? String(rawData.linkedSpecialAccountId)
+        : undefined,
+    linkedSpecialAccountCollection: rawData.linkedSpecialAccountCollection,
+    linkedSpecialAccountName: rawData.linkedSpecialAccountName,
+    specialCustomerGroupId: rawData.specialCustomerGroupId,
+    accountAdminFee: rawData.accountAdminFee,
+    accountAdminFeeNotApplicable: rawData.accountAdminFeeNotApplicable,
+    customerInvoiceTerms: rawData.customerInvoiceTerms,
+    invoiceTerms: rawData.invoiceTerms,
+    maapBankAcctNo:
+      rawData.maapBankAcctNo || rawData.maap_bank_acct_no || rawData.maapBankAccountNo,
+    customerPO:
+      rawData.customerPO ||
+      rawData.customerPo ||
+      rawData.poNumber ||
+      rawData.purchaseOrderNumber,
+    customerPo:
+      rawData.customerPo ||
+      rawData.customerPO ||
+      rawData.poNumber ||
+      rawData.purchaseOrderNumber,
+    poNumber:
+      rawData.poNumber ||
+      rawData.customerPO ||
+      rawData.customerPo ||
+      rawData.purchaseOrderNumber,
+    serviceFuelSurcharge: rawData.serviceFuelSurcharge,
+    serviceFuelSurchargeValue: rawData.serviceFuelSurchargeValue,
+    hasInvoiceTemplate: rawData.hasInvoiceTemplate,
+    cancellationRequested: rawData.cancellationRequested,
+    pricingNotes: rawData.pricingNotes || rawData.pricing_notes || '',
+    multiSiteLocations: rawData.multiSiteLocations,
+    parentLeadId: rawData.parentLeadId,
+  } as Lead;
+}
+
+function parseInvoiceTimestamp(inv: any): number {
+  if (!inv) return 0;
+  const raw =
+    inv.invoiceDate ||
+    inv.tranDate ||
+    inv.periodEndDate ||
+    inv.createdAt ||
+    inv.updatedAt;
+  if (!raw) return 0;
+  if (typeof raw === 'object' && ('seconds' in raw || '_seconds' in raw)) {
+    return Number(raw.seconds ?? raw._seconds ?? 0) * 1000;
+  }
+  const s = String(raw).trim();
+  if (!s) return 0;
+  if (s.includes('/')) {
+    const parts = s.split('/');
+    if (parts.length === 3) {
+      const d = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10) - 1;
+      const y =
+        parts[2].length === 2 ? 2000 + parseInt(parts[2], 10) : parseInt(parts[2], 10);
+      const dt = new Date(y, m, d);
+      if (!isNaN(dt.getTime())) return dt.getTime();
+    }
+  }
+  const parsed = Date.parse(s);
+  return isNaN(parsed) ? 0 : parsed;
+}
+
+function mapDocToInvoice(id: string, rawDocData: any): Invoice {
+  const data = sanitizeData(rawDocData || {});
+  const rawInvoiceType = String(
+    data.invoiceType || data.type || data.invoice_type || ''
+  ).trim();
+  const resolvedInvoiceType =
+    !rawInvoiceType || rawInvoiceType === '- None -' ? 'Service' : rawInvoiceType;
+  return {
+    id,
+    documentId: id,
+    invoiceDocumentID: data.invoiceDocumentID || id,
+    invoiceInternalID: data.invoiceInternalID || '',
+    invoiceDate: data.invoiceDate || '',
+    invoiceTotal: data.invoiceTotal != null ? data.invoiceTotal : '0.00',
+    invoiceURL: data.invoiceURL || '',
+    invoiceStatus: data.invoiceStatus || data.status || 'Paid In Full',
+    syncedWithNetSuite:
+      data.syncedWithNetSuite !== undefined ? Boolean(data.syncedWithNetSuite) : true,
+    items: Array.isArray(data.items) ? data.items : [],
+    ...data,
+    invoiceType: resolvedInvoiceType,
+  } as Invoice;
+}
+
+function extractInvoiceYearMonth(invData: any): string[] {
+  const months = new Set<string>();
+  const parseToYM = (val: any): string => {
+    if (!val) return '';
+    const s = String(val).trim();
+    if (!s) return '';
+    if (/^\d{4}-\d{2}$/.test(s)) return s;
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 7);
+    if (s.includes('/')) {
+      const parts = s.split('/');
+      if (parts.length === 3) {
+        const m = parts[1].padStart(2, '0');
+        const y = parts[2].length === 2 ? `20${parts[2]}` : parts[2];
+        if (/^\d{4}$/.test(y) && /^\d{2}$/.test(m)) return `${y}-${m}`;
+      }
+    }
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) {
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+    return '';
+  };
+
+  if (invData.billingMonth) {
+    const ym = parseToYM(invData.billingMonth);
+    if (ym) months.add(ym);
+  }
+  if (invData.periodStartDate) {
+    const ym = parseToYM(invData.periodStartDate);
+    if (ym) months.add(ym);
+  }
+  if (invData.periodEndDate) {
+    const ym = parseToYM(invData.periodEndDate);
+    if (ym) months.add(ym);
+  }
+  if (invData.invoiceDate) {
+    const ym = parseToYM(invData.invoiceDate);
+    if (ym) months.add(ym);
+  }
+  if (invData.tranDate) {
+    const ym = parseToYM(invData.tranDate);
+    if (ym) months.add(ym);
+  }
+  return Array.from(months);
+}
+
+const EXCLUDED_CUSTOMER_INVOICING_LINE_ITEMS = new Set([
+  'resource',
+  'resources',
+  'service invoice',
+  'standard service',
+]);
+
+function isMpProductsInvoice(invData: any): boolean {
+  if (!invData) return false;
+  const rawType = String(
+    invData.invoiceType || invData.type || invData.invoice_type || ''
+  )
+    .trim()
+    .toLowerCase();
+  return (
+    rawType === 'mp products' ||
+    rawType === 'mp product' ||
+    rawType.includes('mp products')
+  );
+}
+
+function hasExcludedCustomerInvoicingLineItems(invData: any): boolean {
+  if (!invData || typeof invData !== 'object') return false;
+  const lineItems = getInvoiceLineItems(invData);
+  if (lineItems.length === 0) return true;
+
+  if (
+    lineItems.some((item) =>
+      EXCLUDED_CUSTOMER_INVOICING_LINE_ITEMS.has(
+        String(item.service || '').trim().toLowerCase()
+      )
+    )
+  ) {
+    return true;
+  }
+
+  const rawItems =
+    invData.items ??
+    invData.lineItems ??
+    invData.invoiceItems ??
+    invData.lines ??
+    invData.itemLines;
+  if (Array.isArray(rawItems)) {
+    for (const raw of rawItems) {
+      if (!raw || typeof raw !== 'object') continue;
+      const candidates = [
+        raw.service,
+        raw.itemName,
+        raw.item,
+        raw.name,
+        raw.description,
+        raw.serviceName,
+        raw.product,
+        raw.lineItem,
+        raw.title,
+      ];
+      for (const c of candidates) {
+        if (!c) continue;
+        if (EXCLUDED_CUSTOMER_INVOICING_LINE_ITEMS.has(String(c).trim().toLowerCase())) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+function isExcludedCustomerInvoicingInvoice(invData: any): boolean {
+  if (!invData) return true;
+  if (isMpProductsInvoice(invData)) return true;
+  if (hasExcludedCustomerInvoicingLineItems(invData)) return true;
+  return false;
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const companyIdParam = searchParams.get('companyId')?.trim() || '';
+    const billingMonthParam = searchParams.get('billingMonth')?.trim() || '';
+
+    // Mode 1: Single-company workbench fetch (/companies/[id]/invoices/create)
+    if (companyIdParam) {
+      let docSnap = await db.collection('companies').doc(companyIdParam).get();
+      let colName: 'companies' | 'leads' = 'companies';
+      if (!docSnap.exists) {
+        docSnap = await db.collection('leads').doc(companyIdParam).get();
+        colName = 'leads';
+      }
+
+      if (!docSnap.exists) {
+        return NextResponse.json(
+          { success: false, error: 'Company not found' },
+          { status: 404 }
+        );
+      }
+
+      const rawData = docSnap.data() || {};
+      const company = mapDocToCompanyLead(docSnap.id, rawData);
+
+      const [contactsSnap, invoicesSnap, addressesSnap, scfsSnap] = await Promise.all([
+        db.collection(colName).doc(companyIdParam).collection('contacts').get().catch(() => null),
+        db.collection(colName).doc(companyIdParam).collection('invoices').limit(50).get().catch(() => null),
+        db.collection(colName).doc(companyIdParam).collection('addresses').get().catch(() => null),
+        db.collection(colName).doc(companyIdParam).collection('scfs').get().catch(() => null),
+      ]);
+
+      let contacts: Contact[] = (contactsSnap?.docs || []).map(
+        (d) => ({ id: d.id, ...sanitizeData(d.data()) } as Contact)
+      );
+      if (
+        contacts.length === 0 &&
+        (rawData.contactName || rawData.contactEmail || rawData.contactPhone)
+      ) {
+        const legacyName =
+          typeof rawData.contactName === 'string' &&
+          rawData.contactName.trim().toLowerCase() !== 'n/a'
+            ? rawData.contactName.trim()
+            : '';
+        const legacyEmail =
+          typeof rawData.contactEmail === 'string' &&
+          rawData.contactEmail.trim().toLowerCase() !== 'n/a'
+            ? rawData.contactEmail.trim()
+            : '';
+        const legacyPhone =
+          typeof rawData.contactPhone === 'string' &&
+          rawData.contactPhone.trim().toLowerCase() !== 'n/a'
+            ? rawData.contactPhone.trim()
+            : '';
+        if (legacyName || legacyEmail || legacyPhone) {
+          contacts = [
+            {
+              id: 'legacy-primary-contact',
+              name: legacyName || 'Primary Contact',
+              email: legacyEmail,
+              phone: legacyPhone,
+              isPrimary: true,
+            } as Contact,
+          ];
+        }
+      }
+
+      const allInvoices: Invoice[] = (invoicesSnap?.docs || [])
+        .map((d) => mapDocToInvoice(d.id, d.data()))
+        .sort((a, b) => {
+          const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
+          if (diff !== 0) return diff;
+          return String(b.id || '').localeCompare(String(a.id || ''));
+        });
+
+      const additionalAddresses: TaggedAddress[] = (addressesSnap?.docs || []).map(
+        (d) => ({ id: d.id, ...sanitizeData(d.data()) } as TaggedAddress)
+      );
+      const scfs: any[] = (scfsSnap?.docs || []).map((d) => ({
+        id: d.id,
+        ...sanitizeData(d.data()),
+      }));
+
+      company.contacts = contacts;
+      company.contactCount = contacts.length;
+      company.invoices = allInvoices;
+      company.additionalAddresses = additionalAddresses;
+      company.scfs = scfs;
+
+      const eligibleInvoices = allInvoices.filter(
+        (inv) => !isExcludedCustomerInvoicingInvoice(inv)
+      );
+      const lastInvoice = eligibleInvoices[0] || null;
+      const monthInvoice = billingMonthParam
+        ? eligibleInvoices.find((inv) =>
+            extractInvoiceYearMonth(inv).includes(billingMonthParam)
+          ) || null
+        : null;
+
+      return NextResponse.json({
+        success: true,
+        company,
+        monthInvoice,
+        lastInvoice,
+      });
+    }
+
+    // Mode 2: Customer Invoicing Hub / Franchisee Invoicing Portal list fetch
+    const uid = searchParams.get('uid')?.trim() || '';
+    const emailParam = searchParams.get('email')?.trim() || '';
+    const franchiseeParam = searchParams.get('franchisee')?.trim() || '';
+    const franchiseeIdParam = searchParams.get('franchiseeId')?.trim() || '';
+    const isFranchiseeParam = searchParams.get('isFranchisee') === 'true';
+
+    let userProfile: Partial<UserProfile> | null = null;
+    if (uid) {
+      const userSnap = await db.collection('users').doc(uid).get().catch(() => null);
+      if (userSnap && userSnap.exists) {
+        const uData = sanitizeData(userSnap.data() || {});
+        const displayName = `${uData.firstName || ''} ${uData.lastName || ''}`.trim();
+        userProfile = {
+          uid,
+          displayName: displayName || uData.email || emailParam || '',
+          ...uData,
+        };
+      }
+    }
+
+    const effectiveIsFranchisee =
+      isFranchiseeParam || (userProfile ? isFranchiseeRole(userProfile) : false);
+
+    // Resolve franchisee territory name(s) and ID(s)
+    const candidateNames = new Set<string>();
+    const candidateIds = new Set<string>();
+    let resolvedFranchiseeName = '';
+
+    if (franchiseeParam && franchiseeParam !== 'all') {
+      candidateNames.add(franchiseeParam);
+      resolvedFranchiseeName = franchiseeParam;
+    }
+    if (franchiseeIdParam) {
+      candidateIds.add(franchiseeIdParam);
+    }
+
+    if (userProfile) {
+      if (userProfile.franchisee && typeof userProfile.franchisee === 'string') {
+        const fName = userProfile.franchisee.trim();
+        if (fName) {
+          candidateNames.add(fName);
+          if (!resolvedFranchiseeName) resolvedFranchiseeName = fName;
+        }
+      }
+      if (userProfile.franchiseeId) candidateIds.add(String(userProfile.franchiseeId).trim());
+      if (userProfile.franchiseeInternalId) {
+        candidateIds.add(String(userProfile.franchiseeInternalId).trim());
+      }
+      if ((userProfile as any).activeFranchiseeId) {
+        candidateIds.add(String((userProfile as any).activeFranchiseeId).trim());
+      }
+      if (Array.isArray(userProfile.linkedFranchisees)) {
+        for (const item of userProfile.linkedFranchisees as any[]) {
+          if (typeof item === 'string' && item.trim()) {
+            candidateNames.add(item.trim());
+          } else if (item && typeof item === 'object') {
+            const fName = String(item.franchiseeName || item.name || '').trim();
+            const fId = String(item.franchiseeId || item.franchiseeInternalId || '').trim();
+            if (fName) {
+              candidateNames.add(fName);
+              if (!resolvedFranchiseeName) resolvedFranchiseeName = fName;
+            }
+            if (fId) candidateIds.add(fId);
+          }
+        }
+      }
+    }
+
+    const lookupEmail = (emailParam || userProfile?.email || '').toLowerCase().trim();
+    if (effectiveIsFranchisee && candidateNames.size === 0 && (lookupEmail || uid)) {
+      const frSnap = await db.collection('franchisees').get().catch(() => null);
+      if (frSnap) {
+        for (const fDoc of frSnap.docs) {
+          const fData = fDoc.data() || {};
+          const fEmail = String(fData.email || fData.linkedUserEmail || '')
+            .toLowerCase()
+            .trim();
+          const linkedIds: string[] = Array.isArray(fData.linkedUserIds)
+            ? fData.linkedUserIds
+            : [];
+          const matchesUser =
+            (lookupEmail && fEmail === lookupEmail) ||
+            (uid && (fData.currentOwnerUserId === uid || linkedIds.includes(uid)));
+          if (matchesUser) {
+            const fName = String(fData.name || '').trim();
+            const fId = String(fData.internalId || fDoc.id || '').trim();
+            if (fName) {
+              candidateNames.add(fName);
+              if (!resolvedFranchiseeName) resolvedFranchiseeName = fName;
+            }
+            if (fId) candidateIds.add(fId);
+          }
+        }
+      }
+    }
+
+    // Build effective profile for canFranchiseeAccessLead
+    const effectiveProfile: UserProfile = {
+      uid: uid || userProfile?.uid || '',
+      email: lookupEmail || userProfile?.email || '',
+      displayName: userProfile?.displayName || undefined,
+      role: effectiveIsFranchisee ? 'Franchisee' : (userProfile?.role || 'admin'),
+      activeRole: effectiveIsFranchisee
+        ? 'Franchisee'
+        : (userProfile?.activeRole || userProfile?.role || 'admin'),
+      franchisee: resolvedFranchiseeName || userProfile?.franchisee || undefined,
+      franchiseeId:
+        franchiseeIdParam ||
+        userProfile?.franchiseeId ||
+        Array.from(candidateIds)[0] ||
+        undefined,
+      linkedFranchisees: userProfile?.linkedFranchisees,
+      linkedFranchiseeIds: Array.from(candidateIds),
+    };
+
+    const companyDocsMap = new Map<string, any>();
+
+    if (effectiveIsFranchisee) {
+      const queryPromises: Promise<any>[] = [];
+
+      for (const fName of Array.from(candidateNames)) {
+        queryPromises.push(
+          db.collection('companies').where('franchisee', '==', fName).get().catch(() => null)
+        );
+      }
+      for (const fId of Array.from(candidateIds)) {
+        queryPromises.push(
+          db.collection('companies').where('franchisee_id', '==', fId).get().catch(() => null),
+          db.collection('companies').where('franchiseeId', '==', fId).get().catch(() => null)
+        );
+      }
+
+      if (queryPromises.length > 0) {
+        const snaps = await Promise.all(queryPromises);
+        for (const snap of snaps) {
+          if (!snap || snap.empty) continue;
+          for (const d of snap.docs) {
+            companyDocsMap.set(d.id, d.data());
+          }
+        }
+      }
+
+      // Fallback: if exact field queries returned 0 docs (e.g. case sensitivity or whitespace differences), scan companies and match via canFranchiseeAccessLead
+      if (companyDocsMap.size === 0) {
+        const allCompSnap = await db.collection('companies').get();
+        for (const d of allCompSnap.docs) {
+          const data = d.data();
+          const mapped = mapDocToCompanyLead(d.id, data);
+          if (canFranchiseeAccessLead(mapped, effectiveProfile)) {
+            companyDocsMap.set(d.id, data);
+          }
+        }
+      }
+    } else {
+      // Admin / Finance view
+      let compSnap;
+      if (franchiseeParam && franchiseeParam !== 'all') {
+        compSnap = await db
+          .collection('companies')
+          .where('franchisee', '==', franchiseeParam)
+          .get();
+      } else {
+        compSnap = await db.collection('companies').get();
+      }
+      for (const d of compSnap.docs) {
+        companyDocsMap.set(d.id, d.data());
+      }
+    }
+
+    // Transform & filter companies
+    let signedCompanies: Lead[] = [];
+    for (const [docId, rawData] of companyDocsMap.entries()) {
+      const mapped = mapDocToCompanyLead(docId, rawData);
+      if (!isSignedOrWonCompany(mapped)) continue;
+      if (effectiveIsFranchisee && !canFranchiseeAccessLead(mapped, effectiveProfile)) {
+        continue;
+      }
+      const specInfo = resolveSpecialCustomerInfo(mapped);
+      if (specInfo.isSpecial && specInfo.type === 'Secure Cash') {
+        const isParentBilled =
+          mapped.specialBillingRole === 'Parent Company' ||
+          specInfo.role === 'Parent Company';
+        if (!isParentBilled) continue;
+      }
+      signedCompanies.push(mapped);
+    }
+
+    signedCompanies.sort((a, b) =>
+      (a.companyName || '').localeCompare(b.companyName || '')
+    );
+
+    if (!resolvedFranchiseeName && signedCompanies.length > 0 && signedCompanies[0].franchisee) {
+      resolvedFranchiseeName = signedCompanies[0].franchisee;
+    }
+
+    // Fetch invoices for the matched signed companies
+    const groupedInvoices: Record<string, Invoice[]> = {};
+    const signedIdsSet = new Set(signedCompanies.map((c) => c.id));
+
+    if (signedCompanies.length > 0 && signedCompanies.length <= 300) {
+      // Fast-path: fetch subcollections directly in parallel batches
+      const BATCH_SIZE = 50;
+      for (let i = 0; i < signedCompanies.length; i += BATCH_SIZE) {
+        const batch = signedCompanies.slice(i, i + BATCH_SIZE);
+        await Promise.all(
+          batch.map(async (c) => {
+            const invSnap = await db
+              .collection('companies')
+              .doc(c.id)
+              .collection('invoices')
+              .limit(50)
+              .get()
+              .catch(() => null);
+            if (!invSnap || invSnap.empty) return;
+            const list = invSnap.docs.map((d) => mapDocToInvoice(d.id, d.data()));
+            list.sort((a, b) => {
+              const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
+              if (diff !== 0) return diff;
+              return String(b.id || '').localeCompare(String(a.id || ''));
+            });
+            groupedInvoices[c.id] = list;
+          })
+        );
+      }
+    } else if (signedCompanies.length > 300) {
+      // Global Admin view: single server-side collectionGroup query filtered to signedCompanyIds
+      const cgSnap = await db.collectionGroup('invoices').get();
+      for (const docSnap of cgSnap.docs) {
+        const rawData = docSnap.data() || {};
+        const parentCompanyId =
+          docSnap.ref.parent?.parent?.id ||
+          (rawData.companyId ? String(rawData.companyId) : '') ||
+          (rawData.leadId ? String(rawData.leadId) : '');
+        if (!parentCompanyId || !signedIdsSet.has(parentCompanyId)) continue;
+
+        const inv = mapDocToInvoice(docSnap.id, rawData);
+        if (!groupedInvoices[parentCompanyId]) {
+          groupedInvoices[parentCompanyId] = [];
+        }
+        groupedInvoices[parentCompanyId].push(inv);
+      }
+
+      for (const companyId of Object.keys(groupedInvoices)) {
+        groupedInvoices[companyId].sort((a, b) => {
+          const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
+          if (diff !== 0) return diff;
+          return String(b.id || '').localeCompare(String(a.id || ''));
+        });
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      companies: signedCompanies,
+      groupedInvoices,
+      resolvedFranchiseeName: resolvedFranchiseeName || null,
+    });
+  } catch (error: any) {
+    console.error('[GET /api/invoices/customer-invoicing] Error:', error);
+    return NextResponse.json(
+      {
+        success: false,
+        error: error?.message || 'Failed to load customer invoicing data',
+      },
+      { status: 500 }
+    );
+  }
+}
+

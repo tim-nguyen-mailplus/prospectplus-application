@@ -8,6 +8,7 @@ import {
   getInvoiceForCompanyByMonth,
   getCompaniesFromFirebase,
   getInvoicesForCompaniesByMonth,
+  resolveInvoicesForMonthFromGrouped,
 } from '@/services/firebase';
 import { AccessDenied } from '@/components/access-denied';
 import {
@@ -77,16 +78,40 @@ export default function CreateCompanyInvoicePage() {
     const fetchCompanyAndContext = async () => {
       try {
         setLoading(true);
-        let companyData = await getCompanyFromFirebase(id, true);
-        if (!companyData) {
-          companyData = await getLeadFromFirebase(id, true);
-        }
-        if (!companyData) {
-          if (isMounted) setError(true);
-          return;
+        let companyData: Lead | null = null;
+        let monthInv: Invoice | null = null;
+
+        // Primary: fetch company + monthly invoice via server-side API to avoid client WebChannel stalls
+        try {
+          const apiRes = await fetch(
+            `/api/invoices/customer-invoicing?companyId=${encodeURIComponent(
+              id
+            )}&billingMonth=${encodeURIComponent(activeMonth)}`,
+            { cache: 'no-store' }
+          );
+          if (apiRes.ok) {
+            const payload = await apiRes.json();
+            if (payload?.success && payload.company) {
+              companyData = payload.company;
+              monthInv = payload.monthInvoice || null;
+            }
+          }
+        } catch (apiErr) {
+          console.warn('Server API company fetch fallback:', apiErr);
         }
 
-        const { monthInvoice: monthInv } = await getInvoiceForCompanyByMonth(id, activeMonth);
+        if (!companyData) {
+          companyData = await getCompanyFromFirebase(id, true);
+          if (!companyData) {
+            companyData = await getLeadFromFirebase(id, true);
+          }
+          if (!companyData) {
+            if (isMounted) setError(true);
+            return;
+          }
+          const invRes = await getInvoiceForCompanyByMonth(id, activeMonth);
+          monthInv = invRes.monthInvoice;
+        }
 
         if (!isMounted) return;
         setCompany(companyData);
@@ -122,36 +147,69 @@ export default function CreateCompanyInvoicePage() {
             (isFranchiseeRole(userProfile) ? userProfile.franchisee : undefined);
 
           if (targetFranchisee) {
-            getCompaniesFromFirebase({
-              skipCoordinateCheck: true,
-              franchisee: targetFranchisee,
-            })
-              .then(async (allComps) => {
-                if (!isMounted) return;
-                let signed = allComps.filter((c) => isSignedOrWonCompany(c));
-                if (isFranchiseeRole(userProfile) && !isSuperAdmin) {
-                  signed = signed.filter((c) => canFranchiseeAccessLead(c, userProfile));
-                }
-                signed = signed.filter((c) => {
-                  const specInfo = resolveSpecialCustomerInfo(c);
-                  if (specInfo.isSpecial && specInfo.type === 'Secure Cash') {
-                    return (
-                      c.specialBillingRole === 'Parent Company' ||
-                      specInfo.role === 'Parent Company'
+            (async () => {
+              try {
+                const qParams = new URLSearchParams();
+                if (userProfile?.uid) qParams.set('uid', userProfile.uid);
+                if (userProfile?.email) qParams.set('email', userProfile.email);
+                qParams.set('franchisee', targetFranchisee);
+                qParams.set(
+                  'isFranchisee',
+                  isFranchiseeRole(userProfile) && !isSuperAdmin ? 'true' : 'false'
+                );
+
+                let signed: Lead[] = [];
+                let monthInvoicesMap: Record<string, Invoice | null> = {};
+
+                const qRes = await fetch(
+                  `/api/invoices/customer-invoicing?${qParams.toString()}`,
+                  { cache: 'no-store' }
+                ).catch(() => null);
+
+                if (qRes && qRes.ok) {
+                  const qData = await qRes.json();
+                  if (qData?.success && Array.isArray(qData.companies)) {
+                    signed = qData.companies;
+                    const resolved = resolveInvoicesForMonthFromGrouped(
+                      qData.groupedInvoices || {},
+                      signed.map((c) => c.id),
+                      activeMonth
                     );
+                    monthInvoicesMap = resolved.monthInvoicesMap;
                   }
-                  return true;
-                });
-                signed.sort((a, b) =>
-                  (a.companyName || '').localeCompare(b.companyName || '')
-                );
+                }
 
-                const { monthInvoicesMap } = await getInvoicesForCompaniesByMonth(
-                  signed.map((c) => c.id),
-                  activeMonth
-                );
+                if (signed.length === 0) {
+                  const allComps = await getCompaniesFromFirebase({
+                    skipCoordinateCheck: true,
+                    franchisee: targetFranchisee,
+                  });
+                  if (!isMounted) return;
+                  signed = allComps.filter((c) => isSignedOrWonCompany(c));
+                  if (isFranchiseeRole(userProfile) && !isSuperAdmin) {
+                    signed = signed.filter((c) => canFranchiseeAccessLead(c, userProfile));
+                  }
+                  signed = signed.filter((c) => {
+                    const specInfo = resolveSpecialCustomerInfo(c);
+                    if (specInfo.isSpecial && specInfo.type === 'Secure Cash') {
+                      return (
+                        c.specialBillingRole === 'Parent Company' ||
+                        specInfo.role === 'Parent Company'
+                      );
+                    }
+                    return true;
+                  });
+                  signed.sort((a, b) =>
+                    (a.companyName || '').localeCompare(b.companyName || '')
+                  );
+                  const invMaps = await getInvoicesForCompaniesByMonth(
+                    signed.map((c) => c.id),
+                    activeMonth
+                  );
+                  monthInvoicesMap = invMaps.monthInvoicesMap;
+                }
+
                 if (!isMounted) return;
-
                 const builtQueue: CustomerQueueItem[] = signed.map((c) => ({
                   id: c.id,
                   companyName: c.companyName || 'Unknown Customer',
@@ -173,10 +231,10 @@ export default function CreateCompanyInvoicePage() {
                     })
                   );
                 } catch {}
-              })
-              .catch((err) => {
+              } catch (err) {
                 console.warn('Could not build fallback customer queue:', err);
-              });
+              }
+            })();
           }
         }
       } catch (e) {

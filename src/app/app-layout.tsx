@@ -58,7 +58,7 @@ import { AskChatbot } from "@/components/ask/ask-chatbot"
 import { useDialingSession } from "@/hooks/use-dialing-session"
 import { usePerformance } from "@/hooks/use-performance"
 import { cn } from "@/lib/utils"
-import { canAccessCustomerInvoicing } from "@/lib/lead-permissions"
+import { canAccessCustomerInvoicing, canManageRunSchedules } from "@/lib/lead-permissions"
 
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
@@ -174,6 +174,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     'field-logistics': 'Field & Logistics',
     'marketing-group': 'Marketing',
     'partners-group': 'Partners',
+    'products-usage': 'Products & Usage',
+    'service-desk': 'Service Desk',
     'ops-history': 'Operations & History',
     'analytics-reports': 'Analytics & Reports',
     'network-group': 'Network',
@@ -211,14 +213,22 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (path.startsWith('/lpo-leads') || path.startsWith('/lpo-opportunities') || path.startsWith('/lpo-reporting')) {
       return 'partners-group';
     }
-    if (path.startsWith('/admin/tickets') || path.startsWith('/scans') || path.startsWith('/appointments') || path.startsWith('/calls') || path.startsWith('/unassigned_calls') || path.startsWith('/transcripts') || path.startsWith('/check-ins') || path.startsWith('/operations/training-appointments')) {
-      if (path === '/admin/tickets/reporting' || path === '/scans/report' || path === '/appointment-reporting' || path === '/appointments/reporting') return 'analytics-reports';
+    if (path.startsWith('/scans')) {
+      if (path === '/scans/report') return 'analytics-reports';
+      return 'products-usage';
+    }
+    if (path.startsWith('/admin/tickets')) {
+      if (path === '/admin/tickets/reporting') return 'analytics-reports';
+      return 'service-desk';
+    }
+    if (path.startsWith('/appointments') || path.startsWith('/calls') || path.startsWith('/unassigned_calls') || path.startsWith('/transcripts') || path.startsWith('/check-ins') || path.startsWith('/operations/training-appointments') || path.startsWith('/operations/run-schedules')) {
+      if (path === '/appointment-reporting' || path === '/appointments/reporting') return 'analytics-reports';
       return 'ops-history';
     }
     if (path.startsWith('/sales-snapshot') || path.startsWith('/reports') || path.startsWith('/revenue-analysis') || path.startsWith('/appointment-reporting') || path.startsWith('/outbound-dialer-performance') || path.startsWith('/inbound-reporting') || path.startsWith('/multisite-reporting') || path.startsWith('/admin/lifecycle-dashboard') || path.startsWith('/admin/franchisee-invoicing') || path.startsWith('/account-manager/reports') || path.startsWith('/customer-success/reporting') || path.startsWith('/customer-success/cancellation-reporting') || path.startsWith('/field-activity-report') || path.startsWith('/admin/deployments')) {
       return 'analytics-reports';
     }
-    if (path.startsWith('/my-franchise') || path.startsWith('/franchisee/update-details')) {
+    if (path.startsWith('/my-franchise') || path.startsWith('/franchisee-home') || path.startsWith('/franchisee/update-details')) {
       return 'my-franchise-group';
     }
     if (path.startsWith('/admin/franchisees') || path.startsWith('/operations/franchise-prospects') || path.startsWith('/admin/partner-locations')) {
@@ -230,6 +240,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const isGroupCollapsed = (groupId: string): boolean => {
     if (collapsedGroups[groupId] !== undefined) {
       return collapsedGroups[groupId];
+    }
+    if (groupId === 'my-franchise-group') {
+      return false; // Always open 'My Franchise' top section by default for Franchisees
     }
     const activeGroup = getActiveGroupForPath(pathname);
     if (activeGroup === groupId) {
@@ -326,6 +339,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/franchisee-leads': { label: 'All Leads', category: 'Sales & CRM', icon: Briefcase, href: '/franchisee-leads' },
     '/franchisee-home': { label: 'Franchisee Home', category: 'My Franchise', icon: Home, href: '/franchisee-home' },
     '/my-franchise': { label: 'My Franchise Profile', category: 'My Franchise', icon: Store, href: '/my-franchise' },
+    '/operations/run-schedules': { label: 'Customer Run Schedules', category: 'Operations & History', icon: Clock, href: '/operations/run-schedules' },
     '/franchisee/update-details': { label: 'Contact & 2FA Settings', category: 'My Franchise', icon: KeyRound, href: '/franchisee/update-details' },
     '/admin/marketing/import-leads': { label: 'Import Leads', category: 'Sales & CRM', icon: PlusCircle, href: '/admin/marketing/import-leads' },
     '/franchisee-lead-verification': { label: 'Franchisee Lead Review', category: 'Sales & CRM', icon: UserCheck, href: '/franchisee-lead-verification' },
@@ -376,15 +390,19 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/lpo-opportunities': { label: 'Shared Opportunities', category: 'Partners', icon: ArrowUpRight, href: '/lpo-opportunities' },
     '/lpo-reporting': { label: 'LPO Plus Reporting', category: 'Partners', icon: BarChart3, href: '/lpo-reporting' },
 
+    // Products & Usage
+    '/scans': { label: 'Scan Events', category: 'Products & Usage', icon: Package, href: '/scans' },
+    '/scans/top-users': { label: 'Top Users', category: 'Products & Usage', icon: Star, href: '/scans/top-users' },
+    '/scans/top-users/contact-report': { label: 'Top Users Contact Report', category: 'Products & Usage', icon: Phone, href: '/scans/top-users/contact-report' },
+
+    // Service Desk
+    '/admin/tickets': { label: 'All Tickets', category: 'Service Desk', icon: Ticket, href: '/admin/tickets' },
+    '/admin/tickets/create': { label: 'Create Ticket', category: 'Service Desk', icon: PlusCircle, href: '/admin/tickets/create' },
+    '/admin/tickets/operations': { label: 'Operations Tickets', category: 'Service Desk', icon: Settings, href: '/admin/tickets/operations' },
+    '/admin/tickets/it': { label: 'IT Tickets', category: 'Service Desk', icon: Laptop, href: '/admin/tickets/it' },
+    '/admin/tickets/archived': { label: 'Archived Tickets', category: 'Service Desk', icon: Archive, href: '/admin/tickets/archived' },
+
     // Operations & History
-    '/admin/tickets': { label: 'All Tickets', category: 'Operations & History', icon: Ticket, href: '/admin/tickets' },
-    '/admin/tickets/create': { label: 'Create Ticket', category: 'Operations & History', icon: PlusCircle, href: '/admin/tickets/create' },
-    '/admin/tickets/operations': { label: 'Operations Tickets', category: 'Operations & History', icon: Settings, href: '/admin/tickets/operations' },
-    '/admin/tickets/it': { label: 'IT Tickets', category: 'Operations & History', icon: Laptop, href: '/admin/tickets/it' },
-    '/admin/tickets/archived': { label: 'Archived Tickets', category: 'Operations & History', icon: Archive, href: '/admin/tickets/archived' },
-    '/scans': { label: 'Scan Events', category: 'Operations & History', icon: Package, href: '/scans' },
-    '/scans/top-users': { label: 'Top Users', category: 'Operations & History', icon: Star, href: '/scans/top-users' },
-    '/scans/top-users/contact-report': { label: 'Top Users Contact Report', category: 'Operations & History', icon: Phone, href: '/scans/top-users/contact-report' },
     '/appointments': { label: 'All Appointments', category: 'Operations & History', icon: Calendar, href: '/appointments' },
     '/operations/training-appointments': { label: 'Franchisee Training', category: 'Operations & History', icon: CalendarCheck, href: '/operations/training-appointments' },
     '/my-inbound-calls': { label: 'My Inbound Calls', category: 'Operations & History', icon: PhoneIncoming, href: '/my-inbound-calls' },
@@ -720,7 +738,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     pathname.startsWith('/key-fact-sheet') ||
     pathname.startsWith('/eoi') ||
     pathname.startsWith('/franchisee-im') ||
-    pathname.startsWith('/franchisee/update-details')
+    pathname.startsWith('/franchisee/update-details') ||
+    pathname.startsWith('/privacy-policy') ||
+    pathname.startsWith('/terms')
   ) {
     return <main className="flex min-h-svh flex-1 flex-col bg-[#d0dfcd]">{children}</main>;
   }
@@ -857,6 +877,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   const canViewCustomers = canView('signedCustomers');
   const canViewCustomerInvoicing = canAccessCustomerInvoicing(userProfile, isSuperAdmin) || canView('customerInvoicing');
+  const canViewRunSchedules = canManageRunSchedules(userProfile, isSuperAdmin) || canView('runSchedules');
   const canViewAnalyticsReportsGroup = canViewReporting || 
                                         isFranchiseeRole || 
                                         canViewAppointmentReporting ||
@@ -1201,8 +1222,44 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 </SidebarMenuItem>
               )}
 
-              {/* Group 8: OPERATIONS & HISTORY */}
-              {(canViewTickets || canViewScans || canViewHistory) && (
+              {/* Group 8: PRODUCTS & USAGE */}
+              {canViewScans && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton 
+                    tooltip="Products & Usage" 
+                    isActive={getActiveGroupForPath(pathname) === 'products-usage'} 
+                    onClick={() => {
+                      setCollapsedGroups(prev => ({ ...prev, 'products-usage': false }));
+                      toggleSidebar();
+                    }}
+                    className="hover:bg-sidebar-accent"
+                  >
+                    <Package className="h-4 w-4 text-white" />
+                    <span>Products & Usage</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
+
+              {/* Group 9: SERVICE DESK */}
+              {canViewTickets && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton 
+                    tooltip="Service Desk" 
+                    isActive={getActiveGroupForPath(pathname) === 'service-desk'} 
+                    onClick={() => {
+                      setCollapsedGroups(prev => ({ ...prev, 'service-desk': false }));
+                      toggleSidebar();
+                    }}
+                    className="hover:bg-sidebar-accent"
+                  >
+                    <Ticket className="h-4 w-4 text-white" />
+                    <span>Service Desk</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
+
+              {/* Group 10: OPERATIONS & HISTORY */}
+              {(canViewHistory || canViewRunSchedules || canViewAleynaTraining) && (
                 <SidebarMenuItem>
                   <SidebarMenuButton 
                     tooltip="Operations & History" 
@@ -1213,7 +1270,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     }}
                     className="hover:bg-sidebar-accent"
                   >
-                    <Ticket className="h-4 w-4 text-white" />
+                    <History className="h-4 w-4 text-white" />
                     <span>Operations & History</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
@@ -1290,6 +1347,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             <Link href="/my-franchise">
                               <Store className="text-[#eaf143]" />
                               <span className="font-bold">My Franchise Profile</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton asChild isActive={isActive("/operations/run-schedules")} tooltip="Customer Run Schedules" className="font-semibold text-white">
+                            <Link href="/operations/run-schedules">
+                              <Clock className="text-[#eaf143]" />
+                              <span className="font-bold">Customer Run Schedules</span>
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -2030,15 +2095,135 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 </SidebarGroup>
               )}
 
-              {/* Group 8: OPERATIONS & HISTORY */}
-              {(canViewTickets || canViewScans || canViewHistory) && (
+              {/* Group 8: PRODUCTS & USAGE */}
+              {canViewScans && (
+                <SidebarGroup>
+                  <SidebarGroupLabel 
+                    onClick={() => toggleGroup('products-usage')} 
+                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
+                  >
+                    <span className="flex items-center gap-1.5 text-white font-extrabold">
+                      <Package className="h-3.5 w-3.5 text-white/90" />
+                      <span>Products & Usage</span>
+                    </span>
+                    {isGroupCollapsed('products-usage') ? (
+                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
+                    )}
+                  </SidebarGroupLabel>
+                  {!isGroupCollapsed('products-usage') && (
+                    <SidebarGroupContent>
+                      <SidebarMenu>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton asChild isActive={isActive("/scans") && !isActive("/scans/report") && !isActive("/scans/top-users")} tooltip="Scan Events">
+                            <Link href="/scans">
+                              <Package />
+                              <span>Scan Events</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        {canView('topBarcodesUsers') && (
+                          <>
+                            <SidebarMenuItem>
+                              <SidebarMenuButton asChild isActive={isActive("/scans/top-users") && !isActive("/scans/top-users/contact-report")} tooltip="Top Users">
+                                <Link href="/scans/top-users">
+                                  <Star />
+                                  <span>Top Users</span>
+                                </Link>
+                              </SidebarMenuButton>
+                            </SidebarMenuItem>
+                            <SidebarMenuItem>
+                              <SidebarMenuButton asChild isActive={isActive("/scans/top-users/contact-report")} tooltip="Top Users Contact Report">
+                                <Link href="/scans/top-users/contact-report">
+                                  <Phone />
+                                  <span>Top Users Contact Report</span>
+                                </Link>
+                              </SidebarMenuButton>
+                            </SidebarMenuItem>
+                          </>
+                        )}
+                      </SidebarMenu>
+                    </SidebarGroupContent>
+                  )}
+                </SidebarGroup>
+              )}
+
+              {/* Group 9: SERVICE DESK */}
+              {canViewTickets && (
+                <SidebarGroup>
+                  <SidebarGroupLabel 
+                    onClick={() => toggleGroup('service-desk')} 
+                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
+                  >
+                    <span className="flex items-center gap-1.5 text-white font-extrabold">
+                      <Ticket className="h-3.5 w-3.5 text-white/90" />
+                      <span>Service Desk</span>
+                    </span>
+                    {isGroupCollapsed('service-desk') ? (
+                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
+                    )}
+                  </SidebarGroupLabel>
+                  {!isGroupCollapsed('service-desk') && (
+                    <SidebarGroupContent>
+                      <SidebarMenu>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton asChild isActive={isActive("/admin/tickets") && !isActive("/admin/tickets/create") && !isActive("/admin/tickets/archived") && !isActive("/admin/tickets/operations") && !isActive("/admin/tickets/it") && !isActive("/admin/tickets/reporting")} tooltip="All Tickets">
+                            <Link href="/admin/tickets">
+                              <Ticket />
+                              <span>All Tickets</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton asChild isActive={isActive("/admin/tickets/create")} tooltip="Create Ticket">
+                            <Link href="/admin/tickets/create">
+                              <PlusCircle />
+                              <span>Create Ticket</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton asChild isActive={isActive("/admin/tickets/operations")} tooltip="Operations Tickets">
+                            <Link href="/admin/tickets/operations">
+                              <Settings />
+                              <span>Operations Tickets</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton asChild isActive={isActive("/admin/tickets/it")} tooltip="IT Tickets">
+                            <Link href="/admin/tickets/it">
+                              <Laptop />
+                              <span>IT Tickets</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton asChild isActive={isActive("/admin/tickets/archived")} tooltip="Archived Tickets">
+                            <Link href="/admin/tickets/archived">
+                              <Archive />
+                              <span>Archived Tickets</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      </SidebarMenu>
+                    </SidebarGroupContent>
+                  )}
+                </SidebarGroup>
+              )}
+
+              {/* Group 10: OPERATIONS & HISTORY */}
+              {(canViewHistory || canViewRunSchedules || canViewAleynaTraining) && (
                 <SidebarGroup>
                   <SidebarGroupLabel 
                     onClick={() => toggleGroup('ops-history')} 
                     className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
                   >
                     <span className="flex items-center gap-1.5 text-white font-extrabold">
-                      <Ticket className="h-3.5 w-3.5 text-white/90" />
+                      <History className="h-3.5 w-3.5 text-white/90" />
                       <span>Operations & History</span>
                     </span>
                     {isGroupCollapsed('ops-history') ? (
@@ -2050,84 +2235,15 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   {!isGroupCollapsed('ops-history') && (
                     <SidebarGroupContent>
                       <SidebarMenu>
-                        {/* Tickets */}
-                        {canViewTickets && (
-                          <>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/admin/tickets") && !isActive("/admin/tickets/create") && !isActive("/admin/tickets/archived") && !isActive("/admin/tickets/operations") && !isActive("/admin/tickets/it") && !isActive("/admin/tickets/reporting")} tooltip="All Tickets">
-                                <Link href="/admin/tickets">
-                                  <Ticket />
-                                  <span>All Tickets</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/admin/tickets/create")} tooltip="Create Ticket">
-                                <Link href="/admin/tickets/create">
-                                  <PlusCircle />
-                                  <span>Create Ticket</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/admin/tickets/operations")} tooltip="Operations Tickets">
-                                <Link href="/admin/tickets/operations">
-                                  <Settings />
-                                  <span>Operations Tickets</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/admin/tickets/it")} tooltip="IT Tickets">
-                                <Link href="/admin/tickets/it">
-                                  <Laptop />
-                                  <span>IT Tickets</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/admin/tickets/archived")} tooltip="Archived Tickets">
-                                <Link href="/admin/tickets/archived">
-                                  <Archive />
-                                  <span>Archived Tickets</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                          </>
-                        )}
-
-                        {/* Scans */}
-                        {canViewScans && (
-                          <>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/scans") && !isActive("/scans/report")} tooltip="Scan Events">
-                                <Link href="/scans">
-                                  <Package />
-                                  <span>Scan Events</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            {canView('topBarcodesUsers') && (
-                              <>
-                                <SidebarMenuItem>
-                                  <SidebarMenuButton asChild isActive={isActive("/scans/top-users") && !isActive("/scans/top-users/contact-report")} tooltip="Top Users">
-                                    <Link href="/scans/top-users">
-                                      <Star />
-                                      <span>Top Users</span>
-                                    </Link>
-                                  </SidebarMenuButton>
-                                </SidebarMenuItem>
-                                <SidebarMenuItem>
-                                  <SidebarMenuButton asChild isActive={isActive("/scans/top-users/contact-report")} tooltip="Top Users Contact Report">
-                                    <Link href="/scans/top-users/contact-report">
-                                      <Phone />
-                                      <span>Top Users Contact Report</span>
-                                    </Link>
-                                  </SidebarMenuButton>
-                                </SidebarMenuItem>
-                              </>
-                            )}
-                          </>
+                        {canViewRunSchedules && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton asChild isActive={isActive("/operations/run-schedules")} tooltip="Customer Run Schedules">
+                              <Link href="/operations/run-schedules">
+                                <Clock />
+                                <span>Customer Run Schedules</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
                         )}
 
                         {/* History */}
@@ -2821,6 +2937,19 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 <span>{isResettingPassword ? "Sending Reset Email..." : "Reset Password"}</span>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
+              <DropdownMenuItem asChild>
+                <Link href="/privacy-policy" className="w-full flex items-center cursor-pointer">
+                  <FileText className="mr-2 h-4 w-4 text-muted-foreground" />
+                  <span>Privacy Policy</span>
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href="/terms" className="w-full flex items-center cursor-pointer">
+                  <FileText className="mr-2 h-4 w-4 text-muted-foreground" />
+                  <span>Terms &amp; Conditions</span>
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer">
                 <LogOut className="mr-2 h-4 w-4" />
                 <span>Log out</span>
@@ -2881,8 +3010,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               children
             )}
         </div>
-        <footer className="p-4 sm:p-6 text-center text-xs text-muted-foreground border-t pb-24 md:pb-6">
-          {new Date().getFullYear()} prospect.plus. All rights reserved.
+        <footer className="p-4 sm:p-6 text-center text-xs text-muted-foreground border-t pb-24 md:pb-6 flex flex-wrap items-center justify-center gap-2">
+          <span>&copy; {new Date().getFullYear()} prospect.plus. All rights reserved.</span>
+          <span>&middot;</span>
+          <Link href="/privacy-policy" className="hover:text-[#095c7b] underline transition-colors">
+            Privacy Policy
+          </Link>
+          <span>&middot;</span>
+          <Link href="/terms" className="hover:text-[#095c7b] underline transition-colors">
+            Terms &amp; Conditions
+          </Link>
         </footer>
 
         {/* Mobile Bottom Navigation Bar */}
