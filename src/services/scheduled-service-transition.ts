@@ -1,14 +1,168 @@
 import { adminDb } from '@/services/firebase-server';
 import { syncPmpoToLocalMileServer } from '@/services/localmile-sync-server';
 import { calculateMonthlyValue } from '@/lib/mrr';
+import { deactivateMailPlusCustomerOnServer } from '@/services/mailplus-customer-deactivation-server';
+import { processLpoCancellationCascade } from '@/services/lpo-cancellation-cascade-server';
+
+/**
+ * Scans companies and leads collections for due scheduledCancellation entries
+ * (cancellationDate <= today), marks the customer as Lost Customer,
+ * calls the MailPlus deactivate_customer API, and runs LPO/LocalMile deactivation.
+ */
+export async function processScheduledCancellations(): Promise<{
+  processedCount: number;
+  results: Array<{ id: string; collection: string; success: boolean; message?: string }>;
+}> {
+  const results: Array<{ id: string; collection: string; success: boolean; message?: string }> = [];
+  const todayStr = new Date().toISOString().split('T')[0];
+  const nowStr = new Date().toISOString();
+  const processedLeadIds = new Set<string>();
+
+  const collections = ['companies', 'leads'] as const;
+
+  for (const colName of collections) {
+    try {
+      const snap = await adminDb
+        .collection(colName)
+        .where('scheduledCancellation', '!=', null)
+        .get();
+
+      for (const docSnap of snap.docs) {
+        if (processedLeadIds.has(docSnap.id)) {
+          continue;
+        }
+
+        const data = docSnap.data() || {};
+        const schedCancel = data.scheduledCancellation;
+
+        if (!schedCancel || !schedCancel.cancellationDate) {
+          continue;
+        }
+
+        const cancellationDateStr = String(schedCancel.cancellationDate).trim().substring(0, 10);
+
+        // Process if cancellation date is today or earlier
+        if (cancellationDateStr && cancellationDateStr <= todayStr) {
+          processedLeadIds.add(docSnap.id);
+
+          try {
+            console.log(
+              `[Scheduled Cancellation] Marking ${colName}/${docSnap.id} as Lost Customer (Cancellation Date: ${cancellationDateStr})...`
+            );
+
+            const updates: Record<string, any> = {
+              customerStatus: 'Lost Customer',
+              status: 'Lost Customer',
+              cancellationRequested: false,
+              serviceChangeRequested: false,
+              scheduledCancellation: null,
+              cancellationdate: cancellationDateStr,
+              cancellationDate: cancellationDateStr,
+              ...(schedCancel.cancellationReason ? { cancellationReason: schedCancel.cancellationReason } : {}),
+              ...(schedCancel.cancellationReasonId !== undefined ? { cancellationReasonId: schedCancel.cancellationReasonId } : {}),
+              ...(schedCancel.cancellationTheme !== undefined ? { cancellationTheme: schedCancel.cancellationTheme } : {}),
+              ...(schedCancel.cancellationThemeId !== undefined ? { cancellationThemeId: schedCancel.cancellationThemeId } : {}),
+              ...(schedCancel.cancellationCategory !== undefined ? { cancellationCategory: schedCancel.cancellationCategory } : {}),
+              ...(schedCancel.cancellationWhyId !== undefined ? { cancellationWhyId: schedCancel.cancellationWhyId } : {}),
+              ...(schedCancel.cancellationType ? { cancellationType: schedCancel.cancellationType } : {}),
+              ...(schedCancel.cancelledByFranchisee !== undefined ? { cancelledByFranchisee: schedCancel.cancelledByFranchisee } : {}),
+              ...(schedCancel.isFranchiseeCancelled !== undefined ? { isFranchiseeCancelled: schedCancel.isFranchiseeCancelled } : {}),
+              updatedAt: nowStr,
+            };
+
+            const compRef = adminDb.collection('companies').doc(docSnap.id);
+            const leadRef = adminDb.collection('leads').doc(docSnap.id);
+            const [compDoc, leadDoc] = await Promise.all([
+              compRef.get().catch(() => null),
+              leadRef.get().catch(() => null),
+            ]);
+
+            if (compDoc && compDoc.exists) {
+              await compRef.update(updates);
+              await compRef.collection('activity').add({
+                type: 'Update',
+                date: nowStr,
+                notes: `Scheduled customer cancellation took effect on ${cancellationDateStr}. Customer marked as Lost Customer and deactivated in MailPlus.`,
+                author: 'System (Scheduled Cancellation)',
+                createdAt: nowStr,
+              }).catch(() => {});
+            }
+
+            if (leadDoc && leadDoc.exists) {
+              await leadRef.update(updates);
+              await leadRef.collection('activity').add({
+                type: 'Update',
+                date: nowStr,
+                notes: `Scheduled customer cancellation took effect on ${cancellationDateStr}. Customer marked as Lost Customer and deactivated in MailPlus.`,
+                author: 'System (Scheduled Cancellation)',
+                createdAt: nowStr,
+              }).catch(() => {});
+            }
+
+            const resolvedNsId = String(
+              schedCancel.netsuiteId ||
+                data.netsuiteId ||
+                data.internalid ||
+                data.internalId ||
+                (/^\d+$/.test(docSnap.id) ? docSnap.id : '')
+            ).trim();
+
+            const deactRes = await deactivateMailPlusCustomerOnServer({
+              leadId: docSnap.id,
+              nsId: resolvedNsId || undefined,
+              triggeredBy: 'System (Scheduled Cancellation)',
+            });
+
+            await processLpoCancellationCascade({
+              leadId: docSnap.id,
+              nsId: resolvedNsId || undefined,
+              companyName: data.companyName || schedCancel.companyName,
+              cancellationReason: schedCancel.cancellationReason || data.cancellationReason || 'Customer Cancelled',
+              cancelledBy: 'System (Scheduled Cancellation)',
+            }).catch((err) => {
+              console.warn(`[Scheduled Cancellation] LPO cascade warning for ${docSnap.id}:`, err);
+            });
+
+            results.push({
+              id: docSnap.id,
+              collection: colName,
+              success: true,
+              message: `Marked as Lost Customer on cancellation date ${cancellationDateStr}. MailPlus deactivation: ${
+                deactRes.success ? 'Success' : deactRes.message
+              }`,
+            });
+          } catch (itemErr: any) {
+            console.error(`[Scheduled Cancellation Error] Failed for ${colName}/${docSnap.id}:`, itemErr);
+            results.push({
+              id: docSnap.id,
+              collection: colName,
+              success: false,
+              message: itemErr.message || String(itemErr),
+            });
+          }
+        }
+      }
+    } catch (colErr: any) {
+      console.error(`[Scheduled Cancellation Query Error] Failed searching ${colName}:`, colErr);
+    }
+  }
+
+  return {
+    processedCount: results.filter((r) => r.success).length,
+    results,
+  };
+}
 
 /**
  * Scans companies and leads collections for due scheduledServiceChange entries
- * (effectiveDate <= today), promotes them into active services, and syncs PMPO to LocalMile.
+ * (effectiveDate <= today), promotes them into active services, syncs PMPO to LocalMile,
+ * and also processes due scheduled customer cancellations.
  */
 export async function processScheduledServiceChanges(): Promise<{
   processedCount: number;
   results: Array<{ id: string; collection: string; success: boolean; message?: string }>;
+  cancellationsProcessedCount?: number;
+  cancellationResults?: Array<{ id: string; collection: string; success: boolean; message?: string }>;
 }> {
   const results: Array<{ id: string; collection: string; success: boolean; message?: string }> = [];
   const todayStr = new Date().toISOString().split('T')[0];
@@ -107,8 +261,12 @@ export async function processScheduledServiceChanges(): Promise<{
     }
   }
 
+  const cancellationRes = await processScheduledCancellations();
+
   return {
-    processedCount: results.filter(r => r.success).length,
-    results
+    processedCount: results.filter(r => r.success).length + cancellationRes.processedCount,
+    results,
+    cancellationsProcessedCount: cancellationRes.processedCount,
+    cancellationResults: cancellationRes.results,
   };
 }

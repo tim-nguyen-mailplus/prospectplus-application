@@ -1,10 +1,12 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useMemo } from 'react'
 import { firestore } from '@/lib/firebase'
 import { Operator } from '@/lib/types'
 import { collection, getDocs, addDoc, serverTimestamp, query, where, documentId, orderBy, limit } from 'firebase/firestore'
 import { getQuickDateRange } from '@/lib/utils'
+import { useAuth } from '@/hooks/use-auth'
+import { isFranchiseeRole, getActiveFranchiseeForUser, isCustomerLinkedToLoggedInFranchisee } from '@/lib/lead-permissions'
 import {
   Table,
   TableBody,
@@ -99,8 +101,20 @@ export const isMissingRealTimeStatus = (pkg: PackageRecord) => {
 };
 
 export function ScansClient() {
+  const { userProfile } = useAuth()
+  const isFranchisee = isFranchiseeRole(userProfile)
   const [packages, setPackages] = useState<PackageRecord[]>([])
-  const [companyMap, setCompanyMap] = useState<Record<string, { id: string, name: string, franchisee?: string }>>({})
+  const [companyMap, setCompanyMap] = useState<Record<string, {
+    id: string;
+    name: string;
+    franchisee?: string;
+    franchisee_id?: string | number;
+    franchiseeId?: string | number;
+    franchiseeInternalId?: string | number;
+    linkedFranchisees?: any[];
+    prospectPlusId?: string;
+    entityId?: string;
+  }>>({})
   const [operatorMap, setOperatorMap] = useState<Record<string, Operator>>({})
   const [partnerLocationMap, setPartnerLocationMap] = useState<Record<string, { id: string, name: string }>>({})
   const [loading, setLoading] = useState(true)
@@ -220,20 +234,98 @@ export function ScansClient() {
             queryStart.setDate(queryStart.getDate() - 30);
           }
 
-          let q = query(
-            collection(firestore, 'packages'),
-            where('latest_scan_at', '>=', queryStart.toISOString())
-          );
+          if (isFranchisee && userProfile) {
+            const activeFranchisee = getActiveFranchiseeForUser(userProfile);
+            const targetFranName = (activeFranchisee.name || '').trim();
+            const queryStartIso = queryStart.toISOString();
+            const actualEndIso = actualEnd ? actualEnd.toISOString() : null;
 
-          if (actualEnd) {
-            q = query(q, where('latest_scan_at', '<=', actualEnd.toISOString()));
+            const pkgMap = new Map<string, PackageRecord>();
+            const pkgQueryPromises: Promise<void>[] = [];
+
+            if (targetFranName) {
+              pkgQueryPromises.push(
+                getDocs(
+                  query(
+                    collection(firestore, 'packages'),
+                    where('franchisee_name', '==', targetFranName),
+                    limit(fetchLimit)
+                  )
+                ).then(snap => {
+                  snap.docs.forEach(doc => {
+                    const data = doc.data() as PackageRecord;
+                    const latestScan = (data as any).latest_scan_at || data.sync_date || '';
+                    if (latestScan && latestScan < queryStartIso) return;
+                    if (actualEndIso && latestScan && latestScan > actualEndIso) return;
+                    pkgMap.set(doc.id, data);
+                  });
+                }).catch(() => {})
+              );
+
+              pkgQueryPromises.push(
+                getDocs(
+                  query(
+                    collection(firestore, 'companies'),
+                    where('franchisee', '==', targetFranName)
+                  )
+                ).then(async compSnap => {
+                  const customerNames: string[] = [];
+                  compSnap.docs.forEach(doc => {
+                    const d = doc.data();
+                    if (d.companyName && isCustomerLinkedToLoggedInFranchisee(d, userProfile)) {
+                      customerNames.push(d.companyName);
+                    }
+                  });
+                  const chunkPromises: Promise<void>[] = [];
+                  for (let i = 0; i < customerNames.length; i += 30) {
+                    const chunk = customerNames.slice(i, i + 30);
+                    if (chunk.length === 0) continue;
+                    let cq = query(
+                      collection(firestore, 'packages'),
+                      where('customer_name', 'in', chunk),
+                      where('latest_scan_at', '>=', queryStartIso)
+                    );
+                    if (actualEndIso) {
+                      cq = query(cq, where('latest_scan_at', '<=', actualEndIso));
+                    }
+                    cq = query(cq, orderBy('latest_scan_at', 'desc'), limit(fetchLimit));
+                    chunkPromises.push(
+                      getDocs(cq).then(snap => {
+                        snap.docs.forEach(doc => {
+                          pkgMap.set(doc.id, doc.data() as PackageRecord);
+                        });
+                      }).catch(() => {})
+                    );
+                  }
+                  await Promise.all(chunkPromises);
+                }).catch(() => {})
+              );
+            }
+
+            await Promise.all(pkgQueryPromises);
+            pkgs = Array.from(pkgMap.values())
+              .sort((a, b) => {
+                const aTime = (a as any).latest_scan_at || a.sync_date || '';
+                const bTime = (b as any).latest_scan_at || b.sync_date || '';
+                return bTime.localeCompare(aTime);
+              })
+              .slice(0, fetchLimit);
+          } else {
+            let q = query(
+              collection(firestore, 'packages'),
+              where('latest_scan_at', '>=', queryStart.toISOString())
+            );
+
+            if (actualEnd) {
+              q = query(q, where('latest_scan_at', '<=', actualEnd.toISOString()));
+            }
+            
+            // Order by latest_scan_at and limit
+            q = query(q, orderBy('latest_scan_at', 'desc'), limit(fetchLimit));
+            
+            const snap = await getDocs(q)
+            pkgs = snap.docs.map(doc => doc.data() as PackageRecord)
           }
-          
-          // Order by latest_scan_at and limit
-          q = query(q, orderBy('latest_scan_at', 'desc'), limit(fetchLimit));
-          
-          const snap = await getDocs(q)
-          pkgs = snap.docs.map(doc => doc.data() as PackageRecord)
         }
         
         // Direct Barcode Query Fallback (from URL search param if outside date range)
@@ -267,6 +359,126 @@ export function ScansClient() {
           }
         })
 
+        // Resolve companies, leads, and operators before finishing loading so franchisee scoping is immediate
+        const uniqueNsIds = new Set<string>();
+        const uniqueOpIds = new Set<string>();
+
+        pkgs.forEach(pkg => {
+          let customerNsId = (pkg as any).customer_ns_id;
+          if (!customerNsId && pkg.scans && pkg.scans.length > 0) {
+            const scanWithNsId = pkg.scans.find(s => s.customer_ns_id);
+            if (scanWithNsId) customerNsId = scanWithNsId.customer_ns_id;
+          }
+          if (customerNsId) {
+            uniqueNsIds.add(String(customerNsId));
+          }
+
+          let operatorNsId = pkg.operator_ns_id;
+          if (!operatorNsId && pkg.scans && pkg.scans.length > 0) {
+            const scanWithOpNsId = pkg.scans.find(s => s.operator_ns_id);
+            if (scanWithOpNsId) operatorNsId = scanWithOpNsId.operator_ns_id;
+          }
+          if (operatorNsId) {
+            uniqueOpIds.add(operatorNsId);
+          }
+        });
+
+        const nsIdArray = Array.from(uniqueNsIds);
+        const opIdArray = Array.from(uniqueOpIds);
+
+        if (nsIdArray.length > 0 || opIdArray.length > 0) {
+          try {
+            const companyPromises = [];
+            const leadPromises = [];
+            const operatorPromises = [];
+
+            const queryTerms: (string | number)[] = [];
+            nsIdArray.forEach(id => {
+              queryTerms.push(id);
+              const num = Number(id);
+              if (!isNaN(num) && String(num) === id) {
+                queryTerms.push(num);
+              }
+            });
+
+            for (let i = 0; i < queryTerms.length; i += 30) {
+              const chunk = queryTerms.slice(i, i + 30);
+              companyPromises.push(getDocs(query(collection(firestore, 'companies'), where('internalid', 'in', chunk))));
+              leadPromises.push(getDocs(query(collection(firestore, 'leads'), where('internalid', 'in', chunk))));
+            }
+
+            for (let i = 0; i < opIdArray.length; i += 30) {
+              const chunk = opIdArray.slice(i, i + 30);
+              operatorPromises.push(getDocs(query(collection(firestore, 'operators'), where(documentId(), 'in', chunk))));
+            }
+
+            const [companySnaps, leadSnaps, operatorSnaps] = await Promise.all([
+              Promise.all(companyPromises),
+              Promise.all(leadPromises),
+              Promise.all(operatorPromises)
+            ]);
+
+            const newCMap: Record<string, {
+              id: string;
+              name: string;
+              franchisee?: string;
+              franchisee_id?: string | number;
+              franchiseeId?: string | number;
+              franchiseeInternalId?: string | number;
+              linkedFranchisees?: any[];
+              prospectPlusId?: string;
+              entityId?: string;
+            }> = {};
+
+            const processDocs = (snap: any) => {
+              snap.docs.forEach((doc: any) => {
+                const data = doc.data();
+                const keys = [
+                  data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : null,
+                  data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : null,
+                  doc.id
+                ].filter(Boolean) as string[];
+
+                keys.forEach(key => {
+                  newCMap[key] = {
+                    id: doc.id,
+                    name: data.companyName || data.company_name || data.name || 'Unknown Company',
+                    franchisee: data.franchisee || data.franchiseeName || data.franchisee_name || '',
+                    franchisee_id: data.franchisee_id || data.franchiseeId || data.franchiseeInternalId || '',
+                    franchiseeId: data.franchiseeId || data.franchisee_id || '',
+                    franchiseeInternalId: data.franchiseeInternalId || '',
+                    linkedFranchisees: data.linkedFranchisees,
+                    prospectPlusId: data.prospectPlusId,
+                    entityId: data.entityId,
+                  };
+                });
+              });
+            };
+
+            companySnaps.forEach(processDocs);
+            leadSnaps.forEach(processDocs);
+
+            const newOMap: Record<string, Operator> = {};
+            operatorSnaps.forEach(snap => {
+              snap.docs.forEach((doc: any) => {
+                const data = doc.data() as Operator;
+                if (doc.id) {
+                  newOMap[doc.id] = { ...data, internalId: doc.id };
+                }
+              });
+            });
+
+            if (Object.keys(newCMap).length > 0) {
+              setCompanyMap(prev => ({ ...prev, ...newCMap }));
+            }
+            if (Object.keys(newOMap).length > 0) {
+              setOperatorMap(prev => ({ ...prev, ...newOMap }));
+            }
+          } catch (metaErr) {
+            console.error("Error loading package metadata:", metaErr);
+          }
+        }
+
         setPackages(pkgs)
         setPartnerLocationMap(pLocMap)
       } catch (error) {
@@ -277,7 +489,7 @@ export function ScansClient() {
     }
 
     fetchData()
-  }, [debouncedBarcode, debouncedConnoteNumber, filterDateRange, filterDate, fetchLimit])
+  }, [debouncedBarcode, debouncedConnoteNumber, filterDateRange, filterDate, fetchLimit, isFranchisee, userProfile?.activeFranchiseeId, userProfile?.franchisee])
 
 
 
@@ -409,8 +621,22 @@ export function ScansClient() {
     const company = customerNsId ? companyMap[String(customerNsId)] : null;
     const companyName = company?.name || (pkg as any).customer_name || (pkg as any).company_name || 'Unlinked';
     const franchisee = company?.franchisee || (pkg as any).franchisee_name || (pkg as any).franchisee || 'Unassigned';
-    return { companyName, franchisee };
+    return { company, customerNsId, companyName, franchisee };
   };
+
+  // Scope packages strictly to customers linked to the logged-in franchisee when user is a Franchisee
+  const scopedPackages = useMemo(() => {
+    if (!isFranchisee) return packages;
+    return packages.filter(pkg => {
+      const { company, companyName, franchisee } = getPackageCompanyInfo(pkg);
+      if (!companyName || companyName === 'Unlinked') return false;
+      const customerRecord = company || {
+        franchisee,
+        franchisee_id: (pkg as any).franchisee_id || (pkg as any).franchiseeId,
+      };
+      return isCustomerLinkedToLoggedInFranchisee(customerRecord, userProfile);
+    });
+  }, [packages, companyMap, isFranchisee, userProfile]);
 
   const matchesCustomDate = (dateStr: string | null | undefined, targetYYYYMMDD: string) => {
     if (!dateStr) return false;
@@ -429,18 +655,18 @@ export function ScansClient() {
   };
 
   // Compute unique options for multiselects
-  const uniqueScanTypes = Array.from(new Set(packages.flatMap(p => p.scans?.map(s => s.scan_type)).filter(Boolean)))
+  const uniqueScanTypes = Array.from(new Set(scopedPackages.flatMap(p => p.scans?.map(s => s.scan_type)).filter(Boolean)))
     .map(s => ({label: s as string, value: s as string})).sort((a, b) => a.label.localeCompare(b.label));
-  const uniqueCouriers = Array.from(new Set(packages.flatMap(p => p.scans?.map(s => s.courier)).filter(Boolean)))
+  const uniqueCouriers = Array.from(new Set(scopedPackages.flatMap(p => p.scans?.map(s => s.courier)).filter(Boolean)))
     .map(c => ({label: (c as string).replace('_', ' '), value: c as string})).sort((a, b) => a.label.localeCompare(b.label));
-  const uniqueSpeeds = Array.from(new Set(packages.flatMap(p => p.scans?.map(s => s.delivery_speed)).filter(Boolean)))
+  const uniqueSpeeds = Array.from(new Set(scopedPackages.flatMap(p => p.scans?.map(s => s.delivery_speed)).filter(Boolean)))
     .map(s => ({label: s as string, value: s as string})).sort((a, b) => a.label.localeCompare(b.label));
-  const uniqueProductTypes = Array.from(new Set(packages.flatMap(p => p.scans?.map(s => s.product_type)).filter(Boolean)))
+  const uniqueProductTypes = Array.from(new Set(scopedPackages.flatMap(p => p.scans?.map(s => s.product_type)).filter(Boolean)))
     .map(s => ({label: s as string, value: s as string})).sort((a, b) => a.label.localeCompare(b.label));
-  const uniqueFranchisees = Array.from(new Set(packages.map(p => getPackageCompanyInfo(p).franchisee).filter(Boolean)))
+  const uniqueFranchisees = Array.from(new Set(scopedPackages.map(p => getPackageCompanyInfo(p).franchisee).filter(Boolean)))
     .map(f => ({label: f as string, value: f as string})).sort((a, b) => a.label.localeCompare(b.label));
 
-  const filteredPackages = packages.filter(pkg => {
+  const filteredPackages = scopedPackages.filter(pkg => {
     const { companyName, franchisee } = getPackageCompanyInfo(pkg);
     const companyNameLower = companyName.toLowerCase();
 
@@ -452,7 +678,7 @@ export function ScansClient() {
     };
 
     const isLinked = companyName !== 'Unlinked';
-    if (filterUnlinked && isLinked) return false;
+    if (!isFranchisee && filterUnlinked && isLinked) return false;
     if (filterMissingStatus && !isMissingRealTimeStatus(pkg)) return false;
     if (filterNotDelivered && (isMissingRealTimeStatus(pkg) || pkg.real_time_status?.status.toLowerCase().includes('delivered') || hasExcludedScans(pkg))) return false;
 
@@ -731,7 +957,7 @@ export function ScansClient() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-slate-900">
-              {packages.filter(p => isMissingRealTimeStatus(p)).length}
+              {scopedPackages.filter(p => isMissingRealTimeStatus(p)).length}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
               Click to {filterMissingStatus ? 'clear' : 'filter'}
@@ -751,7 +977,7 @@ export function ScansClient() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-slate-900">
-              {packages.filter(p => !isMissingRealTimeStatus(p) && p.real_time_status && !p.real_time_status.status.toLowerCase().includes('delivered') && !(p.scans?.some(scan => {
+              {scopedPackages.filter(p => !isMissingRealTimeStatus(p) && p.real_time_status && !p.real_time_status.status.toLowerCase().includes('delivered') && !(p.scans?.some(scan => {
                 const type = scan.scan_type?.toLowerCase() || '';
                 return type.includes('futile') || type.includes('stockzee') || type.includes('allocate');
               }) || false)).length}
@@ -784,17 +1010,21 @@ export function ScansClient() {
             <div>
               <div className="flex justify-between items-center mb-1">
                 <label className="text-xs font-medium text-slate-700 block">Signed Customer</label>
-                <div className="flex items-center gap-1.5">
-                  <Switch id="unlinked-filter-events" checked={filterUnlinked} onCheckedChange={setFilterUnlinked} className="scale-75 data-[state=checked]:bg-indigo-600" />
-                  <label htmlFor="unlinked-filter-events" className="text-[10px] font-medium text-slate-500 cursor-pointer">Unlinked Only</label>
-                </div>
+                {!isFranchisee && (
+                  <div className="flex items-center gap-1.5">
+                    <Switch id="unlinked-filter-events" checked={filterUnlinked} onCheckedChange={setFilterUnlinked} className="scale-75 data-[state=checked]:bg-indigo-600" />
+                    <label htmlFor="unlinked-filter-events" className="text-[10px] font-medium text-slate-500 cursor-pointer">Unlinked Only</label>
+                  </div>
+                )}
               </div>
-              <Input placeholder="E.g. Acme Corp" value={filterCustomer} onChange={e => setFilterCustomer(e.target.value)} disabled={filterUnlinked} className={filterUnlinked ? "opacity-50 bg-slate-50" : ""} />
+              <Input placeholder="E.g. Acme Corp" value={filterCustomer} onChange={e => setFilterCustomer(e.target.value)} disabled={!isFranchisee && filterUnlinked} className={!isFranchisee && filterUnlinked ? "opacity-50 bg-slate-50" : ""} />
             </div>
-            <div>
-              <label className="text-xs font-medium text-slate-700 mb-1 block">Franchise</label>
-              <MultiSelectCombobox options={uniqueFranchisees} selected={selectedFranchise} onSelectedChange={setSelectedFranchise} placeholder="Select Franchise..." />
-            </div>
+            {!isFranchisee && (
+              <div>
+                <label className="text-xs font-medium text-slate-700 mb-1 block">Franchise</label>
+                <MultiSelectCombobox options={uniqueFranchisees} selected={selectedFranchise} onSelectedChange={setSelectedFranchise} placeholder="Select Franchise..." />
+              </div>
+            )}
             <div>
               <label className="text-xs font-medium text-slate-700 mb-1 block">Scan / Sync Date</label>
               <select 

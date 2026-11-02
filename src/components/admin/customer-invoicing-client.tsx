@@ -76,13 +76,169 @@ import { CreateInvoiceDialog } from '@/components/create-invoice-dialog';
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
 import { CompleteMonthlyInvoicingDialog } from '@/components/admin/complete-monthly-invoicing-dialog';
 
-interface FilterState {
+export interface FilterState {
   franchisee: string;
   customerId: string;
   companyName: string;
   companyId: string;
   invoiceStatus: 'all' | 'not_invoiced_for_month' | 'invoiced_for_month';
   invoiceType: string;
+}
+
+const DEFAULT_FILTERS: FilterState = {
+  franchisee: 'all',
+  customerId: 'all',
+  companyName: '',
+  companyId: '',
+  invoiceStatus: 'all',
+  invoiceType: 'all',
+};
+
+const VALID_INVOICE_STATUSES: ReadonlyArray<FilterState['invoiceStatus']> = [
+  'all',
+  'not_invoiced_for_month',
+  'invoiced_for_month',
+];
+
+const VALID_PAGE_SIZES = [10, 25, 50, 100] as const;
+
+export const INVOICING_QUEUE_STORAGE_KEY = 'prospectplus_invoicing_queue';
+export const INVOICING_FILTERS_STORAGE_KEY = 'prospectplus_customer_invoicing_filters';
+
+export interface PersistedInvoicingViewState {
+  selectedMonth: string;
+  filters: FilterState;
+  currentPage: number;
+  pageSize: number;
+  updatedAt?: number;
+}
+
+export function readPersistedInvoicingState(
+  searchParams: { get: (key: string) => string | null } | null | undefined,
+  defaultMonth: string,
+  isFranchisee = false
+): PersistedInvoicingViewState {
+  let stored: Partial<PersistedInvoicingViewState> | null = null;
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.sessionStorage.getItem(INVOICING_FILTERS_STORAGE_KEY);
+      if (raw) {
+        stored = JSON.parse(raw);
+      }
+    } catch {
+      stored = null;
+    }
+  }
+
+  const paramMonth = searchParams?.get('month');
+  const storedMonth = stored?.selectedMonth;
+  const selectedMonth =
+    paramMonth && /^\d{4}-\d{2}$/.test(paramMonth)
+      ? paramMonth
+      : storedMonth && /^\d{4}-\d{2}$/.test(storedMonth)
+      ? storedMonth
+      : defaultMonth;
+
+  const storedFilters: Partial<FilterState> = stored?.filters || {};
+
+  const rawFranchisee = searchParams?.get('franchisee') ?? storedFilters.franchisee ?? 'all';
+  const franchisee = isFranchisee ? 'all' : String(rawFranchisee || 'all').trim() || 'all';
+
+  const rawCustomerId = searchParams?.get('customerId') ?? storedFilters.customerId ?? 'all';
+  const customerId = String(rawCustomerId || 'all').trim() || 'all';
+
+  const rawCompanyName = searchParams?.get('companyName') ?? storedFilters.companyName ?? '';
+  const companyName = typeof rawCompanyName === 'string' ? rawCompanyName : '';
+
+  const rawCompanyId = searchParams?.get('companyId') ?? storedFilters.companyId ?? '';
+  const companyId = typeof rawCompanyId === 'string' ? rawCompanyId : '';
+
+  const rawStatus = searchParams?.get('invoiceStatus') ?? storedFilters.invoiceStatus ?? 'all';
+  const invoiceStatus: FilterState['invoiceStatus'] = VALID_INVOICE_STATUSES.includes(
+    rawStatus as FilterState['invoiceStatus']
+  )
+    ? (rawStatus as FilterState['invoiceStatus'])
+    : 'all';
+
+  const rawInvoiceType = searchParams?.get('invoiceType') ?? storedFilters.invoiceType ?? 'all';
+  const invoiceType = String(rawInvoiceType || 'all').trim() || 'all';
+
+  const rawPage = Number(searchParams?.get('page') ?? stored?.currentPage ?? 1);
+  const currentPage = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
+
+  const rawPageSize = Number(searchParams?.get('pageSize') ?? stored?.pageSize ?? 25);
+  const pageSize = (VALID_PAGE_SIZES as readonly number[]).includes(rawPageSize)
+    ? rawPageSize
+    : 25;
+
+  return {
+    selectedMonth,
+    filters: {
+      franchisee,
+      customerId,
+      companyName,
+      companyId,
+      invoiceStatus,
+      invoiceType,
+    },
+    currentPage,
+    pageSize,
+  };
+}
+
+export function savePersistedInvoicingState(state: PersistedInvoicingViewState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(
+      INVOICING_FILTERS_STORAGE_KEY,
+      JSON.stringify({
+        ...state,
+        updatedAt: Date.now(),
+      })
+    );
+  } catch {
+    // ignore storage quota / privacy mode errors
+  }
+}
+
+export function buildCustomerInvoicingQueryString(
+  state: PersistedInvoicingViewState & { complete?: boolean }
+): string {
+  const params = new URLSearchParams();
+  if (state.selectedMonth) {
+    params.set('month', state.selectedMonth);
+  }
+  const { filters, currentPage, pageSize, complete } = state;
+  if (filters) {
+    if (filters.franchisee && filters.franchisee !== 'all') {
+      params.set('franchisee', filters.franchisee);
+    }
+    if (filters.customerId && filters.customerId !== 'all') {
+      params.set('customerId', filters.customerId);
+    }
+    if (filters.companyName && filters.companyName.trim() !== '') {
+      params.set('companyName', filters.companyName);
+    }
+    if (filters.companyId && filters.companyId.trim() !== '') {
+      params.set('companyId', filters.companyId);
+    }
+    if (filters.invoiceStatus && filters.invoiceStatus !== 'all') {
+      params.set('invoiceStatus', filters.invoiceStatus);
+    }
+    if (filters.invoiceType && filters.invoiceType !== 'all') {
+      params.set('invoiceType', filters.invoiceType);
+    }
+  }
+  if (currentPage && currentPage > 1) {
+    params.set('page', String(currentPage));
+  }
+  if (pageSize && pageSize !== 25) {
+    params.set('pageSize', String(pageSize));
+  }
+  if (complete) {
+    params.set('complete', 'true');
+  }
+  return params.toString();
 }
 
 const DEFAULT_INVOICE_TYPES = ['Service', 'MP Products', 'Product', 'Adhoc', 'Consumables'] as const;
@@ -117,8 +273,6 @@ function parseInvoiceAmount(inv: Invoice | null | undefined): number {
   return isNaN(parsed) ? 0 : parsed;
 }
 
-export const INVOICING_QUEUE_STORAGE_KEY = 'prospectplus_invoicing_queue';
-
 /**
  * Default Billing Month Rule:
  * If the user logs in during the 1st 2 weeks of a new month (day <= 14),
@@ -151,15 +305,15 @@ export function CustomerInvoicingClient() {
   const isFranchisee = isFranchiseeRole(userProfile) && !isSuperAdmin;
   const canDeleteInvoice = canDeleteCustomerInvoice(userProfile, isSuperAdmin);
 
-  // Billing month state (respects ?month=YYYY-MM query param or defaults via 1st 2 weeks rule)
+  // Billing month & filter state (restores from URL query params or sessionStorage)
   const defaultMonthInfo = useMemo(() => getDefaultBillingMonth(), []);
-  const [selectedMonth, setSelectedMonth] = useState<string>(() => {
-    const paramMonth = searchParams?.get('month');
-    if (paramMonth && /^\d{4}-\d{2}$/.test(paramMonth)) {
-      return paramMonth;
-    }
-    return defaultMonthInfo.yearMonth;
-  });
+  const initialPersistedState = useMemo(
+    () => readPersistedInvoicingState(searchParams, defaultMonthInfo.yearMonth, isFranchisee),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  const [selectedMonth, setSelectedMonth] = useState<string>(initialPersistedState.selectedMonth);
 
   const selectedMonthLabel = useMemo(
     () => formatBillingMonthLabel(selectedMonth),
@@ -270,19 +424,44 @@ export function CustomerInvoicingClient() {
     [canDeleteInvoice, userProfile?.uid, removeInvoiceFromGroupedState, toast]
   );
 
-  // Filter state
-  const [filters, setFilters] = useState<FilterState>({
-    franchisee: 'all',
-    customerId: 'all',
-    companyName: '',
-    companyId: '',
-    invoiceStatus: 'all',
-    invoiceType: 'all',
-  });
+  // Filter state (initialized from URL params or sessionStorage so filters persist when navigating back)
+  const [filters, setFilters] = useState<FilterState>(initialPersistedState.filters);
 
   // Pagination state
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const [pageSize, setPageSize] = useState<number>(25);
+  const [currentPage, setCurrentPage] = useState<number>(initialPersistedState.currentPage);
+  const [pageSize, setPageSize] = useState<number>(initialPersistedState.pageSize);
+
+  // Persist active filters, selectedMonth, currentPage, and pageSize so returning from invoice creation restores them
+  useEffect(() => {
+    savePersistedInvoicingState({
+      selectedMonth,
+      filters,
+      currentPage,
+      pageSize,
+    });
+    if (typeof window !== 'undefined') {
+      try {
+        const currentParams = new URLSearchParams(window.location.search);
+        const isCompleteParam = currentParams.get('complete') === 'true';
+        const qs = buildCustomerInvoicingQueryString({
+          selectedMonth,
+          filters,
+          currentPage,
+          pageSize,
+          complete: isCompleteParam,
+        });
+        const newUrl = qs
+          ? `${window.location.pathname}?${qs}`
+          : window.location.pathname;
+        const currentUrl = `${window.location.pathname}${window.location.search}`;
+        if (newUrl !== currentUrl) {
+          window.history.replaceState(window.history.state, '', newUrl);
+        }
+      } catch {
+        // ignore history replace errors
+      }
+    }
+  }, [selectedMonth, filters, currentPage, pageSize]);
 
   const userUid = userProfile?.uid || '';
   const userEmail = userProfile?.email || '';
@@ -343,19 +522,32 @@ export function CustomerInvoicingClient() {
 
   const userFranchisee = activeGlobalFranchisee.name;
   const userFranchiseeId = activeGlobalFranchisee.id;
+  const prevGlobalFranchiseeKeyRef = useRef<string | null>(null);
 
-  // Keep local filter & pagination synchronized when the global header franchisee changes
+  // Keep local filter & pagination synchronized ONLY when a franchisee user switches their global header franchisee
   useEffect(() => {
     if (isFranchisee && userFranchisee) {
       setResolvedFranchiseeName(userFranchisee);
     } else if (!isFranchisee) {
       setResolvedFranchiseeName('');
     }
-    setCurrentPage(1);
-    setFilters((prev) => ({
-      ...prev,
-      customerId: 'all',
-    }));
+
+    const currentKey = `${isFranchisee}::${userFranchisee}::${userFranchiseeId}`;
+    if (prevGlobalFranchiseeKeyRef.current === null) {
+      prevGlobalFranchiseeKeyRef.current = currentKey;
+      return;
+    }
+
+    if (prevGlobalFranchiseeKeyRef.current !== currentKey) {
+      prevGlobalFranchiseeKeyRef.current = currentKey;
+      if (isFranchisee) {
+        setCurrentPage(1);
+        setFilters((prev) => ({
+          ...prev,
+          customerId: 'all',
+        }));
+      }
+    }
   }, [userFranchisee, userFranchiseeId, isFranchisee]);
 
   const loadedCompanyInvoiceIdsRef = useRef<Set<string>>(new Set());
@@ -363,6 +555,10 @@ export function CustomerInvoicingClient() {
   pageSizeRef.current = pageSize;
   const selectedMonthRef = useRef<string>(selectedMonth);
   selectedMonthRef.current = selectedMonth;
+  const filtersRef = useRef<FilterState>(filters);
+  filtersRef.current = filters;
+  const currentPageRef = useRef<number>(currentPage);
+  currentPageRef.current = currentPage;
 
   const mergeGroupedInvoices = useCallback((incoming: Record<string, Invoice[]>) => {
     if (!incoming || Object.keys(incoming).length === 0) return;
@@ -625,13 +821,58 @@ export function CustomerInvoicingClient() {
         setLoadingInvoices(false);
       } else {
         // SuperAdmin / Admin global view (7,900+ companies):
-        // 1. Immediately load invoices for the first visible page so the table renders in <500ms
-        const firstPageIds = allIds.slice(0, pageSizeRef.current);
-        await fetchInvoicesForCompanyIds(firstPageIds, true);
-        setLoadingInvoices(false);
+        // Prioritize loading invoices for companies matching active restored filters
+        const activeFilters = filtersRef.current;
+        const scopedCompanies = loadedCompanies.filter((c) => {
+          if (
+            activeFilters.franchisee !== 'all' &&
+            (c.franchisee || '').trim().toLowerCase() !==
+              activeFilters.franchisee.trim().toLowerCase()
+          ) {
+            return false;
+          }
+          if (activeFilters.customerId !== 'all' && c.id !== activeFilters.customerId) {
+            return false;
+          }
+          if (activeFilters.companyName.trim()) {
+            const q = activeFilters.companyName.trim().toLowerCase();
+            if (!(c.companyName || '').toLowerCase().includes(q)) return false;
+          }
+          if (activeFilters.companyId.trim()) {
+            const q = activeFilters.companyId.trim().toLowerCase();
+            const matches =
+              String(c.entityId || '').toLowerCase().includes(q) ||
+              String(c.prospectPlusId || '').toLowerCase().includes(q) ||
+              String(c.internalId || c.internalid || '').toLowerCase().includes(q) ||
+              String(c.id || '').toLowerCase().includes(q) ||
+              String(c.linkedSpecialAccountId || '').toLowerCase().includes(q);
+            if (!matches) return false;
+          }
+          return true;
+        });
 
-        // 2. Load global month invoice summaries in the background without blocking UI
-        void fetchGlobalInvoicesSummary(selectedMonthRef.current);
+        const pageStart = Math.max(0, (currentPageRef.current - 1) * pageSizeRef.current);
+        const initialTargetIds =
+          scopedCompanies.length > 0 && scopedCompanies.length <= 300
+            ? scopedCompanies.map((c) => c.id)
+            : (scopedCompanies.length > 0 ? scopedCompanies : loadedCompanies)
+                .slice(pageStart, pageStart + pageSizeRef.current)
+                .map((c) => c.id);
+
+        if (activeFilters.invoiceStatus !== 'all' || activeFilters.invoiceType !== 'all') {
+          await Promise.all([
+            fetchInvoicesForCompanyIds(initialTargetIds, true),
+            fetchGlobalInvoicesSummary(selectedMonthRef.current),
+          ]);
+          setLoadingInvoices(false);
+        } else {
+          // 1. Immediately load invoices for the visible/filtered slice so the table renders in <500ms
+          await fetchInvoicesForCompanyIds(initialTargetIds, true);
+          setLoadingInvoices(false);
+
+          // 2. Load global month invoice summaries in the background without blocking UI
+          void fetchGlobalInvoicesSummary(selectedMonthRef.current);
+        }
       }
     } catch (error) {
       console.error('Error fetching companies for invoicing:', error);
@@ -930,10 +1171,18 @@ export function CustomerInvoicingClient() {
   // Total pages and Paginated subset
   const totalPages = Math.max(1, Math.ceil(filteredCompanies.length / pageSize));
 
+  // Clamp currentPage if restored page exceeds totalPages once data has loaded
+  useEffect(() => {
+    if (!loading && !loadingInvoices && filteredCompanies.length > 0 && currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [loading, loadingInvoices, filteredCompanies.length, currentPage, totalPages]);
+
   const paginatedCompanies = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
+    const safePage = Math.min(currentPage, totalPages);
+    const start = (safePage - 1) * pageSize;
     return filteredCompanies.slice(start, start + pageSize);
-  }, [filteredCompanies, currentPage, pageSize]);
+  }, [filteredCompanies, currentPage, totalPages, pageSize]);
 
   // On-demand invoice fetch when Admin pages through companies or filters by a specific Franchisee
   useEffect(() => {
@@ -1013,9 +1262,16 @@ export function CustomerInvoicingClient() {
     };
   }, [franchiseeScopedCompanies, monthInvoicesMap]);
 
-  // Save the current customer queue into sessionStorage and navigate to the workbench
+  // Save the current customer queue and active filters into sessionStorage and navigate to the workbench
   const navigateToCustomerInvoiceWorkbench = useCallback(
     (targetCompany: Lead, sourceList: Lead[] = filteredCompanies) => {
+      savePersistedInvoicingState({
+        selectedMonth,
+        filters,
+        currentPage,
+        pageSize,
+      });
+
       try {
         const queueList = (sourceList.length > 0 ? sourceList : franchiseeScopedCompanies).map(
           (c) => ({
@@ -1046,7 +1302,17 @@ export function CustomerInvoicingClient() {
         )}`
       );
     },
-    [filteredCompanies, franchiseeScopedCompanies, monthInvoicesMap, selectedMonth, activeFranchiseeName, router]
+    [
+      filteredCompanies,
+      franchiseeScopedCompanies,
+      monthInvoicesMap,
+      selectedMonth,
+      filters,
+      currentPage,
+      pageSize,
+      activeFranchiseeName,
+      router,
+    ]
   );
 
   // Navigate to Prev / Next Month
@@ -1680,6 +1946,13 @@ export function CustomerInvoicingClient() {
                       : `All Franchisees (${companies.length})`}
                   </SelectItem>
                   {!isFranchisee &&
+                    filters.franchisee !== 'all' &&
+                    !uniqueFranchisees.some((f) => f.name === filters.franchisee) && (
+                      <SelectItem value={filters.franchisee} className="text-xs">
+                        {filters.franchisee}
+                      </SelectItem>
+                    )}
+                  {!isFranchisee &&
                     uniqueFranchisees.map((f) => (
                       <SelectItem key={f.name} value={f.name} className="text-xs">
                         {f.name} ({f.count})
@@ -1709,6 +1982,13 @@ export function CustomerInvoicingClient() {
                   <SelectItem value="all" className="font-semibold text-slate-700 text-xs">
                     All Customers ({franchiseeScopedCompanies.length})
                   </SelectItem>
+                  {filters.customerId !== 'all' &&
+                    !customerDropdownCompanies.some((c) => c.id === filters.customerId) && (
+                      <SelectItem value={filters.customerId} className="text-xs">
+                        {companies.find((c) => c.id === filters.customerId)?.companyName ||
+                          filters.customerId}
+                      </SelectItem>
+                    )}
                   {customerDropdownCompanies.map((c) => {
                     const isInv = Boolean(monthInvoicesMap[c.id]);
                     return (
@@ -2587,6 +2867,11 @@ export function CustomerInvoicingClient() {
           companyId={selectedInvoiceCompany?.id}
           companyName={selectedInvoiceCompany?.companyName}
           companyAbn={selectedInvoiceCompany?.abn}
+          maapBankAcctNo={
+            selectedInvoiceCompany?.maapBankAcctNo ||
+            (selectedInvoiceCompany as any)?.maap_bank_acct_no ||
+            (selectedInvoiceCompany as any)?.maapBankAccountNo
+          }
           companyAddress={selectedInvoiceCompany?.address}
           onInvoiceDeleted={(deletedId) => {
             removeInvoiceFromGroupedState(selectedInvoiceCompany?.id, deletedId);

@@ -45,7 +45,7 @@ import {
 } from '@/lib/invoice-services-catalog';
 import { deleteCompanyInvoiceFromFirebase } from '@/services/firebase';
 import { firestore } from '@/lib/firebase';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 
 interface EditableInvoiceLine {
@@ -68,6 +68,7 @@ interface InvoiceDetailsDialogProps {
   companyId?: string;
   companyName?: string;
   companyAbn?: string;
+  maapBankAcctNo?: string;
   companyAddress?: {
     poBox?: string;
     street?: string;
@@ -118,6 +119,7 @@ export function InvoiceDetailsDialog({
   companyId,
   companyName,
   companyAbn,
+  maapBankAcctNo,
   companyAddress,
   franchiseeName,
   onInvoiceDeleted,
@@ -130,6 +132,7 @@ export function InvoiceDetailsDialog({
   const [localInvoice, setLocalInvoice] = useState<Invoice | null>(invoice);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [fetchedMaapBankAcctNo, setFetchedMaapBankAcctNo] = useState<string>('');
 
   // Edit mode state
   const [isEditing, setIsEditing] = useState(false);
@@ -156,8 +159,116 @@ export function InvoiceDetailsDialog({
       setIsEditing(false);
       setIsUpdating(false);
       setUpdateError(null);
+      setFetchedMaapBankAcctNo('');
     }
   }, [isOpen, invoice?.id]);
+
+  // Resolve MAAP Bank Account Number from the companies collection if not already provided
+  useEffect(() => {
+    if (!isOpen) return;
+    const inv = localInvoice || invoice;
+    const directVal = String(
+      (inv as any)?.maapBankAcctNo ||
+        (inv as any)?.maap_bank_acct_no ||
+        (inv as any)?.maapBankAccountNo ||
+        (inv as any)?.accountNo ||
+        maapBankAcctNo ||
+        ''
+    ).trim();
+
+    if (directVal) {
+      setFetchedMaapBankAcctNo(directVal);
+      return;
+    }
+
+    const candidateIds = Array.from(
+      new Set(
+        [
+          companyId,
+          (inv as any)?.companyId,
+          (inv as any)?.leadId,
+          (inv as any)?.customerId,
+          (inv as any)?.invoiceCustomerId,
+          (inv as any)?.resolvedCustomerId,
+        ]
+          .map((v) => String(v || '').trim())
+          .filter((v) => v && v !== 'any')
+      )
+    );
+
+    if (candidateIds.length === 0) return;
+
+    let isMounted = true;
+    const lookupMaap = async () => {
+      const extractMaap = (data: any) =>
+        String(
+          data?.maapBankAcctNo || data?.maap_bank_acct_no || data?.maapBankAccountNo || ''
+        ).trim();
+
+      for (const cid of candidateIds) {
+        try {
+          const compSnap = await getDoc(doc(firestore, 'companies', cid));
+          if (compSnap.exists()) {
+            const val = extractMaap(compSnap.data());
+            if (val) {
+              if (isMounted) setFetchedMaapBankAcctNo(val);
+              return;
+            }
+          }
+        } catch {}
+
+        try {
+          const leadSnap = await getDoc(doc(firestore, 'leads', cid));
+          if (leadSnap.exists()) {
+            const val = extractMaap(leadSnap.data());
+            if (val) {
+              if (isMounted) setFetchedMaapBankAcctNo(val);
+              return;
+            }
+          }
+        } catch {}
+      }
+
+      // Secondary lookup by NetSuite internalid / customerEntityId in companies collection
+      for (const cid of candidateIds) {
+        try {
+          let qSnap = await getDocs(
+            query(collection(firestore, 'companies'), where('internalid', '==', cid), limit(1))
+          );
+          if (qSnap.empty && !isNaN(Number(cid))) {
+            qSnap = await getDocs(
+              query(
+                collection(firestore, 'companies'),
+                where('internalid', '==', Number(cid)),
+                limit(1)
+              )
+            );
+          }
+          if (qSnap.empty) {
+            qSnap = await getDocs(
+              query(
+                collection(firestore, 'companies'),
+                where('customerEntityId', '==', cid),
+                limit(1)
+              )
+            );
+          }
+          if (!qSnap.empty) {
+            const val = extractMaap(qSnap.docs[0].data());
+            if (val) {
+              if (isMounted) setFetchedMaapBankAcctNo(val);
+              return;
+            }
+          }
+        } catch {}
+      }
+    };
+
+    lookupMaap();
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, localInvoice, invoice, companyId, maapBankAcctNo]);
 
   // Load Firestore services catalog when entering edit mode
   useEffect(() => {
@@ -511,11 +622,12 @@ export function InvoiceDetailsDialog({
 
   if (!activeInvoice) return null;
 
+  // Franchisee name: Invoice snapshot takes priority over live company prop
   const rawFranchisee = String(
-    franchiseeName ||
-      (activeInvoice as any)?.franchiseeName ||
+    (activeInvoice as any)?.franchiseeName ||
       (activeInvoice as any)?.franchisee ||
       (activeInvoice as any)?.territoryName ||
+      franchiseeName ||
       ''
   ).trim();
   const cleanFranchisee = rawFranchisee.replace(/^mail\s*plus\s*/i, '').trim();
@@ -539,13 +651,64 @@ export function InvoiceDetailsDialog({
     statusBadgeClass = 'bg-amber-50 text-amber-700 border-amber-200';
   }
 
-  const rawInvoiceDate = activeInvoice.invoiceDate
-    ? new Date(activeInvoice.invoiceDate)
-    : new Date();
+  const parseInvoiceDateValue = (val: any): Date => {
+    if (!val) return new Date();
+    if (val instanceof Date && !isNaN(val.getTime())) return val;
+    if (typeof val === 'object') {
+      if (typeof val.toDate === 'function') {
+        const d = val.toDate();
+        if (d instanceof Date && !isNaN(d.getTime())) return d;
+      }
+      if ('seconds' in val) {
+        const d = new Date(val.seconds * 1000);
+        if (!isNaN(d.getTime())) return d;
+      }
+    }
+    const cleaned = String(val).trim().replace(/\s*\([^)]*\)$/, '');
+    const slashParts = cleaned.split('/');
+    if (slashParts.length === 3 && slashParts[0] && slashParts[1] && slashParts[2]) {
+      const [day, month, year] = slashParts.map(Number);
+      if (!isNaN(day) && !isNaN(month) && !isNaN(year)) {
+        const fullYear = year < 100 ? 2000 + year : year;
+        const d = new Date(fullYear, month - 1, day, 0, 0, 0, 0);
+        if (!isNaN(d.getTime())) return d;
+      }
+    }
+    const parsed = new Date(cleaned);
+    return !isNaN(parsed.getTime()) ? parsed : new Date();
+  };
+
+  const resolvedTerms = String(
+    (activeInvoice as any)?.customerInvoiceTerms ||
+      (activeInvoice as any)?.terms ||
+      'Net 15 Days'
+  ).trim();
+
+  const resolvedTermDays = (() => {
+    const lower = resolvedTerms.toLowerCase();
+    if (lower.includes('receipt') || lower.includes('immediate') || lower.includes('cod')) {
+      return 0;
+    }
+    const match = resolvedTerms.match(/\d+/);
+    return match ? parseInt(match[0], 10) : 15;
+  })();
+
+  const rawInvoiceDate = parseInvoiceDateValue(
+    activeInvoice.invoiceDate || (activeInvoice as any)?.periodEndDate
+  );
   const formattedInvoiceDate = activeInvoice.invoiceDate
     ? safeFormatDate(activeInvoice.invoiceDate, 'd/M/yyyy')
-    : format(new Date(), 'd/M/yyyy');
-  const formattedDueDate = safeFormatDate(addDays(rawInvoiceDate, 15), 'd/M/yyyy');
+    : format(rawInvoiceDate, 'd/M/yyyy');
+
+  const storedDueDateRaw =
+    (activeInvoice as any)?.dueDate || (activeInvoice as any)?.invoiceDueDate;
+  const formattedStoredDueDate = storedDueDateRaw
+    ? safeFormatDate(storedDueDateRaw, 'd/M/yyyy')
+    : '-';
+  const formattedDueDate =
+    formattedStoredDueDate && formattedStoredDueDate !== '-'
+      ? formattedStoredDueDate
+      : safeFormatDate(addDays(rawInvoiceDate, resolvedTermDays), 'd/M/yyyy');
 
   const periodFrom =
     (activeInvoice as any).periodStartDate ||
@@ -633,6 +796,17 @@ export function InvoiceDetailsDialog({
     companyAbn ||
     (companyAddress as any)?.abn ||
     '';
+
+  // MAAP Bank Account Number: Invoice snapshot, live company prop, or fetched from companies collection
+  const resolvedMaapBankAcctNo = String(
+    (activeInvoice as any)?.maapBankAcctNo ||
+      (activeInvoice as any)?.maap_bank_acct_no ||
+      (activeInvoice as any)?.maapBankAccountNo ||
+      (activeInvoice as any)?.accountNo ||
+      maapBankAcctNo ||
+      fetchedMaapBankAcctNo ||
+      ''
+  ).trim();
 
   // Bill To Name: Invoice snapshot takes priority over live company prop
   const resolvedCustomerName =
@@ -796,7 +970,7 @@ export function InvoiceDetailsDialog({
           <div className="grid grid-cols-4 bg-[#e9ecef] border border-slate-300 rounded px-3 py-2 text-center text-xs">
             <div>
               <div className="text-[10px] font-bold text-slate-700">Terms</div>
-              <div className="font-medium text-slate-900 mt-0.5">Net 15 Days</div>
+              <div className="font-medium text-slate-900 mt-0.5">{resolvedTerms}</div>
             </div>
             <div>
               <div className="text-[10px] font-bold text-slate-700">Services From</div>
@@ -1102,10 +1276,8 @@ export function InvoiceDetailsDialog({
               <div>Commonwealth Bank of Australia</div>
               <div>Mail Plus Pty Ltd</div>
               <div>067-965</div>
-              {(activeInvoice as any)?.maapBankAcctNo || (activeInvoice as any)?.accountNo ? (
-                <div>
-                  {(activeInvoice as any)?.maapBankAcctNo || (activeInvoice as any)?.accountNo}
-                </div>
+              {resolvedMaapBankAcctNo ? (
+                <div>{resolvedMaapBankAcctNo}</div>
               ) : null}
               <div className="pt-1">
                 <div>Pay with credit card online at</div>

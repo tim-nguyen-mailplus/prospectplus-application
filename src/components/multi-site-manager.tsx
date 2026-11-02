@@ -1196,8 +1196,15 @@ export function MultiSiteManager({ lead, contacts, onLocationsUpdated }: MultiSi
                  isOpen={isInvoiceDialogOpen}
                  onOpenChange={setIsInvoiceDialogOpen}
                  invoice={selectedInvoice}
+                 companyId={parentLead?.id || lead?.id}
                  companyName={selectedInvoiceCompany}
                  companyAbn={parentLead?.abn || lead?.abn}
+                 maapBankAcctNo={
+                     parentLead?.maapBankAcctNo ||
+                     (parentLead as any)?.maap_bank_acct_no ||
+                     lead?.maapBankAcctNo ||
+                     (lead as any)?.maap_bank_acct_no
+                 }
              />
              <DiscoverMultiSitesDialog
                  isOpen={isDiscoverOpen}

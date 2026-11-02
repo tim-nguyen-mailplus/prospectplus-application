@@ -43,6 +43,7 @@ import { initiateLocalMileTrial } from '@/services/netsuite-localmile-proxy'
 import { collection, query, where, getDocs, doc, updateDoc, getDoc } from 'firebase/firestore'
 import { firestore as db } from '@/lib/firebase'
 import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivation'
+import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-deactivation'
 import { Checkbox } from '@/components/ui/checkbox'
 import { VisualIframeEditor } from '@/components/ui/visual-iframe-editor'
 import { LossReasonPicker } from '@/components/loss-reason-picker'
@@ -1383,7 +1384,22 @@ export function PostCallOutcomeDialog({ lead, lpoConnectActive = true, callActiv
                 setSyncMessage(`Note: Data saved locally but NetSuite sync failed: ${nsResult.message}`);
             }
 
-            if (isLost || newStatus === 'Lost' || newStatus === 'Lost Customer' || newStatus?.toLowerCase().includes('lost')) {
+            if (isLost || newStatus === 'Lost' || newStatus === 'Lost Customer' || newStatus?.toLowerCase().includes('lost') || isLostLeadStatus(newStatus)) {
+                const resolvedNsId = String(
+                    (lead as any)?.netsuiteId ||
+                    lead.internalid ||
+                    lead.internalId ||
+                    (lead as any)?.customerEntityId ||
+                    (/^\d+$/.test(String(lead.id).trim()) ? String(lead.id).trim() : '')
+                ).trim();
+                deactivateMailPlusCustomerForLead(
+                    lead.id,
+                    resolvedNsId || undefined,
+                    user?.displayName || user?.email || 'User'
+                ).catch(err => {
+                    console.error("Failed to deactivate MailPlus lead/customer during outcome save:", err);
+                });
+
                 deactivateLocalMileAccessForLead(lead.id, lead.contacts).catch(err => {
                     console.error("Failed to deactivate LocalMile access during outcome save:", err);
                 });

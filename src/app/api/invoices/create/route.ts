@@ -692,6 +692,15 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const resolvedMaapBankAcctNo = String(
+      maapBankAcctNo ||
+        companyData.maapBankAcctNo ||
+        companyData.maap_bank_acct_no ||
+        companyData.maapBankAccountNo ||
+        companyData.accountNo ||
+        ''
+    ).trim();
+
     const firestoreInvoiceDoc = {
       id: String(invoiceId),
       documentId: String(invoiceId),
@@ -703,7 +712,7 @@ export async function POST(req: NextRequest) {
       invoiceDueDate: resolvedDueDate || null,
       terms: resolvedTerms,
       customerInvoiceTerms: resolvedTerms,
-      maapBankAcctNo: String(maapBankAcctNo || companyData.maapBankAcctNo || companyData.maap_bank_acct_no || '').trim() || null,
+      maapBankAcctNo: resolvedMaapBankAcctNo || null,
       periodStartDate: String(periodStartDate),
       periodEndDate: String(periodEndDate),
       subtotal: subtotalExGstNumber,
@@ -715,8 +724,9 @@ export async function POST(req: NextRequest) {
       invoiceStatus: 'Open',
       status: 'Open',
       syncedWithNetSuite: true,
+      companyId: String(resolvedCompanyDocId),
       customerId: String(customerId),
-      franchiseeId: String(franchiseeId),
+      franchiseeId: String(resolvedFranchiseeId),
       franchiseeName: franchiseeName ? String(franchiseeName).trim() : (companyData.franchisee || companyData.franchiseeName || null),
       customerPO: finalPoNumber || null,
       poNumber: finalPoNumber || null,
@@ -750,6 +760,17 @@ export async function POST(req: NextRequest) {
 
     // 5. Save Document in invoices subcollection using invoiceId as doc ID
     await companyDocRef.collection('invoices').doc(String(invoiceId)).set(firestoreInvoiceDoc, { merge: true });
+
+    // Also mirror the frozen invoice document into leads/{id}/invoices if a matching lead record exists
+    if (resolvedCompanyDocId && !companyDocRef.path.startsWith('leads/')) {
+      try {
+        const mirrorLeadRef = db.collection('leads').doc(resolvedCompanyDocId);
+        const mirrorLeadSnap = await mirrorLeadRef.get();
+        if (mirrorLeadSnap.exists) {
+          await mirrorLeadRef.collection('invoices').doc(String(invoiceId)).set(firestoreInvoiceDoc, { merge: true });
+        }
+      } catch {}
+    }
 
     // 6. Update company's services (and any associated lead's services) in Firestore so future invoices default to the selected frequency & rate
     try {

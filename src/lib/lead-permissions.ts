@@ -216,12 +216,10 @@ export function canFranchiseeAccessLead(
 ): boolean {
   if (!userProfile) return false;
 
-  const role = userProfile.activeRole || userProfile.role || '';
-  const roleLower = role.toLowerCase().trim();
-  const isFranchiseeRole = roleLower === 'franchisee';
+  const isFranchisee = isFranchiseeRole(userProfile);
 
   // Non-franchisee roles are not restricted by franchisee linkage
-  if (!isFranchiseeRole) return true;
+  if (!isFranchisee) return true;
 
   // Franchisee role requires lead to exist
   if (!lead) return false;
@@ -282,7 +280,8 @@ export function canFranchiseeAccessLead(
   }
 
   // Lead franchisee details
-  const leadFranchiseeName = lead.franchisee ? String(lead.franchisee).trim().toLowerCase() : '';
+  const rawLeadFranchiseeName = lead.franchisee || (lead as any).franchiseeName || (lead as any).franchisee_name || '';
+  const leadFranchiseeName = rawLeadFranchiseeName ? String(rawLeadFranchiseeName).trim().toLowerCase() : '';
   const leadFranchiseeId = lead.franchisee_id || (lead as any).franchiseeId || (lead as any).franchiseeInternalId
     ? String(lead.franchisee_id || (lead as any).franchiseeId || (lead as any).franchiseeInternalId).trim().toLowerCase()
     : '';
@@ -747,6 +746,167 @@ export function canManageCustomerRunSchedule(
 
   return false;
 }
+
+/**
+ * Resolves the currently active franchisee { id, name } for a logged-in Franchisee user,
+ * respecting the global FranchiseeSwitcher selection (`activeFranchiseeId` / `franchisee`).
+ */
+export function getActiveFranchiseeForUser(
+  userProfile?: Partial<UserProfile> | null
+): { id: string; name: string } {
+  if (!userProfile) return { id: '', name: '' };
+
+  const linkedList = Array.isArray(userProfile.linkedFranchisees)
+    ? userProfile.linkedFranchisees.filter(
+        (f: any) => f && (f.franchiseeName || f.name || f.franchiseeId)
+      )
+    : [];
+
+  if (linkedList.length > 0) {
+    const targetId = String(
+      (userProfile as any).activeFranchiseeId ||
+        userProfile.franchiseeId ||
+        userProfile.franchiseeInternalId ||
+        ''
+    ).trim();
+    const targetName = String(userProfile.franchisee || '').trim().toLowerCase();
+    const matched =
+      (targetId
+        ? linkedList.find((f: any) => String(f.franchiseeId || '').trim() === targetId)
+        : undefined) ||
+      (targetName
+        ? linkedList.find(
+            (f: any) =>
+              String(f.franchiseeName || f.name || '')
+                .trim()
+                .toLowerCase() === targetName
+          )
+        : undefined) ||
+      linkedList.find((f: any) => f.isDefault) ||
+      linkedList[0];
+
+    if (matched) {
+      return {
+        id: String((matched as any).franchiseeId || targetId || '').trim(),
+        name: String(
+          (matched as any).franchiseeName ||
+            (matched as any).name ||
+            userProfile.franchisee ||
+            ''
+        ).trim(),
+      };
+    }
+  }
+
+  return {
+    id: String(
+      (userProfile as any).activeFranchiseeId ||
+        userProfile.franchiseeId ||
+        userProfile.franchiseeInternalId ||
+        ''
+    ).trim(),
+    name: String(userProfile.franchisee || '').trim(),
+  };
+}
+
+/**
+ * Strictly checks whether a customer / company record belongs to the logged-in Franchisee user's
+ * active franchisee (or linked franchisee if no single active franchisee is narrowed).
+ * Excludes unlinked / unassigned records and customers belonging to other franchisees.
+ */
+export function isCustomerLinkedToLoggedInFranchisee(
+  customer:
+    | Partial<Lead>
+    | {
+        franchisee?: string | null;
+        franchiseeName?: string | null;
+        franchisee_name?: string | null;
+        franchisee_id?: string | number | null;
+        franchiseeId?: string | number | null;
+        franchiseeInternalId?: string | number | null;
+        linkedFranchisees?: any[];
+      }
+    | null
+    | undefined,
+  userProfile: Partial<UserProfile> | null | undefined
+): boolean {
+  if (!userProfile) return false;
+  if (!isFranchiseeRole(userProfile)) return true;
+  if (!customer) return false;
+
+  const rawFranName = String(
+    (customer as any).franchisee ||
+      (customer as any).franchiseeName ||
+      (customer as any).franchisee_name ||
+      ''
+  ).trim();
+  const normFranName = rawFranName.toLowerCase();
+  const rawFranId = String(
+    (customer as any).franchisee_id ||
+      (customer as any).franchiseeId ||
+      (customer as any).franchiseeInternalId ||
+      ''
+  ).trim();
+  const normFranId = rawFranId.toLowerCase();
+
+  const isUnassignedName =
+    !normFranName ||
+    normFranName === 'unassigned' ||
+    normFranName === 'unlinked' ||
+    normFranName === 'none' ||
+    normFranName === 'n/a';
+
+  if (isUnassignedName && !normFranId && !Array.isArray((customer as any).linkedFranchisees)) {
+    return false;
+  }
+
+  const activeFran = getActiveFranchiseeForUser(userProfile);
+  const activeFranNameNorm = activeFran.name.toLowerCase();
+  const activeFranIdNorm = activeFran.id.toLowerCase();
+
+  // If the user has an active franchisee resolved, scope strictly to that active franchisee
+  if (activeFranNameNorm || activeFranIdNorm) {
+    const scopedProfile: UserProfile = {
+      ...(userProfile as UserProfile),
+      role: (userProfile.role as any) || 'Franchisee',
+      activeRole: 'Franchisee',
+      franchisee: activeFran.name || userProfile.franchisee,
+      franchiseeId: activeFran.id || userProfile.franchiseeId,
+      franchiseeInternalId: activeFran.id || userProfile.franchiseeInternalId,
+      linkedFranchisees: activeFran.name
+        ? [
+            {
+              franchiseeId: activeFran.id,
+              franchiseeName: activeFran.name,
+              relationship: 'owner',
+            },
+          ]
+        : undefined,
+      linkedFranchiseeIds: activeFran.id ? [activeFran.id] : undefined,
+    };
+
+    if (activeFranNameNorm && !isUnassignedName) {
+      if (normFranName === activeFranNameNorm) return true;
+    }
+    if (activeFranIdNorm && normFranId) {
+      if (normFranId === activeFranIdNorm) return true;
+    }
+
+    // If customer has a different explicit franchisee name, reject it
+    if (activeFranNameNorm && !isUnassignedName && normFranName !== activeFranNameNorm) {
+      // Only allow if linkedFranchisees on customer explicitly contains the active franchisee
+      if (Array.isArray((customer as any).linkedFranchisees)) {
+        return canFranchiseeAccessLead(customer as Lead, scopedProfile);
+      }
+      return false;
+    }
+
+    return canFranchiseeAccessLead(customer as Lead, scopedProfile);
+  }
+
+  return canFranchiseeAccessLead(customer as Lead, userProfile as UserProfile);
+}
+
 
 
 

@@ -901,6 +901,14 @@ export function CreateInvoiceWorkbench({
   const [billingState, setBillingState] = useState<string>('NSW');
   const [billingPostcode, setBillingPostcode] = useState<string>('');
   const [billingAbn, setBillingAbn] = useState<string>('');
+  const [liveMaapBankAcctNo, setLiveMaapBankAcctNo] = useState<string>(
+    String(
+      company.maapBankAcctNo ||
+        (company as any)?.maap_bank_acct_no ||
+        (company as any)?.maapBankAccountNo ||
+        ''
+    ).trim()
+  );
   const [isEditingAddress, setIsEditingAddress] = useState<boolean>(false);
 
   // Line items state
@@ -2083,6 +2091,13 @@ export function CreateInvoiceWorkbench({
             if (livePo !== undefined && livePo !== null && String(livePo).trim() !== '') {
               setCustomerPo(String(livePo).trim());
             }
+            const liveMaap =
+              liveData?.maapBankAcctNo ??
+              liveData?.maap_bank_acct_no ??
+              liveData?.maapBankAccountNo;
+            if (liveMaap !== undefined && liveMaap !== null && String(liveMaap).trim() !== '') {
+              setLiveMaapBankAcctNo(String(liveMaap).trim());
+            }
           }
         } catch (e) {
           console.warn('Could not fetch live doc for invoice creation:', e);
@@ -2091,7 +2106,15 @@ export function CreateInvoiceWorkbench({
       loadLiveDoc();
     }
 
-    // 3. Customer PO#
+    // 3. Customer PO# & MAAP Bank Account Number
+    setLiveMaapBankAcctNo(
+      String(
+        company.maapBankAcctNo ||
+          (company as any)?.maap_bank_acct_no ||
+          (company as any)?.maapBankAccountNo ||
+          ''
+      ).trim()
+    );
     const initialPo = 
       (company as any).customerPO || 
       (company as any).customerPo || 
@@ -2276,6 +2299,54 @@ export function CreateInvoiceWorkbench({
 
     if (inv.customerPO || inv.poNumber) {
       setCustomerPo(String(inv.customerPO || inv.poNumber).trim());
+    }
+    if (inv.maapBankAcctNo || inv.maap_bank_acct_no || inv.maapBankAccountNo || inv.accountNo) {
+      setLiveMaapBankAcctNo(
+        String(
+          inv.maapBankAcctNo || inv.maap_bank_acct_no || inv.maapBankAccountNo || inv.accountNo
+        ).trim()
+      );
+    }
+    if (inv.customerInvoiceTerms || inv.terms) {
+      setSelectedTerms(String(inv.customerInvoiceTerms || inv.terms).trim());
+    }
+    if (inv.invoiceDate) {
+      setInvoiceDateStr(String(inv.invoiceDate).trim());
+    }
+    if (inv.periodStartDate) {
+      setStartDateStr(String(inv.periodStartDate).trim());
+    }
+    if (inv.periodEndDate) {
+      setEndDateStr(String(inv.periodEndDate).trim());
+    }
+    const invAddr = inv.billingAddress || inv.companyAddress;
+    if (invAddr && typeof invAddr === 'object') {
+      if (invAddr.companyName || invAddr.name || inv.companyName || inv.customerName) {
+        setBillingName(
+          String(invAddr.companyName || invAddr.name || inv.companyName || inv.customerName).trim()
+        );
+      }
+      if (invAddr.poBox !== undefined || invAddr.box !== undefined) {
+        setBillingPoBox(String(invAddr.poBox || invAddr.box || '').trim());
+      }
+      if (invAddr.street1 !== undefined || invAddr.street !== undefined) {
+        setBillingStreet1(String(invAddr.street1 || invAddr.street || '').trim());
+      }
+      if (invAddr.street2 !== undefined) {
+        setBillingStreet2(String(invAddr.street2 || '').trim());
+      }
+      if (invAddr.suburb !== undefined || invAddr.city !== undefined) {
+        setBillingSuburb(String(invAddr.suburb || invAddr.city || '').trim());
+      }
+      if (invAddr.state) {
+        setBillingState(String(invAddr.state).trim());
+      }
+      if (invAddr.postcode !== undefined || invAddr.postalCode !== undefined) {
+        setBillingPostcode(String(invAddr.postcode || invAddr.postalCode || '').trim());
+      }
+      if (invAddr.abn || inv.companyAbn || inv.abn) {
+        setBillingAbn(String(invAddr.abn || inv.companyAbn || inv.abn || '').trim());
+      }
     }
 
     const activeCatalog = catalogItemsRef.current.length > 0 ? catalogItemsRef.current : catalogItems;
@@ -3170,6 +3241,13 @@ export function CreateInvoiceWorkbench({
           dueDate: invoiceDueDateStr,
           terms: selectedTerms,
           customerInvoiceTerms: selectedTerms,
+          maapBankAcctNo: String(
+            liveMaapBankAcctNo ||
+              company.maapBankAcctNo ||
+              (company as any)?.maap_bank_acct_no ||
+              (company as any)?.maapBankAccountNo ||
+              ''
+          ).trim(),
           invoiceType: invoiceType,
           billingAddress: {
             name: billingName,
@@ -3390,7 +3468,13 @@ export function CreateInvoiceWorkbench({
             dueDate: invoiceDueDateStr,
             terms: selectedTerms,
             customerInvoiceTerms: selectedTerms,
-            maapBankAcctNo: String(company.maapBankAcctNo || (company as any)?.maap_bank_acct_no || '').trim(),
+            maapBankAcctNo: String(
+              liveMaapBankAcctNo ||
+                company.maapBankAcctNo ||
+                (company as any)?.maap_bank_acct_no ||
+                (company as any)?.maapBankAccountNo ||
+                ''
+            ).trim(),
             invoiceType: invoiceType,
             billingAddress: {
               name: billingName,
@@ -3464,7 +3548,16 @@ export function CreateInvoiceWorkbench({
             dueDate: invoiceDueDateStr,
             terms: selectedTerms,
             customerInvoiceTerms: selectedTerms,
-            maapBankAcctNo: String(linkedCompany?.maapBankAcctNo || company.maapBankAcctNo || (company as any)?.maap_bank_acct_no || '').trim(),
+            maapBankAcctNo: String(
+              linkedCompany?.maapBankAcctNo ||
+                (linkedCompany as any)?.maap_bank_acct_no ||
+                (linkedCompany as any)?.maapBankAccountNo ||
+                liveMaapBankAcctNo ||
+                company.maapBankAcctNo ||
+                (company as any)?.maap_bank_acct_no ||
+                (company as any)?.maapBankAccountNo ||
+                ''
+            ).trim(),
             invoiceType: invoiceType,
             billingAddress: {
               name: linkedName,
@@ -3662,7 +3755,13 @@ export function CreateInvoiceWorkbench({
         dueDate: invoiceDueDateStr,
         terms: selectedTerms,
         customerInvoiceTerms: selectedTerms,
-        maapBankAcctNo: String(company.maapBankAcctNo || (company as any)?.maap_bank_acct_no || '').trim(),
+        maapBankAcctNo: String(
+          liveMaapBankAcctNo ||
+            company.maapBankAcctNo ||
+            (company as any)?.maap_bank_acct_no ||
+            (company as any)?.maapBankAccountNo ||
+            ''
+        ).trim(),
         invoiceType: invoiceType,
         billingAddress: {
           name: billingName,
@@ -4153,8 +4252,16 @@ export function CreateInvoiceWorkbench({
     };
   }, [billingName, billingPoBox, billingStreet1, billingStreet2, billingSuburb, billingState, billingPostcode, billingAbn, company.companyName]);
 
-  // Calculate payment due date based on customerInvoiceTerms -> invoiceTerms -> default 15 days
+  // Calculate payment due date based on stored dueDate (when locked) or customerInvoiceTerms -> invoiceTerms -> default 15 days
   const invoiceDueDateStr = useMemo(() => {
+    if (isInvoiceLocked && validExistingMonthInvoice) {
+      const storedDue = String(
+        (validExistingMonthInvoice as any)?.dueDate ||
+          (validExistingMonthInvoice as any)?.invoiceDueDate ||
+          ''
+      ).trim();
+      if (storedDue) return storedDue;
+    }
     const effectiveDate = invoiceDateStr || endDateStr;
     const terms = (selectedTerms || defaultTermsFromCompany || 'Net 15 Days').trim();
     let days = 15;
@@ -4183,7 +4290,7 @@ export function CreateInvoiceWorkbench({
       }
     } catch {}
     return format(addDays(new Date(), days), 'd/M/yyyy');
-  }, [invoiceDateStr, endDateStr, selectedTerms, defaultTermsFromCompany]);
+  }, [isInvoiceLocked, validExistingMonthInvoice, invoiceDateStr, endDateStr, selectedTerms, defaultTermsFromCompany]);
 
   // Billing address resolution for the Linked End-Customer account (Secure Cash)
   const resolvedLinkedBillingAddress = useMemo(() => {
@@ -4216,11 +4323,43 @@ export function CreateInvoiceWorkbench({
     };
   }, [linkedCompany, company, billingStreet1, billingSuburb, billingState, billingPostcode, billingAbn]);
 
-  // MAAP Bank Account Number resolution from company document
+  // MAAP Bank Account Number resolution from company document (or frozen invoice snapshot when locked)
   const resolvedMaapBankAcctNo = useMemo(() => {
-    const target = (isSecureCashParent && previewTarget === 'linked' && linkedCompany) ? linkedCompany : company;
-    return String(target.maapBankAcctNo || (target as any)?.maap_bank_acct_no || (target as any)?.maapBankAccountNo || '').trim();
-  }, [company, linkedCompany, isSecureCashParent, previewTarget]);
+    if (isInvoiceLocked && validExistingMonthInvoice) {
+      const frozenMaap = String(
+        (validExistingMonthInvoice as any)?.maapBankAcctNo ||
+          (validExistingMonthInvoice as any)?.maap_bank_acct_no ||
+          (validExistingMonthInvoice as any)?.maapBankAccountNo ||
+          (validExistingMonthInvoice as any)?.accountNo ||
+          ''
+      ).trim();
+      if (frozenMaap) return frozenMaap;
+    }
+    if (isSecureCashParent && previewTarget === 'linked' && linkedCompany) {
+      const linkedMaap = String(
+        linkedCompany.maapBankAcctNo ||
+          (linkedCompany as any)?.maap_bank_acct_no ||
+          (linkedCompany as any)?.maapBankAccountNo ||
+          ''
+      ).trim();
+      if (linkedMaap) return linkedMaap;
+    }
+    return String(
+      liveMaapBankAcctNo ||
+        company.maapBankAcctNo ||
+        (company as any)?.maap_bank_acct_no ||
+        (company as any)?.maapBankAccountNo ||
+        ''
+    ).trim();
+  }, [
+    isInvoiceLocked,
+    validExistingMonthInvoice,
+    company,
+    linkedCompany,
+    isSecureCashParent,
+    previewTarget,
+    liveMaapBankAcctNo,
+  ]);
 
   // Modern Two-Row Line Item Cards renderer for Standard, Secure Cash Parent, and Secure Cash Linked accounts
   const renderLinesTable = (

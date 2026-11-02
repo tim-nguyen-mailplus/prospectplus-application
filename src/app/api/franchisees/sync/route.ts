@@ -38,7 +38,10 @@ export async function POST(request: Request) {
     }
 
     // Call the MailPlus API
-    const apiKey = process.env.GENERAL_API_KEY || process.env.RTA_GENERAL_API_KEY || process.env.MAILPLUS_GENERAL_API_KEY || '708aa067-d67d-73e6-8967-66786247f5d7';
+    const apiKey = process.env.GENERAL_API_KEY || process.env.RTA_GENERAL_API_KEY || process.env.MAILPLUS_GENERAL_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json({ success: false, message: 'Missing GENERAL_API_KEY environment variable' }, { status: 500 });
+    }
     const response = await fetch('https://app.mailplus.com.au/api/v2/franchisees', {
       method: 'POST',
       headers: {

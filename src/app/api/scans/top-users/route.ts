@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldPath } from 'firebase-admin/firestore';
+import {
+  isFranchiseeRole,
+  getActiveFranchiseeForUser,
+  isCustomerLinkedToLoggedInFranchisee,
+} from '@/lib/lead-permissions';
+import type { UserProfile } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -26,6 +32,7 @@ interface CompanyMapEntry {
   prospectPlusId?: string;
   name: string;
   franchisee: string;
+  franchisee_id?: string | number;
   type: 'companies' | 'leads';
   contactName?: string;
   phone?: string;
@@ -42,6 +49,7 @@ interface CustomerStats {
   type?: 'companies' | 'leads';
   name: string;
   franchisee: string;
+  franchisee_id?: string | number;
   contactName?: string;
   phone?: string;
   email?: string;
@@ -69,6 +77,14 @@ let cache: {
   timestamp: number;
 } | null = null;
 
+const franchiseePackageCache = new Map<
+  string,
+  {
+    packages: PackageRecord[];
+    timestamp: number;
+  }
+>();
+
 const CACHE_DURATION_MS = 5 * 60 * 1000; // 5 minutes
 
 const parseDateString = (dateStr: string) => {
@@ -94,14 +110,31 @@ export async function GET(request: Request) {
   const endDateParam = searchParams.get('endDate');
   const rangeParam = searchParams.get('range');
   const refreshParam = searchParams.get('refresh') === 'true';
+  const uidParam = (searchParams.get('uid') || '').trim();
+  const franchiseeParam = (searchParams.get('franchisee') || '').trim();
+  const franchiseeIdParam = (searchParams.get('franchiseeId') || '').trim();
+  const isFranchiseeParam = searchParams.get('isFranchisee') === 'true';
   const validRanges = ['today', 'yesterday', 'this_week', 'last_7', 'last_30', 'this_month', 'last_month', 'prev_and_this_month'];
 
   const db = getFirestore(adminApp);
 
   try {
+    let userProfile: UserProfile | null = null;
+    if (uidParam) {
+      try {
+        const userSnap = await db.collection('users').doc(uidParam).get();
+        if (userSnap.exists) {
+          userProfile = { uid: uidParam, ...(userSnap.data() as any) } as UserProfile;
+        }
+      } catch (e) {
+        console.warn('Failed to load user profile in top-users API:', e);
+      }
+    }
 
-    // 1. Try to read from pre-cached range document in Firestore (skip if explicit refresh requested)
-    if (!refreshParam && rangeParam && validRanges.includes(rangeParam)) {
+    const effectiveIsFranchisee = isFranchiseeParam || isFranchiseeRole(userProfile);
+
+    // 1. Try to read from pre-cached range document in Firestore (skip if explicit refresh requested or franchisee-scoped)
+    if (!effectiveIsFranchisee && !refreshParam && rangeParam && validRanges.includes(rangeParam)) {
       try {
         const cachedDoc = await db.collection('reports')
           .doc('top_users')
@@ -126,40 +159,273 @@ export async function GET(request: Request) {
 
     const now = Date.now();
 
-    // Refresh cache if expired, empty, or explicit refresh requested
-    if (!cache || (now - cache.timestamp > CACHE_DURATION_MS) || refreshParam) {
-      // Determine search window dynamically to avoid fetching unnecessary historic documents
-      let limitDays = 35;
-      if (startDateParam) {
-        const start = new Date(startDateParam);
-        if (!isNaN(start.getTime())) {
-          const diffDays = Math.ceil((now - start.getTime()) / (1000 * 60 * 60 * 24));
-          limitDays = Math.max(diffDays + 5, 7);
-        }
-      } else if (rangeParam) {
-        if (rangeParam === 'today' || rangeParam === 'yesterday') limitDays = 3;
-        else if (rangeParam === 'this_week' || rangeParam === 'last_7') limitDays = 10;
-        else if (rangeParam === 'prev_and_this_month' || rangeParam === 'last_month') limitDays = 65;
-        else limitDays = 35;
+    // Determine search window dynamically to avoid fetching unnecessary historic documents
+    let limitDays = 35;
+    if (startDateParam) {
+      const start = new Date(startDateParam);
+      if (!isNaN(start.getTime())) {
+        const diffDays = Math.ceil((now - start.getTime()) / (1000 * 60 * 60 * 24));
+        limitDays = Math.max(diffDays + 5, 7);
       }
-
-      const limitDate = new Date(now - limitDays * 24 * 60 * 60 * 1000);
-      const limitDateStr = limitDate.toISOString();
-
-      const packagesSnap = await db.collection('packages')
-        .where('latest_scan_at', '>=', limitDateStr)
-        .select('scans', 'sync_date', 'latest_scan_at')
-        .get();
-
-      const packages = packagesSnap.docs.map(doc => doc.data() as PackageRecord);
-
-      cache = {
-        packages,
-        timestamp: now
-      };
+    } else if (rangeParam) {
+      if (rangeParam === 'today' || rangeParam === 'yesterday') limitDays = 3;
+      else if (rangeParam === 'this_week' || rangeParam === 'last_7') limitDays = 10;
+      else if (rangeParam === 'prev_and_this_month' || rangeParam === 'last_month') limitDays = 65;
+      else limitDays = 35;
     }
 
-    const { packages } = cache;
+    const limitDate = new Date(now - limitDays * 24 * 60 * 60 * 1000);
+    const limitDateStr = limitDate.toISOString();
+
+    const statsMap: Record<string, CustomerStats> = {};
+    const franchiseeCompanyMap: Record<string, CompanyMapEntry> = {};
+    const franchiseeCompanyByNameMap: Record<string, CompanyMapEntry> = {};
+    let packages: PackageRecord[] = [];
+    let preCachedGlobalCustomers: CustomerStats[] = [];
+
+    if (effectiveIsFranchisee) {
+      const activeFromProfile = getActiveFranchiseeForUser(userProfile);
+      let targetFranName = franchiseeParam || activeFromProfile.name || '';
+      let targetFranId = franchiseeIdParam || activeFromProfile.id || '';
+      if (targetFranId === 'default') targetFranId = '';
+
+      // If neither franchisee name nor id was resolved yet, look up from franchisees collection by user uid/email
+      if (!targetFranName && !targetFranId && (uidParam || userProfile?.email)) {
+        try {
+          const frSnap = await db.collection('franchisees').get();
+          const uEmail = (userProfile?.email || '').toLowerCase().trim();
+          for (const fDoc of frSnap.docs) {
+            const fData = fDoc.data() || {};
+            const fEmail = String(fData.email || fData.linkedUserEmail || '').toLowerCase().trim();
+            const linkedIds: string[] = Array.isArray(fData.linkedUserIds) ? fData.linkedUserIds : [];
+            if ((uEmail && fEmail === uEmail) || (uidParam && (fData.currentOwnerUserId === uidParam || linkedIds.includes(uidParam)))) {
+              targetFranName = String(fData.name || '').trim();
+              targetFranId = String(fData.internalId || fDoc.id || '').trim();
+              if (targetFranName) break;
+            }
+          }
+        } catch (e) {
+          console.warn('Failed to resolve franchisee from franchisees collection:', e);
+        }
+      }
+
+      const scopedProfile: Partial<UserProfile> = {
+        ...(userProfile || {}),
+        role: 'Franchisee',
+        activeRole: 'Franchisee',
+        franchisee: targetFranName || userProfile?.franchisee,
+        franchiseeId: targetFranId || userProfile?.franchiseeId,
+        franchiseeInternalId: targetFranId || userProfile?.franchiseeInternalId,
+        activeFranchiseeId: targetFranId || (userProfile as any)?.activeFranchiseeId,
+        linkedFranchisees: targetFranName
+          ? [
+              {
+                franchiseeId: targetFranId,
+                franchiseeName: targetFranName,
+                relationship: 'owner',
+              },
+            ]
+          : userProfile?.linkedFranchisees,
+        linkedFranchiseeIds: targetFranId ? [targetFranId] : userProfile?.linkedFranchiseeIds,
+      };
+
+      const COMPANY_SELECT_FIELDS = [
+        'internalid',
+        'internalId',
+        'companyName',
+        'company_name',
+        'name',
+        'franchisee',
+        'franchiseeName',
+        'franchisee_id',
+        'franchiseeId',
+        'franchiseeInternalId',
+        'linkedFranchisees',
+        'prospectPlusId',
+        'contacts',
+        'discoveryData',
+        'contactPerson',
+        'contactName',
+        'customerPhone',
+        'phone',
+        'customerServiceEmail',
+        'email',
+        'csCalled',
+        'csCallCount',
+        'lastContactedDate',
+      ];
+
+      const candidateQueries: Promise<{ snap: any; type: 'companies' | 'leads' } | null>[] = [];
+      const addCollectionQueries = (colName: 'companies' | 'leads') => {
+        if (targetFranName) {
+          candidateQueries.push(
+            db.collection(colName).where('franchisee', '==', targetFranName).select(...COMPANY_SELECT_FIELDS).get().then(snap => ({ snap, type: colName })).catch(() => null)
+          );
+        }
+        if (targetFranId) {
+          candidateQueries.push(
+            db.collection(colName).where('franchisee_id', '==', targetFranId).select(...COMPANY_SELECT_FIELDS).get().then(snap => ({ snap, type: colName })).catch(() => null),
+            db.collection(colName).where('franchiseeId', '==', targetFranId).select(...COMPANY_SELECT_FIELDS).get().then(snap => ({ snap, type: colName })).catch(() => null)
+          );
+          if (!isNaN(Number(targetFranId))) {
+            const numId = Number(targetFranId);
+            candidateQueries.push(
+              db.collection(colName).where('franchisee_id', '==', numId).select(...COMPANY_SELECT_FIELDS).get().then(snap => ({ snap, type: colName })).catch(() => null),
+              db.collection(colName).where('franchiseeId', '==', numId).select(...COMPANY_SELECT_FIELDS).get().then(snap => ({ snap, type: colName })).catch(() => null)
+            );
+          }
+        }
+      };
+
+      addCollectionQueries('companies');
+      addCollectionQueries('leads');
+
+      const registerFranchiseeDoc = (doc: any, type: 'companies' | 'leads') => {
+        const data = doc.data();
+        if (!isCustomerLinkedToLoggedInFranchisee(data, scopedProfile)) return;
+
+        const internalId = data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : String(doc.id);
+        const prospectPlusId = data.prospectPlusId || doc.id;
+        const primaryContact = data.contacts && data.contacts.length > 0 ? data.contacts[0] : null;
+        const contactName = primaryContact?.name || data.discoveryData?.personSpokenWithName || data.contactPerson || data.contactName || '';
+        const phone = data.customerPhone || primaryContact?.phone || data.phone || '';
+        const email = data.customerServiceEmail || primaryContact?.email || data.email || '';
+        const cName = data.companyName || data.company_name || data.name || 'Unknown Company';
+
+        const entry: CompanyMapEntry = {
+          id: doc.id,
+          prospectPlusId,
+          name: cName,
+          franchisee: data.franchisee || data.franchiseeName || targetFranName || 'Unassigned',
+          franchisee_id: data.franchisee_id || data.franchiseeId || data.franchiseeInternalId || targetFranId || '',
+          type,
+          contactName,
+          phone,
+          email,
+          csCalled: data.csCalled || false,
+          csCallCount: data.csCallCount || 0,
+          lastContactedDate: data.lastContactedDate || null,
+        };
+
+        franchiseeCompanyMap[internalId] = entry;
+        if (data.internalId) franchiseeCompanyMap[String(data.internalId)] = entry;
+        franchiseeCompanyMap[doc.id] = entry;
+        if (cName && cName !== 'Unknown Company') {
+          franchiseeCompanyByNameMap[cName.toLowerCase().trim()] = entry;
+        }
+      };
+
+      // Also read the pre-cached range doc in parallel if available
+      const preCachedRangePromise =
+        rangeParam && validRanges.includes(rangeParam)
+          ? db.collection('reports').doc('top_users').collection('ranges').doc(rangeParam).get().catch(() => null)
+          : Promise.resolve(null);
+
+      const [queryResults, cachedRangeDoc] = await Promise.all([
+        candidateQueries.length > 0 ? Promise.all(candidateQueries) : Promise.resolve([]),
+        preCachedRangePromise,
+      ]);
+
+      queryResults.forEach(res => {
+        if (!res || !res.snap) return;
+        res.snap.docs.forEach((doc: any) => registerFranchiseeDoc(doc, res.type));
+      });
+
+      // Lightweight fallback on companies collection only (never full leads scan) if exact queries returned 0 docs
+      if (Object.keys(franchiseeCompanyMap).length === 0) {
+        const allCompSnap = await db.collection('companies').select(...COMPANY_SELECT_FIELDS).get().catch(() => null);
+        if (allCompSnap) {
+          allCompSnap.docs.forEach((doc: any) => registerFranchiseeDoc(doc, 'companies'));
+        }
+      }
+
+      if (cachedRangeDoc && cachedRangeDoc.exists) {
+        const cData = cachedRangeDoc.data();
+        if (cData && Array.isArray(cData.customers)) {
+          preCachedGlobalCustomers = cData.customers.filter((c: CustomerStats) => {
+            if (!c || !c.name || c.name === 'Unlinked Customer') return false;
+            if (franchiseeCompanyMap[String(c.id)] || (c.companyId && franchiseeCompanyMap[String(c.companyId)])) {
+              return true;
+            }
+            return isCustomerLinkedToLoggedInFranchisee(c as any, scopedProfile);
+          });
+        }
+      }
+
+      // Fetch packages scoped ONLY to this franchisee (never download all global packages across Australia!)
+      const franCacheKey = `${targetFranName.toLowerCase()}|${targetFranId}`;
+      const cachedFranPkgs = franchiseePackageCache.get(franCacheKey);
+      if (!refreshParam && cachedFranPkgs && now - cachedFranPkgs.timestamp < CACHE_DURATION_MS) {
+        packages = cachedFranPkgs.packages;
+      } else {
+        const pkgMap = new Map<string, PackageRecord>();
+        const pkgQueries: Promise<any>[] = [];
+
+        if (targetFranName) {
+          pkgQueries.push(
+            db.collection('packages')
+              .where('franchisee_name', '==', targetFranName)
+              .select('scans', 'sync_date', 'latest_scan_at', 'customer_name', 'franchisee_name')
+              .get()
+              .catch(() => null)
+          );
+        }
+
+        // Also query by customer_name in chunks of 30 using the (customer_name, latest_scan_at) composite index
+        const uniqueCustomerNames = Array.from(
+          new Set(
+            Object.values(franchiseeCompanyMap)
+              .map(c => c.name?.trim())
+              .filter((n): n is string => Boolean(n && n !== 'Unknown Company'))
+          )
+        ).slice(0, 150);
+
+        for (let i = 0; i < uniqueCustomerNames.length; i += 30) {
+          const nameChunk = uniqueCustomerNames.slice(i, i + 30);
+          pkgQueries.push(
+            db.collection('packages')
+              .where('customer_name', 'in', nameChunk)
+              .where('latest_scan_at', '>=', limitDateStr)
+              .select('scans', 'sync_date', 'latest_scan_at', 'customer_name', 'franchisee_name')
+              .get()
+              .catch(() => null)
+          );
+        }
+
+        if (pkgQueries.length > 0) {
+          const pkgSnaps = await Promise.all(pkgQueries);
+          pkgSnaps.forEach(snap => {
+            if (!snap || snap.empty) return;
+            snap.docs.forEach((d: any) => {
+              pkgMap.set(d.id, d.data() as PackageRecord);
+            });
+          });
+        }
+
+        packages = Array.from(pkgMap.values());
+        franchiseePackageCache.set(franCacheKey, {
+          packages,
+          timestamp: now,
+        });
+      }
+    } else {
+      // Non-franchisee global flow: Refresh cache if expired, empty, or explicit refresh requested
+      if (!cache || (now - cache.timestamp > CACHE_DURATION_MS) || refreshParam) {
+        const packagesSnap = await db.collection('packages')
+          .where('latest_scan_at', '>=', limitDateStr)
+          .select('scans', 'sync_date', 'latest_scan_at')
+          .get();
+
+        packages = packagesSnap.docs.map(doc => doc.data() as PackageRecord);
+
+        cache = {
+          packages,
+          timestamp: now
+        };
+      } else {
+        packages = cache.packages;
+      }
+    }
 
     // Parse date ranges
     let today = new Date();
@@ -187,8 +453,6 @@ export async function GET(request: Request) {
     const monthlyAvgStart = t - 120 * 24 * 60 * 60 * 1000;
     const monthlyAvgEnd = currentMonthStart;
 
-    const statsMap: Record<string, CustomerStats> = {};
-
     packages.forEach(pkg => {
       const hasExcludedScan = pkg.scans?.some(scan => {
         const type = scan.scan_type?.toLowerCase() || '';
@@ -196,13 +460,28 @@ export async function GET(request: Request) {
       });
       if (hasExcludedScan) return;
 
-      let customerNsId = null;
+      let customerNsId: string | null = null;
       if (pkg.scans && pkg.scans.length > 0) {
         const scanWithNsId = pkg.scans.find(s => s.customer_ns_id);
-        if (scanWithNsId) customerNsId = scanWithNsId.customer_ns_id;
+        if (scanWithNsId && scanWithNsId.customer_ns_id) {
+          customerNsId = String(scanWithNsId.customer_ns_id);
+        }
       }
 
-      if (!customerNsId) return;
+      if (effectiveIsFranchisee) {
+        let matchedEntry = customerNsId ? franchiseeCompanyMap[customerNsId] : undefined;
+        if (!matchedEntry && (pkg as any).customer_name) {
+          matchedEntry = franchiseeCompanyByNameMap[String((pkg as any).customer_name).toLowerCase().trim()];
+          if (matchedEntry && !customerNsId) {
+            customerNsId = matchedEntry.id;
+          }
+        }
+        if (!matchedEntry || !customerNsId) {
+          return;
+        }
+      } else {
+        if (!customerNsId) return;
+      }
 
       if (!statsMap[customerNsId]) {
         statsMap[customerNsId] = {
@@ -261,6 +540,15 @@ export async function GET(request: Request) {
       }
     });
 
+    // Merge any pre-cached global top customers belonging to this franchisee that weren't already in statsMap
+    if (effectiveIsFranchisee && preCachedGlobalCustomers.length > 0) {
+      preCachedGlobalCustomers.forEach(c => {
+        if (!statsMap[c.id]) {
+          statsMap[c.id] = { ...c };
+        }
+      });
+    }
+
     // Filter and extract top 100
     const top100 = Object.values(statsMap)
       .filter(stat => stat.allTimeBarcodes > 0 || stat.weeklyAverage > 0 || stat.monthlyAverage > 0)
@@ -269,9 +557,9 @@ export async function GET(request: Request) {
 
     // Fetch company/lead details for only the top 100 customers
     const top100NsIds = top100.map(s => s.id);
-    const companyMap: Record<string, CompanyMapEntry> = {};
+    const companyMap: Record<string, CompanyMapEntry> = effectiveIsFranchisee ? { ...franchiseeCompanyMap } : {};
 
-    if (top100NsIds.length > 0) {
+    if (!effectiveIsFranchisee && top100NsIds.length > 0) {
       const companyPromises = [];
       const leadPromises = [];
 
@@ -310,6 +598,7 @@ export async function GET(request: Request) {
               prospectPlusId,
               name: data.companyName || 'Unknown Company',
               franchisee: data.franchisee || 'Unassigned',
+              franchisee_id: data.franchisee_id || data.franchiseeId || data.franchiseeInternalId || '',
               type,
               contactName,
               phone,
@@ -327,7 +616,9 @@ export async function GET(request: Request) {
 
       processDocs(cSnaps, 'companies');
       processDocs(lSnaps, 'leads');
+    }
 
+    if (top100NsIds.length > 0) {
       // Populate company details back into top100 stats
       top100.forEach(stat => {
         const company = companyMap[stat.id];
@@ -337,6 +628,7 @@ export async function GET(request: Request) {
           stat.type = company.type;
           stat.name = company.name;
           stat.franchisee = company.franchisee;
+          stat.franchisee_id = company.franchisee_id;
           stat.contactName = company.contactName;
           stat.phone = company.phone;
           stat.email = company.email;
@@ -379,8 +671,8 @@ export async function GET(request: Request) {
       }
     }));
 
-    // Save to Firestore ranges cache if we computed a preset range
-    if (rangeParam && validRanges.includes(rangeParam)) {
+    // Save to Firestore ranges cache if we computed a global preset range (never overwrite with franchisee-scoped subset)
+    if (!effectiveIsFranchisee && rangeParam && validRanges.includes(rangeParam)) {
       try {
         await db.collection('reports')
           .doc('top_users')
@@ -401,7 +693,7 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     console.error('Failed to aggregate top users:', error);
-    if (rangeParam && validRanges.includes(rangeParam)) {
+    if (!isFranchiseeParam && rangeParam && validRanges.includes(rangeParam)) {
       try {
         const cachedDoc = await db.collection('reports')
           .doc('top_users')

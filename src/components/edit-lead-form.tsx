@@ -30,7 +30,8 @@ import { validateABN } from "@/lib/utils"
 
 const formSchema = z.object({
   companyName: z.string().min(1, "Company name is required"),
-  customerServiceEmail: z.string().email("Invalid email address").or(z.literal('')),
+  customerEmail: z.string().trim().email("Invalid email address").or(z.literal('')).optional(),
+  customerServiceEmail: z.string().trim().email("Invalid email address").or(z.literal('')),
   customerPhone: z.string()
     .refine((val) => !val || val.trim() === '' || val.replace(/\D/g, '').length >= 7, {
       message: 'Phone number should have seven digits or more.',
@@ -59,6 +60,7 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
     resolver: zodResolver(formSchema),
     defaultValues: {
       companyName: lead.companyName,
+      customerEmail: lead.customerEmail ?? '',
       customerServiceEmail: lead.customerServiceEmail ?? '',
       customerPhone: lead.customerPhone ?? '',
       websiteUrl: lead.websiteUrl ?? '',
@@ -75,8 +77,11 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
       if (values.companyName && values.companyName !== lead.companyName) {
         changes.push(`Company Name ("${lead.companyName || 'None'}" → "${values.companyName}")`);
       }
+      if ((values.customerEmail ?? '') !== (lead.customerEmail ?? '')) {
+        changes.push(`Accounts Email ("${lead.customerEmail || 'None'}" → "${values.customerEmail || 'None'}")`);
+      }
       if (values.customerServiceEmail !== (lead.customerServiceEmail ?? '')) {
-        changes.push(`Email ("${lead.customerServiceEmail || 'None'}" → "${values.customerServiceEmail || 'None'}")`);
+        changes.push(`Service Email ("${lead.customerServiceEmail || 'None'}" → "${values.customerServiceEmail || 'None'}")`);
       }
       if (values.customerPhone !== (lead.customerPhone ?? '')) {
         changes.push(`Phone ("${lead.customerPhone || 'None'}" → "${values.customerPhone || 'None'}")`);
@@ -181,9 +186,22 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
               name="customerServiceEmail"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Email</FormLabel>
+                  <FormLabel>Service Email</FormLabel>
                   <FormControl>
-                    <Input placeholder="contact@acme.com" {...field} />
+                    <Input placeholder="service@acme.com" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="customerEmail"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Accounts Email</FormLabel>
+                  <FormControl>
+                    <Input placeholder="accounts@acme.com" {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

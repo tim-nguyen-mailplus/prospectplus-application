@@ -1,8 +1,10 @@
 import { adminDb } from '@/services/firebase-server';
 import { disableLpoPlusAccount } from '@/services/lpo-plus-service';
+import { deactivateMailPlusCustomerOnServer } from '@/services/mailplus-customer-deactivation-server';
 
 export interface LpoCancellationCascadeOptions {
   leadId: string;
+  nsId?: string;
   companyName?: string;
   cancellationReason?: string;
   cancelledBy?: string;
@@ -112,6 +114,23 @@ export async function processLpoCancellationCascade(options: LpoCancellationCasc
       const mainNetsuiteId = data.netsuiteId || data.lpoId || data.lpoLeadId || leadId;
       const mainEmail = data.customerServiceEmail || data.email || data.contactEmail || '';
       await disableLpoPlusAccount(mainNetsuiteId, mainEmail);
+    }
+
+    // Deactivate customer in MailPlus (PUT /api/v1/general/customers/deactivate_customer?ns_id=)
+    try {
+      const targetNsId =
+        options.nsId ||
+        data.netsuiteId ||
+        data.internalid ||
+        data.internalId ||
+        (/^\d+$/.test(String(leadId).trim()) ? String(leadId).trim() : undefined);
+      await deactivateMailPlusCustomerOnServer({
+        leadId,
+        nsId: targetNsId,
+        triggeredBy: cancelledBy,
+      });
+    } catch (mpErr) {
+      console.warn('[processLpoCancellationCascade] MailPlus customer deactivation warning:', mpErr);
     }
 
     // Inactivate any scheduled jobs in LocalMile Plus

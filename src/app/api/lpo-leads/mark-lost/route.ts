@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/services/firebase-server';
 import { disableLpoPlusAccount } from '@/services/lpo-plus-service';
+import { deactivateMailPlusCustomerOnServer } from '@/services/mailplus-customer-deactivation-server';
 
 export async function POST(request: NextRequest) {
   try {
@@ -93,6 +94,12 @@ export async function POST(request: NextRequest) {
           date: nowIso
         });
       }
+      // Deactivate MailPlus / ShipMate access for this lead/company
+      await deactivateMailPlusCustomerOnServer({
+        leadId,
+        nsId: netSuiteId || undefined,
+        triggeredBy: authorName,
+      }).catch(err => console.warn('[LPO Mark Lost] MailPlus deactivation warning:', err));
     }
 
     // 3. Disable LPO.Plus account in lpoconnect DB

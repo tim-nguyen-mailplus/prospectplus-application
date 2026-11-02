@@ -36,6 +36,7 @@ import { convertParentLeadToSignedCustomer } from '@/services/parent-lead-conver
 import { LeadStatusBadge } from '@/components/lead-status-badge';
 import { LossReasonPicker } from '@/components/loss-reason-picker';
 import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivation';
+import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-deactivation';
 import { updateDoc } from 'firebase/firestore';
 import { startOfDay } from 'date-fns';
 
@@ -273,6 +274,16 @@ export function MultiSitesDashboard() {
                 }
 
                 const leadData = leadSnap.exists() ? leadSnap.data() : compSnap.data();
+                const resolvedNsId = String(
+                    leadData?.netsuiteId ||
+                    leadData?.internalid ||
+                    leadData?.internalId ||
+                    leadData?.customerEntityId ||
+                    (/^\d+$/.test(String(targetId).trim()) ? String(targetId).trim() : '')
+                ).trim();
+                deactivateMailPlusCustomerForLead(targetId, resolvedNsId || undefined, staffName).catch(err => {
+                    console.warn(`[Bulk Lost] Failed MailPlus deactivation for ${targetId}:`, err);
+                });
                 deactivateLocalMileAccessForLead(targetId, leadData?.contacts, isCompany ? 'companies' : 'leads').catch(err => {
                     console.warn(`[Bulk Lost] Failed LocalMile deactivation for ${targetId}:`, err);
                 });

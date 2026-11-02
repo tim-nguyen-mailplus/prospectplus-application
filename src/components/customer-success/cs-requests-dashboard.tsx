@@ -9,6 +9,7 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { LossReasonPicker } from '@/components/loss-reason-picker';
 import { getMergedCancellationHierarchy, CANCELLATION_TYPE_OPTIONS } from '@/lib/cancellation-reasons-mapper';
 import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivation';
+import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-deactivation';
 import { Lead, CSRequest, ServiceSelection, RETENTION_STRATEGIES, RetentionStrategy } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -1476,6 +1477,7 @@ export default function CSRequestsDashboard() {
           services: editServices,
           cancellationRequested: false,
           serviceChangeRequested: false,
+          scheduledCancellation: null,
           customerStatus: 'Won',
           bucket: 'customer_success',
           cancellationType: selectedCancellationType,
@@ -1624,12 +1626,48 @@ export default function CSRequestsDashboard() {
           getDoc(cancelLeadRef)
         ]);
 
-        const cancelUpdates = {
-          customerStatus: 'Lost Customer',
-          status: 'Lost Customer',
+        const leadData = (cancelCompSnap.exists() ? cancelCompSnap.data() : cancelLeadSnap.data()) || {};
+        const todayStr = new Date().toISOString().substring(0, 10);
+        const normalizedCancelDate = String(trueCancellationDate || selectedRequest.cancellationDate || todayStr).trim().substring(0, 10);
+        const isFutureCancellation = Boolean(normalizedCancelDate && normalizedCancelDate > todayStr);
+        const resolvedNsId = String(
+          selectedRequest.netsuiteId ||
+          leadData?.netsuiteId ||
+          leadData?.internalid ||
+          leadData?.internalId ||
+          (/^\d+$/.test(String(selectedRequest.leadId).trim()) ? String(selectedRequest.leadId).trim() : '')
+        ).trim();
+
+        const cancelUpdates: Record<string, any> = {
+          ...(isFutureCancellation
+            ? {
+                scheduledCancellation: {
+                  cancellationDate: normalizedCancelDate,
+                  netsuiteId: resolvedNsId,
+                  companyName: selectedRequest.companyName,
+                  cancellationType: selectedCancellationType,
+                  cancelledByFranchisee: selectedCancellationType === 'Franchisee',
+                  isFranchiseeCancelled: selectedCancellationType === 'Franchisee',
+                  cancellationTheme: themeName,
+                  cancellationThemeId: selectedThemeId,
+                  cancellationCategory: whyName,
+                  cancellationWhyId: selectedWhyId,
+                  cancellationReason: reasonName,
+                  cancellationReasonId: selectedReasonId,
+                  notes: cancelNotes,
+                  processedBy: userDisplayName,
+                  processedAt,
+                },
+              }
+            : {
+                customerStatus: 'Lost Customer',
+                status: 'Lost Customer',
+                scheduledCancellation: null,
+              }),
           cancellationRequested: false,
           serviceChangeRequested: false,
           cancellationdate: trueCancellationDate,
+          cancellationDate: trueCancellationDate,
           cancellationType: selectedCancellationType,
           cancelledByFranchisee: selectedCancellationType === 'Franchisee',
           isFranchiseeCancelled: selectedCancellationType === 'Franchisee',
@@ -1641,7 +1679,9 @@ export default function CSRequestsDashboard() {
           cancellationReasonId: selectedReasonId,
         };
 
-        const activityNotes = `Customer Cancellation processed. Type: ${selectedCancellationType} | Stop Date: ${trueCancellationDate}.\nTheme: ${themeName} | Why: ${whyName} | Reason: ${reasonName}.${proofAttachments.length > 0 ? `\nProof Attachments: ${proofAttachments.length} document(s).` : ''}${cancelNotes ? `\nNotes: ${cancelNotes}` : ''}`;
+        const activityNotes = isFutureCancellation
+          ? `Customer Cancellation processed & scheduled for ${trueCancellationDate} (customer will be marked as Lost Customer and deactivated in MailPlus on ${trueCancellationDate}). Type: ${selectedCancellationType} | Stop Date: ${trueCancellationDate}.\nTheme: ${themeName} | Why: ${whyName} | Reason: ${reasonName}.${proofAttachments.length > 0 ? `\nProof Attachments: ${proofAttachments.length} document(s).` : ''}${cancelNotes ? `\nNotes: ${cancelNotes}` : ''}`
+          : `Customer Cancellation processed. Type: ${selectedCancellationType} | Stop Date: ${trueCancellationDate}.\nTheme: ${themeName} | Why: ${whyName} | Reason: ${reasonName}.${proofAttachments.length > 0 ? `\nProof Attachments: ${proofAttachments.length} document(s).` : ''}${cancelNotes ? `\nNotes: ${cancelNotes}` : ''}`;
 
         if (cancelCompSnap.exists()) {
           await updateDoc(cancelCompRef, cancelUpdates);
@@ -1663,12 +1703,20 @@ export default function CSRequestsDashboard() {
           }, 'leads');
         }
 
-        // Deactivate LocalMile access if applicable
-        await deactivateLocalMileAccessForLead(selectedRequest.leadId, undefined, cancelCompSnap.exists() ? 'companies' : 'leads');
+        if (!isFutureCancellation) {
+          // Deactivate customer in MailPlus (PUT /api/v1/general/customers/deactivate_customer?ns_id=)
+          await deactivateMailPlusCustomerForLead(
+            selectedRequest.leadId,
+            resolvedNsId || undefined,
+            userDisplayName
+          );
+
+          // Deactivate LocalMile access if applicable
+          await deactivateLocalMileAccessForLead(selectedRequest.leadId, undefined, cancelCompSnap.exists() ? 'companies' : 'leads');
+        }
 
         // Call NetSuite outcome sync with Customer - Lost outcome (Script 2514)
         try {
-          const leadData = (cancelCompSnap.exists() ? cancelCompSnap.data() : cancelLeadSnap.data()) || {};
           const nsRes = await sendFieldSalesOutcomeToNetSuite({
             leadId: selectedRequest.leadId,
             outcome: "Customer - Lost",
@@ -1694,20 +1742,22 @@ export default function CSRequestsDashboard() {
           console.error("[CS Requests] NetSuite outcome sync failed during true cancellation:", nsErr);
         }
 
-        // Trigger LPO cancellation cascade (child cancellation & LPO.Plus access disabling)
-        try {
-          await fetch('/api/companies/cancel-cascade', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              leadId: selectedRequest.leadId,
-              companyName: selectedRequest.companyName,
-              cancellationReason: reasonName,
-              cancelledBy: userDisplayName
-            })
-          });
-        } catch (cascadeErr) {
-          console.error("[CS Requests] Error triggering LPO cancellation cascade:", cascadeErr);
+        if (!isFutureCancellation) {
+          // Trigger LPO cancellation cascade (child cancellation & LPO.Plus access disabling)
+          try {
+            await fetch('/api/companies/cancel-cascade', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                leadId: selectedRequest.leadId,
+                companyName: selectedRequest.companyName,
+                cancellationReason: reasonName,
+                cancelledBy: userDisplayName
+              })
+            });
+          } catch (cascadeErr) {
+            console.error("[CS Requests] Error triggering LPO cancellation cascade:", cascadeErr);
+          }
         }
 
         // Trigger automated Franchisee Email Notification (Cancelled)

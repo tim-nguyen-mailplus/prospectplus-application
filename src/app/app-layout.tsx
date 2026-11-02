@@ -789,7 +789,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewMultisite = isSuperAdmin || canView('multisiteReporting') || canViewAccountManagerPipeline || ['admin', 'superadmin', 'sales manager', 'account manager', 'account managers', 'customer success', 'customer service'].includes(activeRoleLower);
   const canViewCustomerSuccessPipeline = canView('customerSuccessPipeline');
   const canViewCustomerSuccessOnboarding = canView('customerSuccessOnboarding') || user?.uid === 'Uh71ctLejpg8dietKngBQwnqivI2';
-  const canViewScans = canView('scans');
+  const canViewScans = canView('scans') || isFranchiseeRole;
   const canViewCancellationReporting = canView('cancellationReporting') || isSuperAdmin || ['admin', 'superadmin', 'marketing manager', 'customer success', 'customer service'].includes(activeRoleLower);
   const canViewPostHogReporting = canView('posthogReporting') || isSuperAdmin || ['admin', 'superadmin', 'marketing manager', 'marketing_manager'].includes(activeRoleLower);
   const allowedMissedCallsRoles = ['admin', 'data admin', 'super user', 'sales manager', 'outbound admin'];
@@ -2123,7 +2123,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
-                        {canView('topBarcodesUsers') && (
+                        {(canView('topBarcodesUsers') || isFranchiseeRole) && (
                           <>
                             <SidebarMenuItem>
                               <SidebarMenuButton asChild isActive={isActive("/scans/top-users") && !isActive("/scans/top-users/contact-report")} tooltip="Top Users">

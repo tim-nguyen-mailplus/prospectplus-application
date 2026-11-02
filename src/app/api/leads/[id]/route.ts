@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
+import { deactivateMailPlusCustomerOnServer } from '@/services/mailplus-customer-deactivation-server';
 
 const db = getFirestore(adminApp);
 const API_KEY = process.env.PROSPECTPLUS_API_KEY;
@@ -148,6 +149,34 @@ export async function PATCH(
 
     // Perform update
     await leadRef.update(updateData);
+
+    // If lead is marked as Lost via API, deactivate customer/ShipMate access in MailPlus
+    const normStatus = typeof targetStatus === 'string' ? targetStatus.trim().toLowerCase() : '';
+    if (
+      normStatus === 'lost' ||
+      normStatus === 'lost customer' ||
+      normStatus.includes('lost') ||
+      normStatus === 'shipmate trial stopped' ||
+      normStatus === 'localmile trial stopped'
+    ) {
+      const resolvedNsId = String(
+        updateData.netsuiteId ||
+        existingData.netsuiteId ||
+        updateData.internalid ||
+        existingData.internalid ||
+        updateData.internalId ||
+        existingData.internalId ||
+        updateData.customerEntityId ||
+        existingData.customerEntityId ||
+        (/^\d+$/.test(String(leadId).trim()) ? String(leadId).trim() : '')
+      ).trim();
+
+      await deactivateMailPlusCustomerOnServer({
+        leadId,
+        nsId: resolvedNsId || undefined,
+        triggeredBy: 'NetSuite API',
+      }).catch((err) => console.warn('[PATCH /api/leads/[id]] MailPlus deactivation warning:', err));
+    }
 
     // Link LPO Lead if lpoLeadId/lpo_lead_id is present
     const finalLpoLeadId = body.lpoLeadId || body.lpo_lead_id;

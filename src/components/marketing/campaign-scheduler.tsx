@@ -44,7 +44,7 @@ interface Campaign {
   replyToEmail?: string;
   senderEmail?: string;
   subjectLine?: string;
-  schedulingType?: 'instant' | 'scheduled';
+  schedulingType?: 'instant' | 'scheduled' | 'draft';
   scheduledAt?: string;
   status: 'draft' | 'queued' | 'sending' | 'sent' | 'failed' | 'active';
   createdAt: string;
@@ -80,7 +80,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const [searchCampaignName, setSearchCampaignName] = useState('');
   const [filterDateSentFrom, setFilterDateSentFrom] = useState('');
   const [filterDateSentTo, setFilterDateSentTo] = useState('');
-  const [filterTab, setFilterTab] = useState<'all' | 'email' | 'sms' | 'queued' | 'sent' | 'container'>('all');
+  const [filterTab, setFilterTab] = useState<'all' | 'email' | 'sms' | 'draft' | 'queued' | 'sent' | 'container'>('all');
   const [showPoolPreview, setShowPoolPreview] = useState(false);
 
   const getCampaignSentDateStr = (c: Campaign): string | undefined => {
@@ -104,10 +104,11 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     const emailCount = campaigns.filter(c => (c.campaignType || 'email') === 'email').length;
     const smsCount = campaigns.filter(c => c.campaignType === 'sms').length;
     const containerCount = campaigns.filter(c => c.campaignType === 'container').length;
+    const draftCount = campaigns.filter(c => c.status === 'draft').length;
     const sentCount = campaigns.filter(c => c.status === 'sent').length;
     const queuedCount = campaigns.filter(c => c.status === 'queued').length;
     const totalRecipientsReached = campaigns.reduce((acc, c) => acc + (c.metrics?.sent || 0), 0);
-    return { total, emailCount, smsCount, containerCount, sentCount, queuedCount, totalRecipientsReached };
+    return { total, emailCount, smsCount, containerCount, draftCount, sentCount, queuedCount, totalRecipientsReached };
   }, [campaigns]);
 
   const filteredCampaigns = useMemo(() => {
@@ -116,6 +117,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       if (filterTab === 'email' && (c.campaignType || 'email') !== 'email') return false;
       if (filterTab === 'sms' && c.campaignType !== 'sms') return false;
       if (filterTab === 'container' && c.campaignType !== 'container') return false;
+      if (filterTab === 'draft' && c.status !== 'draft') return false;
       if (filterTab === 'queued' && c.status !== 'queued') return false;
       if (filterTab === 'sent' && c.status !== 'sent') return false;
 
@@ -216,7 +218,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const [senderName, setSenderName] = useState('MailPlus Outbound Marketing');
   const [replyToEmail, setReplyToEmail] = useState('marketing@mailplus.com.au');
   const [subjectLine, setSubjectLine] = useState('');
-  const [schedulingType, setSchedulingType] = useState<'instant' | 'scheduled'>('instant');
+  const [schedulingType, setSchedulingType] = useState<'instant' | 'scheduled' | 'draft'>('draft');
   const [scheduledDate, setScheduledDate] = useState('');
   const [scheduledTime, setScheduledTime] = useState('');
 
@@ -794,6 +796,27 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const handleDispatchCampaign = async (c: Campaign, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!c.id) return;
+
+    if ((c.campaignType || 'email') === 'email' && (!c.templateId || !c.subjectLine || !c.senderName || !c.replyToEmail)) {
+      toast({
+        variant: 'destructive',
+        title: 'Incomplete Campaign Setup',
+        description: 'Please finish configuring the email template, subject line, and sender details before dispatching.'
+      });
+      handleEditCampaign(c);
+      return;
+    }
+
+    if (c.campaignType === 'sms' && !c.smsMessage?.trim()) {
+      toast({
+        variant: 'destructive',
+        title: 'Incomplete Campaign Setup',
+        description: 'Please enter the SMS message body before dispatching.'
+      });
+      handleEditCampaign(c);
+      return;
+    }
+
     const confirmMsg = c.status === 'sent'
       ? `This campaign was already sent previously. Do you want to re-dispatch "${c.name}" now?`
       : c.status === 'sending'
@@ -925,7 +948,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setSenderName(c.senderName || 'MailPlus Outbound Marketing');
     setReplyToEmail(c.replyToEmail || 'marketing@mailplus.com.au');
     setSubjectLine(c.subjectLine || '');
-    setSchedulingType(c.schedulingType || 'instant');
+    setSchedulingType(c.schedulingType || (c.status === 'draft' ? 'draft' : 'instant'));
     if (c.scheduledAt) {
       try {
         const dt = new Date(c.scheduledAt);
@@ -961,22 +984,32 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setIsOpen(true);
   };
  
-  const handleScheduleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
- 
+  const saveCampaign = async (overrideSchedulingType?: 'instant' | 'scheduled' | 'draft') => {
+    const effectiveSchedulingType = overrideSchedulingType || schedulingType;
+    const isSavingDraft = campaignType !== 'container' && effectiveSchedulingType === 'draft';
+
     // 1. Mandatory Validations
+    if (!campaignName.trim()) {
+      toast({
+        variant: 'destructive',
+        title: 'Validation Error',
+        description: 'Campaign Name is required.'
+      });
+      return;
+    }
+
     if (campaignType === 'email') {
-      if (!campaignName || !selectedTemplateId || !senderName || !replyToEmail || !subjectLine) {
+      if (!isSavingDraft && (!selectedTemplateId || !senderName || !replyToEmail || !subjectLine)) {
         toast({
           variant: 'destructive',
           title: 'Validation Error',
-          description: 'All basic setup fields are required for Email campaigns.'
+          description: 'All basic setup fields are required before sending or scheduling an Email campaign.'
         });
         return;
       }
- 
+
       // 2. Outbound @mailplus.com.au check
-      if (!replyToEmail.endsWith('@mailplus.com.au')) {
+      if (replyToEmail && !replyToEmail.endsWith('@mailplus.com.au')) {
         toast({
           variant: 'destructive',
           title: 'Domain Security Block',
@@ -985,27 +1018,17 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
         return;
       }
     } else if (campaignType === 'sms') {
-      if (!campaignName || !smsMessage.trim()) {
+      if (!isSavingDraft && !smsMessage.trim()) {
         toast({
           variant: 'destructive',
           title: 'Validation Error',
-          description: 'Campaign Name and SMS Message are required for SMS campaigns.'
-        });
-        return;
-      }
-    } else {
-      // Container campaign type
-      if (!campaignName) {
-        toast({
-          variant: 'destructive',
-          title: 'Validation Error',
-          description: 'Campaign Name is required.'
+          description: 'SMS Message is required before sending or scheduling an SMS campaign.'
         });
         return;
       }
     }
- 
-    if (campaignType !== 'container' && schedulingType === 'scheduled' && (!scheduledDate || !scheduledTime)) {
+
+    if (campaignType !== 'container' && effectiveSchedulingType === 'scheduled' && (!scheduledDate || !scheduledTime)) {
       toast({
         variant: 'destructive',
         title: 'Scheduling Error',
@@ -1013,26 +1036,26 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       });
       return;
     }
- 
+
     setSubmitting(true);
     const now = new Date().toISOString();
-    const scheduledAt = (campaignType !== 'container' && schedulingType === 'scheduled') ? new Date(`${scheduledDate}T${scheduledTime}`).toISOString() : null;
- 
+    const scheduledAt = (campaignType !== 'container' && effectiveSchedulingType === 'scheduled') ? new Date(`${scheduledDate}T${scheduledTime}`).toISOString() : null;
+
     try {
       const campaignData: any = {
-        name: campaignName,
+        name: campaignName.trim(),
         campaignType,
         nurtureJourneyIds: selectedJourneyIds,
         emailTemplateIds: selectedEmailTemplateIds,
         smsTemplateIds: selectedSmsTemplateId ? [selectedSmsTemplateId] : selectedSmsTemplateIds,
         updatedAt: now,
       };
- 
+
       if (campaignType === 'container') {
         campaignData.status = 'active';
       } else {
         campaignData.targetAudience = targetAudience;
-        campaignData.schedulingType = schedulingType;
+        campaignData.schedulingType = effectiveSchedulingType;
         campaignData.audienceFilters = {
           customerCampaign: filterCampaign === 'all' ? undefined : filterCampaign,
           salesRepAssigned: filterSalesRep === 'all' ? undefined : filterSalesRep,
@@ -1044,18 +1067,18 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           state: filterFranchiseeState === 'all' ? undefined : filterFranchiseeState
         };
 
-        // If editing an existing campaign:
-        if (editingCampaign?.id) {
-          if (editingCampaign.status === 'sent') {
+        // Determine status based on schedulingType and existing status:
+        if (effectiveSchedulingType === 'draft') {
+          campaignData.status = editingCampaign?.status === 'sent' ? 'sent' : 'draft';
+        } else if (effectiveSchedulingType === 'scheduled') {
+          campaignData.status = 'queued';
+        } else {
+          // effectiveSchedulingType === 'instant'
+          if (editingCampaign?.id && editingCampaign.status === 'sent') {
             campaignData.status = 'sent';
-          } else if (schedulingType === 'scheduled') {
-            campaignData.status = 'queued';
           } else {
-            // Instant delivery on an unsent campaign -> set status to 'sending' and trigger immediate dispatch!
             campaignData.status = 'sending';
           }
-        } else {
-          campaignData.status = schedulingType === 'scheduled' ? 'queued' : 'sending';
         }
       }
 
@@ -1070,8 +1093,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
         campaignData.smsMessage = smsMessage;
       }
 
-      // If scheduled, persist the ISO string; if instant, set to null to clear any previous schedule
-      campaignData.scheduledAt = (campaignType !== 'container' && schedulingType === 'scheduled') ? scheduledAt : null;
+      // If scheduled, persist the ISO string; otherwise set to null to clear any previous schedule
+      campaignData.scheduledAt = (campaignType !== 'container' && effectiveSchedulingType === 'scheduled') ? scheduledAt : null;
 
       // Clean undefined properties from campaignData and its sub-objects to prevent Firestore write errors
       const cleanUndefined = (obj: any): any => {
@@ -1094,10 +1117,14 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
         await updateDoc(ref, cleanedCampaignData);
         docId = editingCampaign.id;
         toast({
-          title: 'Campaign Updated',
-          description: schedulingType === 'instant' && campaignData.status === 'sending'
+          title: isSavingDraft ? 'Campaign Saved' : 'Campaign Updated',
+          description: effectiveSchedulingType === 'instant' && campaignData.status === 'sending'
             ? 'Dispatching campaign immediately...'
-            : 'Campaign configuration and linked assets updated successfully.'
+            : effectiveSchedulingType === 'scheduled'
+              ? `Scheduled to send on ${new Date(scheduledAt!).toLocaleString()}`
+              : isSavingDraft
+                ? 'Campaign saved. You can come back anytime to send immediately or schedule it.'
+                : 'Campaign configuration and linked assets updated successfully.'
         });
       } else {
         cleanedCampaignData.createdAt = now;
@@ -1112,19 +1139,27 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
         const docRef = await addDoc(collection(firestore, 'marketing_campaigns'), cleanedCampaignData);
         docId = docRef.id;
         toast({
-          title: campaignType === 'container' ? 'Campaign Created' : schedulingType === 'scheduled' ? 'Campaign Scheduled' : 'Campaign Initiated',
+          title: campaignType === 'container'
+            ? 'Campaign Created'
+            : isSavingDraft
+              ? 'Campaign Saved'
+              : effectiveSchedulingType === 'scheduled'
+                ? 'Campaign Scheduled'
+                : 'Campaign Initiated',
           description: campaignType === 'container' 
             ? 'Container campaign created successfully.' 
-            : schedulingType === 'scheduled' 
-              ? `Queued to send on ${new Date(scheduledAt!).toLocaleString()}` 
-              : `Compiling recipients and dispatching ${campaignType === 'sms' ? 'SMS' : 'Email'} campaign...`
+            : isSavingDraft
+              ? 'Campaign saved for later. You can return anytime to send immediately or schedule it.'
+              : effectiveSchedulingType === 'scheduled' 
+                ? `Queued to send on ${new Date(scheduledAt!).toLocaleString()}` 
+                : `Compiling recipients and dispatching ${campaignType === 'sms' ? 'SMS' : 'Email'} campaign...`
         });
       }
 
       setIsOpen(false);
 
       // If instant and not container, trigger backend send immediately (both for new campaigns and edited unsent campaigns)
-      const shouldDispatchInstant = campaignType !== 'container' && schedulingType === 'instant' && campaignData.status === 'sending';
+      const shouldDispatchInstant = campaignType !== 'container' && effectiveSchedulingType === 'instant' && campaignData.status === 'sending';
       if (shouldDispatchInstant) {
         const endpoint = campaignType === 'sms' ? '/api/campaigns/send-sms' : '/api/campaigns/send';
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -1190,6 +1225,11 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     }
   };
 
+  const handleScheduleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveCampaign();
+  };
+
   const resetForm = () => {
     setEditingCampaign(null);
     setCampaignName('');
@@ -1202,7 +1242,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setSenderName('MailPlus Outbound Marketing');
     setReplyToEmail('marketing@mailplus.com.au');
     setSubjectLine('');
-    setSchedulingType('instant');
+    setSchedulingType('draft');
     setScheduledDate('');
     setScheduledTime('');
     setFilterCampaign('all');
@@ -1923,12 +1963,33 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                     {/* Step 3: Schedule Option */}
                     {campaignType !== 'container' && (
                       <div className="bg-slate-50/70 p-4 rounded-xl border border-slate-200/80 space-y-3">
-                        <h3 className="font-semibold text-sm text-slate-900 border-b border-slate-200 pb-2 flex items-center gap-2">
-                          <span className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-[#095c7b] text-white text-[11px] font-bold">3</span>
-                          Schedule Option
-                        </h3>
+                        <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                          <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2">
+                            <span className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-[#095c7b] text-white text-[11px] font-bold">3</span>
+                            Delivery &amp; Schedule Option
+                          </h3>
+                          <span className="text-[10px] font-medium text-slate-500">Save now or choose when to send</span>
+                        </div>
                         
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <label className={`flex items-center gap-3 p-3 rounded-lg border text-xs cursor-pointer transition-all ${
+                            schedulingType === 'draft'
+                              ? 'bg-white border-[#095c7b] ring-1 ring-[#095c7b]/20 shadow-xs'
+                              : 'bg-white/70 border-slate-200 hover:border-slate-300'
+                          }`}>
+                            <input 
+                              type="radio" 
+                              name="sched" 
+                              checked={schedulingType === 'draft'}
+                              onChange={() => setSchedulingType('draft')}
+                              className="accent-[#095c7b]"
+                            />
+                            <div>
+                              <span className="font-semibold text-slate-900 block">Save for Later</span>
+                              <span className="text-[11px] text-slate-500">Save campaign now and decide when to send or schedule later</span>
+                            </div>
+                          </label>
+
                           <label className={`flex items-center gap-3 p-3 rounded-lg border text-xs cursor-pointer transition-all ${
                             schedulingType === 'instant'
                               ? 'bg-white border-[#095c7b] ring-1 ring-[#095c7b]/20 shadow-xs'
@@ -2039,7 +2100,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                     </div>
                   </div>
 
-                  <DialogFooter className="px-6 py-4 bg-slate-50 border-t border-slate-200 shrink-0 flex items-center justify-between">
+                  <DialogFooter className="px-6 py-4 bg-slate-50 border-t border-slate-200 shrink-0 flex items-center justify-between gap-2">
                     <Button 
                       type="button" 
                       variant="outline" 
@@ -2048,29 +2109,51 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                     >
                       Cancel
                     </Button>
-                    <Button 
-                      type="submit" 
-                      disabled={submitting || (campaignType !== 'container' && (!hasCalculated || scannedRecipients === 0))}
-                      className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-2 cursor-pointer"
-                    >
-                      {submitting ? (
-                        <>
-                          <Loader2 className="h-4 w-4 animate-spin" /> Saving...
-                        </>
-                      ) : campaignType === 'container' ? (
-                        <>
-                          <Save className="h-4 w-4" /> {editingCampaign ? 'Update Container' : 'Save Container'}
-                        </>
-                      ) : schedulingType === 'instant' ? (
-                        <>
-                          <Send className="h-4 w-4" /> Dispatch Now {hasCalculated && scannedRecipients > 0 ? `(${scannedRecipients})` : ''}
-                        </>
-                      ) : (
-                        <>
-                          <CalendarIcon className="h-4 w-4" /> Lock In Schedule {hasCalculated && scannedRecipients > 0 ? `(${scannedRecipients})` : ''}
-                        </>
+                    <div className="flex items-center gap-2">
+                      {campaignType !== 'container' && schedulingType !== 'draft' && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={submitting || !campaignName.trim()}
+                          onClick={() => saveCampaign('draft')}
+                          className="bg-white border-slate-300 text-slate-700 hover:bg-slate-100 gap-2 cursor-pointer"
+                        >
+                          <Save className="h-4 w-4 text-[#095c7b]" />
+                          Save for Later
+                        </Button>
                       )}
-                    </Button>
+                      <Button 
+                        type="submit" 
+                        disabled={
+                          submitting ||
+                          !campaignName.trim() ||
+                          (campaignType !== 'container' && schedulingType !== 'draft' && (!hasCalculated || scannedRecipients === 0))
+                        }
+                        className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-2 cursor-pointer"
+                      >
+                        {submitting ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" /> Saving...
+                          </>
+                        ) : campaignType === 'container' ? (
+                          <>
+                            <Save className="h-4 w-4" /> {editingCampaign ? 'Update Container' : 'Save Container'}
+                          </>
+                        ) : schedulingType === 'draft' ? (
+                          <>
+                            <Save className="h-4 w-4" /> {editingCampaign ? 'Update Saved Campaign' : 'Save Campaign'}
+                          </>
+                        ) : schedulingType === 'instant' ? (
+                          <>
+                            <Send className="h-4 w-4" /> Dispatch Now {hasCalculated && scannedRecipients > 0 ? `(${scannedRecipients})` : ''}
+                          </>
+                        ) : (
+                          <>
+                            <CalendarIcon className="h-4 w-4" /> Lock In Schedule {hasCalculated && scannedRecipients > 0 ? `(${scannedRecipients})` : ''}
+                          </>
+                        )}
+                      </Button>
+                    </div>
                   </DialogFooter>
                 </form>
               </DialogContent>
@@ -2084,6 +2167,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
             { id: 'all', label: `All (${campaignStats.total})` },
             { id: 'email', label: `Email (${campaignStats.emailCount})` },
             { id: 'sms', label: `SMS (${campaignStats.smsCount})` },
+            { id: 'draft', label: `Saved (${campaignStats.draftCount})` },
             { id: 'queued', label: `Scheduled (${campaignStats.queuedCount})` },
             { id: 'sent', label: `Sent (${campaignStats.sentCount})` },
             { id: 'container', label: `Containers (${campaignStats.containerCount})` },
@@ -2313,15 +2397,17 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                         <td className="p-4 text-muted-foreground">
                           {c.campaignType === 'container' ? (
                             <span className="text-slate-400 italic">No dispatch</span>
-                          ) : c.schedulingType === 'instant' ? (
-                            <span className="text-slate-700 font-medium">Instant Delivery</span>
-                          ) : (
+                          ) : c.status === 'draft' || (c.schedulingType === 'draft' && c.status !== 'sent' && c.status !== 'sending') ? (
+                            <span className="text-slate-500 italic">Saved for later (Not scheduled)</span>
+                          ) : c.schedulingType === 'scheduled' && c.scheduledAt ? (
                             <div className="flex flex-col gap-0.5">
                               <span className="font-medium text-slate-700">Scheduled Trigger</span>
                               <span className="text-[10px] text-muted-foreground">
-                                {new Date(c.scheduledAt!).toLocaleString()}
+                                {new Date(c.scheduledAt).toLocaleString()}
                               </span>
                             </div>
+                          ) : (
+                            <span className="text-slate-700 font-medium">Instant Delivery</span>
                           )}
                         </td>
                         <td className="p-4 text-xs text-slate-600 whitespace-nowrap">
@@ -2350,6 +2436,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                             </div>
                           ) : c.status === 'sending' ? (
                             <span className="text-blue-600 animate-pulse">Dispatching...</span>
+                          ) : c.status === 'draft' ? (
+                            <span className="text-slate-400 italic font-normal">Saved (Decide later)</span>
                           ) : (
                             <span className="text-slate-400 italic font-normal">Pending dispatch</span>
                           )}
@@ -2359,10 +2447,11 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                             c.status === 'sent' || c.status === 'active' ? 'bg-emerald-100 text-emerald-800' :
                             c.status === 'sending' ? 'bg-blue-100 text-blue-800' :
                             c.status === 'queued' ? 'bg-amber-100 text-amber-800' :
+                            c.status === 'draft' ? 'bg-slate-100 text-slate-700 border border-slate-300' :
                             c.status === 'failed' ? 'bg-destructive/10 text-destructive' :
                             'bg-slate-100 text-slate-800'
                           }`}>
-                            {c.status}
+                            {c.status === 'draft' ? 'saved' : c.status}
                           </span>
                         </td>
                         <td className="p-4 text-right">

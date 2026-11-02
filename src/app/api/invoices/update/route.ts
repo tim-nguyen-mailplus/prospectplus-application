@@ -76,6 +76,7 @@ async function handleInvoiceUpdate(req: NextRequest) {
       department,
       billingAddress,
       companyAbn,
+      maapBankAcctNo,
       replaceAllLines = true,
       requestorUid,
       requestorRole,
@@ -653,6 +654,20 @@ async function handleInvoiceUpdate(req: NextRequest) {
         : {}),
       ...(companyAbn !== undefined
         ? { abn: companyAbn || null, companyAbn: companyAbn || null }
+        : {}),
+      ...(existingInvoiceData.maapBankAcctNo ||
+      maapBankAcctNo ||
+      companyDocSnap?.data()?.maapBankAcctNo ||
+      companyDocSnap?.data()?.maap_bank_acct_no
+        ? {
+            maapBankAcctNo: String(
+              existingInvoiceData.maapBankAcctNo ||
+                maapBankAcctNo ||
+                companyDocSnap?.data()?.maapBankAcctNo ||
+                companyDocSnap?.data()?.maap_bank_acct_no ||
+                ''
+            ).trim(),
+          }
         : {}),
       updatedByUser: {
         uid: requestorUid || null,

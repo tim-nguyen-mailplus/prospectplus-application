@@ -841,6 +841,7 @@ export interface Lead {
   accountManagerAssigned?: string
   campaign?: string
   weeklyParcels?: string;
+  customerEmail?: string
   customerServiceEmail?: string
   customerPhone?: string
   abn?: string;
@@ -1169,7 +1170,7 @@ export interface InteractionLog {
   metadata: Record<string, any>;
 }
 
-export type MapLead = Pick<Lead, 'id' | 'companyName' | 'status' | 'address' | 'latitude' | 'longitude' | 'dialerAssigned' | 'fieldSales' | 'lastProspected' | 'industryCategory' | 'websiteUrl' | 'visitNoteID' | 'franchisee' | 'customerServiceEmail' | 'customerPhone' | 'accountManagerAssigned' | 'services' | 'bucket'> & { isCompany: boolean; isProspect?: boolean };
+export type MapLead = Pick<Lead, 'id' | 'companyName' | 'status' | 'address' | 'latitude' | 'longitude' | 'dialerAssigned' | 'fieldSales' | 'lastProspected' | 'industryCategory' | 'websiteUrl' | 'visitNoteID' | 'franchisee' | 'customerEmail' | 'customerServiceEmail' | 'customerPhone' | 'accountManagerAssigned' | 'services' | 'bucket'> & { isCompany: boolean; isProspect?: boolean };
 
 export interface SuburbMapping {
   suburbs: string;       // Upper-case suburb text (e.g., "ACACIA RIDGE")

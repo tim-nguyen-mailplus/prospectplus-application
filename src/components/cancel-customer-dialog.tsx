@@ -21,6 +21,7 @@ import { firestore, storage } from '@/lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { collection, doc, getDoc, updateDoc, addDoc, getDocs } from 'firebase/firestore';
 import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivation';
+import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-deactivation';
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 import { ResolvePendingItemsModal, type AppointmentResolution, type TaskResolution } from '@/components/resolve-pending-items-modal';
 import { isAccountManagerUser } from '@/lib/lead-permissions';
@@ -239,9 +240,43 @@ export function CancelCustomerDialog({
 
       if (isDirectCancel) {
         // Direct cancellation for Admin users
+        const leadData = (existsInCompany ? companySnap.data() : leadSnap.data()) || {};
+        const leadAny = lead as any;
+        const todayStr = new Date().toISOString().substring(0, 10);
+        const normalizedCancelDate = String(cancellationDate || todayStr).trim().substring(0, 10);
+        const isFutureCancellation = Boolean(normalizedCancelDate && normalizedCancelDate > todayStr);
+        const resolvedNsId = String(
+          leadAny.netsuiteId ||
+          lead.internalid ||
+          lead.internalId ||
+          leadData?.netsuiteId ||
+          leadData?.internalid ||
+          leadData?.internalId ||
+          (/^\d+$/.test(String(lead.id).trim()) ? String(lead.id).trim() : '')
+        ).trim();
+
         const updates: any = {
-          customerStatus: 'Lost Customer',
-          status: 'Lost Customer',
+          ...(isFutureCancellation
+            ? {
+                scheduledCancellation: {
+                  cancellationDate: normalizedCancelDate,
+                  netsuiteId: resolvedNsId,
+                  companyName: lead.companyName || `${leadAny.firstName || ''} ${leadAny.lastName || ''}`.trim(),
+                  cancellationReason: reasonName,
+                  cancellationReasonId: selectedReasonId || '',
+                  cancellationTheme: themeName,
+                  cancellationThemeId: selectedThemeId || '',
+                  cancellationCategory: whyName,
+                  cancellationWhyId: selectedWhyId || '',
+                  processedBy: `${staffName} (${userEmail})`,
+                  processedAt: nowIso,
+                },
+              }
+            : {
+                customerStatus: 'Lost Customer',
+                status: 'Lost Customer',
+                scheduledCancellation: null,
+              }),
           cancellationRequested: false,
           cancellationReason: reasonName,
           cancellationReasonId: selectedReasonId || '',
@@ -253,13 +288,17 @@ export function CancelCustomerDialog({
           cancellationDate: cancellationDate,
         };
 
+        const directCancelNotes = isFutureCancellation
+          ? `Direct customer cancellation scheduled by ${staffName} for ${cancellationDate} (customer will be marked as Lost Customer and deactivated in MailPlus on ${cancellationDate}). Requested By (External): ${requestedBy.trim()}. Theme: ${themeName}, Why: ${whyName}, Reason: ${reasonName}.`
+          : `Direct customer cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}. Effective Date: ${cancellationDate}. Theme: ${themeName}, Why: ${whyName}, Reason: ${reasonName}.`;
+
         if (existsInCompany) {
           await updateDoc(companyRef, updates);
           await logActivity(
             lead.id,
             {
               type: 'Update',
-              notes: `Direct customer cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}. Effective Date: ${cancellationDate}. Theme: ${themeName}, Why: ${whyName}, Reason: ${reasonName}.`,
+              notes: directCancelNotes,
               author: staffName,
             },
             'companies'
@@ -272,14 +311,13 @@ export function CancelCustomerDialog({
             lead.id,
             {
               type: 'Update',
-              notes: `Direct customer cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}. Effective Date: ${cancellationDate}. Theme: ${themeName}, Why: ${whyName}, Reason: ${reasonName}.`,
+              notes: directCancelNotes,
               author: staffName,
             },
             'leads'
           );
         }
 
-        const leadAny = lead as any;
         const cancelPayload = {
           source: 'company_profile',
           requestType: 'cancellation' as const,
@@ -367,7 +405,6 @@ export function CancelCustomerDialog({
 
         // Call NetSuite outcome sync with Customer - Lost outcome (same API as Customer Success)
         try {
-          const leadData = (existsInCompany ? companySnap.data() : leadSnap.data()) || {};
           await sendFieldSalesOutcomeToNetSuite({
             leadId: lead.id,
             outcome: "Customer - Lost",
@@ -383,25 +420,36 @@ export function CancelCustomerDialog({
           console.error("NetSuite outcome sync failed during direct cancellation:", nsErr);
         }
 
-        // Deactivate LocalMile access if active
-        deactivateLocalMileAccessForLead(lead.id, lead.contacts, existsInCompany ? 'companies' : 'leads').catch(err => {
-          console.error("Failed to deactivate LocalMile access during direct cancellation:", err);
-        });
-
-        // Trigger LPO cancellation cascade (child lead/company cancellation & LPO.Plus access disabling)
-        try {
-          await fetch('/api/companies/cancel-cascade', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              leadId: lead.id,
-              companyName: lead.companyName || `${leadAny.firstName || ''} ${leadAny.lastName || ''}`.trim(),
-              cancellationReason: reasonName,
-              cancelledBy: staffName
-            })
+        if (!isFutureCancellation) {
+          // Deactivate customer in MailPlus (PUT /api/v1/general/customers/deactivate_customer?ns_id=)
+          deactivateMailPlusCustomerForLead(
+            lead.id,
+            resolvedNsId || undefined,
+            staffName
+          ).catch(err => {
+            console.error("Failed to deactivate customer in MailPlus during direct cancellation:", err);
           });
-        } catch (cascadeErr) {
-          console.error("Failed to run LPO cancellation cascade during direct cancellation:", cascadeErr);
+
+          // Deactivate LocalMile access if active
+          deactivateLocalMileAccessForLead(lead.id, lead.contacts, existsInCompany ? 'companies' : 'leads').catch(err => {
+            console.error("Failed to deactivate LocalMile access during direct cancellation:", err);
+          });
+
+          // Trigger LPO cancellation cascade (child lead/company cancellation & LPO.Plus access disabling)
+          try {
+            await fetch('/api/companies/cancel-cascade', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                leadId: lead.id,
+                companyName: lead.companyName || `${leadAny.firstName || ''} ${leadAny.lastName || ''}`.trim(),
+                cancellationReason: reasonName,
+                cancelledBy: staffName
+              })
+            });
+          } catch (cascadeErr) {
+            console.error("Failed to run LPO cancellation cascade during direct cancellation:", cascadeErr);
+          }
         }
 
         toast({

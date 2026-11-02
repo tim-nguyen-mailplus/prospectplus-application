@@ -14,6 +14,7 @@ import { rekeyLeadToNetSuite } from './rekey-lead';
 import { calculateCheckinScore } from '@/lib/checkin-scoring';
 import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
 import { deactivateLocalMileAccessForLead } from './localmile-deactivation';
+import { deactivateMailPlusCustomerForLead } from './mailplus-customer-deactivation';
 import { REVERSE_OUTCOME_TO_STATUS_MAP } from '@/lib/status-outcome-mapping';
 import { MULTISITE_ACCOUNT_MANAGER_UID, isMultisiteCampaign } from '@/lib/constants';
 import { calculateMonthlyValue } from '@/lib/mrr';
@@ -100,7 +101,7 @@ async function generateProspectPlusIdClient(): Promise<string> {
 export async function getLeadOrCompanyCollection(id: string, leadObject?: any): Promise<'companies' | 'leads'> {
     if (!id) return 'leads';
     if (leadObject) {
-        if (leadObject.status === 'Won' || leadObject.leadType === 'Company' || leadObject.collectionName === 'companies') {
+        if (leadObject.isCompany || leadObject.status === 'Won' || leadObject.leadType === 'Company' || leadObject.collectionName === 'companies') {
             return 'companies';
         }
     }
@@ -310,6 +311,7 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
           customerSuccessAssigned: data.customerSuccessAssigned,
           fieldRepAssigned: data.fieldRepAssigned,
           campaign: data.campaign || data.customerCampaign,
+          customerEmail: data.customerEmail,
           customerServiceEmail: data.customerServiceEmail,
           customerPhone: data.customerPhone,
           abn: data.abn,
@@ -553,6 +555,7 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
           customerSuccessAssigned: data.customerSuccessAssigned,
           fieldRepAssigned: data.fieldRepAssigned,
           campaign: data.campaign || data.customerCampaign,
+          customerEmail: data.customerEmail,
           customerServiceEmail: data.customerServiceEmail,
           customerPhone: data.customerPhone,
           abn: data.abn,
@@ -789,6 +792,7 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
           customerSuccessAssigned: data.customerSuccessAssigned,
           fieldRepAssigned: data.fieldRepAssigned,
           campaign: data.campaign || data.customerCampaign,
+          customerEmail: data.customerEmail,
           customerServiceEmail: data.customerServiceEmail,
           customerPhone: data.customerPhone,
           abn: data.abn,
@@ -987,6 +991,7 @@ function subscribeLeadsFromFirebase(
           customerSuccessAssigned: data.customerSuccessAssigned,
           fieldRepAssigned: data.fieldRepAssigned,
           campaign: data.campaign || data.customerCampaign,
+          customerEmail: data.customerEmail,
           customerServiceEmail: data.customerServiceEmail,
           customerPhone: data.customerPhone,
           abn: data.abn,
@@ -1154,6 +1159,7 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                     franchisee_id: rawData.franchisee_id || rawData.franchiseeInternalId || rawData.franchiseeId,
                     websiteUrl: rawData.websiteUrl === 'null' ? undefined : rawData.websiteUrl,
                     industryCategory: rawData.industryCategory,
+                    customerEmail: rawData.customerEmail,
                     customerServiceEmail: rawData.customerServiceEmail,
                     customerPhone: rawData.customerPhone,
                     abn: rawData.abn,
@@ -1981,7 +1987,17 @@ async function updateLeadStatus(
             } catch (err) {
                 console.error("Failed to duplicate lead to companies on status Won/Signed:", err);
             }
-        } else if (status === 'Lost' || (status as string) === 'Lost Customer') {
+        } else if (isLostStatus || status === 'ShipMate Trial Stopped' || status === 'LocalMile Trial Stopped') {
+            const resolvedNsId = String(
+                leadData?.netsuiteId ||
+                leadData?.internalid ||
+                leadData?.internalId ||
+                leadData?.customerEntityId ||
+                (/^\d+$/.test(String(leadId).trim()) ? String(leadId).trim() : '')
+            ).trim();
+            deactivateMailPlusCustomerForLead(leadId, resolvedNsId || undefined, options?.author).catch(err => {
+                console.error("Failed to deactivate MailPlus customer/lead on status Lost:", err);
+            });
             try {
                 await deactivateLocalMileAccessForLead(leadId);
             } catch (err) {
@@ -2449,7 +2465,8 @@ async function updateLeadDetails(leadId: string, oldLead: Lead | MapLead, newLea
     const fieldDiffs: string[] = [];
     const fieldsToTrack: Array<{ key: keyof Lead; label: string }> = [
         { key: 'companyName', label: 'Company Name' },
-        { key: 'customerServiceEmail', label: 'Email' },
+        { key: 'customerEmail', label: 'Accounts Email' },
+        { key: 'customerServiceEmail', label: 'Service Email' },
         { key: 'customerPhone', label: 'Phone' },
         { key: 'websiteUrl', label: 'Website' },
         { key: 'industryCategory', label: 'Industry' },

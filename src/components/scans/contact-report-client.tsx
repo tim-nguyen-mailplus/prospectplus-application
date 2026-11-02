@@ -13,6 +13,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { getQuickDateRange } from '@/lib/utils'
 import Link from 'next/link'
 import { LogNoteDialog } from '@/components/log-note-dialog'
+import { useAuth } from '@/hooks/use-auth'
+import {
+  isFranchiseeRole,
+  getActiveFranchiseeForUser,
+  isCustomerLinkedToLoggedInFranchisee,
+} from '@/lib/lead-permissions'
 
 interface CustomerStats {
   id: string;
@@ -44,6 +50,9 @@ const getFormattedDateDDMMYYYY = (date: Date | null) => {
 }
 
 export function ContactReportClient() {
+  const { userProfile } = useAuth()
+  const isFranchisee = isFranchiseeRole(userProfile)
+  const activeFranchisee = useMemo(() => getActiveFranchiseeForUser(userProfile), [userProfile])
   const [loading, setLoading] = useState(true)
   const [topUsers, setTopUsers] = useState<CustomerStats[]>([])
   const [searchTerm, setSearchTerm] = useState('')
@@ -87,7 +96,19 @@ export function ContactReportClient() {
       }
       endStr = endDate.toISOString()
 
-      const url = `/api/scans/top-users?startDate=${encodeURIComponent(startStr)}&endDate=${encodeURIComponent(endStr)}&range=${encodeURIComponent(filterDateRange)}`
+      const params = new URLSearchParams({
+        startDate: startStr,
+        endDate: endStr,
+        range: filterDateRange,
+      })
+      if (isFranchisee) {
+        params.set('isFranchisee', 'true')
+        if (userProfile?.uid) params.set('uid', userProfile.uid)
+        if (activeFranchisee.name) params.set('franchisee', activeFranchisee.name)
+        if (activeFranchisee.id) params.set('franchiseeId', activeFranchisee.id)
+      }
+
+      const url = `/api/scans/top-users?${params.toString()}`
       const res = await fetch(url)
       if (!res.ok) throw new Error('API request failed')
       const data = await res.json()
@@ -102,27 +123,35 @@ export function ContactReportClient() {
 
   useEffect(() => {
     fetchData()
-  }, [filterDateRange, customStartDate, customEndDate])
+  }, [filterDateRange, customStartDate, customEndDate, isFranchisee, activeFranchisee.name, activeFranchisee.id])
+
+  const scopedTopUsers = useMemo(() => {
+    if (!isFranchisee) return topUsers
+    return topUsers.filter(stat => {
+      if (!stat.name || stat.name === 'Unlinked Customer') return false
+      return isCustomerLinkedToLoggedInFranchisee(stat as any, userProfile)
+    })
+  }, [topUsers, isFranchisee, userProfile])
 
   const uniqueFranchisees = useMemo(() => {
-    const franchisees = Array.from(new Set(topUsers.map(c => c.franchisee).filter(Boolean)))
+    const franchisees = Array.from(new Set(scopedTopUsers.map(c => c.franchisee).filter(Boolean)))
     return franchisees.map(f => ({ label: f as string, value: f as string })).sort((a, b) => a.label.localeCompare(b.label))
-  }, [topUsers])
+  }, [scopedTopUsers])
 
   const uniqueContactAuthors = useMemo(() => {
-    const authors = Array.from(new Set(topUsers.map(c => c.lastContact?.author).filter(Boolean)))
+    const authors = Array.from(new Set(scopedTopUsers.map(c => c.lastContact?.author).filter(Boolean)))
     return authors.sort((a, b) => a!.localeCompare(b!))
-  }, [topUsers])
+  }, [scopedTopUsers])
 
   const contactedStats = useMemo(() => {
-    const contacted = topUsers.filter(u => !!u.lastContact).length
-    const notContacted = topUsers.length - contacted
-    const contactRate = topUsers.length > 0 ? Math.round((contacted / topUsers.length) * 100) : 0
-    return { contacted, notContacted, contactRate, total: topUsers.length }
-  }, [topUsers])
+    const contacted = scopedTopUsers.filter(u => !!u.lastContact).length
+    const notContacted = scopedTopUsers.length - contacted
+    const contactRate = scopedTopUsers.length > 0 ? Math.round((contacted / scopedTopUsers.length) * 100) : 0
+    return { contacted, notContacted, contactRate, total: scopedTopUsers.length }
+  }, [scopedTopUsers])
 
   const filteredStats = useMemo(() => {
-    return topUsers.filter(stat => {
+    return scopedTopUsers.filter(stat => {
       // Search term
       if (searchTerm && !stat.name.toLowerCase().includes(searchTerm.toLowerCase()) && 
           !stat.franchisee.toLowerCase().includes(searchTerm.toLowerCase()) &&
@@ -131,7 +160,7 @@ export function ContactReportClient() {
       }
 
       // Franchisee
-      if (selectedFranchise.length > 0 && !selectedFranchise.includes(stat.franchisee)) {
+      if (!isFranchisee && selectedFranchise.length > 0 && !selectedFranchise.includes(stat.franchisee)) {
         return false
       }
 
@@ -150,7 +179,7 @@ export function ContactReportClient() {
 
       return true
     })
-  }, [topUsers, searchTerm, selectedFranchise, contactStatusFilter, contactedByFilter])
+  }, [scopedTopUsers, isFranchisee, searchTerm, selectedFranchise, contactStatusFilter, contactedByFilter])
 
   const handleExportCSV = () => {
     const headers = [
@@ -291,14 +320,16 @@ export function ContactReportClient() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="w-48">
-              <MultiSelectCombobox 
-                options={uniqueFranchisees} 
-                selected={selectedFranchise} 
-                onSelectedChange={setSelectedFranchise} 
-                placeholder="Filter Franchise..." 
-              />
-            </div>
+            {!isFranchisee && (
+              <div className="w-48">
+                <MultiSelectCombobox 
+                  options={uniqueFranchisees} 
+                  selected={selectedFranchise} 
+                  onSelectedChange={setSelectedFranchise} 
+                  placeholder="Filter Franchise..." 
+                />
+              </div>
+            )}
             <div className="w-40">
               <Select value={filterDateRange} onValueChange={setFilterDateRange}>
                 <SelectTrigger>

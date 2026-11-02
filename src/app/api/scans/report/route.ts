@@ -2,14 +2,32 @@ import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getQuickDateRange } from '@/lib/utils';
+import {
+  isFranchiseeRole,
+  getActiveFranchiseeForUser,
+  isCustomerLinkedToLoggedInFranchisee,
+} from '@/lib/lead-permissions';
+import type { UserProfile } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
+interface CompanyMetadataInfo {
+  id: string;
+  name: string;
+  franchisee?: string;
+  franchisee_id?: string | number;
+  franchiseeId?: string | number;
+  franchiseeInternalId?: string | number;
+  linkedFranchisees?: any[];
+  dateEntered?: string | null;
+  createdAt?: string | null;
+}
+
 interface MetadataCache {
   partnerLocationMap: Record<string, { id: string, name: string }>;
-  companyLookupMap: Map<string, { id: string, name: string, franchisee?: string, dateEntered?: string | null, createdAt?: string | null }>;
-  companyByNameMap: Map<string, { id: string, name: string, franchisee?: string, dateEntered?: string | null, createdAt?: string | null }>;
+  companyLookupMap: Map<string, CompanyMetadataInfo>;
+  companyByNameMap: Map<string, CompanyMetadataInfo>;
   timestamp: number;
 }
 
@@ -270,11 +288,56 @@ export async function GET(request: Request) {
     const selectedCourier = searchParams.get('selectedCourier') ? searchParams.get('selectedCourier')!.split(',').filter(Boolean) : [];
     const selectedFranchise = searchParams.get('selectedFranchise') ? searchParams.get('selectedFranchise')!.split(',').filter(Boolean) : [];
 
+    // Franchisee scoping parameters
+    const uidParam = (searchParams.get('uid') || '').trim();
+    const franchiseeParam = (searchParams.get('franchisee') || '').trim();
+    const franchiseeIdParam = (searchParams.get('franchiseeId') || '').trim();
+    const isFranchiseeParam = searchParams.get('isFranchisee') === 'true';
+
     const now = new Date();
     const nowTime = now.getTime();
 
-    // Cache key for identical requests
-    const cacheKey = `${filterBarcode}|${filterConnoteNumber}|${filterCustomer}|${filterUnlinked}|${filterDateRange}|${customStartDate}|${customEndDate}|${selectedSpeed.join(',')}|${selectedScanType.join(',')}|${selectedCourier.join(',')}|${selectedFranchise.join(',')}`;
+    const db = getFirestore(adminApp);
+
+    let userProfile: UserProfile | null = null;
+    if (uidParam) {
+      try {
+        const userSnap = await db.collection('users').doc(uidParam).get();
+        if (userSnap.exists) {
+          userProfile = { uid: uidParam, ...(userSnap.data() as any) } as UserProfile;
+        }
+      } catch (e) {
+        console.warn('Failed to load user profile in scans report API:', e);
+      }
+    }
+
+    const effectiveIsFranchisee = isFranchiseeParam || isFranchiseeRole(userProfile);
+    const activeFromProfile = getActiveFranchiseeForUser(userProfile);
+    const targetFranName = franchiseeParam || activeFromProfile.name || '';
+    const targetFranId = franchiseeIdParam || activeFromProfile.id || '';
+
+    const scopedProfile: Partial<UserProfile> = {
+      ...(userProfile || {}),
+      role: 'Franchisee',
+      activeRole: 'Franchisee',
+      franchisee: targetFranName || userProfile?.franchisee,
+      franchiseeId: targetFranId || userProfile?.franchiseeId,
+      franchiseeInternalId: targetFranId || userProfile?.franchiseeInternalId,
+      activeFranchiseeId: targetFranId || (userProfile as any)?.activeFranchiseeId,
+      linkedFranchisees: targetFranName
+        ? [
+            {
+              franchiseeId: targetFranId,
+              franchiseeName: targetFranName,
+              relationship: 'owner',
+            },
+          ]
+        : userProfile?.linkedFranchisees,
+      linkedFranchiseeIds: targetFranId ? [targetFranId] : userProfile?.linkedFranchiseeIds,
+    };
+
+    // Cache key for identical requests (isolated per franchisee when effectiveIsFranchisee is true)
+    const cacheKey = `${effectiveIsFranchisee ? `fran:${uidParam}:${targetFranName}:${targetFranId}|` : ''}${filterBarcode}|${filterConnoteNumber}|${filterCustomer}|${filterUnlinked}|${filterDateRange}|${customStartDate}|${customEndDate}|${selectedSpeed.join(',')}|${selectedScanType.join(',')}|${selectedCourier.join(',')}|${selectedFranchise.join(',')}`;
 
     if (!refreshParam) {
       const cached = responseCache.get(cacheKey);
@@ -286,9 +349,8 @@ export async function GET(request: Request) {
       responseCache.clear();
     }
 
-    const db = getFirestore(adminApp);
-
     const isDefaultPreset = (
+      !effectiveIsFranchisee &&
       !filterBarcode &&
       !filterConnoteNumber &&
       !filterCustomer &&
@@ -344,8 +406,8 @@ export async function GET(request: Request) {
 
     // Pre-fetch partner locations and companies with in-memory caching
     let partnerLocationMap: Record<string, { id: string, name: string }>;
-    let companyLookupMap: Map<string, { id: string, name: string, franchisee?: string, dateEntered?: string | null, createdAt?: string | null }>;
-    let companyByNameMap: Map<string, { id: string, name: string, franchisee?: string, dateEntered?: string | null, createdAt?: string | null }>;
+    let companyLookupMap: Map<string, CompanyMetadataInfo>;
+    let companyByNameMap: Map<string, CompanyMetadataInfo>;
 
     if (!refreshParam && metadataCache && (nowTime - metadataCache.timestamp < METADATA_CACHE_DURATION_MS)) {
       partnerLocationMap = metadataCache.partnerLocationMap;
@@ -359,7 +421,20 @@ export async function GET(request: Request) {
       // Only query partner_locations and companies (avoid loading 30,000 un-won leads which spiked RAM)
       const [pLocSnap, compSnap] = await Promise.all([
         db.collection('partner_locations').get(),
-        db.collection('companies').select('internalid', 'companyName', 'franchisee', 'dateLeadEntered', 'createdAt', 'customerSince').get()
+        db.collection('companies').select(
+          'internalid',
+          'internalId',
+          'companyName',
+          'franchisee',
+          'franchiseeName',
+          'franchisee_id',
+          'franchiseeId',
+          'franchiseeInternalId',
+          'linkedFranchisees',
+          'dateLeadEntered',
+          'createdAt',
+          'customerSince'
+        ).get()
       ]);
 
       pLocSnap.docs.forEach((doc: any) => {
@@ -372,15 +447,22 @@ export async function GET(request: Request) {
 
       compSnap.docs.forEach((doc: any) => {
         const data = doc.data();
-        const info = {
+        const info: CompanyMetadataInfo = {
           id: doc.id,
           name: data.companyName || 'Unknown Company',
-          franchisee: data.franchisee || 'Unassigned',
+          franchisee: data.franchisee || data.franchiseeName || 'Unassigned',
+          franchisee_id: data.franchisee_id || data.franchiseeId || data.franchiseeInternalId || '',
+          franchiseeId: data.franchiseeId || data.franchisee_id || '',
+          franchiseeInternalId: data.franchiseeInternalId || '',
+          linkedFranchisees: data.linkedFranchisees,
           dateEntered: data.dateLeadEntered || data.customerSince || null,
           createdAt: data.createdAt || null
         };
         if (data.internalid !== undefined && data.internalid !== null && data.internalid !== '') {
           companyLookupMap.set(String(data.internalid), info);
+        }
+        if (data.internalId !== undefined && data.internalId !== null && data.internalId !== '') {
+          companyLookupMap.set(String(data.internalId), info);
         }
         companyLookupMap.set(doc.id, info);
         if (data.companyName) {
@@ -445,22 +527,70 @@ export async function GET(request: Request) {
 
     // Stream packages directly from Firestore without buffering all docs in RAM
     const requiredLimitIso = queryDateLimit.toISOString();
-    const query = db.collection('packages')
-      .where('latest_scan_at', '>=', requiredLimitIso)
-      .select('code', 'order_number', 'sync_date', 'scans', 'real_time_status', 'latest_scan_at', 'customer_name', 'franchisee_name');
+    const packageSelectFields = ['code', 'order_number', 'sync_date', 'scans', 'real_time_status', 'latest_scan_at', 'customer_name', 'franchisee_name'] as const;
 
-    const packagesStream = query.stream();
-    for await (const doc of packagesStream) {
-      const pkg = (doc as any).data() as PackageRecord;
-      // Extract unique items for filtering options
-      pkg.scans?.forEach(scan => {
-        if (scan.scan_type) uniqueScanTypesSet.add(scan.scan_type);
-        if (scan.courier) uniqueCouriersSet.add(scan.courier);
-        if (scan.delivery_speed) uniqueSpeedsSet.add(scan.delivery_speed);
+    let packageDocsIterable: AsyncIterable<any> | Iterable<any>;
+
+    if (effectiveIsFranchisee) {
+      const normalizedTargetFranName = (targetFranName || '').trim();
+      const franchiseeCustomerNames = new Set<string>();
+      companyByNameMap.forEach((comp) => {
+        if (isCustomerLinkedToLoggedInFranchisee(comp, scopedProfile) && comp.name && comp.name !== 'Unknown Company') {
+          franchiseeCustomerNames.add(comp.name);
+        }
       });
-      if (pkg.franchisee_name) {
-        uniqueFranchiseesSet.add(pkg.franchisee_name);
+
+      const pkgDocMap = new Map<string, any>();
+      const pkgPromises: Promise<any>[] = [];
+
+      if (normalizedTargetFranName) {
+        pkgPromises.push(
+          db.collection('packages')
+            .where('franchisee_name', '==', normalizedTargetFranName)
+            .select(...packageSelectFields)
+            .get()
+            .then(snap => {
+              snap.docs.forEach(doc => {
+                const d = doc.data();
+                if (!d.latest_scan_at || d.latest_scan_at >= requiredLimitIso) {
+                  pkgDocMap.set(doc.id, doc);
+                }
+              });
+            })
+            .catch(() => {})
+        );
       }
+
+      const customerNamesList = Array.from(franchiseeCustomerNames);
+      for (let i = 0; i < customerNamesList.length; i += 30) {
+        const nameChunk = customerNamesList.slice(i, i + 30);
+        if (nameChunk.length === 0) continue;
+        pkgPromises.push(
+          db.collection('packages')
+            .where('customer_name', 'in', nameChunk)
+            .where('latest_scan_at', '>=', requiredLimitIso)
+            .select(...packageSelectFields)
+            .get()
+            .then(snap => {
+              snap.docs.forEach(doc => {
+                pkgDocMap.set(doc.id, doc);
+              });
+            })
+            .catch(() => {})
+        );
+      }
+
+      await Promise.all(pkgPromises);
+      packageDocsIterable = pkgDocMap.values();
+    } else {
+      const query = db.collection('packages')
+        .where('latest_scan_at', '>=', requiredLimitIso)
+        .select(...packageSelectFields);
+      packageDocsIterable = query.stream();
+    }
+
+    for await (const doc of packageDocsIterable) {
+      const pkg = (doc as any).data() as PackageRecord;
 
       let customerNsId = null;
       if (pkg.scans && pkg.scans.length > 0) {
@@ -471,6 +601,7 @@ export async function GET(request: Request) {
       let companyName = pkg.customer_name || '';
       let franchisee = pkg.franchisee_name || 'Unassigned';
       let companyId: string | null = null;
+      let resolvedCompany: CompanyMetadataInfo | null = null;
 
       // Resolve company info if needed
       const rawStatus = pkg.real_time_status?.status || 'Unknown';
@@ -478,15 +609,50 @@ export async function GET(request: Request) {
       const isDelivered = rtStatus.toLowerCase().includes('delivered');
       const isException = rtStatus.toLowerCase().includes('exception') || rtStatus.toLowerCase().includes('delay') || rtStatus.toLowerCase().includes('lost') || rtStatus.toLowerCase().includes('alert') || rtStatus.toLowerCase().includes('attempt');
       
-      const needsLookup = !pkg.customer_name || !pkg.franchisee_name || isException || (isDelivered && pkg.sync_date);
+      const needsLookup = effectiveIsFranchisee || !pkg.customer_name || !pkg.franchisee_name || isException || (isDelivered && pkg.sync_date);
 
       if (customerNsId && needsLookup) {
         const company = getCompanyInfo(customerNsId);
         if (company) {
+          resolvedCompany = company;
           companyName = company.name;
           franchisee = company.franchisee || 'Unassigned';
           companyId = company.id;
         }
+      } else if (!customerNsId && effectiveIsFranchisee && pkg.customer_name) {
+        const company = companyByNameMap.get(pkg.customer_name.toLowerCase().trim()) || null;
+        if (company) {
+          resolvedCompany = company;
+          companyName = company.name;
+          franchisee = company.franchisee || 'Unassigned';
+          companyId = company.id;
+        }
+      }
+
+      // Strictly scope Franchisee users to packages belonging to their logged-in franchisee's customers
+      if (effectiveIsFranchisee) {
+        if (!companyName || companyName === 'Unlinked') {
+          continue;
+        }
+        const customerCandidate = resolvedCompany || {
+          franchisee,
+          franchisee_id: (pkg as any).franchisee_id || (pkg as any).franchiseeId,
+        };
+        if (!isCustomerLinkedToLoggedInFranchisee(customerCandidate, scopedProfile)) {
+          continue;
+        }
+      }
+
+      // Extract unique items for filtering options (scoped to accessible packages)
+      pkg.scans?.forEach(scan => {
+        if (scan.scan_type) uniqueScanTypesSet.add(scan.scan_type);
+        if (scan.courier) uniqueCouriersSet.add(scan.courier);
+        if (scan.delivery_speed) uniqueSpeedsSet.add(scan.delivery_speed);
+      });
+      if (franchisee && franchisee !== 'Unassigned') {
+        uniqueFranchiseesSet.add(franchisee);
+      } else if (pkg.franchisee_name) {
+        uniqueFranchiseesSet.add(pkg.franchisee_name);
       }
 
       const companyLower = companyName.toLowerCase();
@@ -1052,22 +1218,24 @@ export async function GET(request: Request) {
     return NextResponse.json(responseData);
   } catch (error) {
     console.error('Failed to aggregate scans report:', error);
-    // Resilient fallback: return previously cached Firestore document if available
+    // Resilient fallback: return previously cached Firestore document if available (only for non-franchisee requests)
     try {
-      const db = getFirestore(adminApp);
       const url = new URL(request.url);
-      const rangeParam = url.searchParams.get('filterDateRange') || 'this_month';
-      const cachedDoc = await db.collection('reports')
-        .doc('scans_summary')
-        .collection('ranges')
-        .doc(rangeParam)
-        .get();
+      if (url.searchParams.get('isFranchisee') !== 'true') {
+        const db = getFirestore(adminApp);
+        const rangeParam = url.searchParams.get('filterDateRange') || 'this_month';
+        const cachedDoc = await db.collection('reports')
+          .doc('scans_summary')
+          .collection('ranges')
+          .doc(rangeParam)
+          .get();
 
-      if (cachedDoc.exists) {
-        const cachedData = cachedDoc.data();
-        if (cachedData?.payload) {
-          console.warn('Returning fallback cached scans report due to error');
-          return NextResponse.json(cachedData.payload);
+        if (cachedDoc.exists) {
+          const cachedData = cachedDoc.data();
+          if (cachedData?.payload) {
+            console.warn('Returning fallback cached scans report due to error');
+            return NextResponse.json(cachedData.payload);
+          }
         }
       }
     } catch (fallbackErr) {

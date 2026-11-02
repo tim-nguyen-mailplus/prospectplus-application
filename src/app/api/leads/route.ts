@@ -696,15 +696,17 @@ export async function POST(req: NextRequest) {
               payloadObject[key] = val;
             }
           }
-          const apiKey = process.env.GENERAL_API_KEY || process.env.RTA_GENERAL_API_KEY || process.env.MAILPLUS_GENERAL_API_KEY || '708aa067-d67d-73e6-8967-66786247f5d7';
-          await fetch('https://app.mailplus.com.au/api/v2/leads', {
-            method: 'POST',
-            headers: {
-              'GENERAL_API_KEY': apiKey,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify([payloadObject])
-          });
+          const apiKey = process.env.GENERAL_API_KEY || process.env.RTA_GENERAL_API_KEY || process.env.MAILPLUS_GENERAL_API_KEY || '';
+          if (apiKey) {
+            await fetch('https://app.mailplus.com.au/api/v2/leads', {
+              method: 'POST',
+              headers: {
+                'GENERAL_API_KEY': apiKey,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify([payloadObject])
+            });
+          }
         }
       } catch (syncErr) {
         console.error('Failed to sync numeric lead to MailPlus API v2:', syncErr);

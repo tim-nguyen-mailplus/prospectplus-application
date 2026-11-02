@@ -30,6 +30,9 @@ import {
 import {
   getDefaultBillingMonth,
   INVOICING_QUEUE_STORAGE_KEY,
+  readPersistedInvoicingState,
+  savePersistedInvoicingState,
+  buildCustomerInvoicingQueryString,
 } from '@/components/admin/customer-invoicing-client';
 import { useToast } from '@/hooks/use-toast';
 
@@ -133,11 +136,6 @@ export default function CreateCompanyInvoicePage() {
             if (
               parsed &&
               parsed.billingMonth === activeMonth &&
-              (!parsed.franchisee ||
-                parsed.franchisee === 'All Territories' ||
-                !companyData.franchisee ||
-                String(parsed.franchisee).trim().toLowerCase() ===
-                  String(companyData.franchisee).trim().toLowerCase()) &&
               Array.isArray(parsed.customers) &&
               parsed.customers.some((c: any) => c.id === id)
             ) {
@@ -274,14 +272,28 @@ export default function CreateCompanyInvoicePage() {
   );
 
   const handleBackToInvoicingHub = useCallback(() => {
-    router.push(`/admin/customer-invoicing?month=${encodeURIComponent(activeMonth)}`);
-  }, [router, activeMonth]);
+    const isFran = isFranchiseeRole(userProfile) && !isSuperAdmin;
+    const persisted = readPersistedInvoicingState(null, activeMonth, isFran);
+    const nextState = {
+      ...persisted,
+      selectedMonth: activeMonth,
+    };
+    savePersistedInvoicingState(nextState);
+    const qs = buildCustomerInvoicingQueryString(nextState);
+    router.push(qs ? `/admin/customer-invoicing?${qs}` : '/admin/customer-invoicing');
+  }, [router, activeMonth, userProfile, isSuperAdmin]);
 
   const handleCompleteMonthlyInvoicing = useCallback(() => {
-    router.push(
-      `/admin/customer-invoicing?month=${encodeURIComponent(activeMonth)}&complete=true`
-    );
-  }, [router, activeMonth]);
+    const isFran = isFranchiseeRole(userProfile) && !isSuperAdmin;
+    const persisted = readPersistedInvoicingState(null, activeMonth, isFran);
+    const nextState = {
+      ...persisted,
+      selectedMonth: activeMonth,
+    };
+    savePersistedInvoicingState(nextState);
+    const qs = buildCustomerInvoicingQueryString({ ...nextState, complete: true });
+    router.push(`/admin/customer-invoicing?${qs}`);
+  }, [router, activeMonth, userProfile, isSuperAdmin]);
 
   const handleInvoiceCreated = useCallback(
     (invoiceId: string) => {

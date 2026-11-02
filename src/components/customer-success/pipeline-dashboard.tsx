@@ -15,6 +15,7 @@ import { parseISO, startOfDay } from 'date-fns';
 import { logActivity, logCallActivity, logCsCallActivity, updateLeadDetails } from '@/services/firebase';
 import { initiateOutboundCall, resolveUserTelephonyProvider } from '@/lib/telephony';
 import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivation';
+import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-deactivation';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -413,6 +414,22 @@ export default function CustomerSuccessDashboard() {
                 cancellationReason: selectedReasonObj?.name || '',
                 cancellationReasonId: selectedReasonId,
                 cancellationdate: nowStr.split('T')[0]
+            });
+
+            // Deactivate MailPlus / ShipMate customer access if they have access
+            const resolvedNsId = String(
+                (lostLead as any)?.netsuiteId ||
+                lostLead.internalid ||
+                lostLead.internalId ||
+                (lostLead as any)?.customerEntityId ||
+                (/^\d+$/.test(String(lostLead.id).trim()) ? String(lostLead.id).trim() : '')
+            ).trim();
+            deactivateMailPlusCustomerForLead(
+                lostLead.id,
+                resolvedNsId || undefined,
+                loggedInCsName || 'System'
+            ).catch(apiError => {
+                console.error("Error calling deactivateMailPlusCustomerForLead in CS pipeline", apiError);
             });
 
             // Call LocalMile.Plus API to deactivate the user account if they have access

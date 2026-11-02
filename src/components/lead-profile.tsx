@@ -385,6 +385,14 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [abnValue, setAbnValue] = useState(initialLead.abn || '');
   const [isSavingAbn, setIsSavingAbn] = useState(false);
 
+  const [isEditingServiceEmail, setIsEditingServiceEmail] = useState(false);
+  const [serviceEmailValue, setServiceEmailValue] = useState(initialLead.customerServiceEmail || '');
+  const [isSavingServiceEmail, setIsSavingServiceEmail] = useState(false);
+
+  const [isEditingAccountsEmail, setIsEditingAccountsEmail] = useState(false);
+  const [accountsEmailValue, setAccountsEmailValue] = useState(initialLead.customerEmail || '');
+  const [isSavingAccountsEmail, setIsSavingAccountsEmail] = useState(false);
+
   const [isEditingWebsite, setIsEditingWebsite] = useState(false);
   const [websiteValue, setWebsiteValue] = useState(initialLead.websiteUrl || (initialLead as any).website || '');
   const [quickWebsiteInput, setQuickWebsiteInput] = useState(initialLead.websiteUrl || (initialLead as any).website || '');
@@ -4331,8 +4339,88 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       type: 'Update',
       notes: `Company details changed.`,
       author: user?.displayName || 'Unknown'
-    });
+    }, isCompanyProfile ? 'companies' : 'leads');
   }
+
+  const handleSaveServiceEmail = async () => {
+    const cleaned = serviceEmailValue.trim();
+    if (cleaned !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid Email',
+        description: 'Please enter a valid Service Email address.',
+      });
+      return;
+    }
+
+    setIsSavingServiceEmail(true);
+    try {
+      await updateLeadDetails(lead.id, lead, { customerServiceEmail: cleaned });
+
+      sendLeadUpdateToNetSuite({
+        leadId: lead.id,
+        companyName: lead.companyName,
+        email: cleaned,
+        phone: lead.customerPhone || '',
+        website: lead.websiteUrl || '',
+        industry: lead.industryCategory || '',
+        abn: lead.abn || '',
+      }).catch(() => {});
+
+      setLead(prev => ({ ...prev, customerServiceEmail: cleaned }));
+      setServiceEmailValue(cleaned);
+      setIsEditingServiceEmail(false);
+
+      toast({
+        title: 'Service Email Updated',
+        description: 'Service email address has been saved.',
+      });
+    } catch (error) {
+      console.error('Failed to update Service Email:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Failed to save Service Email. Please try again.',
+      });
+    } finally {
+      setIsSavingServiceEmail(false);
+    }
+  };
+
+  const handleSaveAccountsEmail = async () => {
+    const cleaned = accountsEmailValue.trim();
+    if (cleaned !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid Email',
+        description: 'Please enter a valid Accounts Email address.',
+      });
+      return;
+    }
+
+    setIsSavingAccountsEmail(true);
+    try {
+      await updateLeadDetails(lead.id, lead, { customerEmail: cleaned });
+
+      setLead(prev => ({ ...prev, customerEmail: cleaned }));
+      setAccountsEmailValue(cleaned);
+      setIsEditingAccountsEmail(false);
+
+      toast({
+        title: 'Accounts Email Updated',
+        description: 'Accounts email address has been saved.',
+      });
+    } catch (error) {
+      console.error('Failed to update Accounts Email:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Failed to save Accounts Email. Please try again.',
+      });
+    } finally {
+      setIsSavingAccountsEmail(false);
+    }
+  };
 
   const handleSaveAbn = async () => {
     const cleanedAbn = abnValue.replace(/\s+/g, '').replace(/-/g, '');
@@ -5496,7 +5584,9 @@ if (isAdmin || isSuperAdmin || isSalesManager) {
 
 const refreshLeadData = async () => {
   try {
-    const updatedLead = await getLeadFromFirebase(lead.id, true);
+    const updatedLead = isCompanyProfile
+      ? (await getCompanyFromFirebase(lead.id, true)) || (await getLeadFromFirebase(lead.id, true))
+      : (await getLeadFromFirebase(lead.id, true)) || (await getCompanyFromFirebase(lead.id, true));
     if (updatedLead) {
       setLead(updatedLead);
       if ((updatedLead.customerStatus === 'Won' || updatedLead.status === 'Won' || (updatedLead.customerStatus as string) === 'Signed' || (updatedLead.status as string) === 'Signed') && !pathname.startsWith('/companies/')) {
@@ -7069,7 +7159,114 @@ return (
                     />
 
                     <DetailItem icon={Phone} label="Phone" value={lead.customerPhone} copyable callable leadId={lead.id} />
-                    <DetailItem icon={Mail} label="Email" value={lead.customerServiceEmail} copyable emailClickable />
+                    {isEditingServiceEmail ? (
+                      <div className="rounded-xl border border-[#095c7b]/40 bg-white p-3.5 sm:p-4 shadow-2xs space-y-2 flex flex-col justify-between">
+                        <div className="flex items-center gap-1.5 text-slate-500">
+                          <span className="w-5 h-5 rounded-md bg-[#095c7b]/8 text-[#095c7b] flex items-center justify-center shrink-0">
+                            <Mail className="h-3 w-3" />
+                          </span>
+                          <span className="text-[10px] font-bold uppercase tracking-wider">Service Email</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 min-h-[1.5rem]">
+                          <Input
+                            type="email"
+                            value={serviceEmailValue}
+                            onChange={(e) => setServiceEmailValue(e.target.value)}
+                            placeholder="service@example.com"
+                            className="h-7 flex-1 text-xs bg-slate-50/50"
+                            disabled={isSavingServiceEmail}
+                          />
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 shrink-0"
+                            onClick={handleSaveServiceEmail}
+                            disabled={isSavingServiceEmail}
+                          >
+                            {isSavingServiceEmail ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50 shrink-0"
+                            onClick={() => {
+                              setIsEditingServiceEmail(false);
+                              setServiceEmailValue(lead.customerServiceEmail || '');
+                            }}
+                            disabled={isSavingServiceEmail}
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <DetailItem
+                        icon={Mail}
+                        label="Service Email"
+                        value={lead.customerServiceEmail}
+                        copyable
+                        emailClickable
+                        actionIcon={Pencil}
+                        onActionClick={() => {
+                          setServiceEmailValue(lead.customerServiceEmail || '');
+                          setIsEditingServiceEmail(true);
+                        }}
+                      />
+                    )}
+                    {isEditingAccountsEmail ? (
+                      <div className="rounded-xl border border-[#095c7b]/40 bg-white p-3.5 sm:p-4 shadow-2xs space-y-2 flex flex-col justify-between">
+                        <div className="flex items-center gap-1.5 text-slate-500">
+                          <span className="w-5 h-5 rounded-md bg-[#095c7b]/8 text-[#095c7b] flex items-center justify-center shrink-0">
+                            <Mail className="h-3 w-3" />
+                          </span>
+                          <span className="text-[10px] font-bold uppercase tracking-wider">Accounts Email</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 min-h-[1.5rem]">
+                          <Input
+                            type="email"
+                            value={accountsEmailValue}
+                            onChange={(e) => setAccountsEmailValue(e.target.value)}
+                            placeholder="accounts@example.com"
+                            className="h-7 flex-1 text-xs bg-slate-50/50"
+                            disabled={isSavingAccountsEmail}
+                          />
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 shrink-0"
+                            onClick={handleSaveAccountsEmail}
+                            disabled={isSavingAccountsEmail}
+                          >
+                            {isSavingAccountsEmail ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50 shrink-0"
+                            onClick={() => {
+                              setIsEditingAccountsEmail(false);
+                              setAccountsEmailValue(lead.customerEmail || '');
+                            }}
+                            disabled={isSavingAccountsEmail}
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <DetailItem
+                        icon={Mail}
+                        label="Accounts Email"
+                        value={lead.customerEmail}
+                        copyable
+                        emailClickable
+                        actionIcon={Pencil}
+                        onActionClick={() => {
+                          setAccountsEmailValue(lead.customerEmail || '');
+                          setIsEditingAccountsEmail(true);
+                        }}
+                      />
+                    )}
                     {isEditingWebsite ? (
                       <div className="rounded-xl border border-[#095c7b]/40 bg-white p-3.5 sm:p-4 shadow-2xs space-y-2 flex flex-col justify-between">
                         <div className="flex items-center gap-1.5 text-slate-500">
@@ -13129,6 +13326,7 @@ return (
             companyId={lead.id}
             companyName={lead.companyName}
             companyAbn={lead.abn}
+            maapBankAcctNo={lead.maapBankAcctNo || (lead as any).maap_bank_acct_no || (lead as any).maapBankAccountNo}
             companyAddress={lead.address || (lead as any).customerAddress}
             franchiseeName={lead.franchisee || (lead as any).franchiseeName}
             onInvoiceDeleted={(deletedId) => {

@@ -45,13 +45,13 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   archivedLeads: ['admin', 'Marketing Manager', 'Lead Gen Admin', 'Dashback', 'Sales Manager', 'Account Managers', 'Account Manager', 'account managers', 'dialers', 'Dialer', 'user', 'Outbound Admin'],
   deploymentHistory: ['Sales Manager', 'Field Sales Admin'],
   signedCustomers: ['Marketing Manager', 'Lead Gen Admin', 'Franchisee', 'Account Managers', 'Account Manager', 'account managers', 'Customer Success', 'Sales Manager', 'Customer Service', 'Operations', 'operations', 'Operations Manager', 'operations manager'],
-  scans: ['superadmin', 'Customer Success', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager', 'Marketing Manager', 'Customer Service'],
+  scans: ['superadmin', 'Customer Success', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager', 'Marketing Manager', 'Customer Service', 'Franchisee', 'franchisee'],
   historyAppointments: ['Marketing Manager', 'user', 'Outbound Admin', 'Lead Gen Admin', 'Dashback', 'Account Managers', 'Account Manager', 'account managers'], // history but not Field Sales/Franchisee
   historyCallsTranscripts: ['Marketing Manager', 'user', 'Outbound Admin', 'Lead Gen Admin', 'Dashback', 'Account Managers', 'Account Manager', 'account managers'], // history but not Field Sales/Franchisee/Field Sales Admin
   checkIns: ['Field Sales', 'Field Sales Admin', 'Lead Gen Admin', 'Dashback'],
   franchisees: ['Account Managers', 'Account Manager', 'account managers', 'dialers', 'Dialer', 'Marketing Manager', 'Customer Success', 'customer success', 'customer_success', 'Customer Service', 'customer service', 'customer_service', 'Sales Manager', 'Operations', 'operations'],
   territoryMap: ['superadmin', 'admin', 'Franchisee', 'franchisee', 'Executive', 'executive', 'Outbound Admin', 'outbound admin', 'Customer Service', 'customer service', 'customer_service', 'Customer Success', 'customer success', 'customer_success', 'Operations', 'operations'],
-  topBarcodesUsers: ['superadmin', 'Marketing Manager', 'Customer Service', 'Customer Success', 'Sales Manager', 'Account Managers', 'Account Manager'],
+  topBarcodesUsers: ['superadmin', 'Marketing Manager', 'Customer Service', 'Customer Success', 'Sales Manager', 'Account Managers', 'Account Manager', 'Franchisee', 'franchisee'],
   lpoLeads: ['superadmin', 'operations', 'admin'],
   franchiseeVerification: ['admin', 'superadmin'],
   customerSuccessOnboarding: ['Customer Success', 'Marketing Manager', 'superadmin', 'admin'],
@@ -179,6 +179,18 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
                     needsUpdate = true;
                 }
 
+                const currentScans: string[] = currentFeatures.scans || DEFAULT_ROLE_ACCESS.scans;
+                if (!currentScans.includes('Franchisee') || !currentScans.includes('franchisee')) {
+                    currentFeatures.scans = Array.from(new Set([...currentScans, 'Franchisee', 'franchisee']));
+                    needsUpdate = true;
+                }
+
+                const currentTopBarcodesUsers: string[] = currentFeatures.topBarcodesUsers || DEFAULT_ROLE_ACCESS.topBarcodesUsers;
+                if (!currentTopBarcodesUsers.includes('Franchisee') || !currentTopBarcodesUsers.includes('franchisee')) {
+                    currentFeatures.topBarcodesUsers = Array.from(new Set([...currentTopBarcodesUsers, 'Franchisee', 'franchisee']));
+                    needsUpdate = true;
+                }
+
                 if (needsUpdate) {
                     await setDoc(matrixDocRef, { features: currentFeatures }, { merge: true });
                 }
@@ -284,8 +296,8 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
       return true;
     }
 
-    // Explicit override for Franchisee to create leads
-    if (feature === 'newLead' && (userProfile.activeRole === 'Franchisee' || userProfile.activeRole?.toLowerCase() === 'franchisee')) {
+    // Explicit override for Franchisee to create leads and view Scans / Top Users / Scan Reporting
+    if (['newLead', 'scans', 'topBarcodesUsers'].includes(feature) && (userProfile.activeRole === 'Franchisee' || userProfile.activeRole?.toLowerCase() === 'franchisee')) {
       return true;
     }
 

@@ -19,6 +19,8 @@ import { Switch } from '@/components/ui/switch'
 import Link from 'next/link'
 import { getQuickDateRange } from '@/lib/utils'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
+import { useAuth } from '@/hooks/use-auth'
+import { isFranchiseeRole, getActiveFranchiseeForUser } from '@/lib/lead-permissions'
 
 const SectionHelp = ({ content }: { content: React.ReactNode }) => (
   <Popover>
@@ -270,6 +272,9 @@ export function ScansReportingClient({
   hideExtraCharts?: boolean;
   externalDateRange?: { from?: Date; to?: Date };
 } = {}) {
+  const { userProfile } = useAuth()
+  const isFranchisee = isFranchiseeRole(userProfile)
+  const activeFranchisee = useMemo(() => getActiveFranchiseeForUser(userProfile), [userProfile])
   const [loading, setLoading] = useState(true)
   const [reportData, setReportData] = useState<{
     metrics: any;
@@ -408,7 +413,13 @@ export function ScansReportingClient({
         if (appliedFilters.selectedSpeed.length > 0) params.set('selectedSpeed', appliedFilters.selectedSpeed.join(','))
         if (appliedFilters.selectedScanType.length > 0) params.set('selectedScanType', appliedFilters.selectedScanType.join(','))
         if (appliedFilters.selectedCourier.length > 0) params.set('selectedCourier', appliedFilters.selectedCourier.join(','))
-        if (appliedFilters.selectedFranchise.length > 0) params.set('selectedFranchise', appliedFilters.selectedFranchise.join(','))
+        if (!isFranchisee && appliedFilters.selectedFranchise.length > 0) params.set('selectedFranchise', appliedFilters.selectedFranchise.join(','))
+        if (isFranchisee) {
+          params.set('isFranchisee', 'true')
+          if (userProfile?.uid) params.set('uid', userProfile.uid)
+          if (activeFranchisee.name) params.set('franchisee', activeFranchisee.name)
+          if (activeFranchisee.id) params.set('franchiseeId', activeFranchisee.id)
+        }
         if (isRefreshing) params.set('refresh', 'true')
 
         const res = await fetch(`/api/scans/report?${params.toString()}`)
@@ -447,7 +458,7 @@ export function ScansReportingClient({
     }
 
     fetchData()
-  }, [appliedFilters, isRefreshing])
+  }, [appliedFilters, isRefreshing, isFranchisee, userProfile?.uid, activeFranchisee.name, activeFranchisee.id])
 
   const metrics = reportData?.metrics
   const uniqueScanTypes = filterOptions.uniqueScanTypes.length > 0 ? filterOptions.uniqueScanTypes : (reportData?.filtersOptions?.uniqueScanTypes || [])
@@ -606,24 +617,28 @@ export function ScansReportingClient({
               <div className="space-y-1.5">
                 <div className="flex justify-between items-center">
                   <label className="text-xs font-semibold text-slate-600 block">Signed Customer</label>
-                  <div className="flex items-center gap-1.5">
-                    <Switch id="unlinked-filter" checked={filterUnlinked} onCheckedChange={setFilterUnlinked} className="scale-75 data-[state=checked]:bg-[#095c7b]" />
-                    <label htmlFor="unlinked-filter" className="text-[10px] font-semibold text-slate-500 cursor-pointer">Unlinked Only</label>
-                  </div>
+                  {!isFranchisee && (
+                    <div className="flex items-center gap-1.5">
+                      <Switch id="unlinked-filter" checked={filterUnlinked} onCheckedChange={setFilterUnlinked} className="scale-75 data-[state=checked]:bg-[#095c7b]" />
+                      <label htmlFor="unlinked-filter" className="text-[10px] font-semibold text-slate-500 cursor-pointer">Unlinked Only</label>
+                    </div>
+                  )}
                 </div>
                 <Input 
                   placeholder="E.g. Acme Corp" 
                   value={filterCustomer} 
                   onChange={e => setFilterCustomer(e.target.value)} 
-                  disabled={filterUnlinked} 
-                  className={filterUnlinked ? "h-9 text-xs opacity-50 bg-slate-50" : "h-9 text-xs bg-white"} 
+                  disabled={!isFranchisee && filterUnlinked} 
+                  className={!isFranchisee && filterUnlinked ? "h-9 text-xs opacity-50 bg-slate-50" : "h-9 text-xs bg-white"} 
                   onKeyDown={e => e.key === 'Enter' && handleApplyFilters()}
                 />
               </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-600 block">Franchise</label>
-                <MultiSelectCombobox options={uniqueFranchisees} selected={selectedFranchise} onSelectedChange={setSelectedFranchise} placeholder="Select Franchise..." />
-              </div>
+              {!isFranchisee && (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-600 block">Franchise</label>
+                  <MultiSelectCombobox options={uniqueFranchisees} selected={selectedFranchise} onSelectedChange={setSelectedFranchise} placeholder="Select Franchise..." />
+                </div>
+              )}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-600 block">Scan / Sync Date Range</label>
                 <Select value={filterDateRange} onValueChange={setFilterDateRange}>
@@ -913,7 +928,9 @@ export function ScansReportingClient({
             <div className="space-y-1.5">
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Unique Customers</p>
               <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums tracking-tight">{metrics.totalUniqueCustomers}</div>
-              <p className="text-[11px] font-medium text-slate-500">{metrics.totalUniqueFranchisees} Franchisees involved</p>
+              <p className="text-[11px] font-medium text-slate-500">
+                {isFranchisee ? 'Active scanning customers' : `${metrics.totalUniqueFranchisees} Franchisees involved`}
+              </p>
             </div>
             <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-colors">
               <Users className="h-5 w-5" />
@@ -1328,26 +1345,28 @@ export function ScansReportingClient({
       {!hideExtraCharts && (
         <>
           {/* Charts Row 2: Franchisee & Customers */}
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-2">
-            <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
-              <CardHeader className="py-4 px-6 border-b border-slate-100 bg-slate-50/50">
-                <CardTitle className="text-sm sm:text-base font-bold text-slate-800">Scans by Franchisee</CardTitle>
-                <CardDescription className="text-xs text-slate-500">Top 15 franchisees by scan volume (filtered)</CardDescription>
-              </CardHeader>
-              <CardContent className="p-6">
-                <div className="h-[300px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={metrics.franchiseeData} layout="vertical" margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
-                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
-                      <XAxis type="number" tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
-                      <YAxis dataKey="name" type="category" tick={{fontSize: 10, fill: '#475569'}} width={100} axisLine={false} tickLine={false} />
-                      <Tooltip />
-                      <Bar dataKey="value" fill="#f59e0b" radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </CardContent>
-            </Card>
+          <div className={`grid gap-6 ${isFranchisee ? 'md:grid-cols-1 lg:grid-cols-1' : 'md:grid-cols-2 lg:grid-cols-2'}`}>
+            {!isFranchisee && (
+              <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
+                <CardHeader className="py-4 px-6 border-b border-slate-100 bg-slate-50/50">
+                  <CardTitle className="text-sm sm:text-base font-bold text-slate-800">Scans by Franchisee</CardTitle>
+                  <CardDescription className="text-xs text-slate-500">Top 15 franchisees by scan volume (filtered)</CardDescription>
+                </CardHeader>
+                <CardContent className="p-6">
+                  <div className="h-[300px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={metrics.franchiseeData} layout="vertical" margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
+                        <XAxis type="number" tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
+                        <YAxis dataKey="name" type="category" tick={{fontSize: 10, fill: '#475569'}} width={100} axisLine={false} tickLine={false} />
+                        <Tooltip />
+                        <Bar dataKey="value" fill="#f59e0b" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
 
             <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
               <CardHeader className="py-4 px-6 border-b border-slate-100 bg-slate-50/50">

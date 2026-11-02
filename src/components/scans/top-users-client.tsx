@@ -22,6 +22,11 @@ import type { Note } from '@/lib/types'
 import { usePerformance } from '@/hooks/use-performance'
 import { useAuth } from '@/hooks/use-auth'
 import { logCsCallActivity } from '@/services/firebase'
+import {
+  isFranchiseeRole,
+  getActiveFranchiseeForUser,
+  isCustomerLinkedToLoggedInFranchisee,
+} from '@/lib/lead-permissions'
 
 interface PackageRecord {
   code: string;
@@ -130,6 +135,8 @@ const UsageBadge = ({ current, average }: { current: number, average: number }) 
 
 export function TopUsersClient() {
   const { userProfile } = useAuth();
+  const isFranchisee = isFranchiseeRole(userProfile);
+  const activeFranchisee = useMemo(() => getActiveFranchiseeForUser(userProfile), [userProfile]);
   const loggedInCsName = userProfile?.displayName || userProfile?.name || userProfile?.email || 'CS Agent';
 
   const [loading, setLoading] = useState(true)
@@ -211,7 +218,20 @@ export function TopUsersClient() {
       }
       endStr = endDate.toISOString()
 
-      const url = `/api/scans/top-users?startDate=${encodeURIComponent(startStr)}&endDate=${encodeURIComponent(endStr)}&range=${encodeURIComponent(rangeToFetch)}${forceRefresh ? '&refresh=true' : ''}`
+      const params = new URLSearchParams({
+        startDate: startStr,
+        endDate: endStr,
+        range: rangeToFetch,
+      })
+      if (forceRefresh) params.set('refresh', 'true')
+      if (isFranchisee) {
+        params.set('isFranchisee', 'true')
+        if (userProfile?.uid) params.set('uid', userProfile.uid)
+        if (activeFranchisee.name) params.set('franchisee', activeFranchisee.name)
+        if (activeFranchisee.id) params.set('franchiseeId', activeFranchisee.id)
+      }
+
+      const url = `/api/scans/top-users?${params.toString()}`
       const res = await fetch(url)
       if (!res.ok) throw new Error('API request failed')
       const data = await res.json()
@@ -230,8 +250,8 @@ export function TopUsersClient() {
   }
 
   useEffect(() => {
-    fetchData(false, 'prev_and_this_month', '', '')
-  }, [])
+    fetchData(false, appliedFilterDateRange, appliedCustomStartDate, appliedCustomEndDate)
+  }, [isFranchisee, activeFranchisee.name, activeFranchisee.id])
 
   const handleApplyFilters = () => {
     setAppliedSearchTerm(searchTerm);
@@ -315,13 +335,21 @@ export function TopUsersClient() {
     }
   };
 
+  const scopedTopUsers = useMemo(() => {
+    if (!isFranchisee) return topUsers;
+    return topUsers.filter(stat => {
+      if (!stat.name || stat.name === 'Unlinked Customer') return false;
+      return isCustomerLinkedToLoggedInFranchisee(stat as any, userProfile);
+    });
+  }, [topUsers, isFranchisee, userProfile]);
+
   const uniqueFranchisees = useMemo(() => {
-    const franchisees = Array.from(new Set(topUsers.map(c => c.franchisee).filter(Boolean)))
+    const franchisees = Array.from(new Set(scopedTopUsers.map(c => c.franchisee).filter(Boolean)))
     return franchisees.map(f => ({ label: f as string, value: f as string })).sort((a, b) => a.label.localeCompare(b.label))
-  }, [topUsers])
+  }, [scopedTopUsers])
 
   const filteredStats = useMemo(() => {
-    let result = topUsers.filter(stat => {
+    let result = scopedTopUsers.filter(stat => {
       // Search term
       if (appliedSearchTerm && !stat.name.toLowerCase().includes(appliedSearchTerm.toLowerCase()) && 
           !stat.franchisee.toLowerCase().includes(appliedSearchTerm.toLowerCase()) &&
@@ -334,7 +362,7 @@ export function TopUsersClient() {
       }
 
       // Franchisee
-      if (appliedFranchise.length > 0 && !appliedFranchise.includes(stat.franchisee)) {
+      if (!isFranchisee && appliedFranchise.length > 0 && !appliedFranchise.includes(stat.franchisee)) {
         return false
       }
 
@@ -367,7 +395,7 @@ export function TopUsersClient() {
     }
 
     return result
-  }, [topUsers, appliedSearchTerm, appliedFranchise, appliedColorCode, appliedSortBy, appliedTimeframeMode])
+  }, [scopedTopUsers, isFranchisee, appliedSearchTerm, appliedFranchise, appliedColorCode, appliedSortBy, appliedTimeframeMode])
 
   const handleExportCSV = () => {
     const headers = [
@@ -594,15 +622,17 @@ export function TopUsersClient() {
               </Select>
             </div>
 
-            <div className="space-y-1">
-              <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">Franchise</Label>
-              <MultiSelectCombobox 
-                options={uniqueFranchisees} 
-                selected={selectedFranchise} 
-                onSelectedChange={setSelectedFranchise} 
-                placeholder="Filter Franchise..." 
-              />
-            </div>
+            {!isFranchisee && (
+              <div className="space-y-1">
+                <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">Franchise</Label>
+                <MultiSelectCombobox 
+                  options={uniqueFranchisees} 
+                  selected={selectedFranchise} 
+                  onSelectedChange={setSelectedFranchise} 
+                  placeholder="Filter Franchise..." 
+                />
+              </div>
+            )}
 
             <div className="space-y-1">
               <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">Search Customer</Label>
@@ -793,8 +823,15 @@ export function TopUsersClient() {
                 })}
                 {filteredStats.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={16} className="h-24 text-center text-muted-foreground">
-                      No top users found matching search.
+                    <TableCell colSpan={16} className="h-32 text-center text-muted-foreground">
+                      {loading ? (
+                        <div className="flex flex-col items-center justify-center gap-2 py-4">
+                          <Loader />
+                          <span className="text-sm text-muted-foreground">Loading top barcode users...</span>
+                        </div>
+                      ) : (
+                        'No top users found matching search.'
+                      )}
                     </TableCell>
                   </TableRow>
                 )}

@@ -56,11 +56,40 @@ export async function PATCH(
     const primarySnap = companySnap.exists ? companySnap : leadSnap;
     const currentData = primarySnap.data() || {};
     const companyName = currentData.companyName || 'Unknown Company';
+    const todayStr = new Date().toISOString().substring(0, 10);
+    const normalizedCancelDate = String(cancellationDate).trim().substring(0, 10);
+    const isFutureCancellation = Boolean(normalizedCancelDate && normalizedCancelDate > todayStr);
+    const resolvedNsId = String(
+      currentData.netsuiteId ||
+      currentData.internalid ||
+      currentData.internalId ||
+      (/^\d+$/.test(String(companyId).trim()) ? String(companyId).trim() : '')
+    ).trim();
 
     // Prepare update payload
     const updateData: any = {
-      customerStatus: 'Lost Customer',
-      status: 'Lost Customer',
+      ...(isFutureCancellation
+        ? {
+            scheduledCancellation: {
+              cancellationDate: normalizedCancelDate,
+              netsuiteId: resolvedNsId,
+              companyName,
+              cancellationReason: cancellationReason || 'Other',
+              cancellationReasonId: cancellationReasonId || '',
+              cancellationTheme: cancellationTheme || '',
+              cancellationThemeId: cancellationThemeId || '',
+              cancellationCategory: cancellationCategory || '',
+              cancellationWhyId: cancellationWhyId || '',
+              notes: notes || '',
+              processedBy: cancelledBy,
+              processedAt: new Date().toISOString(),
+            },
+          }
+        : {
+            customerStatus: 'Lost Customer',
+            status: 'Lost Customer',
+            scheduledCancellation: null,
+          }),
       cancellationdate: cancellationDate,
       cancellationDate: cancellationDate,
       cancellationReason: cancellationReason || 'Other',
@@ -75,12 +104,16 @@ export async function PATCH(
       updatedAt: FieldValue.serverTimestamp()
     };
 
+    const activityText = isFutureCancellation
+      ? `Customer cancellation scheduled via API by ${cancelledBy} for ${cancellationDate} (customer will be marked as Lost Customer and deactivated in MailPlus on ${cancellationDate}). Reason: ${cancellationReason || 'Other'}. Theme: ${cancellationTheme || 'None'}.`
+      : `Customer marked as Lost via API by ${cancelledBy}. Reason: ${cancellationReason || 'Other'}. Theme: ${cancellationTheme || 'None'}. Stop Date: ${cancellationDate}. Service Cancelled On: ${cancelledOn}.`;
+
     if (companySnap.exists) {
       await companyRef.update(updateData);
       await companyRef.collection('activity').add({
         type: 'Update',
         date: new Date().toISOString(),
-        notes: `Customer marked as Lost via API by ${cancelledBy}. Reason: ${cancellationReason || 'Other'}. Theme: ${cancellationTheme || 'None'}. Stop Date: ${cancellationDate}. Service Cancelled On: ${cancelledOn}.`,
+        notes: activityText,
         author: cancelledBy,
         syncedWithNetSuite: false
       });
@@ -91,7 +124,7 @@ export async function PATCH(
       await leadRef.collection('activity').add({
         type: 'Update',
         date: new Date().toISOString(),
-        notes: `Customer marked as Lost via API by ${cancelledBy}. Reason: ${cancellationReason || 'Other'}. Theme: ${cancellationTheme || 'None'}. Stop Date: ${cancellationDate}. Service Cancelled On: ${cancelledOn}.`,
+        notes: activityText,
         author: cancelledBy,
         syncedWithNetSuite: false
       });
@@ -225,22 +258,40 @@ export async function PATCH(
       console.error('[Companies Lost Route] Error sending cancellation notification email:', emailErr);
     }
 
-    // Process LPO cancellation cascade (child lead/company cancellation & LPO.Plus account access disabling)
-    try {
-      const { processLpoCancellationCascade } = await import('@/services/lpo-cancellation-cascade-server');
-      await processLpoCancellationCascade({
-        leadId: companyId,
-        companyName,
-        cancellationReason: cancellationReason || 'Customer Cancelled',
-        cancelledBy
-      });
-    } catch (cascadeErr) {
-      console.error('[Companies Lost Route] Error running LPO cancellation cascade:', cascadeErr);
+    // If cancellation date is today or earlier, deactivate in MailPlus and run LPO cancellation cascade immediately
+    if (!isFutureCancellation) {
+      try {
+        const { deactivateMailPlusCustomerOnServer } = await import(
+          '@/services/mailplus-customer-deactivation-server'
+        );
+        await deactivateMailPlusCustomerOnServer({
+          leadId: companyId,
+          nsId: resolvedNsId || undefined,
+          triggeredBy: cancelledBy,
+        });
+      } catch (mpErr) {
+        console.error('[Companies Lost Route] Error deactivating customer in MailPlus:', mpErr);
+      }
+
+      try {
+        const { processLpoCancellationCascade } = await import('@/services/lpo-cancellation-cascade-server');
+        await processLpoCancellationCascade({
+          leadId: companyId,
+          nsId: resolvedNsId || undefined,
+          companyName,
+          cancellationReason: cancellationReason || 'Customer Cancelled',
+          cancelledBy
+        });
+      } catch (cascadeErr) {
+        console.error('[Companies Lost Route] Error running LPO cancellation cascade:', cascadeErr);
+      }
     }
 
     return NextResponse.json({
       success: true,
-      message: 'Customer successfully marked as lost.',
+      message: isFutureCancellation
+        ? `Customer cancellation scheduled for ${cancellationDate}.`
+        : 'Customer successfully marked as lost.',
       id: companyId
     });
 

@@ -7,6 +7,7 @@ import { firestore, storage } from '@/lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { uploadAndAcceptManualScfAction } from '@/app/scf/[scfId]/actions';
 import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivation';
+import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-deactivation';
 import { Lead, CancellationRequest, ServiceSelection, RETENTION_STRATEGIES, RetentionStrategy } from '@/lib/types';
 import { initiateOutboundCall } from '@/lib/telephony';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -814,9 +815,43 @@ export default function CancellationDashboard() {
         getDoc(leadRef)
       ]);
 
-      const cancellationUpdates = {
-        customerStatus: 'Lost Customer',
-        status: 'Lost Customer',
+      const leadData = (compSnap.exists() ? compSnap.data() : leadSnap.data()) || {};
+      const todayStr = new Date().toISOString().substring(0, 10);
+      const normalizedCancelDate = String(trueCancellationDate || selectedRequest.cancellationDate || todayStr).trim().substring(0, 10);
+      const isFutureCancellation = Boolean(normalizedCancelDate && normalizedCancelDate > todayStr);
+      const resolvedNsId = String(
+        selectedRequest.netsuiteId ||
+        leadData?.netsuiteId ||
+        leadData?.internalid ||
+        leadData?.internalId ||
+        (/^\d+$/.test(String(selectedRequest.leadId).trim()) ? String(selectedRequest.leadId).trim() : '')
+      ).trim();
+
+      const cancellationUpdates: Record<string, any> = {
+        ...(isFutureCancellation
+          ? {
+              scheduledCancellation: {
+                cancellationDate: normalizedCancelDate,
+                netsuiteId: resolvedNsId,
+                companyName: selectedRequest.companyName,
+                cancellationReason: selectedReasonObj?.name || cancelReason,
+                cancellationReasonId: selectedReasonId,
+                cancellationTheme: selectedThemeObj?.name || '',
+                cancellationThemeId: selectedThemeId,
+                cancellationCategory: selectedWhyObj?.name || '',
+                cancellationWhyId: selectedWhyId,
+                cancelledByFranchisee,
+                isFranchiseeCancelled: cancelledByFranchisee,
+                notes: cancelNotes,
+                processedBy: userDisplayName,
+                processedAt,
+              },
+            }
+          : {
+              customerStatus: 'Lost Customer',
+              status: 'Lost Customer',
+              scheduledCancellation: null,
+            }),
         cancellationReason: selectedReasonObj?.name || cancelReason,
         cancellationReasonId: selectedReasonId,
         cancellationTheme: selectedThemeObj?.name || '',
@@ -824,17 +859,22 @@ export default function CancellationDashboard() {
         cancellationCategory: selectedWhyObj?.name || '',
         cancellationWhyId: selectedWhyId,
         cancellationdate: trueCancellationDate,
+        cancellationDate: trueCancellationDate,
         cancellationRequested: false,
         cancelledByFranchisee,
         isFranchiseeCancelled: cancelledByFranchisee
       };
+
+      const actNote = isFutureCancellation
+        ? `Customer Cancellation processed & scheduled for ${trueCancellationDate} (customer will be marked as Lost Customer and deactivated in MailPlus on ${trueCancellationDate}). Reason: ${cancelReason}. True Stop Date: ${trueCancellationDate}. Notes: ${cancelNotes}`
+        : `Customer Cancellation Completed. Reason: ${cancelReason}. True Stop Date: ${trueCancellationDate}. Notes: ${cancelNotes}`;
 
       if (compSnap.exists()) {
         await updateDoc(compRef, cancellationUpdates);
         await addDoc(collection(firestore, 'companies', selectedRequest.leadId, 'activity'), {
           type: 'Update',
           date: processedAt,
-          notes: `Customer Cancellation Completed. Reason: ${cancelReason}. True Stop Date: ${trueCancellationDate}. Notes: ${cancelNotes}`,
+          notes: actNote,
           author: userDisplayName,
           syncedWithNetSuite: false
         });
@@ -845,7 +885,7 @@ export default function CancellationDashboard() {
         await addDoc(collection(firestore, 'leads', selectedRequest.leadId, 'activity'), {
           type: 'Update',
           date: processedAt,
-          notes: `Customer Cancellation Completed. Reason: ${cancelReason}. True Stop Date: ${trueCancellationDate}. Notes: ${cancelNotes}`,
+          notes: actNote,
           author: userDisplayName,
           syncedWithNetSuite: false
         });
@@ -876,7 +916,6 @@ export default function CancellationDashboard() {
 
       // Call NetSuite outcome sync with Customer - Lost outcome
       try {
-        const leadData = (compSnap.exists() ? compSnap.data() : leadSnap.data()) || {};
         await sendFieldSalesOutcomeToNetSuite({
           leadId: selectedRequest.leadId,
           outcome: "Customer - Lost",
@@ -892,25 +931,36 @@ export default function CancellationDashboard() {
         console.error("NetSuite outcome sync failed during cancellation", nsErr);
       }
 
-      // Call external LocalMile deactivation logic
-      deactivateLocalMileAccessForLead(selectedRequest.leadId, undefined, compSnap.exists() ? 'companies' : 'leads').catch(err => {
-        console.error("LocalMile deactivation api fail", err);
-      });
-
-      // Trigger LPO cancellation cascade (child cancellation & LPO.Plus access disabling)
-      try {
-        await fetch('/api/companies/cancel-cascade', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            leadId: selectedRequest.leadId,
-            companyName: selectedRequest.companyName,
-            cancellationReason: selectedReasonObj?.name || cancelReason,
-            cancelledBy: userDisplayName
-          })
+      if (!isFutureCancellation) {
+        // Deactivate customer in MailPlus (PUT /api/v1/general/customers/deactivate_customer?ns_id=)
+        deactivateMailPlusCustomerForLead(
+          selectedRequest.leadId,
+          resolvedNsId || undefined,
+          userDisplayName
+        ).catch(err => {
+          console.error("MailPlus customer deactivation api fail", err);
         });
-      } catch (cascadeErr) {
-        console.error("Error triggering LPO cancellation cascade:", cascadeErr);
+
+        // Call external LocalMile deactivation logic
+        deactivateLocalMileAccessForLead(selectedRequest.leadId, undefined, compSnap.exists() ? 'companies' : 'leads').catch(err => {
+          console.error("LocalMile deactivation api fail", err);
+        });
+
+        // Trigger LPO cancellation cascade (child cancellation & LPO.Plus access disabling)
+        try {
+          await fetch('/api/companies/cancel-cascade', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              leadId: selectedRequest.leadId,
+              companyName: selectedRequest.companyName,
+              cancellationReason: selectedReasonObj?.name || cancelReason,
+              cancelledBy: userDisplayName
+            })
+          });
+        } catch (cascadeErr) {
+          console.error("Error triggering LPO cancellation cascade:", cascadeErr);
+        }
       }
 
       // Trigger automated Franchisee Email Notification (Cancelled)
