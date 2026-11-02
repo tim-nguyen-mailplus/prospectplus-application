@@ -331,7 +331,7 @@ export async function POST(req: NextRequest) {
             ? String(catalogMatch.netsuiteItemId).trim()
             : catalogMatch?.itemId
               ? String(catalogMatch.itemId).trim()
-              : (candidateId || '501');
+              : candidateId;
 
       // Priority: matched.netsuiteItemName -> matched.name -> catalogMatch.netsuiteItemName -> l.itemName
       const finalItemName = matched?.netsuiteItemName 

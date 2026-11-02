@@ -836,8 +836,13 @@ export function CreateInvoiceWorkbench({
   const hasAccess = canCreateCustomerInvoice(userProfile, isSuperAdmin);
 
   // Dynamic services from Firestore 'services' collection
-  const [catalogItems, setCatalogItems] = useState<ServiceCatalogItem[]>(STANDARD_NETSUITE_SERVICES);
+  const [catalogItems, setCatalogItems] = useState<ServiceCatalogItem[]>([]);
+  const catalogItemsRef = useRef<ServiceCatalogItem[]>([]);
   const [loadingServices, setLoadingServices] = useState<boolean>(false);
+
+  useEffect(() => {
+    catalogItemsRef.current = catalogItems;
+  }, [catalogItems]);
 
   // Live company services from Firestore 'companies' collection
   const [liveCompanyServices, setLiveCompanyServices] = useState<ServiceSelection[]>(
@@ -1478,21 +1483,23 @@ export function CreateInvoiceWorkbench({
 
           // Sort by itemName
           loaded.sort((a, b) => a.itemName.localeCompare(b.itemName));
+          catalogItemsRef.current = loaded;
           setCatalogItems(loaded);
 
           // Update any active draft line items to match resolved netsuiteItemId & netsuiteItemName
           setLines(prevLines => {
             if (prevLines.length === 0) return prevLines;
             const mapped = prevLines.map(line => {
-              const matched = resolveServiceCatalogItem(line.itemCode || line.itemName, loaded);
+              const matched = resolveServiceCatalogItem(line, loaded);
               if (!matched) return line;
-              const isExtraLine = (line.itemType || matched.itemType) === 'extra';
+              const isExtraLine = (line.itemType || matched.itemType) === 'extra' || matched.itemType === 'extra';
               return {
                 ...line,
                 itemId: matched.netsuiteItemId || matched.itemId || line.itemId,
                 itemName: matched.netsuiteItemName || matched.itemName || line.itemName,
                 itemCode: matched.code || line.itemCode,
                 displayName: matched.netsuiteItemName || line.displayName,
+                itemType: (isExtraLine ? 'extra' : 'service') as 'extra' | 'service',
                 isFixedRate: isExtraLine ? (matched.isFixedRate ?? line.isFixedRate) : false,
                 gstApplicable: line.gstApplicable ?? matched.gstApplicable ?? 'Yes'
               };
@@ -1501,7 +1508,7 @@ export function CreateInvoiceWorkbench({
           });
         }
       } catch (err) {
-        console.warn('[CreateInvoiceDialog] Failed to fetch services collection, using fallback:', err);
+        console.warn('[CreateInvoiceDialog] Failed to fetch services collection:', err);
       } finally {
         if (isMounted) setLoadingServices(false);
       }
@@ -1684,11 +1691,12 @@ export function CreateInvoiceWorkbench({
 
   // Helper to build standard line items from company services
   const buildDefaultCompanyLines = useCallback((sStart: string, sEnd: string): InvoiceLineDraft[] => {
+    const activeCatalog = catalogItemsRef.current.length > 0 ? catalogItemsRef.current : catalogItems;
     const initialLines: InvoiceLineDraft[] = [];
     const sourceServices = Array.isArray(liveCompanyServices) && liveCompanyServices.length > 0
       ? liveCompanyServices
       : (company.services || []);
-    const existingServices = deduplicateCompanyServices(sourceServices, catalogItems);
+    const existingServices = deduplicateCompanyServices(sourceServices, activeCatalog);
 
     if (existingServices.length > 0) {
       existingServices.forEach((s: ServiceSelection, idx: number) => {
@@ -1696,7 +1704,7 @@ export function CreateInvoiceWorkbench({
         if (sName.includes('fuel surcharge') || sName === 'fuel_surcharge') {
           return;
         }
-        const cat = resolveServiceCatalogItem(s.name || (s as any).code || (s as any).service, catalogItems);
+        const cat = resolveServiceCatalogItem(s, activeCatalog);
         const normFreq = normalizeFrequencyDays(s.frequency);
         const isAdhocFreq = normFreq === 'Adhoc';
         let freq = '';
@@ -1719,9 +1727,30 @@ export function CreateInvoiceWorkbench({
         const computedQty = isExtra ? 1 : (calc ? calc.billableDaysCount : 0);
         const computedAmount = Number((computedQty * rate).toFixed(2));
 
-        const resolvedItemId = cat?.netsuiteItemId || cat?.itemId || (idx === 0 ? '501' : '502');
-        const resolvedItemName = cat?.netsuiteItemName || cat?.itemName || s.name || 'Service';
-        const resolvedCode = cat?.code || s.name || 'Service';
+        const resolvedItemId = String(
+          cat?.netsuiteItemId ||
+          cat?.itemId ||
+          (s as any).netsuiteItemId ||
+          (s as any).itemId ||
+          (s as any).id ||
+          ''
+        ).trim();
+        const resolvedItemName = String(
+          cat?.netsuiteItemName ||
+          cat?.itemName ||
+          (s as any).netsuiteItemName ||
+          s.name ||
+          (s as any).code ||
+          (s as any).service ||
+          ''
+        ).trim();
+        const resolvedCode = String(
+          cat?.code ||
+          (s as any).code ||
+          s.name ||
+          (s as any).service ||
+          ''
+        ).trim();
 
         const isAllowedOnParent = isSecureCashParentAllowedService(resolvedCode) || isSecureCashParentAllowedService(resolvedItemName);
         const billingTarget: 'parent' | 'linked' = isSecureCashParent
@@ -1753,9 +1782,9 @@ export function CreateInvoiceWorkbench({
     if (isSecureCashParent) {
       const hasParentCB = initialLines.some(l => l.billingTarget === 'parent' || isSecureCashParentAllowedService(l.itemCode || l.itemName));
       if (!hasParentCB) {
-        const cbCat = catalogItems.find(c => c.itemId === '30' || c.code === 'CB') || STANDARD_NETSUITE_SERVICES[1];
+        const cbCat = activeCatalog.find(c => c.itemId === '30' || c.code === 'CB');
         const calc = calculateServiceWorkingDays(sStart, sEnd, 'Mon,Tue,Wed,Thu,Fri', customerState);
-        const cbCompanyRate = getCompanyServiceRate(cbCat);
+        const cbCompanyRate = getCompanyServiceRate(cbCat || 'CB');
         const defaultRate = cbCompanyRate !== null ? cbCompanyRate : 0;
         initialLines.unshift({
           id: `line-cb-default-${cbCat?.netsuiteItemId || cbCat?.itemId || '30'}`,
@@ -1778,7 +1807,7 @@ export function CreateInvoiceWorkbench({
       }
     }
 
-    return deduplicateDraftLines(initialLines, catalogItems);
+    return deduplicateDraftLines(initialLines, activeCatalog);
   }, [company, liveCompanyServices, catalogItems, customerState, isSecureCashParent, deduplicateDraftLines, getCompanyServiceRate]);
 
   // Helper to determine if account administration fee is applicable for this customer
@@ -1832,6 +1861,7 @@ export function CreateInvoiceWorkbench({
     if (tmpl.location) setLocation(tmpl.location);
     if (tmpl.department) setDepartment(tmpl.department);
 
+    const activeCatalog = catalogItemsRef.current.length > 0 ? catalogItemsRef.current : catalogItems;
     const mappedLines: InvoiceLineDraft[] = (tmpl.lines || [])
       .filter(l => {
         const name = String(l.itemName || l.displayName || (l as any).service || '').trim().toLowerCase();
@@ -1845,12 +1875,12 @@ export function CreateInvoiceWorkbench({
         );
       })
       .map((l, idx) => {
-      const cat = resolveServiceCatalogItem(l.itemCode || l.itemName || l.itemId, catalogItems);
+      const cat = resolveServiceCatalogItem(l, activeCatalog);
       const resolvedItemId = cat?.netsuiteItemId || cat?.itemId || String(l.itemId || '').trim();
       const resolvedItemName = cat?.netsuiteItemName || cat?.itemName || String(l.itemName || '').trim();
       const resolvedCode = cat?.code || String(l.itemCode || l.itemName || '').trim();
 
-      const resolvedItemType = l.itemType || 'service';
+      const resolvedItemType = (cat?.itemType === 'extra' || l.itemType === 'extra') ? 'extra' : 'service';
       const resolvedRate = Number(l.rate || 0) > 0
         ? Number(l.rate)
         : (resolvedItemType === 'service' ? (getCompanyServiceRate(resolvedCode || resolvedItemName) ?? 0) : 0);
@@ -1895,7 +1925,7 @@ export function CreateInvoiceWorkbench({
       };
     });
 
-    setLines(deduplicateDraftLines(mappedLines, catalogItems));
+    setLines(deduplicateDraftLines(mappedLines, activeCatalog));
   }, [customerState, isSecureCashParent, catalogItems, company, isCompanyAccountAdminFeeApplicable, deduplicateDraftLines, getCompanyServiceRate]);
 
   const initializedDialogKeyRef = useRef<string | null>(null);
@@ -1989,11 +2019,12 @@ export function CreateInvoiceWorkbench({
               // Backfill any missing service rates in-place without resetting line IDs or user-entered quantities
               setLines(prevLines => {
                 if (prevLines.length === 0) return prevLines;
+                const activeCatalog = catalogItemsRef.current.length > 0 ? catalogItemsRef.current : catalogItems;
                 let changed = false;
                 const updated = prevLines.map(line => {
                   if (line.itemType !== 'service' || line.rate > 0) return line;
                   const matched = liveData.services.find((s: any) =>
-                    areSameServiceItem(s, line.itemCode || line.itemName, catalogItems)
+                    areSameServiceItem(s, line.itemCode || line.itemName, activeCatalog)
                   );
                   const liveRate = Number(matched?.rate ?? matched?.price ?? 0);
                   if (!isNaN(liveRate) && liveRate > 0) {
@@ -2175,6 +2206,9 @@ export function CreateInvoiceWorkbench({
         setLines(defaultLines);
       })
       .finally(() => {
+        // Reset appliedExistingInvoiceIdRef so if a validExistingMonthInvoice is active,
+        // the existing-invoice effect re-applies the actual submitted invoice lines after template load completes.
+        appliedExistingInvoiceIdRef.current = null;
         setLoadingTemplate(false);
       });
 
@@ -2244,23 +2278,21 @@ export function CreateInvoiceWorkbench({
       setCustomerPo(String(inv.customerPO || inv.poNumber).trim());
     }
 
+    const activeCatalog = catalogItemsRef.current.length > 0 ? catalogItemsRef.current : catalogItems;
     const mappedExistingLines: InvoiceLineDraft[] = rawItems
       .filter((it: any) => it && !isFuelLine(it) && !isAdminLine(it))
       .map((it: any, idx: number) => {
-        const cat = resolveServiceCatalogItem(
-          it.itemCode || it.code || it.itemName || it.service || it.itemId,
-          catalogItems
-        );
+        const cat = resolveServiceCatalogItem(it, activeCatalog);
         const resolvedItemId = String(
-          it.itemId || cat?.netsuiteItemId || cat?.itemId || '501'
+          cat?.netsuiteItemId || cat?.itemId || it.itemId || ''
         ).trim();
         const resolvedItemName = String(
-          it.itemName || it.service || cat?.netsuiteItemName || cat?.itemName || 'Service'
+          cat?.netsuiteItemName || cat?.itemName || it.itemName || it.service || ''
         ).trim();
         const resolvedCode = String(
-          it.itemCode || it.code || cat?.code || resolvedItemName
+          cat?.code || it.itemCode || it.code || resolvedItemName
         ).trim();
-        const isExtra = cat?.itemType === 'extra';
+        const isExtra = cat?.itemType === 'extra' || it.itemType === 'extra';
         const isFixed = isExtra ? Boolean(cat?.isFixedRate) : false;
         const qty = Number(it.qty ?? 1);
         const rate = Number(it.rate ?? 0);
@@ -2298,6 +2330,8 @@ export function CreateInvoiceWorkbench({
 
     if (mappedExistingLines.length > 0) {
       originalInvoiceLinesRef.current = mappedExistingLines;
+      setIsTemplateApplied(false);
+      setHasUnsavedChanges(false);
       setLines(mappedExistingLines);
     }
   }, [catalogItems, isSecureCashParent, getCompanyServiceFrequency]);
@@ -2575,8 +2609,9 @@ export function CreateInvoiceWorkbench({
 
   // Add a Service line item
   const handleAddService = (serviceItem?: ServiceCatalogItem, targetOverride?: 'parent' | 'linked') => {
+    const selected = serviceItem || availableServices[0];
+    if (!selected) return;
     setHasUnsavedChanges(true);
-    const selected = serviceItem || availableServices[0] || DEFAULT_SERVICES[0];
     const companyFreq = getCompanyServiceFrequency(selected);
     const resolvedFreq = companyFreq || selected.defaultFrequency || 'Mon,Tue,Wed,Thu,Fri';
     const isAdhocFreq = normalizeFrequencyDays(resolvedFreq) === 'Adhoc';
@@ -2628,8 +2663,9 @@ export function CreateInvoiceWorkbench({
 
   // Add an Extra / Ancillary line item
   const handleAddExtra = (extraItem?: ServiceCatalogItem, targetOverride?: 'parent' | 'linked') => {
+    const selected = extraItem || availableExtras[0];
+    if (!selected) return;
     setHasUnsavedChanges(true);
-    const selected = extraItem || availableExtras[0] || DEFAULT_EXTRAS[0];
     const isFixed = selected.isFixedRate ?? false;
     const finalItemId = selected.netsuiteItemId || selected.itemId;
     const finalItemName = selected.netsuiteItemName || selected.itemName;

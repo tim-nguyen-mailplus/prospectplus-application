@@ -308,7 +308,7 @@ async function handleInvoiceUpdate(req: NextRequest) {
             ? String(catalogMatch.netsuiteItemId).trim()
             : catalogMatch?.itemId
               ? String(catalogMatch.itemId).trim()
-              : candidateId || '501';
+              : candidateId;
 
       const finalItemName = matched?.netsuiteItemName
         ? String(matched.netsuiteItemName).trim()

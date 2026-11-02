@@ -140,7 +140,7 @@ export function InvoiceDetailsDialog({
   const [editIncludeAdminFee, setEditIncludeAdminFee] = useState(false);
   const [editAdminFeeQty, setEditAdminFeeQty] = useState(1);
   const [editAdminFeeRate, setEditAdminFeeRate] = useState(9.0);
-  const [catalogItems, setCatalogItems] = useState<ServiceCatalogItem[]>(STANDARD_NETSUITE_SERVICES);
+  const [catalogItems, setCatalogItems] = useState<ServiceCatalogItem[]>([]);
 
   const canDelete = canDeleteCustomerInvoice(userProfile, isSuperAdmin);
   const canEdit = canCreateCustomerInvoice(userProfile, isSuperAdmin);
@@ -166,16 +166,19 @@ export function InvoiceDetailsDialog({
     getDocs(collection(firestore, 'services'))
       .then((snap) => {
         if (!isMounted || snap.empty) return;
-        const loaded: ServiceCatalogItem[] = [...STANDARD_NETSUITE_SERVICES];
+        const loaded: ServiceCatalogItem[] = [];
         snap.docs.forEach((d) => {
           const data = d.data();
+          if (data.isActive === false) return;
           const itemId = String(data.netsuiteItemId || data.id || d.id).trim();
           const itemName = String(data.netsuiteItemName || data.name || data.code || '').trim();
           if (!itemId || !itemName) return;
           const exists = loaded.some(
             (c) =>
-              c.itemId === itemId ||
-              (c.code && data.code && c.code.toLowerCase() === String(data.code).toLowerCase())
+              c.itemId === itemId &&
+              c.code &&
+              data.code &&
+              c.code.toLowerCase() === String(data.code).toLowerCase()
           );
           if (!exists) {
             loaded.push({
@@ -235,10 +238,10 @@ export function InvoiceDetailsDialog({
           catalogItems
         );
         const resolvedItemId = String(
-          it.itemId || cat?.netsuiteItemId || cat?.itemId || '501'
+          cat?.netsuiteItemId || cat?.itemId || it.itemId || ''
         ).trim();
         const resolvedItemName = String(
-          it.itemName || it.service || cat?.netsuiteItemName || cat?.itemName || 'Service'
+          cat?.netsuiteItemName || cat?.itemName || it.itemName || it.service || 'Service'
         ).trim();
         const resolvedCode = String(
           it.itemCode || cat?.code || resolvedItemName
@@ -273,14 +276,15 @@ export function InvoiceDetailsDialog({
   };
 
   const handleAddEditLine = () => {
-    const defaultItem = catalogItems[0] || STANDARD_NETSUITE_SERVICES[0];
+    const defaultItem = catalogItems[0];
+    if (!defaultItem) return;
     setEditLines((prev) => [
       ...prev,
       {
         id: `edit-line-new-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        itemId: defaultItem.netsuiteItemId || defaultItem.itemId || '501',
-        itemName: defaultItem.netsuiteItemName || defaultItem.itemName || 'Pick up and Delivery from PO',
-        itemCode: defaultItem.code || defaultItem.itemName || 'AMPO',
+        itemId: defaultItem.netsuiteItemId || defaultItem.itemId || '',
+        itemName: defaultItem.netsuiteItemName || defaultItem.itemName || '',
+        itemCode: defaultItem.code || defaultItem.itemName || '',
         qty: 1,
         previousQty: 1,
         rate: defaultItem.defaultRate || 0,

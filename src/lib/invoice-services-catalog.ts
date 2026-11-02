@@ -379,6 +379,19 @@ export const STANDARD_NETSUITE_SERVICES: ServiceCatalogItem[] = [
   },
 
   // --- Extras / Ancillary Items ---
+  {
+    itemId: '32',
+    code: 'Parcel Collection',
+    itemName: 'Parcel Collection',
+    netsuiteItemId: '32',
+    netsuiteItemName: 'Parcel Collection',
+    defaultRate: 2.00,
+    category: 'Ancillary',
+    itemType: 'extra',
+    isFixedRate: false,
+    defaultFrequency: 'Adhoc',
+    description: 'Parcel Collection ($2.00)'
+  },
   { 
     itemId: '10910', 
     code: '10910',
@@ -544,12 +557,13 @@ function searchServicePool(raw: string, pool: ServiceCatalogItem[]): ServiceCata
  * Resolves standard NetSuite item details from service name or keyword
  */
 export function resolveServiceCatalogItem(
-  serviceName?: string | { name?: string; service?: string; itemName?: string; itemCode?: string; code?: string; netsuiteItemName?: string; itemId?: string; netsuiteItemId?: string } | null,
+  serviceName?: string | { name?: string; service?: string; itemName?: string; itemCode?: string; code?: string; netsuiteItemName?: string; itemId?: string; netsuiteItemId?: string; rate?: number | string; price?: number | string; itemType?: string } | null,
   customCatalog?: ServiceCatalogItem[]
 ): ServiceCatalogItem | null {
   if (!serviceName) return null;
 
   if (typeof serviceName === 'object') {
+    const rawRate = Number((serviceName as any).rate ?? (serviceName as any).price);
     const candidates = [
       serviceName.itemCode,
       serviceName.code,
@@ -560,6 +574,25 @@ export function resolveServiceCatalogItem(
       serviceName.netsuiteItemId,
       serviceName.itemId,
     ].filter(Boolean) as string[];
+
+    // If rate is hardcoded to $2 on a parcel item, it is the Extra "Parcel Collection" (ID 32), not "MP Parcel Pickup"
+    if (
+      !isNaN(rawRate) &&
+      rawRate === 2 &&
+      candidates.some(c => {
+        const cl = String(c).toLowerCase().trim();
+        return (
+          cl === 'parcel pickup' ||
+          cl === 'mp parcel pickup' ||
+          cl === 'parcel collection' ||
+          cl === '506' ||
+          cl === '32'
+        );
+      })
+    ) {
+      return resolveServiceCatalogItem('Parcel Collection', customCatalog);
+    }
+
     for (const c of candidates) {
       const found = resolveServiceCatalogItem(c, customCatalog);
       if (found) return found;
@@ -571,42 +604,52 @@ export function resolveServiceCatalogItem(
   if (!raw) return null;
   const lower = raw.toLowerCase();
 
-  const hasCustom = Boolean(customCatalog && customCatalog.length > 0);
-  if (hasCustom && customCatalog) {
-    const fromCustom = searchServicePool(raw, customCatalog);
-    if (fromCustom) return fromCustom;
+  if (!customCatalog || customCatalog.length === 0) {
+    return null;
   }
 
-  const fromStandard = searchServicePool(raw, STANDARD_NETSUITE_SERVICES);
-  if (fromStandard) return fromStandard;
+  const pool: ServiceCatalogItem[] = customCatalog.map((c: any) => {
+    const rawCat = String(c.category || '').trim();
+    const isExtra = c.itemType === 'extra' || rawCat.toLowerCase().includes('extra');
+    const code = String(c.code || c.name || c.id || c.docId || '').trim();
+    const netsuiteItemId = String(c.netsuiteItemId || c.itemId || c.id || c.docId || '').trim();
+    const netsuiteItemName = String(c.netsuiteItemName || c.itemName || c.name || code).trim();
+    return {
+      ...c,
+      itemId: netsuiteItemId,
+      code,
+      itemName: netsuiteItemName,
+      netsuiteItemId,
+      netsuiteItemName,
+      defaultRate: Number(c.basePrice ?? c.defaultRate ?? 0),
+      category: rawCat || (isExtra ? 'Extras' : 'Services'),
+      itemType: (isExtra ? 'extra' : 'service') as CatalogItemType,
+    };
+  });
 
-  const pool = hasCustom && customCatalog ? customCatalog : STANDARD_NETSUITE_SERVICES;
+  const fromCustom = searchServicePool(raw, pool);
+  if (fromCustom) return fromCustom;
+
   const numMatch = lower.match(/^([a-z0-9]+)\s*(\d+)$/i);
 
-  // 7. Standard base aliases (ONLY when NOT having a specific number like 2, 3, etc.)
+  // 7. Base aliases within the active catalog (ONLY when NOT having a specific number like 2, 3, etc.)
   if (!numMatch) {
     if (lower === 'ampo' || lower === 'am po' || lower === 'am pickup') {
-      return pool.find(s => (s.code || '').toLowerCase() === 'ampo') || STANDARD_NETSUITE_SERVICES[0];
+      return pool.find(s => (s.code || '').toLowerCase() === 'ampo') || null;
     }
     if (lower === 'pmpo' || lower === 'pm po' || lower === 'pm lodge' || lower === 'pm lodgement') {
-      return pool.find(s => (s.code || '').toLowerCase() === 'pmpo') || STANDARD_NETSUITE_SERVICES.find(s => s.code === 'PMPO') || null;
+      return pool.find(s => (s.code || '').toLowerCase() === 'pmpo') || null;
     }
-    if (lower.includes('additional') && lower.includes('bag')) {
-      return pool.find(s => (s.code || '').toLowerCase() === '10910' || s.itemId === '10910' || (s.itemName || '').toLowerCase().includes('additional lpo bag')) || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '10910') || null;
+    if (lower === 'eb' || lower === 'express banking' || lower === 'eb: express banking') {
+      return (
+        pool.find(
+          s =>
+            (s.code || '').toLowerCase() === 'eb' ||
+            (s.itemName || '').toLowerCase() === 'express banking' ||
+            (s.netsuiteItemName || '').toLowerCase() === 'express banking'
+        ) || null
+      );
     }
-    if (lower.includes('admin') && lower.includes('fee')) {
-      return pool.find(s => (s.code || '').toLowerCase() === '10911' || s.itemId === '10911' || (s.itemName || '').toLowerCase().includes('admin')) || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '10911') || null;
-    }
-    if (lower.includes('satchel') || lower.includes('heavy bag')) {
-      return pool.find(s => (s.code || '').toLowerCase() === '10912' || s.itemId === '10912' || (s.itemName || '').toLowerCase().includes('satchel')) || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '10912') || null;
-    }
-    if (lower.includes('key')) {
-      return pool.find(s => (s.code || '').toLowerCase() === '10913' || s.itemId === '10913' || (s.itemName || '').toLowerCase().includes('key')) || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '10913') || null;
-    }
-    if (lower.includes('dx')) {
-      return pool.find(s => (s.code || '').toLowerCase() === 'dx' || s.itemId === '503') || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '503') || null;
-    }
-    // Specific Counter Banking checks before generic 'bank'
     if (lower.includes('petty cash')) {
       return pool.find(s => (s.code || '').toLowerCase() === 'cb: petty cash' || s.itemId === '54' || (s.itemName || '').toLowerCase().includes('petty cash')) || null;
     }
@@ -616,13 +659,26 @@ export function resolveServiceCatalogItem(
     if (lower === 'cb' || lower === 'counter banking' || lower.includes('counter banking')) {
       return pool.find(s => (s.code || '').toLowerCase() === 'cb' || s.itemId === '30' || (s.itemName || '').toLowerCase() === 'counter banking') || null;
     }
-    if (lower.includes('bank')) {
-      return pool.find(s => (s.code || '').toLowerCase() === 'bank' || s.itemId === '504') || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '504') || null;
+    if (lower === 'parcel collection' || lower.includes('parcel collection')) {
+      return (
+        pool.find(
+          s =>
+            (s.code || '').toLowerCase() === 'parcel collection' ||
+            (s.itemName || '').toLowerCase() === 'parcel collection' ||
+            (s.netsuiteItemName || '').toLowerCase() === 'parcel collection' ||
+            String(s.itemId || '').trim() === '32' ||
+            String(s.netsuiteItemId || '').trim() === '32'
+        ) ||
+        STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '32' || s.code === 'Parcel Collection') ||
+        null
+      );
     }
-    if (lower.includes('interoffice') || lower.includes('courier')) {
-      return pool.find(s => (s.code || '').toLowerCase() === 'interoffice' || s.itemId === '505') || STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '505') || null;
-    }
-    if (lower.includes('parcel') || lower.includes('localmile')) {
+    if (
+      lower === 'mp parcel pickup' ||
+      lower === 'parcel pickup' ||
+      lower.includes('parcel pickup') ||
+      lower.includes('localmile')
+    ) {
       return (
         pool.find(
           s =>
@@ -633,11 +689,24 @@ export function resolveServiceCatalogItem(
             String(s.netsuiteItemId || '').trim() === '8981' ||
             (s.code || '').toLowerCase().includes('parcel pickup') ||
             (s.itemName || '').toLowerCase().includes('parcel pickup')
-        ) ||
-        STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '8981' || s.code === 'MP Parcel Pickup') ||
-        null
+        ) || null
       );
     }
+  }
+
+  if (lower === '32') {
+    return (
+      pool.find(
+        s =>
+          (s.code || '').toLowerCase() === 'parcel collection' ||
+          (s.itemName || '').toLowerCase() === 'parcel collection' ||
+          (s.netsuiteItemName || '').toLowerCase() === 'parcel collection' ||
+          String(s.itemId || '').trim() === '32' ||
+          String(s.netsuiteItemId || '').trim() === '32'
+      ) ||
+      STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '32' || s.code === 'Parcel Collection') ||
+      null
+    );
   }
 
   if (lower === '506' || lower === '8981') {
@@ -649,9 +718,7 @@ export function resolveServiceCatalogItem(
           (s.netsuiteItemName || '').toLowerCase() === 'mp parcel pickup' ||
           String(s.itemId || '').trim() === '8981' ||
           String(s.netsuiteItemId || '').trim() === '8981'
-      ) ||
-      STANDARD_NETSUITE_SERVICES.find(s => s.itemId === '8981' || s.code === 'MP Parcel Pickup') ||
-      null
+      ) || null
     );
   }
 
@@ -667,16 +734,20 @@ export function resolveCanonicalServiceIdentity(
   catalog?: any[]
 ): { code: string; netsuiteItemName: string; itemId: string; matched: ServiceCatalogItem | null } {
   const normalizedCatalog: ServiceCatalogItem[] | undefined = Array.isArray(catalog) && catalog.length > 0
-    ? catalog.map((c: any) => ({
-        itemId: String(c.netsuiteItemId || c.itemId || c.id || c.docId || '').trim(),
-        code: String(c.code || c.name || c.id || '').trim(),
-        itemName: String(c.netsuiteItemName || c.itemName || c.name || c.code || '').trim(),
-        netsuiteItemId: String(c.netsuiteItemId || c.itemId || c.id || c.docId || '').trim(),
-        netsuiteItemName: String(c.netsuiteItemName || c.itemName || c.name || c.code || '').trim(),
-        defaultRate: Number(c.basePrice ?? c.defaultRate ?? 0),
-        category: String(c.category || 'Services'),
-        itemType: (c.itemType === 'extra' ? 'extra' : 'service') as CatalogItemType,
-      }))
+    ? catalog.map((c: any) => {
+        const rawCat = String(c.category || 'Services').trim();
+        const isExtra = c.itemType === 'extra' || rawCat.toLowerCase().includes('extra');
+        return {
+          itemId: String(c.netsuiteItemId || c.itemId || c.id || c.docId || '').trim(),
+          code: String(c.code || c.name || c.id || '').trim(),
+          itemName: String(c.netsuiteItemName || c.itemName || c.name || c.code || '').trim(),
+          netsuiteItemId: String(c.netsuiteItemId || c.itemId || c.id || c.docId || '').trim(),
+          netsuiteItemName: String(c.netsuiteItemName || c.itemName || c.name || c.code || '').trim(),
+          defaultRate: Number(c.basePrice ?? c.defaultRate ?? 0),
+          category: rawCat,
+          itemType: (isExtra ? 'extra' : 'service') as CatalogItemType,
+        };
+      })
     : undefined;
 
   const matched = resolveServiceCatalogItem(itemOrName, normalizedCatalog);
