@@ -35,7 +35,8 @@ import {
   Layers,
   DollarSign,
   Trash2,
-  Loader2
+  Loader2,
+  Download
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -272,6 +273,15 @@ function parseInvoiceAmount(inv: Invoice | null | undefined): number {
   if (typeof raw === 'number') return isNaN(raw) ? 0 : raw;
   const parsed = parseFloat(String(raw).replace(/[^0-9.-]/g, ''));
   return isNaN(parsed) ? 0 : parsed;
+}
+
+export function escapeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const str = String(value);
+  if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
 }
 
 /**
@@ -1360,6 +1370,245 @@ export function CustomerInvoicingClient() {
     filters.invoiceStatus !== 'all' ||
     filters.invoiceType !== 'all';
 
+  const handleExportCsv = useCallback(() => {
+    if (filteredCompanies.length === 0) {
+      toast({
+        title: 'No Data to Export',
+        description: 'There are no customer records matching your current filters.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    const headers = [
+      'Company ID',
+      'Company Name',
+      'ABN',
+      'Suburb / City',
+      'State',
+      'Postcode',
+      'Franchisee',
+      'Special Billing',
+      'Template Saved',
+      'Services Configured',
+      'Billing Period',
+      `${selectedMonthLabel} Status`,
+      `${selectedMonthLabel} Invoice Number`,
+      `${selectedMonthLabel} Invoice Type`,
+      `${selectedMonthLabel} Invoice Date`,
+      `${selectedMonthLabel} Invoice Total ($)`,
+      'Last Invoice Number',
+      'Last Invoice Type',
+      'Last Invoice Date',
+      'Last Invoice Total ($)',
+    ];
+
+    const rows = filteredCompanies.map((company) => {
+      const primaryId =
+        company.entityId ||
+        company.prospectPlusId ||
+        company.internalId ||
+        company.internalid ||
+        company.id;
+
+      const suburb = company.address?.city || (company.address as any)?.suburb || '';
+      const state = company.address?.state || '';
+      const postcode = company.address?.zip || (company.address as any)?.postcode || '';
+
+      const spec = resolveSpecialCustomerInfo(company);
+      const specialBillingStr =
+        spec.isSpecial && spec.type === 'Secure Cash'
+          ? `Secure Cash • Parent Billed${
+              company.linkedSpecialAccountName
+                ? ` (Linked: ${company.linkedSpecialAccountName})`
+                : ''
+            }`
+          : '';
+
+      const hasServices = Array.isArray(company.services) && company.services.length > 0;
+      const servicesStr = hasServices
+        ? company
+            .services!.map((srv: any) => {
+              if (typeof srv === 'string') return srv;
+              const title = srv.name || srv.serviceName || 'Service';
+              const rate = srv.rate !== undefined && srv.rate !== '' ? ` ($${srv.rate})` : '';
+              return `${title}${rate}`;
+            })
+            .filter(Boolean)
+            .join('; ')
+        : 'Default Services';
+
+      const companyMonthInvoices = (groupedInvoices[company.id] || []).filter((inv) => {
+        if (hasExcludedCustomerInvoicingLineItems(inv)) return false;
+        if (!extractInvoiceYearMonth(inv).includes(selectedMonth)) return false;
+        if (filters.invoiceType !== 'all') {
+          const t = normalizeInvoiceTypeLabel(
+            inv.invoiceType || (inv as any).type || (inv as any).invoice_type
+          );
+          return t === filters.invoiceType;
+        }
+        return true;
+      });
+
+      const primaryMonthInvoice =
+        filters.invoiceType !== 'all'
+          ? companyMonthInvoices[0] || monthInvoicesMap[company.id] || null
+          : monthInvoicesMap[company.id] || companyMonthInvoices[0] || null;
+
+      const monthInvoice = monthInvoicesMap[company.id];
+      const isInvoicedForMonth = Boolean(monthInvoice);
+      const reconciledDisposition = reconciliationByCompanyId[company.id];
+      const isCancellationRequested =
+        (company as any).cancellationRequested === true ||
+        company.customerStatus === 'Cancellation Requested' ||
+        reconciledDisposition?.action === 'cancel';
+
+      let statusLabel = 'Needs Invoicing';
+      if (isInvoicedForMonth) {
+        statusLabel = 'Invoiced';
+      } else if (isCancellationRequested) {
+        statusLabel = 'Cancellation Requested';
+      } else if (reconciledDisposition?.action === 'no_services') {
+        statusLabel = 'No Services';
+      }
+
+      const monthInvoiceNumbers =
+        companyMonthInvoices.length > 1
+          ? companyMonthInvoices
+              .map(
+                (inv) =>
+                  inv.invoiceDocumentID || inv.documentId || inv.id || inv.invoiceInternalID || 'INV'
+              )
+              .join('; ')
+          : primaryMonthInvoice
+          ? String(
+              primaryMonthInvoice.invoiceDocumentID ||
+                primaryMonthInvoice.documentId ||
+                primaryMonthInvoice.id ||
+                primaryMonthInvoice.invoiceInternalID ||
+                'INV'
+            )
+          : '';
+
+      const monthInvoiceTypes =
+        companyMonthInvoices.length > 1
+          ? Array.from(
+              new Set(
+                companyMonthInvoices.map((inv) =>
+                  normalizeInvoiceTypeLabel(
+                    inv.invoiceType || (inv as any).type || (inv as any).invoice_type
+                  )
+                )
+              )
+            ).join('; ')
+          : primaryMonthInvoice
+          ? normalizeInvoiceTypeLabel(
+              primaryMonthInvoice.invoiceType ||
+                (primaryMonthInvoice as any).type ||
+                (primaryMonthInvoice as any).invoice_type
+            )
+          : '';
+
+      const monthInvoiceDateRaw =
+        primaryMonthInvoice?.invoiceDate ||
+        (primaryMonthInvoice as any)?.tranDate ||
+        (primaryMonthInvoice as any)?.createdAt;
+      const monthInvoiceDateStr = monthInvoiceDateRaw ? safeFormatDate(monthInvoiceDateRaw) : '';
+
+      const monthInvoiceTotalVal =
+        companyMonthInvoices.length > 1
+          ? companyMonthInvoices.reduce((sum, inv) => sum + parseInvoiceAmount(inv), 0).toFixed(2)
+          : primaryMonthInvoice
+          ? parseInvoiceAmount(primaryMonthInvoice).toFixed(2)
+          : '';
+
+      const lastInvoice = monthInvoice || lastInvoicesMap[company.id] || null;
+      const lastInvoiceDocId = lastInvoice
+        ? String(
+            lastInvoice.invoiceDocumentID ||
+              lastInvoice.documentId ||
+              lastInvoice.id ||
+              lastInvoice.invoiceInternalID ||
+              'Invoice'
+          )
+        : '';
+      const lastInvoiceTypeLabel = lastInvoice
+        ? normalizeInvoiceTypeLabel(
+            lastInvoice.invoiceType ||
+              (lastInvoice as any).type ||
+              (lastInvoice as any).invoice_type
+          )
+        : '';
+      const lastInvoiceDateRaw =
+        lastInvoice?.invoiceDate ||
+        (lastInvoice as any)?.tranDate ||
+        (lastInvoice as any)?.createdAt;
+      const lastInvoiceDateStr = lastInvoiceDateRaw ? safeFormatDate(lastInvoiceDateRaw) : '';
+      const lastInvoiceTotalStr = lastInvoice ? parseInvoiceAmount(lastInvoice).toFixed(2) : '';
+
+      return [
+        escapeCsvCell(primaryId),
+        escapeCsvCell(company.companyName || ''),
+        escapeCsvCell(company.abn || ''),
+        escapeCsvCell(suburb),
+        escapeCsvCell(state),
+        escapeCsvCell(postcode),
+        escapeCsvCell(company.franchisee || 'Unassigned'),
+        escapeCsvCell(specialBillingStr),
+        escapeCsvCell(company.hasInvoiceTemplate ? 'Yes' : 'No'),
+        escapeCsvCell(servicesStr),
+        escapeCsvCell(selectedMonthLabel),
+        escapeCsvCell(statusLabel),
+        escapeCsvCell(monthInvoiceNumbers),
+        escapeCsvCell(monthInvoiceTypes),
+        escapeCsvCell(monthInvoiceDateStr),
+        escapeCsvCell(monthInvoiceTotalVal),
+        escapeCsvCell(lastInvoiceDocId),
+        escapeCsvCell(lastInvoiceTypeLabel),
+        escapeCsvCell(lastInvoiceDateStr),
+        escapeCsvCell(lastInvoiceTotalStr),
+      ].join(',');
+    });
+
+    const csvContent = [headers.map((h) => escapeCsvCell(h)).join(','), ...rows].join('\n');
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const scopeSlug = (activeFranchiseeName || 'all')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    const fileName = `customer_invoicing_${selectedMonth}_${scopeSlug || 'all'}_${format(
+      new Date(),
+      'yyyy-MM-dd'
+    )}.csv`;
+
+    link.href = url;
+    link.setAttribute('download', fileName);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    toast({
+      title: 'CSV Exported',
+      description: `Exported ${filteredCompanies.length.toLocaleString()} customer invoicing ${
+        filteredCompanies.length === 1 ? 'record' : 'records'
+      } for ${selectedMonthLabel}.`,
+    });
+  }, [
+    filteredCompanies,
+    selectedMonth,
+    selectedMonthLabel,
+    groupedInvoices,
+    filters.invoiceType,
+    monthInvoicesMap,
+    lastInvoicesMap,
+    reconciliationByCompanyId,
+    activeFranchiseeName,
+    toast,
+  ]);
+
   const firstUninvoicedCustomer = monthlyStats.uninvoicedList[0] || null;
 
   if (loading || loadingInvoices) {
@@ -1474,6 +1723,18 @@ export function CustomerInvoicingClient() {
             {monthCompletion
               ? `Completed (${selectedMonthLabel})`
               : `Complete Invoicing for ${selectedMonthLabel}`}
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportCsv}
+            disabled={loading || loadingInvoices || filteredCompanies.length === 0}
+            className="bg-white/10 hover:bg-white/20 text-white border-white/20 font-medium h-9"
+            title="Export filtered customer invoicing records to CSV"
+          >
+            <Download className="h-4 w-4 mr-1.5" />
+            Export CSV
           </Button>
 
           <Button
@@ -2297,26 +2558,39 @@ export function CustomerInvoicingClient() {
             </CardDescription>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-600">
-            <span>Show</span>
-            <Select
-              value={String(pageSize)}
-              onValueChange={(val) => {
-                setPageSize(Number(val));
-                setCurrentPage(1);
-              }}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={loading || loadingInvoices || filteredCompanies.length === 0}
+              className="h-8 text-xs font-semibold border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-[#095c7b] gap-1.5"
             >
-              <SelectTrigger className="h-8 w-20 bg-white">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="10">10</SelectItem>
-                <SelectItem value="25">25</SelectItem>
-                <SelectItem value="50">50</SelectItem>
-                <SelectItem value="100">100</SelectItem>
-              </SelectContent>
-            </Select>
-            <span>per page</span>
+              <Download className="h-3.5 w-3.5 text-[#095c7b]" />
+              Export CSV ({filteredCompanies.length.toLocaleString()})
+            </Button>
+
+            <div className="flex items-center gap-2 text-xs text-slate-600">
+              <span>Show</span>
+              <Select
+                value={String(pageSize)}
+                onValueChange={(val) => {
+                  setPageSize(Number(val));
+                  setCurrentPage(1);
+                }}
+              >
+                <SelectTrigger className="h-8 w-20 bg-white">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="10">10</SelectItem>
+                  <SelectItem value="25">25</SelectItem>
+                  <SelectItem value="50">50</SelectItem>
+                  <SelectItem value="100">100</SelectItem>
+                </SelectContent>
+              </Select>
+              <span>per page</span>
+            </div>
           </div>
         </CardHeader>
 

@@ -8,6 +8,7 @@ import {
     useContext,
     ReactNode,
     useCallback,
+    useRef,
 } from 'react';
 import {
     getAuth,
@@ -192,7 +193,7 @@ const AuthContext = createContext<AuthContextType>({
     completeOnboardingState: async () => {},
     updateUserProfile: async () => {},
     isSuperAdmin: false,
-    is2FAVerified: true,
+    is2FAVerified: false,
     verify2FACode: async () => ({ success: false }),
     confirm2FAMobileAndSend: async () => ({ success: false }),
     resend2FACode: async () => ({ success: false }),
@@ -206,8 +207,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const [isSigningIn, setIsSigningIn] = useState(false);
     const [isSigningOut, setIsSigningOut] = useState(false);
     const [isSwitchingFranchisee, setIsSwitchingFranchisee] = useState(false);
-    const [is2FAVerified, setIs2FAVerified] = useState(true);
+    const [is2FAVerified, setIs2FAVerified] = useState(false);
     const [auth, setAuth] = useState<Auth | null>(null);
+    const isSigningInRef = useRef(false);
     const router = useRouter();
     const pathname = usePathname();
 
@@ -217,7 +219,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             setAuth(authInstance);
 
             const unsubscribe = onAuthStateChanged(authInstance, async (user) => {
-                setUser(user);
+                // If an explicit signIn() call is actively in progress, let signIn() orchestrate
+                // profile loading and 2FA challenge initialization without racing or duplicating requests.
+                if (isSigningInRef.current) {
+                    setUser(user);
+                    setLoading(false);
+                    return;
+                }
+
                 if (user) {
                     const userDocRef = doc(firestore, "users", user.uid);
                     const userDoc = await getDoc(userDocRef);
@@ -228,6 +237,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                             await firebaseSignOut(authInstance);
                             setUser(null);
                             setUserProfile(null);
+                            setIs2FAVerified(false);
                             setSavedRoutes([]);
                             setLoading(false);
                             return;
@@ -298,6 +308,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                             }
                         }
 
+                        setUser(user);
                         setUserProfile(fullProfile);
 
                         // Track daily login only when tab is actively visible (prevents background tab refreshes overnight)
@@ -323,11 +334,16 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                             await updateProfile(user, { displayName });
                         }
                     } else {
+                        set2FAVerifiedStorage(user.uid);
+                        setIs2FAVerified(true);
+                        setUser(user);
                         setUserProfile(null);
                         setSavedRoutes([]);
                     }
                 } else {
+                    setUser(null);
                     setUserProfile(null);
+                    setIs2FAVerified(false);
                     setSavedRoutes([]);
                 }
                 setLoading(false);
@@ -403,11 +419,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     const signIn = useCallback(async (email: string, pass: string) => {
         if (!auth) return Promise.reject(new Error("Firebase Auth not initialized"));
+        isSigningInRef.current = true;
         setIsSigningIn(true);
+        setIs2FAVerified(false);
         try {
             const userCredential = await signInWithEmailAndPassword(auth, email, pass);
             const loggedInUser = userCredential.user;
             if (loggedInUser) {
+                setUser(loggedInUser);
                 // Check if email is verified
                 if (!loggedInUser.emailVerified) {
                     // Auto-dispatch verification email in background
@@ -432,6 +451,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     
                     if (profileData.disabled) {
                         await firebaseSignOut(auth);
+                        setUser(null);
+                        setUserProfile(null);
+                        setIs2FAVerified(false);
                         throw { code: 'auth/user-disabled-custom', message: 'Your account has been disabled. Please contact an administrator.' };
                     }
 
@@ -461,6 +483,31 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                         };
                     }
 
+                    const displayName = `${profileData.firstName || ''} ${profileData.lastName || ''}`.trim();
+                    const fullProfile: UserProfile = { 
+                        uid: loggedInUser.uid, 
+                        displayName: displayName || loggedInUser.email || '', 
+                        ...profileData,
+                        requires2FA: Boolean(sendData?.requires2FA),
+                    };
+                    fullProfile.activeRole = fullProfile.defaultRole || (fullProfile.assignedRoles && fullProfile.assignedRoles[0]) || fullProfile.role;
+                    if (fullProfile.linkedFranchisees && fullProfile.linkedFranchisees.length > 0) {
+                        const savedFranId = typeof window !== 'undefined' ? localStorage.getItem(`activeFranchiseeId_${loggedInUser.uid}`) : null;
+                        const activeFran =
+                            (savedFranId ? fullProfile.linkedFranchisees.find(f => f.franchiseeId === savedFranId) : undefined) ||
+                            (fullProfile.activeFranchiseeId ? fullProfile.linkedFranchisees.find(f => f.franchiseeId === fullProfile.activeFranchiseeId) : undefined) ||
+                            fullProfile.linkedFranchisees.find(f => f.isDefault) ||
+                            fullProfile.linkedFranchisees[0];
+                        if (activeFran) {
+                            fullProfile.activeFranchiseeId = activeFran.franchiseeId;
+                            fullProfile.franchiseeId = activeFran.franchiseeId;
+                            fullProfile.franchiseeInternalId = activeFran.franchiseeId;
+                            fullProfile.franchisee = activeFran.franchiseeName;
+                            fullProfile.franchiseeRole = activeFran.relationship;
+                        }
+                    }
+                    setUserProfile(fullProfile);
+
                     if (sendData && sendData.requires2FA) {
                         if (needsChallenge) {
                             setIs2FAVerified(false);
@@ -483,13 +530,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     
                     set2FAVerifiedStorage(loggedInUser.uid);
                     setIs2FAVerified(true);
-                    const displayName = `${profileData.firstName || ''} ${profileData.lastName || ''}`.trim();
-                    const fullProfile: UserProfile = { 
-                        uid: loggedInUser.uid, 
-                        displayName: displayName || loggedInUser.email || '', 
-                        ...profileData,
-                        requires2FA: Boolean(sendData?.requires2FA),
-                    };
                     if (typeof window !== 'undefined') {
                         localStorage.removeItem(`activeRole_${loggedInUser.uid}`);
                         const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
@@ -497,29 +537,20 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                         localStorage.setItem('session_init_time', new Date().toISOString());
                         localStorage.setItem('last_activity_time', Date.now().toString());
                     }
-                    fullProfile.activeRole = fullProfile.defaultRole || (fullProfile.assignedRoles && fullProfile.assignedRoles[0]) || fullProfile.role;
-                    if (fullProfile.linkedFranchisees && fullProfile.linkedFranchisees.length > 0) {
-                        const savedFranId = typeof window !== 'undefined' ? localStorage.getItem(`activeFranchiseeId_${loggedInUser.uid}`) : null;
-                        const activeFran =
-                            (savedFranId ? fullProfile.linkedFranchisees.find(f => f.franchiseeId === savedFranId) : undefined) ||
-                            (fullProfile.activeFranchiseeId ? fullProfile.linkedFranchisees.find(f => f.franchiseeId === fullProfile.activeFranchiseeId) : undefined) ||
-                            fullProfile.linkedFranchisees.find(f => f.isDefault) ||
-                            fullProfile.linkedFranchisees[0];
-                        if (activeFran) {
-                            fullProfile.activeFranchiseeId = activeFran.franchiseeId;
-                            fullProfile.franchiseeId = activeFran.franchiseeId;
-                            fullProfile.franchiseeInternalId = activeFran.franchiseeId;
-                            fullProfile.franchisee = activeFran.franchiseeName;
-                            fullProfile.franchiseeRole = activeFran.relationship;
-                        }
-                    }
-                    setUserProfile(fullProfile);
+
+                    // Background tracking & routes
+                    trackDailyLogin(loggedInUser.uid, loggedInUser.email || '', displayName || loggedInUser.email || '', fullProfile.activeRole || fullProfile.defaultRole || fullProfile.role).catch(() => {});
+                    getUserRoutes(loggedInUser.uid).then(setSavedRoutes).catch(() => {});
+                } else {
+                    set2FAVerifiedStorage(loggedInUser.uid);
+                    setIs2FAVerified(true);
                 }
             }
-             return userCredential;
+            return userCredential;
         } catch(error) {
             throw error;
         } finally {
+            isSigningInRef.current = false;
             setIsSigningIn(false);
         }
     }, [auth]);
@@ -536,6 +567,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
         if (typeof window !== 'undefined') {
             set2FAVerifiedStorage(uid);
+            const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+            localStorage.setItem('last_session_day', today);
+            localStorage.setItem('session_init_time', new Date().toISOString());
+            localStorage.setItem('last_activity_time', Date.now().toString());
         }
         setIs2FAVerified(true);
         if (auth?.currentUser) {
@@ -562,6 +597,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     }
                 }
                 setUserProfile(fullProfile);
+                trackDailyLogin(uid, auth.currentUser.email || '', displayName || auth.currentUser.email || '', fullProfile.activeRole || fullProfile.defaultRole || fullProfile.role).catch(() => {});
+                getUserRoutes(uid).then(setSavedRoutes).catch(() => {});
             }
         }
         return { success: true };
@@ -612,7 +649,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         await firebaseSignOut(auth);
         setUser(null);
         setUserProfile(null);
-        setIs2FAVerified(true);
+        setIs2FAVerified(false);
         setSavedRoutes([]);
         setIsSigningOut(false);
     }, [auth, user, userProfile]);

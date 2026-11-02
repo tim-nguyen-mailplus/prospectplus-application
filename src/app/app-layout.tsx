@@ -715,10 +715,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   };
 
 
-  if (isSigningOut) return <FullScreenLoader message="Signing out..." />;
-  if (isSigningIn) return <FullScreenLoader message="Signing in..." />;
-  if (isSwitchingFranchisee) return <FullScreenLoader message="Switching Franchise..." />;
-  
   if (
     isAuthPage || 
     pathname.startsWith('/verify-email') ||
@@ -744,6 +740,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   ) {
     return <main className="flex min-h-svh flex-1 flex-col bg-[#d0dfcd]">{children}</main>;
   }
+
+  if (isSigningOut) return <FullScreenLoader message="Signing out..." />;
+  if (isSigningIn) return <FullScreenLoader message="Signing in..." />;
+  if (isSwitchingFranchisee) return <FullScreenLoader message="Switching Franchise..." />;
 
   if (loading || isMobile === null) {
     return (

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth, set2FAVerifiedStorage } from '@/hooks/use-auth';
 import { Button } from "@/components/ui/button";
@@ -62,6 +62,100 @@ import {
   BarChart2
 } from 'lucide-react';
 
+interface SixDigitOtpInputProps {
+  id: string;
+  value: string;
+  onChange: (val: string) => void;
+  onComplete?: (val: string) => void;
+  disabled?: boolean;
+}
+
+function SixDigitOtpInput({
+  id,
+  value,
+  onChange,
+  onComplete,
+  disabled = false,
+}: SixDigitOtpInputProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [isFocused, setIsFocused] = useState(false);
+
+  useEffect(() => {
+    if (!disabled) {
+      const timer = setTimeout(() => {
+        inputRef.current?.focus();
+      }, 40);
+      return () => clearTimeout(timer);
+    }
+  }, [disabled]);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const cleaned = e.target.value.replace(/\D/g, '').slice(0, 6);
+    onChange(cleaned);
+    if (cleaned.length === 6 && onComplete) {
+      onComplete(cleaned);
+    }
+  };
+
+  const activeIndex = Math.min(value.length, 5);
+
+  return (
+    <div
+      className="relative w-full select-none"
+      onClick={() => {
+        if (!disabled) inputRef.current?.focus();
+      }}
+    >
+      <input
+        ref={inputRef}
+        id={id}
+        type="text"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        maxLength={6}
+        autoComplete="one-time-code"
+        autoFocus
+        value={value}
+        onChange={handleChange}
+        onFocus={() => setIsFocused(true)}
+        onBlur={() => setIsFocused(false)}
+        disabled={disabled}
+        aria-label="6-Digit Security Code"
+        className="absolute inset-0 w-full h-full opacity-0 z-10 cursor-text disabled:cursor-not-allowed"
+      />
+      <div className="grid grid-cols-6 gap-2 sm:gap-2.5" aria-hidden="true">
+        {Array.from({ length: 6 }).map((_, idx) => {
+          const digit = value[idx] || '';
+          const isCurrentSlot = isFocused && !disabled && idx === activeIndex;
+          const isFilled = Boolean(digit);
+          return (
+            <div
+              key={idx}
+              className={`relative h-13 sm:h-14 rounded-xl border-2 flex items-center justify-center font-mono text-xl sm:text-2xl font-bold transition-all duration-150 ${
+                disabled
+                  ? 'bg-slate-100 border-slate-200 text-slate-400'
+                  : isCurrentSlot
+                  ? 'bg-white border-[#095c7b] text-[#052837] ring-4 ring-[#095c7b]/15 shadow-sm scale-[1.02]'
+                  : isFilled
+                  ? 'bg-[#095c7b]/[0.04] border-[#095c7b]/60 text-[#052837]'
+                  : 'bg-slate-50/80 border-slate-200 text-slate-400'
+              }`}
+            >
+              {digit ? (
+                <span>{digit}</span>
+              ) : isCurrentSlot ? (
+                <span className="w-0.5 h-6 bg-[#095c7b] animate-pulse rounded-full" />
+              ) : (
+                <span className="text-slate-300 text-base">•</span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function SignInContent() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -70,6 +164,14 @@ function SignInContent() {
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
   const [isSendingReset, setIsSendingReset] = useState(false);
   const [isExploreOpen, setIsExploreOpen] = useState(false);
+
+  // Seamless Flow & Error State
+  const [isSubmittingSignIn, setIsSubmittingSignIn] = useState(false);
+  const [isAutoInit2FA, setIsAutoInit2FA] = useState(false);
+  const [autoInit2FAFailed, setAutoInit2FAFailed] = useState(false);
+  const [isRedirecting, setIsRedirecting] = useState(false);
+  const [signInError, setSignInError] = useState<string | null>(null);
+  const [mfaError, setMfaError] = useState<string | null>(null);
 
   // 2FA Verification State
   const [is2FAModalOpen, setIs2FAModalOpen] = useState(false);
@@ -110,18 +212,18 @@ function SignInContent() {
   const { toast } = useToast();
   
   useEffect(() => {
-    if (!authLoading && user && user.emailVerified && is2FAVerified) {
-      if (is2FAModalOpen) {
-        setIs2FAModalOpen(false);
-      }
+    if (!authLoading && !isSigningIn && !isSubmittingSignIn && user && user.emailVerified && is2FAVerified) {
+      setIsRedirecting(true);
       router.replace('/');
     }
-  }, [user, is2FAVerified, authLoading, is2FAModalOpen, router]);
+  }, [user, is2FAVerified, authLoading, isSigningIn, isSubmittingSignIn, router]);
 
-  // If user is already authenticated in Firebase Auth session but requires 2FA and not yet verified
+  // If user is already authenticated in Firebase Auth session (e.g. page refresh) but requires 2FA and not yet verified
   useEffect(() => {
-    if (!authLoading && !isSigningIn && user && user.emailVerified && !is2FAVerified && !is2FAModalOpen && !mfaUid) {
+    if (!authLoading && !isSigningIn && !isSubmittingSignIn && user && user.emailVerified && !is2FAVerified && !is2FAModalOpen && !mfaUid && !autoInit2FAFailed) {
+      let cancelled = false;
       const init2FAChallenge = async () => {
+        setIsAutoInit2FA(true);
         try {
           const res = await fetch('/api/auth/2fa/send', {
             method: 'POST',
@@ -129,6 +231,8 @@ function SignInContent() {
             body: JSON.stringify({ uid: user.uid, email: user.email, action: 'init_challenge' }),
           });
           const data = await res.json();
+          if (cancelled) return;
+
           if (data.success && data.requires2FA) {
             const isFranchisee = Boolean(data.isFranchisee);
             const hasSaved = Boolean(data.hasSavedMethod);
@@ -140,7 +244,6 @@ function SignInContent() {
             setMfaMaskedMobile(data.maskedMobile || '');
             setMfaSecret(data.secret || '');
             setMfaQrDataUrl(data.qrDataUrl || '');
-            setIs2FAModalOpen(true);
 
             if (data.method === 'totp') {
               setMfaMethod('totp');
@@ -160,17 +263,32 @@ function SignInContent() {
             } else {
               setMfaStage('verify_sms');
             }
+            setIs2FAModalOpen(true);
+            setIsAutoInit2FA(false);
           } else if (data.success && !data.requires2FA) {
             set2FAVerifiedStorage(user.uid);
+            setIsRedirecting(true);
             router.replace('/');
+          } else {
+            setAutoInit2FAFailed(true);
+            setIsAutoInit2FA(false);
+            setSignInError(data.message || 'Could not initialize two-factor authentication.');
+            await signOut();
           }
-        } catch (e) {
+        } catch (e: any) {
           console.error('[2FA Auto-Init Error]:', e);
+          if (!cancelled) {
+            setAutoInit2FAFailed(true);
+            setIsAutoInit2FA(false);
+          }
         }
       };
       init2FAChallenge();
+      return () => {
+        cancelled = true;
+      };
     }
-  }, [authLoading, isSigningIn, user, is2FAVerified, is2FAModalOpen, mfaUid, router]);
+  }, [authLoading, isSigningIn, isSubmittingSignIn, user, is2FAVerified, is2FAModalOpen, mfaUid, autoInit2FAFailed, router, signOut]);
 
   // Countdown timer for 2FA resend
   useEffect(() => {
@@ -183,17 +301,23 @@ function SignInContent() {
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSignInError(null);
+    setMfaError(null);
+    setAutoInit2FAFailed(false);
+    setIsSubmittingSignIn(true);
+
     try {
       const result: any = await signIn(email, password);
 
       // Check for Email Verification Requirement
       if (result && result.requiresEmailVerification) {
         const targetEmail = result.email || email;
+        setIsRedirecting(true);
         router.push(`/verify-email/pending?email=${encodeURIComponent(targetEmail)}`);
         return;
       }
 
-      // Check for 2FA Challenge Requirement
+      // Check for 2FA Challenge Requirement -> transition directly to 2FA view in the same render batch
       if (result && result.requires2FA) {
         const isFranchisee = Boolean(result.isFranchisee);
         const hasSaved = Boolean(result.hasSavedMethod);
@@ -207,7 +331,6 @@ function SignInContent() {
         setMfaQrDataUrl(result.qrDataUrl || '');
         setMfaOtpCode('');
         setMfaInputMobile('');
-        setIs2FAModalOpen(true);
         setResendCooldown(30);
 
         if (result.method === 'totp') {
@@ -228,9 +351,16 @@ function SignInContent() {
         } else {
           setMfaStage('verify_sms');
         }
+
+        // Open 2FA view and clear sign-in loader in the same batched state update so the Sign In form never flashes
+        setIs2FAModalOpen(true);
+        setIsSubmittingSignIn(false);
         return;
       }
-      // Standard redirect handled by useEffect
+
+      // Standard sign-in without 2FA challenge -> keep loader active while navigating to workspace
+      setIsRedirecting(true);
+      router.replace('/');
     } catch (error: any) {
       console.error("Sign in failed:", error);
       let errorMessage = "An unexpected error occurred. Please check your credentials.";
@@ -245,6 +375,8 @@ function SignInContent() {
       } else {
           errorMessage = error.message;
       }
+      setSignInError(errorMessage);
+      setIsSubmittingSignIn(false);
       toast({
         variant: "destructive",
         title: "Sign in Failed",
@@ -255,6 +387,7 @@ function SignInContent() {
 
   // Handler: Franchisee chooses SMS
   const handleSelectSms = () => {
+    setMfaError(null);
     setMfaMethod('sms');
     setMfaInputMobile('');
     setMfaStage('confirm_mobile');
@@ -263,7 +396,9 @@ function SignInContent() {
   // Handler: Franchisee confirms registered mobile (Step 1A)
   const handleConfirmMobileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setMfaError(null);
     if (!mfaUid || !mfaInputMobile.trim()) {
+      setMfaError('Please enter your registered mobile number.');
       toast({
         variant: 'destructive',
         title: 'Mobile Required',
@@ -283,10 +418,12 @@ function SignInContent() {
         description: `A 6-digit verification code has been dispatched to ${data.maskedMobile || 'your mobile'}.`,
       });
     } catch (err: any) {
+      const msg = err.message || 'The mobile number entered does not match your registered profile.';
+      setMfaError(msg);
       toast({
         variant: 'destructive',
         title: 'Mobile Mismatch',
-        description: err.message || 'The mobile number entered does not match your registered profile.',
+        description: msg,
       });
     } finally {
       setIsConfirmingMobile(false);
@@ -295,13 +432,14 @@ function SignInContent() {
 
   // Handler: Franchisee chooses Google Authenticator
   const handleSelectTotp = async () => {
+    setMfaError(null);
     setMfaMethod('totp');
     setIsVerifying2FA(true);
     try {
       const res = await fetch('/api/auth/2fa/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ uid: mfaUid, email, method: 'totp' }),
+        body: JSON.stringify({ uid: mfaUid, email: email || user?.email, method: 'totp' }),
       });
       const data = await res.json();
       if (data.success) {
@@ -316,34 +454,40 @@ function SignInContent() {
         throw new Error(data.message || 'Failed to initialize Google Authenticator.');
       }
     } catch (err: any) {
+      const msg = err.message || 'Could not initialize Google Authenticator.';
+      setMfaError(msg);
       toast({
         variant: 'destructive',
         title: 'Authenticator Setup Error',
-        description: err.message || 'Could not initialize Google Authenticator.',
+        description: msg,
       });
     } finally {
       setIsVerifying2FA(false);
     }
   };
 
-  // Handler: Submit 6-digit OTP code (for either SMS or TOTP)
-  const handleVerify2FASubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!mfaUid || !mfaOtpCode || mfaOtpCode.trim().length !== 6) {
-      toast({
-        variant: "destructive",
-        title: "Invalid Code",
-        description: "Please enter a complete 6-digit verification code.",
-      });
+  // Core 6-digit verification runner (supports both auto-submit on 6th digit and form submit)
+  const submit2FACode = useCallback(async (codeToVerify: string) => {
+    const trimmed = codeToVerify.trim();
+    if (!mfaUid || trimmed.length !== 6 || isVerifying2FA) {
+      if (trimmed.length !== 6) {
+        setMfaError("Please enter a complete 6-digit verification code.");
+        toast({
+          variant: "destructive",
+          title: "Invalid Code",
+          description: "Please enter a complete 6-digit verification code.",
+        });
+      }
       return;
     }
 
+    setMfaError(null);
     setIsVerifying2FA(true);
     try {
       const activeMethod = (mfaStage === 'totp' || mfaStage === 'totp_setup') ? 'totp' : 'sms';
       await verify2FACode(
         mfaUid, 
-        mfaOtpCode.trim(), 
+        trimmed, 
         mfaStage === 'totp_setup' ? mfaSecret : undefined,
         activeMethod
       );
@@ -353,23 +497,32 @@ function SignInContent() {
         description: "Security check passed. Logging into Prospect+...",
       });
 
-      setIs2FAModalOpen(false);
+      // Keep 2FA view & redirect loader active until navigation completes so the Sign In form never flashes
+      setIsRedirecting(true);
       router.replace('/');
     } catch (error: any) {
       console.error("2FA verification failed:", error);
+      const msg = error.message || "The code you entered is invalid or has expired. Please try again.";
+      setMfaError(msg);
       toast({
         variant: "destructive",
         title: "Verification Failed",
-        description: error.message || "The code you entered is invalid or has expired. Please try again.",
+        description: msg,
       });
       setMfaOtpCode('');
-    } finally {
       setIsVerifying2FA(false);
     }
+  }, [mfaUid, isVerifying2FA, mfaStage, mfaSecret, verify2FACode, toast, router]);
+
+  // Handler: Submit 6-digit OTP code (for either SMS or TOTP)
+  const handleVerify2FASubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submit2FACode(mfaOtpCode);
   };
 
   const handleResend2FA = async () => {
     if (!mfaUid || resendCooldown > 0) return;
+    setMfaError(null);
     setIsResending2FA(true);
     try {
       const data = await resend2FACode(mfaUid);
@@ -379,10 +532,12 @@ function SignInContent() {
         description: `A fresh 6-digit code has been sent to ${data.maskedMobile || 'your phone'}.`,
       });
     } catch (error: any) {
+      const msg = error.message || "Could not resend verification code. Please try again later.";
+      setMfaError(msg);
       toast({
         variant: "destructive",
         title: "Resend Failed",
-        description: error.message || "Could not resend verification code. Please try again later.",
+        description: msg,
       });
     } finally {
       setIsResending2FA(false);
@@ -395,6 +550,7 @@ function SignInContent() {
     setMfaOtpCode('');
     setMfaSecret('');
     setMfaQrDataUrl('');
+    setMfaError(null);
     setMfaStage('select_method');
     await signOut();
   };
@@ -427,15 +583,67 @@ function SignInContent() {
       } finally {
           setIsSendingReset(false);
       }
-  }
+  };
 
-  if (authLoading) {
-      return <FullScreenLoader message="Authenticating..." />;
-  }
+  const isPendingAuto2FA =
+    !authLoading &&
+    !isSigningIn &&
+    !isSubmittingSignIn &&
+    Boolean(user && user.emailVerified && !is2FAVerified && !is2FAModalOpen && !mfaUid && !autoInit2FAFailed);
+
+  const isFullyVerifiedRedirecting =
+    !authLoading &&
+    !isSigningIn &&
+    !isSubmittingSignIn &&
+    Boolean(user && user.emailVerified && is2FAVerified);
+
+  const showFullScreenOverlay =
+    authLoading ||
+    isSubmittingSignIn ||
+    isSigningIn ||
+    isAutoInit2FA ||
+    isPendingAuto2FA ||
+    isRedirecting ||
+    isFullyVerifiedRedirecting;
+
+  const overlayMessage = isRedirecting || isFullyVerifiedRedirecting
+    ? "Signing into Prospect+..."
+    : isSubmittingSignIn || isSigningIn
+    ? "Verifying credentials & security..."
+    : isAutoInit2FA || isPendingAuto2FA
+    ? "Preparing 2FA verification..."
+    : "Authenticating...";
+
+  const overlaySublabel = isRedirecting || isFullyVerifiedRedirecting
+    ? "Security check passed — opening your workspace"
+    : isSubmittingSignIn || isSigningIn
+    ? "Checking account security & preparing your 6-digit verification challenge"
+    : "Initializing your two-factor security step";
+
+  const overlaySteps = isRedirecting || isFullyVerifiedRedirecting
+    ? [
+        "Credentials & 2FA verified",
+        "Loading role permissions & franchisee profile",
+        "Opening Prospect+ workspace",
+      ]
+    : [
+        "Verifying account credentials",
+        "Checking 2FA security requirements",
+        "Preparing 6-digit verification step",
+      ];
+
+  const activeAccountEmail = email || user?.email || '';
 
   return (
     <>
-    <div className="min-h-screen w-full flex flex-col lg:flex-row bg-slate-50 dark:bg-slate-950 font-sans">
+    {showFullScreenOverlay && (
+      <FullScreenLoader
+        message={overlayMessage}
+        sublabel={overlaySublabel}
+        steps={overlaySteps}
+      />
+    )}
+    <div className="min-h-screen w-full flex flex-col lg:flex-row bg-[#d0dfcd] dark:bg-slate-950 font-sans">
       
       {/* LEFT COLUMN: BRAND HERO & PLATFORM SHOWCASE (Desktop) */}
       <div className="relative hidden lg:flex lg:w-1/2 xl:w-7/12 flex-col justify-between p-12 xl:p-16 bg-gradient-to-br from-[#052837] via-[#095C7B] to-[#042633] text-white overflow-hidden select-none">
@@ -562,7 +770,38 @@ function SignInContent() {
         <div className="w-full max-w-md mx-auto my-auto py-2 sm:py-6">
           {is2FAModalOpen ? (
             /* 2FA Challenge Container */
-            <Card className={`w-full ${mfaStage === 'select_method' ? 'max-w-xl' : mfaStage === 'totp_setup' ? 'max-w-lg' : 'max-w-md'} shadow-xl border-slate-200 dark:border-slate-800 rounded-2xl animate-in fade-in zoom-in-95 duration-200`}>
+            <Card className={`w-full ${mfaStage === 'select_method' ? 'max-w-xl' : mfaStage === 'totp_setup' ? 'max-w-lg' : 'max-w-md'} bg-white dark:bg-slate-900 shadow-xl border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200`}>
+              {/* 2-Step Authentication Progress Header */}
+              <div className="bg-slate-50/90 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 px-5 py-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between text-[11px] font-semibold">
+                  <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                    <span>1. Credentials Verified</span>
+                  </span>
+                  <ChevronRight className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 text-[#095c7b] dark:text-sky-400 font-bold">
+                    <span className="h-4 w-4 rounded-full bg-[#095c7b] text-white text-[10px] flex items-center justify-center">2</span>
+                    <span>Security Code</span>
+                  </span>
+                </div>
+                {activeAccountEmail && (
+                  <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 rounded-lg py-1 px-2.5 truncate">
+                    <Mail className="h-3 w-3 text-[#095c7b] shrink-0" aria-hidden="true" />
+                    <span className="truncate font-medium">{activeAccountEmail}</span>
+                  </div>
+                )}
+              </div>
+
+              {mfaError && (
+                <div
+                  role="alert"
+                  aria-live="assertive"
+                  className="mx-6 mt-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/80 p-3 text-xs text-red-800 dark:text-red-300 flex items-start gap-2.5"
+                >
+                  <AlertTriangle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span className="leading-relaxed font-medium">{mfaError}</span>
+                </div>
+              )}
           
           {/* STAGE 0: METHOD SELECTION */}
           {mfaStage === 'select_method' && (
@@ -710,7 +949,7 @@ function SignInContent() {
                   Confirm Registered Mobile
                 </CardTitle>
                 <CardDescription className="text-xs max-w-sm mx-auto">
-                  Step 1 of 2: Confirm your phone number before dispatching the SMS verification code.
+                  Confirm your phone number before dispatching the 6-digit SMS verification code.
                 </CardDescription>
               </CardHeader>
 
@@ -740,7 +979,10 @@ function SignInContent() {
                       autoFocus
                       required
                       value={mfaInputMobile}
-                      onChange={(e) => setMfaInputMobile(e.target.value)}
+                      onChange={(e) => {
+                        setMfaInputMobile(e.target.value);
+                        if (mfaError) setMfaError(null);
+                      }}
                       className="h-11 font-mono text-sm bg-background"
                       disabled={isConfirmingMobile}
                     />
@@ -756,7 +998,10 @@ function SignInContent() {
                         variant="ghost"
                         size="sm"
                         className="p-0 h-auto text-muted-foreground hover:text-foreground flex items-center gap-1"
-                        onClick={() => setMfaStage('select_method')}
+                        onClick={() => {
+                          setMfaError(null);
+                          setMfaStage('select_method');
+                        }}
                         disabled={isConfirmingMobile}
                       >
                         <ArrowLeft className="h-3.5 w-3.5" /> Choose different method
@@ -766,7 +1011,7 @@ function SignInContent() {
 
                   <Button 
                     type="submit" 
-                    className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white h-10 font-semibold shadow-sm" 
+                    className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white h-11 font-semibold shadow-sm rounded-xl" 
                     disabled={isConfirmingMobile || !mfaInputMobile.trim()}
                   >
                     {isConfirmingMobile ? (
@@ -792,32 +1037,32 @@ function SignInContent() {
                   <Smartphone className="w-6 h-6 text-[#095c7b]" />
                 </div>
                 <CardTitle className="text-xl font-bold text-foreground">
-                  Step 2: Enter SMS Security Code
+                  Enter 6-Digit SMS Code
                 </CardTitle>
                 <CardDescription className="text-xs max-w-sm mx-auto">
-                  A 6-digit code was sent to <strong className="text-foreground">{mfaMaskedMobile || 'your mobile'}</strong>.
+                  We sent a 6-digit verification code to <strong className="text-foreground">{mfaMaskedMobile || 'your mobile'}</strong>.
                 </CardDescription>
               </CardHeader>
 
-              <CardContent className="space-y-4">
-                <form onSubmit={handleVerify2FASubmit} className="space-y-4">
-                  <div className="space-y-2">
+              <CardContent className="space-y-5">
+                <form onSubmit={handleVerify2FASubmit} className="space-y-5">
+                  <div className="space-y-2.5">
                     <Label htmlFor="otp" className="text-center block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      6-Digit Security Code
+                      6-Digit Verification Code
                     </Label>
-                    <Input
+                    <SixDigitOtpInput
                       id="otp"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={6}
-                      autoComplete="one-time-code"
-                      autoFocus
                       value={mfaOtpCode}
-                      onChange={(e) => setMfaOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      className="text-center text-2xl font-mono tracking-widest h-12 text-primary font-bold bg-background"
+                      onChange={(val) => {
+                        setMfaOtpCode(val);
+                        if (mfaError) setMfaError(null);
+                      }}
+                      onComplete={(val) => submit2FACode(val)}
                       disabled={isVerifying2FA}
                     />
+                    <p className="text-[11px] text-center text-muted-foreground">
+                      Tip: You can type or paste the full 6-digit code directly.
+                    </p>
                   </div>
 
                   <div className="flex items-center justify-between text-xs px-1">
@@ -827,7 +1072,10 @@ function SignInContent() {
                         variant="ghost"
                         size="sm"
                         className="h-auto p-0 text-muted-foreground hover:text-foreground flex items-center gap-1"
-                        onClick={() => setMfaStage('confirm_mobile')}
+                        onClick={() => {
+                          setMfaError(null);
+                          setMfaStage('confirm_mobile');
+                        }}
                         disabled={isVerifying2FA}
                       >
                         <ArrowLeft className="h-3.5 w-3.5" /> Change Mobile
@@ -849,7 +1097,7 @@ function SignInContent() {
                       type="button"
                       variant="link"
                       size="sm"
-                      className="h-auto p-0 text-xs text-primary"
+                      className="h-auto p-0 text-xs text-primary font-semibold"
                       onClick={handleResend2FA}
                       disabled={resendCooldown > 0 || isResending2FA || isVerifying2FA}
                     >
@@ -865,11 +1113,11 @@ function SignInContent() {
 
                   <Button 
                     type="submit" 
-                    className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white h-10 font-semibold shadow-sm" 
+                    className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white h-11 font-semibold shadow-sm rounded-xl" 
                     disabled={isVerifying2FA || mfaOtpCode.length !== 6}
                   >
                     {isVerifying2FA ? <Loader className="mr-2 h-4 w-4" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
-                    Verify & Continue
+                    {isVerifying2FA ? 'Verifying Code...' : 'Verify & Continue'}
                   </Button>
                 </form>
               </CardContent>
@@ -915,21 +1163,18 @@ function SignInContent() {
                 )}
 
                 <form onSubmit={handleVerify2FASubmit} className="space-y-4">
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     <Label htmlFor="totp-setup-code" className="text-center block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       Enter 6-Digit Code to Confirm Setup
                     </Label>
-                    <Input
+                    <SixDigitOtpInput
                       id="totp-setup-code"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={6}
-                      autoComplete="one-time-code"
-                      autoFocus
                       value={mfaOtpCode}
-                      onChange={(e) => setMfaOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      className="text-center text-2xl font-mono tracking-widest h-12 text-primary font-bold bg-background"
+                      onChange={(val) => {
+                        setMfaOtpCode(val);
+                        if (mfaError) setMfaError(null);
+                      }}
+                      onComplete={(val) => submit2FACode(val)}
                       disabled={isVerifying2FA}
                     />
                   </div>
@@ -941,7 +1186,10 @@ function SignInContent() {
                         variant="ghost"
                         size="sm"
                         className="h-auto p-0 text-muted-foreground hover:text-foreground flex items-center gap-1"
-                        onClick={() => setMfaStage('select_method')}
+                        onClick={() => {
+                          setMfaError(null);
+                          setMfaStage('select_method');
+                        }}
                         disabled={isVerifying2FA}
                       >
                         <ArrowLeft className="h-3.5 w-3.5" /> Choose different method
@@ -962,11 +1210,11 @@ function SignInContent() {
 
                   <Button 
                     type="submit" 
-                    className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white h-10 font-semibold shadow-sm" 
+                    className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white h-11 font-semibold shadow-sm rounded-xl" 
                     disabled={isVerifying2FA || mfaOtpCode.length !== 6}
                   >
                     {isVerifying2FA ? <Loader className="mr-2 h-4 w-4" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
-                    Confirm Setup & Sign In
+                    {isVerifying2FA ? 'Confirming Setup...' : 'Confirm Setup & Sign In'}
                   </Button>
                 </form>
               </CardContent>
@@ -981,32 +1229,32 @@ function SignInContent() {
                   <KeyRound className="w-6 h-6 text-[#095c7b]" />
                 </div>
                 <CardTitle className="text-xl font-bold text-foreground">
-                  Google Authenticator 2FA
+                  Enter Authenticator Code
                 </CardTitle>
                 <CardDescription className="text-xs max-w-sm mx-auto">
                   Open Google Authenticator on your phone and enter the current 6-digit verification code.
                 </CardDescription>
               </CardHeader>
 
-              <CardContent className="space-y-4">
-                <form onSubmit={handleVerify2FASubmit} className="space-y-4">
-                  <div className="space-y-2">
+              <CardContent className="space-y-5">
+                <form onSubmit={handleVerify2FASubmit} className="space-y-5">
+                  <div className="space-y-2.5">
                     <Label htmlFor="totp-code" className="text-center block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      6-Digit Security Code
+                      6-Digit Authenticator Code
                     </Label>
-                    <Input
+                    <SixDigitOtpInput
                       id="totp-code"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={6}
-                      autoComplete="one-time-code"
-                      autoFocus
                       value={mfaOtpCode}
-                      onChange={(e) => setMfaOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      className="text-center text-2xl font-mono tracking-widest h-12 text-primary font-bold bg-background"
+                      onChange={(val) => {
+                        setMfaOtpCode(val);
+                        if (mfaError) setMfaError(null);
+                      }}
+                      onComplete={(val) => submit2FACode(val)}
                       disabled={isVerifying2FA}
                     />
+                    <p className="text-[11px] text-center text-muted-foreground">
+                      Tip: You can type or paste the 6-digit code directly.
+                    </p>
                   </div>
 
                   <div className="flex items-center justify-between text-xs px-1">
@@ -1016,7 +1264,10 @@ function SignInContent() {
                         variant="ghost"
                         size="sm"
                         className="h-auto p-0 text-muted-foreground hover:text-foreground flex items-center gap-1"
-                        onClick={() => setMfaStage('select_method')}
+                        onClick={() => {
+                          setMfaError(null);
+                          setMfaStage('select_method');
+                        }}
                         disabled={isVerifying2FA}
                       >
                         <ArrowLeft className="h-3.5 w-3.5" /> Choose different method
@@ -1037,11 +1288,11 @@ function SignInContent() {
 
                   <Button 
                     type="submit" 
-                    className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white h-10 font-semibold shadow-sm" 
+                    className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white h-11 font-semibold shadow-sm rounded-xl" 
                     disabled={isVerifying2FA || mfaOtpCode.length !== 6}
                   >
                     {isVerifying2FA ? <Loader className="mr-2 h-4 w-4" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
-                    Verify & Continue
+                    {isVerifying2FA ? 'Verifying Code...' : 'Verify & Continue'}
                   </Button>
                 </form>
               </CardContent>
@@ -1082,13 +1333,13 @@ function SignInContent() {
           </div>
 
           <div className="space-y-2.5">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-[#095c7b] dark:text-sky-300 text-xs font-semibold">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 dark:bg-sky-950/50 border border-[#095c7b]/25 dark:border-sky-800 text-[#095c7b] dark:text-sky-300 text-xs font-semibold shadow-sm">
               <ShieldCheck className="h-3.5 w-3.5 text-[#095c7b]" /> Single Sign-On &amp; 2FA Protected
             </div>
             <h2 className="text-[26px] sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
               Sign in to your account
             </h2>
-            <p className="text-[13px] sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+            <p className="text-[13px] sm:text-sm text-slate-700 dark:text-slate-400 leading-relaxed">
               Enter your credentials to access your pipeline and lead workspace.
             </p>
           </div>
@@ -1103,7 +1354,21 @@ function SignInContent() {
             </div>
           )}
 
-          <Card className="border border-slate-200/90 dark:border-slate-800 shadow-sm bg-white dark:bg-slate-900 rounded-2xl overflow-hidden">
+          {signInError && (
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-xl p-3.5 text-xs text-red-800 dark:text-red-300 flex items-start gap-2.5 animate-in fade-in"
+            >
+              <AlertTriangle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <strong className="block font-semibold">Unable to Sign In</strong>
+                <span className="leading-relaxed">{signInError}</span>
+              </div>
+            </div>
+          )}
+
+          <Card className="border border-slate-200/90 dark:border-slate-800 shadow-lg bg-white dark:bg-slate-900 rounded-2xl overflow-hidden">
             <CardContent className="p-6">
               <form onSubmit={handleSignIn} className="space-y-4">
                 <div className="space-y-2">
@@ -1111,15 +1376,19 @@ function SignInContent() {
                     Work Email
                   </Label>
                   <div className="relative">
-                    <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
+                    <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" aria-hidden="true" />
                     <Input
                       id="email"
                       type="email"
+                      autoComplete="username"
                       placeholder="name@mailplus.com.au"
                       required
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      disabled={isSigningIn}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        if (signInError) setSignInError(null);
+                      }}
+                      disabled={isSigningIn || isSubmittingSignIn}
                       className="pl-10 h-11 rounded-xl bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-sm focus-visible:ring-[#095c7b]"
                     />
                   </div>
@@ -1145,20 +1414,25 @@ function SignInContent() {
                     </Button>
                   </div>
                   <div className="relative">
-                    <Lock className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
+                    <Lock className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" aria-hidden="true" />
                     <Input
                       id="password"
                       type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
                       placeholder="••••••••"
                       required
                       value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      disabled={isSigningIn}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (signInError) setSignInError(null);
+                      }}
+                      disabled={isSigningIn || isSubmittingSignIn}
                       className="pl-10 pr-10 h-11 rounded-xl bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-sm focus-visible:ring-[#095c7b]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
                       className="absolute right-3.5 top-3.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
                       tabIndex={-1}
                     >
@@ -1170,10 +1444,10 @@ function SignInContent() {
                 <Button
                   type="submit"
                   className="w-full h-11 bg-[#095c7b] hover:bg-[#07465e] text-white font-semibold shadow-sm hover:shadow-md transition-all rounded-xl mt-2"
-                  disabled={isSigningIn}
+                  disabled={isSigningIn || isSubmittingSignIn}
                 >
-                  {isSigningIn ? <Loader className="mr-2 h-4 w-4 animate-spin" /> : null}
-                  Sign In to Prospect+
+                  {isSigningIn || isSubmittingSignIn ? <Loader className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  {isSigningIn || isSubmittingSignIn ? 'Verifying Credentials...' : 'Sign In to Prospect+'}
                 </Button>
               </form>
             </CardContent>

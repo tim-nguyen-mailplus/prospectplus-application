@@ -432,11 +432,10 @@ export default function PublicDeedOfVariationPage() {
               {/* Option 1 */}
               <div
                 onClick={() => setSelectedOption('option_1')}
-                className={`p-5 rounded-2xl border-2 transition-all cursor-pointer ${
-                  selectedOption === 'option_1'
-                    ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-sm'
-                    : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
+                className={`p-5 rounded-2xl border-2 transition-all cursor-pointer ${selectedOption === 'option_1'
+                  ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-sm'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
               >
                 <div className="flex items-start gap-3">
                   <input
@@ -460,11 +459,10 @@ export default function PublicDeedOfVariationPage() {
               {/* Option 2 */}
               <div
                 onClick={() => setSelectedOption('option_2')}
-                className={`p-5 rounded-2xl border-2 transition-all cursor-pointer ${
-                  selectedOption === 'option_2'
-                    ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-sm'
-                    : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
+                className={`p-5 rounded-2xl border-2 transition-all cursor-pointer ${selectedOption === 'option_2'
+                  ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-sm'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
               >
                 <div className="flex items-start gap-3">
                   <input
@@ -488,11 +486,10 @@ export default function PublicDeedOfVariationPage() {
               {/* Option 3 */}
               <div
                 onClick={() => setSelectedOption('option_3')}
-                className={`p-5 rounded-2xl border-2 transition-all cursor-pointer ${
-                  selectedOption === 'option_3'
-                    ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-sm'
-                    : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
+                className={`p-5 rounded-2xl border-2 transition-all cursor-pointer ${selectedOption === 'option_3'
+                  ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-sm'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
               >
                 <div className="flex items-start gap-3">
                   <input
