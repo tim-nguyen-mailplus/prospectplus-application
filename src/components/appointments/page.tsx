@@ -20,7 +20,7 @@ import type { Appointment, LeadStatus, AppointmentStatus, DiscoveryData } from '
 import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/use-auth'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Button } from '@/components/ui/button'
 import { Calendar, Clock, Filter, SlidersHorizontal, User, X, Briefcase, Download, ArrowUpDown, Route } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
@@ -275,11 +275,7 @@ export default function AllAppointmentsPage() {
 
 
   if (loading || authLoading) {
-    return (
-      <div className="flex h-[calc(100vh-10rem)] w-full items-center justify-center">
-        <Loader />
-      </div>
-    )
+    return <FullScreenLoader />;
   }
 
   const hasActiveFilters = Object.values(filters).some(val => (Array.isArray(val) && val.length > 0) || (typeof val === 'string' && val !== '') || (typeof val === 'object' && val !== undefined));

@@ -3,7 +3,7 @@
 import MissedCallsClient from '@/components/reports/missed-calls-client';
 import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { AccessDenied } from '@/components/access-denied';
 
 export default function MissedCallsReportPage() {
@@ -24,11 +24,7 @@ export default function MissedCallsReportPage() {
     assignedRoles.some((r: string) => allowedRoles.includes(r));
 
   if (loading) {
-    return (
-      <div className="flex h-[80vh] items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   if (!hasAccess) {

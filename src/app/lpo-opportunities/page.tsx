@@ -172,8 +172,8 @@ export default function LpoOpportunitiesPage() {
     };
   }, [authLoading, loadingPermissions, canView]);
 
-  if (authLoading || loadingPermissions) {
-    return <FullScreenLoader message="Loading opportunities..." />;
+  if (authLoading || loadingPermissions || loading) {
+    return <FullScreenLoader message="Loading LPO opportunities..." />;
   }
 
   if (!canView('lpoLeads')) {

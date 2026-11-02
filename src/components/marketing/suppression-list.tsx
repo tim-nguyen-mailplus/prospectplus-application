@@ -10,6 +10,7 @@ import { firestore } from '@/lib/firebase';
 import { collection, getDocs, doc, setDoc, deleteDoc, query, orderBy, where, addDoc } from 'firebase/firestore';
 import { Loader2, Search, Trash2, Plus, ShieldAlert, FileSpreadsheet, ExternalLink, Check } from 'lucide-react';
 import Link from 'next/link';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 interface SuppressedEmail {
   id: string;
@@ -243,6 +244,10 @@ export function SuppressionList() {
       (item.leadName && item.leadName.toLowerCase().includes(term))
     );
   });
+
+  if (loading) {
+    return <FullScreenLoader message="Loading global suppression list..." />;
+  }
 
   return (
     <div className="space-y-6">

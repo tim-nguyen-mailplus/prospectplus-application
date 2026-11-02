@@ -22,7 +22,7 @@ import { usePermissions } from '@/hooks/use-permissions'
 import { useRouter } from 'next/navigation'
 import { AccessDenied } from '@/components/access-denied'
 import { useToast } from '@/hooks/use-toast'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { CustomBulkSelectControl } from '@/components/ui/custom-bulk-select-control'
 import { Search, Filter, Shuffle } from 'lucide-react'
 
@@ -72,11 +72,7 @@ export function UnassignedLeadsClient() {
   }, [authLoading, loadingPermissions, isAllowed])
 
   if (authLoading || loadingPermissions) {
-    return (
-      <div className="flex h-full items-center justify-center min-h-[400px]">
-        <Loader />
-      </div>
-    )
+    return <FullScreenLoader />;
   }
 
   if (!isAllowed) {
@@ -189,7 +185,7 @@ export function UnassignedLeadsClient() {
   }
 
   if (loading) {
-    return <div className="flex h-[400px] items-center justify-center"><Loader /></div>
+    return <FullScreenLoader />;
   }
 
   return (

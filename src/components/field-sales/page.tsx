@@ -23,7 +23,7 @@ import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/use-auth'
 import { Button } from '@/components/ui/button'
 import { MoreHorizontal, UserX, Trash2, Route, User, Move, CheckSquare, UserPlus, Percent, TrendingUp, Search, Filter, SlidersHorizontal, X, UserCog, Download, PlusCircle, Calendar as CalendarIcon } from 'lucide-react'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { CustomBulkSelectControl } from '@/components/ui/custom-bulk-select-control'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Badge } from '@/components/ui/badge'
@@ -650,7 +650,7 @@ export default function FieldSalesPage() {
   const hasActiveFilters = filters.companyName !== '' || filters.status.length > 0 || filters.franchisee.length > 0 || !!filters.dateLeadEntered || filters.source.length > 0;
 
   if (loading || authLoading || !userProfile) {
-    return <div className="flex h-[calc(100vh-10rem)] w-full items-center justify-center"><Loader /></div>;
+    return <FullScreenLoader />;
   }
   
   return (

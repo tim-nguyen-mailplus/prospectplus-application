@@ -6,7 +6,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { getAllUsers, getFieldSalesSchedules, saveFieldSalesSchedule, deleteFieldSalesSchedule } from '@/services/firebase';
 import type { UserProfile, FieldSalesSchedule, DaySchedule } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Calendar as LucideCalendar, Clock, Save, Trash2, Calendar as CalendarIcon, StickyNote, Edit, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -235,7 +235,7 @@ export default function TeamSchedulesPage() {
       });
   }, [schedules]);
 
-  if (loading) return <div className="flex h-full items-center justify-center"><Loader /></div>;
+  if (loading) return <FullScreenLoader />;
 
   return (
     <div className="flex flex-col gap-6">

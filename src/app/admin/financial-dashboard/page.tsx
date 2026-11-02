@@ -1,18 +1,14 @@
 "use client";
 
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import FinancialDashboardClient from '@/components/admin/financial-dashboard-client';
 
 export default function FinancialDashboardPage() {
   const { loading, isSuperAdmin } = useAuth();
 
   if (loading) {
-    return (
-      <div className="flex h-[80vh] items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   if (!isSuperAdmin) {

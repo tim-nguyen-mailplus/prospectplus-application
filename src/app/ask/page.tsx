@@ -2,18 +2,15 @@
 
 import { useAuth } from '@/hooks/use-auth';
 import { AskClient } from './ask-client';
-import { Sparkles, Hammer, Loader2 } from 'lucide-react';
+import { Sparkles, Hammer } from 'lucide-react';
 import { ALLOWED_ASK_UIDS } from '@/lib/constants';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 export default function AskPage() {
   const { user, loading } = useAuth();
 
   if (loading) {
-    return (
-      <div className="flex h-full min-h-[calc(100vh-65px)] items-center justify-center bg-[#d0dfcd] text-slate-700">
-        <Loader2 className="h-8 w-8 animate-spin text-[#095c7b]" aria-hidden="true" />
-      </div>
-    );
+    return <FullScreenLoader message="Loading Ask Prospect+..." />;
   }
 
   if (!user || !ALLOWED_ASK_UIDS.includes(user.uid)) {

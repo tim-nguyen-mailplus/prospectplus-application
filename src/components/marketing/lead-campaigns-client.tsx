@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { 
   getLeadCampaigns, 
   createLeadCampaign, 
@@ -181,6 +182,10 @@ export function LeadCampaignsClient() {
       setActionLoadingId(null);
     }
   };
+
+  if (loading) {
+    return <FullScreenLoader message="Loading lead source campaigns..." />;
+  }
 
   return (
     <div className="flex flex-col gap-6 max-w-7xl mx-auto p-6 min-h-screen">

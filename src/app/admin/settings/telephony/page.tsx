@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -165,7 +165,7 @@ export default function TelephonySettingsPage() {
   };
 
   if (authLoading || !isSuperAdmin) {
-    return <div className="flex h-full items-center justify-center p-12"><Loader /></div>;
+    return <FullScreenLoader />;
   }
 
   const activeProvider = settings?.activeProvider || 'aircall';

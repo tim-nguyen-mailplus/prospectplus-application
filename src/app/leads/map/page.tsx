@@ -4,7 +4,7 @@ import LeadsMapClient from '@/components/leads-map-client';
 import { useAuth } from '@/hooks/use-auth';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 
 export default function TerritoryMapPage() {
   const { userProfile, isSuperAdmin, loading } = useAuth();
@@ -13,11 +13,7 @@ export default function TerritoryMapPage() {
   const allowedRoles = ['admin', 'super user', 'superadmin', 'Franchisee', 'franchisee', 'Lead Gen', 'Lead Gen Admin', 'Dashback'];
   const hasAccess = isSuperAdmin || (userProfile?.activeRole && allowedRoles.includes(userProfile.activeRole));
   if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   if (!hasAccess) {

@@ -20,7 +20,7 @@ import type { Activity, LeadStatus, Transcript, Review, ReviewCategory, UserProf
 import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/use-auth'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Button } from '@/components/ui/button'
 import { Phone, Calendar, Clock, Filter, SlidersHorizontal, User, Hash, X, Voicemail, Download, FileText, MessageSquare, Edit, Users, ArrowUpDown, MoreVertical, Layers, Loader2 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
@@ -618,11 +618,7 @@ export default function CallsClientPage() {
 
 
   if (loading || authLoading) {
-    return (
-      <div className="flex h-[calc(100vh-10rem)] w-full items-center justify-center">
-        <Loader />
-      </div>
-    )
+    return <FullScreenLoader />;
   }
 
   const hasActiveFilters = Object.values(appliedFilters).some(val => (Array.isArray(val) ? val.length > 0 : val && val !== 'all'));

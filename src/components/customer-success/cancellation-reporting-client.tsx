@@ -29,7 +29,7 @@ import { Table, TableHeader, TableBody, TableRow, TableCell, TableHead } from '@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { 
   TrendingDown, 
   TrendingUp, 
@@ -1938,11 +1938,7 @@ export default function CancellationReportingClient() {
   }
 
   if (loading) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-[#d0dfcd]">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   const totalActionedCustomers = Math.max(1, metrics.uniqueSavedCount + metrics.uniqueCancelledCount);

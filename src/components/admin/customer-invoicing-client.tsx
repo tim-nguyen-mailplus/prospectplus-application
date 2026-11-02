@@ -49,6 +49,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Skeleton } from '@/components/ui/skeleton';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 import {
   getCompaniesFromFirebase,
@@ -1360,6 +1361,10 @@ export function CustomerInvoicingClient() {
     filters.invoiceType !== 'all';
 
   const firstUninvoicedCustomer = monthlyStats.uninvoicedList[0] || null;
+
+  if (loading || loadingInvoices) {
+    return <FullScreenLoader message="Loading Customer Invoicing Hub..." />;
+  }
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto pb-12">

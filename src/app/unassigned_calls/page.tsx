@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
+import { FullScreenLoader } from "@/components/ui/loader";
 import { firestore } from "@/lib/firebase";
 import {
   collection,
@@ -126,11 +127,7 @@ export default function UnassignedCallsPage() {
   const hasAccess = userProfile?.activeRole && ['admin', 'Marketing Manager', 'user', 'Outbound Admin', 'Lead Gen Admin', 'Sales Manager', 'Account Manager', 'Account Managers', 'account managers', 'Field Sales', 'Field Sales Admin'].includes(userProfile.activeRole);
 
   if (authLoading || loading) {
-    return (
-      <div className="flex h-[60vh] w-full items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-[#095c7b]" />
-      </div>
-    );
+    return <FullScreenLoader message="Loading unassigned calls queue..." />;
   }
 
   if (!hasAccess) {
@@ -263,11 +260,7 @@ export default function UnassignedCallsPage() {
   };
 
   if (loading) {
-    return (
-      <div className="flex h-[60vh] w-full items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-[#095c7b]" />
-      </div>
-    );
+    return <FullScreenLoader message="Loading unassigned calls queue..." />;
   }
 
   return (

@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { ChevronDown, ChevronUp } from 'lucide-react';
@@ -86,7 +86,7 @@ export default function AdminDataPage() {
   }, [userProfile, authLoading, router, hasAdminAccess]);
 
   if (authLoading || !hasAdminAccess) {
-    return <div className="flex h-full items-center justify-center"><Loader /></div>;
+    return <FullScreenLoader />;
   }
 
   return (

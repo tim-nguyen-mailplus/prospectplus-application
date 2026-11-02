@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
 import { 
   Building2, 
@@ -356,12 +356,7 @@ export default function FranchiseeUpdateDetailsClient() {
   };
 
   if (loading || authLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[70vh] gap-3">
-        <Loader className="h-8 w-8 text-[#095c7b]" />
-        <p className="text-sm text-slate-500 font-medium">Verifying your secure link & loading profile...</p>
-      </div>
-    );
+    return <FullScreenLoader message="Verifying your secure link & loading profile..." />;
   }
 
   // Self-Service Fallback Screen (No Token or Expired Token)

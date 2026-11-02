@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Calendar } from '@/components/ui/calendar';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
@@ -188,7 +188,7 @@ export default function BookingPage() {
     }
   };
 
-  if (loading) return <div className="flex justify-center items-center h-screen bg-slate-50"><Loader /></div>;
+  if (loading) return <FullScreenLoader />;
 
   if (error) {
     return (

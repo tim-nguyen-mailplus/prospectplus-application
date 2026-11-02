@@ -14,7 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { 
   Building2, 
   User, 
@@ -201,12 +201,7 @@ export default function MyFranchiseClient() {
   const totalSuburbsCount = mainTerritorySuburbs.length + starTrackSuburbs.length + tgeSuburbs.length + ironMountainSuburbs.length + ausPostSuburbs.length;
 
   if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
-        <Loader className="h-8 w-8 text-[#095c7b]" />
-        <p className="text-sm font-medium text-slate-500">Loading your franchise profile & territory details...</p>
-      </div>
-    );
+    return <FullScreenLoader message="Loading your franchise profile & territory details..." />;
   }
 
   return (

@@ -6,7 +6,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { usePermissions } from '@/hooks/use-permissions';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { AccessDenied } from '@/components/access-denied';
 
 export default function ReportsPage() {
@@ -17,11 +17,7 @@ export default function ReportsPage() {
   const hasAccess = canView('reporting');
 
   if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   if (!hasAccess) {

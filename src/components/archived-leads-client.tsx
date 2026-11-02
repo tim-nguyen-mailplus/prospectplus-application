@@ -21,7 +21,7 @@ import type { Lead, LeadStatus, Note, Activity, Contact, UserProfile } from '@/l
 import { useEffect, useState, useMemo, Fragment } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useAuth } from '@/hooks/use-auth'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { CustomBulkSelectControl } from '@/components/ui/custom-bulk-select-control'
 import { MapModal } from '@/components/map-modal'
 import { MapPin, ArrowUpDown, SlidersHorizontal, X, Filter, Calendar as CalendarIcon, User, Star, Download, History, RefreshCw, Route, Trash2, CheckCircle2, XCircle, Archive } from 'lucide-react'
@@ -776,11 +776,7 @@ export default function ArchivedLeadsClientPage() {
   }, [filters, userProfile?.activeRole, defaultAssignmentFrom]);
 
   if (loading || authLoading) {
-    return (
-      <div className="flex h-[calc(100vh-10rem)] w-full items-center justify-center">
-        <Loader />
-      </div>
-    )
+    return <FullScreenLoader />;
   }
 
   return (

@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Badge } from '@/components/ui/badge';
 import { ServiceSelection } from '@/lib/types';
 import { storage } from '@/lib/firebase';
@@ -404,14 +404,7 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
   };
 
   if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#d0dfcd] p-4">
-        <div className="flex flex-col items-center space-y-4 text-center">
-          <Loader />
-          <p className="text-sm font-medium text-slate-700">Loading your account details...</p>
-        </div>
-      </div>
-    );
+    return <FullScreenLoader message="Loading your account details..." />;
   }
 
   if (error || !company) {

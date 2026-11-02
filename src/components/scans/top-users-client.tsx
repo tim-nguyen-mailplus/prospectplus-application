@@ -4,7 +4,7 @@ import React, { useEffect, useState, useMemo } from 'react'
 import { firestore } from '@/lib/firebase'
 import { collection, getDocs } from 'firebase/firestore'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -467,6 +467,10 @@ export function TopUsersClient() {
   const last30Start = new Date(today)
   last30Start.setDate(today.getDate() - 30)
   const last30DaysLabel = `${last30Start.getDate()}/${last30Start.getMonth()+1} - ${today.getDate()}/${today.getMonth()+1}`
+
+  if (loading) {
+    return <FullScreenLoader message="Loading top barcode users..." />
+  }
 
   return (
     <div className="space-y-6">

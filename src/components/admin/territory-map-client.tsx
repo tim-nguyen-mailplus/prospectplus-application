@@ -5,7 +5,7 @@ import { Franchisee, SuburbMapping } from '@/lib/types';
 import { getAllFranchisees } from '@/services/firebase';
 import { GoogleMap, InfoWindowF, Autocomplete, PolygonF, MarkerF } from '@react-google-maps/api';
 import { useGoogleMapsScript } from '@/hooks/use-google-maps';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
@@ -576,7 +576,7 @@ export default function TerritoryMapClient() {
   };
 
   if (loadError) return <div className="p-4 text-red-500">Error loading Google Maps</div>;
-  if (!isLoaded || loadingData) return <div className="h-full flex items-center justify-center"><Loader /></div>;
+  if (!isLoaded || loadingData) return <FullScreenLoader />;
 
   return (
     <div className="relative w-full h-full">

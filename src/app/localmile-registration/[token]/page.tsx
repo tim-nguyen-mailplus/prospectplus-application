@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { CheckCircle2, AlertCircle, Building, Users, UserPlus, Phone, Mail, ArrowRight, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -181,12 +181,7 @@ export default function PublicLocalMileRegistrationPage() {
   };
 
   if (loading) {
-    return (
-      <div className="flex flex-col justify-center items-center h-screen bg-slate-50 gap-4">
-        <Loader />
-        <p className="text-sm text-slate-500 font-medium animate-pulse">Loading registration details...</p>
-      </div>
-    );
+    return <FullScreenLoader message="Loading registration details..." />;
   }
 
   if (error) {

@@ -11,7 +11,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Phone, Building, User as UserIcon, AlertCircle, AlertTriangle, Mail, FileText, Filter, MapPin, Store, Search, Table as TableIcon, List, LayoutGrid, ArrowUpDown, X, SlidersHorizontal, Calendar, ListChecks, ListTodo, CheckCircle2, Users, Zap, Package, Sparkles, ArrowRight } from 'lucide-react';
 import { parseISO, startOfDay, format } from 'date-fns';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -901,7 +901,7 @@ export default function PipelineDashboard() {
     };
 
     if (loading || isLoadingData) {
-        return <div className="flex justify-center items-center h-[calc(100vh-100px)]"><Loader /></div>;
+        return <FullScreenLoader />;
     }
 
     if (!isAdmin && !isAm) {

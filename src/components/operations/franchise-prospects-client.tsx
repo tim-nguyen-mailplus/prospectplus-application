@@ -8,7 +8,7 @@ import { collection, getDocs, doc, updateDoc, query, orderBy } from 'firebase/fi
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -611,6 +611,10 @@ export default function FranchiseProspectsClient() {
 
   if (!isAllowed) {
     return <AccessDenied customPageName="Franchise Prospects" />;
+  }
+
+  if (loading) {
+    return <FullScreenLoader message="Loading franchise prospects..." />;
   }
 
   return (

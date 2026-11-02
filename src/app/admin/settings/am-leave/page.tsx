@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { AmLeaveManagement } from '../../../../components/admin/am-leave-management';
 
@@ -14,7 +14,7 @@ export default function AmLeaveSettingsPage() {
   const hasAccess = isSuperAdmin || userProfile?.activeRole === 'Sales Manager';
 
   if (authLoading) {
-    return <div className="flex h-full items-center justify-center"><Loader /></div>;
+    return <FullScreenLoader />;
   }
 
   if (!hasAccess) {

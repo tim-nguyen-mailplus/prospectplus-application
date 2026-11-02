@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { toast } from 'sonner';
 import { formatInTimezone } from '@/lib/utils';
 import {
@@ -305,13 +305,8 @@ export function TrainingAppointmentsClient() {
     }
   };
 
-  if (authLoading) {
-    return (
-      <div className="py-20 flex flex-col items-center justify-center gap-3">
-        <Loader className="h-6 w-6 text-[#095c7b]" />
-        <p className="text-xs font-semibold text-slate-500">Authenticating session...</p>
-      </div>
-    );
+  if (authLoading || loading) {
+    return <FullScreenLoader message="Loading franchisee training appointments..." />;
   }
 
   if (!hasAccess) {

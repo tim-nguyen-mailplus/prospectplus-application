@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/dialog';
 
 import { useAuth } from '@/hooks/use-auth';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 interface SmsTemplate {
   id?: string;
@@ -350,6 +351,10 @@ export function SmsTemplateBuilder() {
 
     return true;
   });
+
+  if (loading) {
+    return <FullScreenLoader message="Loading SMS templates..." />;
+  }
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:h-[calc(100vh-220px)] min-h-[700px]">

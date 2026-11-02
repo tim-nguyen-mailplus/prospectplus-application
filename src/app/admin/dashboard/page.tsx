@@ -5,7 +5,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { usePermissions } from '@/hooks/use-permissions';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 
 export default function AdminDashboardPage() {
   const { userProfile, loading } = useAuth();
@@ -15,11 +15,7 @@ export default function AdminDashboardPage() {
   const hasAccess = canView('executiveDashboard');
 
   if (loading || loadingPermissions) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   if (!hasAccess) {

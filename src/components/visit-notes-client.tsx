@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useCallback, Fragment } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Badge } from '@/components/ui/badge';
 import { getVisitNotes, deleteVisitNote, getCompaniesFromFirebase, getLeadsFromFirebase, bulkUpdateFieldSales } from '@/services/firebase';
 import type { VisitNote, Address, Lead } from '@/lib/types';
@@ -413,6 +413,10 @@ export default function VisitNotesClient() {
     document.body.removeChild(link);
     toast({ title: 'Export Successful', description: `${filteredNotes.length} notes exported to CSV.` });
   };
+
+  if (loading) {
+    return <FullScreenLoader message="Loading visit notes queue..." />;
+  }
 
   return (
     <>

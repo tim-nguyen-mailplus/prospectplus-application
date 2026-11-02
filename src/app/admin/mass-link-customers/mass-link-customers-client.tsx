@@ -4,7 +4,7 @@ import { useEffect, useState, useMemo } from 'react'
 import { useAuth } from '@/hooks/use-auth'
 import { useToast } from '@/hooks/use-toast'
 import { AccessDenied } from '@/components/access-denied'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -405,12 +405,8 @@ export function MassLinkCustomersClient() {
   }
 
   // Render Auth Checks
-  if (authLoading) {
-    return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader />
-      </div>
-    )
+  if (authLoading || loadingData) {
+    return <FullScreenLoader message="Loading candidate accounts..." />
   }
 
   if (!isSuperAdmin) {

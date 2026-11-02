@@ -18,6 +18,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { firestore } from '@/lib/firebase';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { collection, getDocs, doc, setDoc, deleteDoc } from 'firebase/firestore';
 
 export interface PartnerLocationRecord {
@@ -385,6 +386,10 @@ export function PartnerLocationsClient() {
     }
     return <Badge variant="secondary" className="font-medium">{typeStr || 'Partner'}</Badge>;
   };
+
+  if (loading) {
+    return <FullScreenLoader message="Loading partner locations..." />;
+  }
 
   return (
     <div className="flex flex-col gap-6 max-w-7xl mx-auto p-4 md:p-6 min-h-screen">

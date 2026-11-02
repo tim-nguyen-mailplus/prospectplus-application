@@ -20,7 +20,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import {
   Select,
   SelectContent,
@@ -633,13 +633,8 @@ export default function MyInboundCallsClient() {
     setIsResolutionDialogOpen(true);
   };
 
-  if (authLoading || loadingNumbers) {
-    return (
-      <div className="flex flex-col items-center justify-center py-24">
-        <Loader />
-        <p className="text-sm text-slate-500 mt-3 animate-pulse">Detecting your Aircall phone line...</p>
-      </div>
-    );
+  if (authLoading || loadingNumbers || loading) {
+    return <FullScreenLoader message="Syncing call records from Aircall & CRM activities..." />;
   }
 
   return (

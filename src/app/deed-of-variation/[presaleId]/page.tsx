@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { jsPDF } from 'jspdf';
 import { FileText, CheckCircle2, Download, Eraser, Send, ShieldCheck, PenTool } from 'lucide-react';
 import { PresaleRecord, DeedOption } from '@/lib/presale-types';
@@ -332,14 +332,7 @@ export default function PublicDeedOfVariationPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="text-center space-y-3 bg-white p-8 rounded-2xl shadow border border-slate-200">
-          <Loader className="mx-auto text-[#095c7b]" />
-          <p className="text-sm font-medium text-slate-600">Loading Deed of Variation document...</p>
-        </div>
-      </div>
-    );
+    return <FullScreenLoader message="Loading Deed of Variation document..." />;
   }
 
   return (

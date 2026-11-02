@@ -11,7 +11,7 @@ import { Plus, Edit2, Trash2, FolderPlus, FilePlus2, ChevronRight, ChevronDown, 
 import { collection, doc, getDocs, updateDoc, writeBatch } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 
 export default function CancellationReasonsManager() {
   const [themes, setThemes] = useState<any[]>([]);
@@ -194,7 +194,7 @@ export default function CancellationReasonsManager() {
   };
 
   if (loading) {
-    return <div className="flex h-screen items-center justify-center"><Loader /></div>;
+    return <FullScreenLoader />;
   }
 
   return (

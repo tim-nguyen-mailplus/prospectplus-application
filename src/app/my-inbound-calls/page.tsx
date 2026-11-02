@@ -2,18 +2,14 @@
 
 import MyInboundCallsClient from '@/components/my-inbound-calls-client';
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { AccessDenied } from '@/components/access-denied';
 
 export default function MyInboundCallsPage() {
   const { user, userProfile, loading: authLoading } = useAuth();
 
   if (authLoading) {
-    return (
-      <div className="flex h-[80vh] items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   if (!user && !userProfile) {

@@ -17,7 +17,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { AccessDenied } from '@/components/access-denied';
 import { Mic, MicOff, ChevronLeft, Camera, Search, CircleDot, Check, X, Upload, Mail, TrendingUp, AlertCircle, Phone, Calendar as CalendarIcon, RotateCcw, XCircle } from 'lucide-react';
 import { addVisitNote, getAllUsers, updateVisitNote, findExistingCompanyOrLead } from '@/services/firebase';
@@ -1075,7 +1075,7 @@ function CaptureVisitContent() {
     };
 
     if (isLoadingNote || !isLoaded) {
-        return <div className="flex h-full items-center justify-center"><Loader /></div>;
+        return <FullScreenLoader />;
     }
 
     if (isFranchisee) {
@@ -1558,7 +1558,7 @@ function CaptureVisitContent() {
 
 export default function CaptureVisitPage() {
     return (
-        <React.Suspense fallback={<div className="flex items-center justify-center min-h-screen"><Loader /></div>}>
+        <React.Suspense fallback={<FullScreenLoader />}>
             <CaptureVisitContent />
         </React.Suspense>
     );

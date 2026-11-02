@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { getLeadFromFirebase, updateLeadDiscoveryData, addContactToLead, updateContactInLead, logActivity, updateLeadAvatar, updateLeadStatus, updateLeadDetails, getCompaniesFromFirebase, bulkMoveLeadsToBucket, ensureLeadFranchiseeId } from '@/services/firebase';
 import type { Lead, DiscoveryData, Contact, LeadStatus, Address, Note } from '@/lib/types';
 import Link from 'next/link';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Building, User, Phone, Mail, Sparkles, Calendar, ClipboardEdit, PhoneCall, Star, Briefcase, MapPin, Globe, Tag, Route, Check, MoreVertical, History, ExternalLink, Move, Mic, MicOff, Bot, ThumbsUp, ThumbsDown, CheckSquare, List, StickyNote } from 'lucide-react';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDescription } from '@/components/ui/form';
@@ -456,7 +456,7 @@ export default function UnifiedCheckinPage() {
     };
 
     if (loading) {
-        return <div className="flex h-screen w-full items-center justify-center"><Loader /></div>;
+        return <FullScreenLoader />;
     }
 
     if (!lead) {

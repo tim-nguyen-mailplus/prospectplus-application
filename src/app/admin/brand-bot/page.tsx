@@ -11,6 +11,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { BrandProfile } from '@/lib/types';
 import { Loader2, Plus, Trash2, Save, Sparkles } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
+import { FullScreenLoader } from '@/components/ui/loader';
 import Link from 'next/link';
 
 export default function BrandBotPage() {
@@ -143,11 +144,7 @@ export default function BrandBotPage() {
   };
 
   if (loading) {
-    return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return <FullScreenLoader message="Loading Brand Bot profile..." />;
   }
 
   if (!isAdmin) {

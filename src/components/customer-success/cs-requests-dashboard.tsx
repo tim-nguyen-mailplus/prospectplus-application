@@ -21,7 +21,7 @@ import { Table, TableHeader, TableBody, TableRow, TableCell, TableHead } from '@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
 import { logActivity } from '@/services/firebase';
 import { initiateOutboundCall } from '@/lib/telephony';
@@ -1822,6 +1822,10 @@ export default function CSRequestsDashboard() {
       setSubmitting(false);
     }
   };
+
+  if (loading) {
+    return <FullScreenLoader message="Loading Customer Success requests..." />;
+  }
 
   return (
     <div className="min-h-screen bg-[#d0dfcd] p-4 sm:p-6 space-y-6">

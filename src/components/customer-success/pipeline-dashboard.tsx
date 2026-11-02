@@ -9,7 +9,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Phone, Building, User as UserIcon, AlertCircle, Mail, FileText, Filter, MapPin, Store, Search, Kanban, List, LayoutGrid, ArrowUpDown, TableProperties as TableIcon, UserCog, PhoneCall, Ban, Sparkles, Calendar, Clock } from 'lucide-react';
 import { parseISO, startOfDay } from 'date-fns';
 import { logActivity, logCallActivity, logCsCallActivity, updateLeadDetails } from '@/services/firebase';
@@ -789,7 +789,7 @@ export default function CustomerSuccessDashboard() {
     };
 
     if (loading || isLoadingData) {
-        return <div className="flex justify-center items-center h-[calc(100vh-100px)]"><Loader /></div>;
+        return <FullScreenLoader />;
     }
 
     if (!isAdmin && !isCs) {

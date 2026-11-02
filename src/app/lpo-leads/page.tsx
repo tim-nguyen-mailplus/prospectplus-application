@@ -931,8 +931,8 @@ export default function LpoLeadsListPage() {
     return () => unsubscribe();
   }, [authLoading, loadingPermissions, canView]);
 
-  if (authLoading || loadingPermissions) {
-    return <FullScreenLoader message="Loading..." />;
+  if (authLoading || loadingPermissions || loadingLeads) {
+    return <FullScreenLoader message="Loading LPO leads..." />;
   }
 
   if (!canView('lpoLeads')) {

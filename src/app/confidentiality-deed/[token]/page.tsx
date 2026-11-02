@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { CheckCircle2, ShieldCheck, FileText, Lock, PenTool, RefreshCw } from 'lucide-react';
 
 export default function PublicConfidentialityDeedPage() {
@@ -145,12 +145,7 @@ export default function PublicConfidentialityDeedPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#d0dfcd] flex flex-col items-center justify-center p-4">
-        <Loader className="h-8 w-8 text-[#095c7b] animate-spin mb-3" />
-        <p className="text-sm font-medium text-slate-600">Loading Confidentiality Deed...</p>
-      </div>
-    );
+    return <FullScreenLoader message="Loading Confidentiality Deed..." />;
   }
 
   if (error || !prospectData) {

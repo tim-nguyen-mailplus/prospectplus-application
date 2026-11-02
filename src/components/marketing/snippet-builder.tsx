@@ -11,6 +11,7 @@ import { Loader2, Plus, Save, Trash2, Copy, Image as ImageIcon, AlignLeft } from
 import { VisualIframeEditor } from '@/components/ui/visual-iframe-editor';
 import { BrandProfile } from '@/lib/types';
 import { Textarea } from '@/components/ui/textarea';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 export interface Snippet {
   id?: string;
@@ -185,6 +186,10 @@ export function SnippetBuilder() {
       setSaving(false);
     }
   };
+
+  if (loading) {
+    return <FullScreenLoader message="Loading banners & footers..." />;
+  }
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:h-[calc(100vh-220px)] min-h-[680px]">

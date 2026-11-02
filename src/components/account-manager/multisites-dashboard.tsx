@@ -10,7 +10,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { 
   Network, Building2, MapPin, Search, 
   ExternalLink, ChevronRight, ChevronDown, CheckCircle2, 
@@ -1389,6 +1389,10 @@ export function MultiSitesDashboard() {
             </div>
         );
     };
+
+    if (loading || isLoadingData) {
+        return <FullScreenLoader message="Loading MultiSite Leads & Accounts..." />;
+    }
 
     return (
         <div className="flex flex-col gap-6 p-4 md:p-6 max-w-[1600px] mx-auto min-h-screen">

@@ -20,7 +20,7 @@ import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/use-auth'
 import { Button } from '@/components/ui/button'
 import { CheckSquare, UserPlus, Percent, TrendingUp, Filter, X, Navigation, MapPin, Clock, AlertCircle, RefreshCw, CalendarCheck, Calendar as CalendarIcon } from 'lucide-react'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { useToast } from '@/hooks/use-toast'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -247,7 +247,7 @@ export default function DoorToDoorDashboard() {
   );
 
   if (loading || authLoading || !userProfile) {
-    return <div className="flex h-[calc(100vh-10rem)] w-full items-center justify-center"><Loader /></div>;
+    return <FullScreenLoader />;
   }
 
   if (!hasAccess) {

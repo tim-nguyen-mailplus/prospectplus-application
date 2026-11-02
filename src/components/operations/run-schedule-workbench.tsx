@@ -39,6 +39,7 @@ import {
 import { RunScheduleMap } from '@/components/operations/run-schedule-map';
 import { FranchiseeSwitcher } from '@/components/franchisee-switcher';
 import { AccessDenied } from '@/components/access-denied';
+import { FullScreenLoader } from '@/components/ui/loader';
 import {
   Card,
   CardContent,
@@ -1642,6 +1643,10 @@ export function RunScheduleWorkbench() {
       </div>
     );
   };
+
+  if (loading) {
+    return <FullScreenLoader message="Loading customer run schedules..." />;
+  }
 
   return (
     <div

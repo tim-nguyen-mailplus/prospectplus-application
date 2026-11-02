@@ -34,6 +34,7 @@ import {
   Copy
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
@@ -677,6 +678,10 @@ export function ServiceLineItemsManager() {
         return <Badge className="bg-[#095c7b] hover:bg-[#074760] text-white text-[11px] font-medium border-0">Franchisee Defined (%)</Badge>;
     }
   };
+
+  if (loading) {
+    return <FullScreenLoader message="Loading service catalog & commission rules..." />;
+  }
 
   return (
     <div className="flex flex-col gap-6 w-full max-w-7xl mx-auto pb-16">

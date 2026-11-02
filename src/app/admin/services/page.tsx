@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { ServiceLineItemsManager } from '@/components/admin/service-line-items-manager';
 
 export default function AdminServicesPage() {
@@ -41,11 +41,7 @@ export default function AdminServicesPage() {
   }, [userProfile, authLoading, router, hasAdminAccess]);
 
   if (authLoading || !hasAdminAccess) {
-    return (
-      <div className="flex h-full min-h-[500px] items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   return (

@@ -13,6 +13,7 @@ import { doc, getDoc, collection, getDocs, writeBatch, updateDoc } from 'firebas
 import { Loader2, ArrowLeft, Users, CheckCircle2, PlayCircle, AlertCircle, Eye, Building2, Sparkles, Mail, Send, TestTube, Search, X } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
 import { useAuth } from '@/hooks/use-auth';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer';
@@ -490,12 +491,7 @@ export default function EnrollLeadsPage() {
   };
 
   if (loading) {
-    return (
-      <div className="flex h-[50vh] items-center justify-center flex-col gap-4">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <p className="text-sm text-muted-foreground animate-pulse">Evaluating Leads...</p>
-      </div>
-    );
+    return <FullScreenLoader message="Evaluating Leads..." />;
   }
 
   const isDraftOrPaused = journey?.status !== 'active';

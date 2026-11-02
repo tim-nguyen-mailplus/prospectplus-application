@@ -22,7 +22,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
 import {
   CalendarCheck,
@@ -230,12 +230,7 @@ export function OnboardingRequestsClient() {
   };
 
   if (authLoading || loading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[400px] gap-3">
-        <Loader className="w-8 h-8 text-primary" />
-        <p className="text-sm text-muted-foreground">Loading onboarding requests dashboard...</p>
-      </div>
-    );
+    return <FullScreenLoader message="Loading onboarding requests dashboard..." />;
   }
 
   if (!hasAccess) {

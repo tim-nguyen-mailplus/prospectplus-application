@@ -4,13 +4,13 @@ import React from 'react';
 import { CalendarSettingsConfig } from './calendar-settings-config';
 import { AIEmailCopilot } from '@/components/ai-email-copilot';
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 
 export function AMSettingsDashboard() {
   const { userProfile, loading } = useAuth();
 
   if (loading) {
-    return <div className="flex justify-center items-center h-[calc(100vh-100px)]"><Loader /></div>;
+    return <FullScreenLoader />;
   }
 
   if (!userProfile) {

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -217,12 +217,7 @@ export function ContactReportClient() {
   }
 
   if (loading && topUsers.length === 0) {
-    return (
-      <div className="flex flex-col justify-center items-center h-96 gap-4">
-        <Loader />
-        <p className="text-muted-foreground text-sm">Loading Top Users Contact Report...</p>
-      </div>
-    )
+    return <FullScreenLoader message="Loading Top Users Contact Report..." />;
   }
 
   return (

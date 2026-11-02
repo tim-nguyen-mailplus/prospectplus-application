@@ -9,6 +9,7 @@ import { firestore, storage } from '@/lib/firebase';
 import { collection, getDocs, addDoc, deleteDoc, doc, query, orderBy } from 'firebase/firestore';
 import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
 import { Loader2, UploadCloud, Copy, Trash2, Image as ImageIcon, Link2 } from 'lucide-react';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 interface Asset {
   id: string;
@@ -187,6 +188,10 @@ export function AssetLibrary() {
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
   };
+
+  if (loading) {
+    return <FullScreenLoader message="Loading image asset library..." />;
+  }
 
   return (
     <Card className="bg-white rounded-xl border border-slate-200/80 shadow-sm min-h-[600px] flex flex-col overflow-hidden">

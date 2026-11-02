@@ -86,7 +86,7 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { MapModal } from '@/components/map-modal'
 import { useAuth } from '@/hooks/use-auth'
 import { CancelCustomerDialog } from '@/components/cancel-customer-dialog'
@@ -1986,7 +1986,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     );
   };
 
-  if (!user) return <div className="flex h-[calc(100vh-10rem)] w-full items-center justify-center"><Loader /></div>;
+  if (!user) return <FullScreenLoader />;
 
   const fullAddressStr = formatAddressString(company.address);
   const hasCancellationDetails = company.status === 'Lost Customer' || company.cancellationTheme || company.cancellationCategory || company.cancellationReason || company.cancellationdate;

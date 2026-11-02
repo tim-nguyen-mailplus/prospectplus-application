@@ -8,7 +8,7 @@ import {
   DirectionsRenderer,
 } from '@react-google-maps/api';
 import type { LeadStatus, Address, MapLead, SavedRoute, StorableRoute, Activity, UserProfile, Lead } from '@/lib/types';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -318,11 +318,7 @@ export default function SavedRoutesPage() {
     }, [allRoutes, routeNameFilter, routeDateFilter, routeUserFilter]);
 
     if (loadingData || pageDataLoading) {
-        return (
-            <div className="flex h-full items-center justify-center">
-                <Loader />
-            </div>
-        )
+        return <FullScreenLoader />;
     }
 
     return (

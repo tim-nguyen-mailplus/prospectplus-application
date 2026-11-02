@@ -44,7 +44,7 @@ import { MoreHorizontal, UserX, UserCheck, MapPin, SlidersHorizontal, X, PhoneCa
 import { EmailVerificationBadge } from '@/components/ui/email-verification-badge'
 import { verifyEmailsClient } from '@/lib/verify-email-client'
 import { EmailVerificationResult } from '@/lib/types'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Checkbox } from '@/components/ui/checkbox'
 import { firestore } from '@/lib/firebase'
 import { collection, getDocs, doc, getDoc, query, where, collectionGroup } from 'firebase/firestore'
@@ -2102,11 +2102,7 @@ export default function LeadsClientPage({
   const isAdminView = userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Marketing Manager' || userProfile?.activeRole === 'Lead Gen' || userProfile?.activeRole === 'Lead Gen Admin' || userProfile?.activeRole === 'Sales Manager' || userProfile?.activeRole === 'Outbound Admin';
 
   if (loading || authLoading) {
-    return (
-      <div className="flex h-[calc(100vh-10rem)] w-full items-center justify-center">
-        <Loader />
-      </div>
-    )
+    return <FullScreenLoader />;
   }
 
   return (

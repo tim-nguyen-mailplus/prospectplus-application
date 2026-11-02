@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { getLeadsFromFirebase, renameMarketingList, removeLeadsFromMarketingList, addLeadsToMarketingList, getAllUsers, logActivity } from '@/services/firebase'
 import type { Lead, UserProfile } from '@/lib/types'
 import { ArrowLeft, Download, ListFilter, Users, Edit, Trash2, Plus } from 'lucide-react'
@@ -382,7 +382,7 @@ export default function MarketingListsClient() {
   }
 
   if (loading) {
-    return <div className="flex h-[400px] items-center justify-center"><Loader /></div>
+    return <FullScreenLoader />;
   }
 
   if (selectedList) {

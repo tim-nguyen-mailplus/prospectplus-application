@@ -1,13 +1,20 @@
-
 'use client';
 
 import { createContext, useState, useContext, ReactNode, useCallback } from 'react';
 import { FullScreenLoader } from '@/components/ui/loader';
 
+interface GlobalLoadingOptions {
+  sublabel?: string;
+  value?: number;
+  steps?: string[];
+  completedSteps?: number;
+}
+
 interface LoadingContextType {
   isLoading: boolean;
   loadingMessage: string;
-  setGlobalLoading: (loading: boolean, message?: string) => void;
+  loadingOptions?: GlobalLoadingOptions;
+  setGlobalLoading: (loading: boolean, message?: string, options?: GlobalLoadingOptions) => void;
 }
 
 const LoadingContext = createContext<LoadingContextType | undefined>(undefined);
@@ -15,14 +22,19 @@ const LoadingContext = createContext<LoadingContextType | undefined>(undefined);
 export function LoadingProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(false);
   const [loadingMessage, setLoadingMessage] = useState('Loading...');
+  const [loadingOptions, setLoadingOptions] = useState<GlobalLoadingOptions | undefined>(undefined);
 
-  const setGlobalLoading = useCallback((loading: boolean, message = 'Loading...') => {
-    setIsLoading(loading);
-    setLoadingMessage(message);
-  }, []);
+  const setGlobalLoading = useCallback(
+    (loading: boolean, message = 'Loading...', options?: GlobalLoadingOptions) => {
+      setIsLoading(loading);
+      setLoadingMessage(message);
+      setLoadingOptions(options);
+    },
+    []
+  );
 
   return (
-    <LoadingContext.Provider value={{ isLoading, loadingMessage, setGlobalLoading }}>
+    <LoadingContext.Provider value={{ isLoading, loadingMessage, loadingOptions, setGlobalLoading }}>
       {children}
     </LoadingContext.Provider>
   );
@@ -37,11 +49,19 @@ export function useLoading() {
 }
 
 export function GlobalLoader() {
-    const { isLoading, loadingMessage } = useLoading();
-    
-    if (!isLoading) {
-        return null;
-    }
+  const { isLoading, loadingMessage, loadingOptions } = useLoading();
 
-    return <FullScreenLoader message={loadingMessage} />;
+  if (!isLoading) {
+    return null;
+  }
+
+  return (
+    <FullScreenLoader
+      message={loadingMessage}
+      sublabel={loadingOptions?.sublabel}
+      value={loadingOptions?.value}
+      steps={loadingOptions?.steps}
+      completedSteps={loadingOptions?.completedSteps}
+    />
+  );
 }

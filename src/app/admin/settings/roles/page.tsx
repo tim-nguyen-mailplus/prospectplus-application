@@ -8,7 +8,7 @@ import { firestore } from '@/lib/firebase';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
 import { DEFAULT_ROLE_ACCESS } from '@/hooks/use-permissions';
 import { getAllUsers } from '@/services/firebase';
@@ -94,7 +94,7 @@ export default function RoleSettingsPage() {
   }, [loading, isSuperAdmin, userProfile, router, toast]);
 
   if (loading || fetching) {
-    return <div className="flex h-[400px] items-center justify-center"><Loader /></div>;
+    return <FullScreenLoader />;
   }
 
   const handleToggle = (featureId: string, role: string) => {

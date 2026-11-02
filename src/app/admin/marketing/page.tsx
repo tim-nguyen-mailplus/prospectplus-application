@@ -9,7 +9,7 @@ import { AssetLibrary } from '@/components/marketing/asset-library';
 import { SmsTemplateBuilder } from '@/components/marketing/sms-template-builder';
 import { FileText, Settings, AlignLeft, Image as ImageIcon, MessageSquare, Sparkles, Layers } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useRouter } from 'next/navigation';
 
 export default function MarketingCampaignsPage() {
@@ -43,11 +43,7 @@ export default function MarketingCampaignsPage() {
   }, [router]);
 
   if (loading || !isAllowed) {
-    return (
-      <div className="min-h-screen bg-[#d0dfcd] flex h-[60vh] w-full items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   return (

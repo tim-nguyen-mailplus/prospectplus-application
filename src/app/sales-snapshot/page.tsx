@@ -3,7 +3,7 @@ import React, { useEffect } from 'react';
 import SalesSnapshotClient from '@/components/sales-snapshot-client';
 import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { AccessDenied } from '@/components/access-denied';
 
 export default function SalesSnapshotPage() {
@@ -15,11 +15,7 @@ export default function SalesSnapshotPage() {
   const hasAccess = (canView('reporting') || isFranchisee) && userProfile?.activeRole !== 'user' && userProfile?.activeRole?.toLowerCase() !== 'user' && userProfile?.activeRole !== 'Outbound Admin';
 
   if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   if (!hasAccess) {

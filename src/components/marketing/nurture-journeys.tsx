@@ -14,6 +14,7 @@ import { Loader2, Plus, Trash2, Play, Pause, AlertCircle, Copy, ArrowRight, Help
 import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { getMergedCancellationHierarchy } from '@/lib/cancellation-reasons-mapper';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 interface Template {
   id: string;
@@ -471,6 +472,10 @@ export function NurtureJourneys() {
   const activeJourneysCount = journeys.filter(j => j.status === 'active').length;
   const pausedOrDraftCount = journeys.filter(j => j.status !== 'active').length;
   const linkedCampaignsCount = campaigns.filter(c => (c.nurtureJourneyIds || []).length > 0).length;
+
+  if (loading) {
+    return <FullScreenLoader message="Loading automated nurture sequences..." />;
+  }
 
   return (
     <div className="space-y-5">

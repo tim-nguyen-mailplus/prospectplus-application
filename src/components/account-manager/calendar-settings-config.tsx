@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -118,7 +118,7 @@ export function CalendarSettingsConfig({ userId, isOwner }: CalendarSettingsConf
   };
 
   if (loading) {
-    return <div className="flex justify-center items-center h-[calc(100vh-100px)]"><Loader /></div>;
+    return <FullScreenLoader />;
   }
 
   if (!userProfile) {

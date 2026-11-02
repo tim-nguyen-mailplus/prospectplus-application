@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { useRouter } from 'next/navigation';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -146,12 +146,8 @@ export default function NurtureReportPage() {
     }
   };
 
-  if (loading || !isAllowed) {
-    return (
-      <div className="flex h-[60vh] w-full items-center justify-center bg-[#d0dfcd]">
-        <Loader />
-      </div>
-    );
+  if (loading || fetching || !isAllowed) {
+    return <FullScreenLoader message="Calculating sequence telemetry & enrollment metrics..." />;
   }
 
   // Filter report data based on search query and campaign selection

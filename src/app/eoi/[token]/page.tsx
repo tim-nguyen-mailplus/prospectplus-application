@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { CheckCircle2, FileText, DollarSign, PenTool, RefreshCw, UserCheck, ShieldAlert, Plus, Trash2, HelpCircle, CheckSquare, Info } from 'lucide-react';
 
 interface EmploymentEntry {
@@ -605,12 +605,7 @@ export default function PublicEOIPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#d0dfcd] flex flex-col items-center justify-center p-4">
-        <Loader className="h-8 w-8 text-[#095c7b] animate-spin mb-3" />
-        <p className="text-sm font-medium text-slate-600">Loading Expression of Interest Form...</p>
-      </div>
-    );
+    return <FullScreenLoader message="Loading Expression of Interest Form..." />;
   }
 
   if (error || !prospectData) {

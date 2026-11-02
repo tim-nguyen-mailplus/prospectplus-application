@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { getLeadsFromFirebase, getLeadContacts, logActivity, getAllFranchisees, getAllUsers } from '@/services/firebase';
 import { doc, updateDoc } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
@@ -270,6 +270,10 @@ export default function FranchiseeLeadVerificationClient() {
       setIsSendingEmail(false);
     }
   };
+
+  if (loading) {
+    return <FullScreenLoader message="Loading Franchisee Lead Verification..." />;
+  }
 
   return (
     <div className="container mx-auto p-4 sm:p-6 space-y-6 max-w-7xl">

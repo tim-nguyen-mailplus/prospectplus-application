@@ -2,7 +2,7 @@
 
 import CSRequestsDashboard from '@/components/customer-success/cs-requests-dashboard';
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 
 export default function CSRequestsPage() {
   const { userProfile, loading } = useAuth();
@@ -10,11 +10,7 @@ export default function CSRequestsPage() {
   const hasAccess = userProfile?.activeRole && ['admin', 'Customer Success', 'Marketing Manager'].includes(userProfile.activeRole);
 
   if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center min-h-[60vh]">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   if (!hasAccess) {

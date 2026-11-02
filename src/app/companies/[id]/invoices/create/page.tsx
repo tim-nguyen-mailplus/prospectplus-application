@@ -20,7 +20,7 @@ import {
 import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog';
 import { resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
 import type { Lead, Invoice } from '@/lib/types';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
 import {
@@ -355,11 +355,7 @@ export default function CreateCompanyInvoicePage() {
   }, [company, activeMonth]);
 
   if (authLoading || loadingPermissions || loading) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-[#d0dfcd]">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   if (!hasAccess) {

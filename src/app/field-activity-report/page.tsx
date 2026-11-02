@@ -9,7 +9,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { AccessDenied } from '@/components/access-denied';
 import type { Lead, VisitNote, Appointment, UserProfile, DiscoveryData, Upsell, Activity, LeadStatus } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, PieChart, Pie, Cell, LabelList } from 'recharts';
 import { 
   Filter, 
@@ -588,7 +588,7 @@ export default function FieldActivityReportPage() {
     document.body.removeChild(link);
   };
 
-  if (loading || isRefreshing || authLoading) return <div className="flex h-full items-center justify-center"><Loader /></div>;
+  if (loading || isRefreshing || authLoading) return <FullScreenLoader />;
   if (!hasAccess) return <AccessDenied />;
 
   const hasActiveFilters = Object.values(filters).some(val => (Array.isArray(val) ? val.length > 0 : !!val));

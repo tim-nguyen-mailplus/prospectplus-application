@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import {
   FileText,
   CheckCircle2,
@@ -75,12 +75,7 @@ export default function PublicFactSheetPage() {
   }, [token]);
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#f4f7f8] flex flex-col items-center justify-center p-4">
-        <Loader className="h-8 w-8 text-[#095c7b] animate-spin mb-3" />
-        <p className="text-sm font-medium text-slate-600">Loading Information Memorandum (IM)...</p>
-      </div>
-    );
+    return <FullScreenLoader message="Loading Information Memorandum (IM)..." />;
   }
 
   if (error || !prospectData) {

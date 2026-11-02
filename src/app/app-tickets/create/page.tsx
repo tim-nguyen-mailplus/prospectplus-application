@@ -2,6 +2,7 @@
 
 import { useState, useEffect, Suspense } from "react";
 import { useAuth } from "@/hooks/use-auth";
+import { FullScreenLoader } from "@/components/ui/loader";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -80,7 +81,7 @@ function CreateAppTicketForm() {
       .catch(console.error);
   }, []);
 
-  if (loading) return <Loader2 className="h-8 w-8 animate-spin mx-auto mt-20" />;
+  if (loading) return <FullScreenLoader message="Loading ticket form..." />;
   if (!user || !userProfile) {
     router.push("/signin");
     return null;
@@ -485,7 +486,7 @@ function CreateAppTicketForm() {
 
 export default function CreateAppTicketPage() {
   return (
-    <Suspense fallback={<Loader2 className="h-8 w-8 animate-spin mx-auto mt-20" />}>
+    <Suspense fallback={<FullScreenLoader message="Loading ticket form..." />}>
       <CreateAppTicketForm />
     </Suspense>
   );

@@ -52,6 +52,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 import { collection, collectionGroup, getDocs } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
@@ -621,12 +622,7 @@ export default function FranchiseeInvoicingClient() {
   };
 
   if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-4">
-        <RefreshCw className="h-10 w-10 text-primary animate-spin" />
-        <p className="text-sm font-semibold text-muted-foreground">Loading Franchisee Invoices & Reporting Data...</p>
-      </div>
-    );
+    return <FullScreenLoader message="Loading Franchisee Invoices & Reporting Data..." />;
   }
 
   return (

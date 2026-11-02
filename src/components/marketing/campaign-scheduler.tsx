@@ -13,6 +13,7 @@ import { CalendarIcon, Plus, Users, Send, Clock, Trash2, Edit3, X, Eye, FileText
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { salesReps } from '@/lib/constants';
 import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 interface Template {
   id: string;
@@ -1260,6 +1261,10 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setSelectedEmailTemplateIds([]);
     setSelectedSmsTemplateIds([]);
   };
+
+  if (loading) {
+    return <FullScreenLoader message="Loading campaign scheduler & audience lists..." />;
+  }
 
   return (
     <div className="space-y-5">

@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
 import type { Lead, VisitNote, UserProfile, Address } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Filter, SlidersHorizontal, X, RefreshCw, Calendar as CalendarIcon, User, Briefcase, MapPin, ArrowUpDown, Download } from 'lucide-react';
@@ -280,7 +280,7 @@ export default function CheckinsClientPage() {
 
 
   if (authLoading || loading) {
-    return <div className="flex h-full items-center justify-center"><Loader /></div>;
+    return <FullScreenLoader />;
   }
 
   return (

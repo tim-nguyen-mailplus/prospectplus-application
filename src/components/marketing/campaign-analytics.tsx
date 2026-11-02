@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, BarChart, Bar } from 'recharts';
 import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 interface ClickEvent {
   url: string;
@@ -650,6 +651,10 @@ export function CampaignAnalytics() {
       description: `Exported ${recordsToExport.length} delivery records (${statusFilter === 'all' ? 'All' : statusFilter.toUpperCase()}) to CSV.`
     });
   };
+
+  if (loading) {
+    return <FullScreenLoader message="Loading campaign delivery telemetry..." />;
+  }
 
   return (
     <div className="space-y-5">

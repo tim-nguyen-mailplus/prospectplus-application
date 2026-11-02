@@ -10,6 +10,7 @@ import { useToast } from '@/hooks/use-toast';
 import { firestore } from '@/lib/firebase';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { cn } from '@/lib/utils';
+import { FullScreenLoader } from '@/components/ui/loader';
 import {
   Loader2,
   ShieldCheck,
@@ -268,6 +269,10 @@ export function OutlookSettings() {
     setTimeout(() => setCopiedUrl(false), 2000);
     toast({ title: 'Copied', description: 'Webhook URL copied to clipboard.' });
   };
+
+  if (loading) {
+    return <FullScreenLoader message="Loading integration & brand settings..." />;
+  }
 
   return (
     <div className="space-y-6">

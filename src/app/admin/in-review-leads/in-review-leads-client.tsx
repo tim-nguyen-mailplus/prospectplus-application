@@ -25,7 +25,7 @@ import { getLeadsFromFirebase, getAllUsers, bulkReassignLeads, getAllFranchisees
 import type { Lead, UserProfile, LeadBucket, Franchisee } from '@/lib/types'
 import { useAuth } from '@/hooks/use-auth'
 import { useToast } from '@/hooks/use-toast'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { CustomBulkSelectControl } from '@/components/ui/custom-bulk-select-control'
 import { 
   Search, 
@@ -468,11 +468,7 @@ export function InReviewLeadsClient() {
   }, [filters])
 
   if (authLoading || (loading && isAllowed)) {
-    return (
-      <div className="flex h-[450px] items-center justify-center">
-        <Loader />
-      </div>
-    )
+    return <FullScreenLoader />;
   }
 
   if (!isAllowed) {

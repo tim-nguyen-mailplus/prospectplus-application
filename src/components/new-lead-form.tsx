@@ -45,7 +45,7 @@ import { firestore } from '@/lib/firebase';
 import { prospectWebsiteTool } from '@/ai/flows/prospect-website-tool';
 import { analyzeBusinessCard } from '@/ai/flows/analyze-business-card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Loader } from './ui/loader';
+import { Loader, FullScreenLoader } from './ui/loader';
 import { Building, Mail, Phone, Globe, Tag, User, Briefcase, MapPin, Sparkles, Search, Info, StickyNote, Mic, MicOff, Camera, CheckCircle, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { SpecialCustomerType, SPECIAL_CUSTOMER_TYPES } from '@/lib/special-customer-utils';
 import { useAuth } from '@/hooks/use-auth';
@@ -1270,7 +1270,7 @@ export function NewLeadForm() {
   }
 
   if (isLoadingFromNote) {
-    return <div className="flex h-full items-center justify-center"><Loader /></div>;
+    return <FullScreenLoader />;
   }
 
 

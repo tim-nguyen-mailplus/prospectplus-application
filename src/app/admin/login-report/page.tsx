@@ -2,7 +2,7 @@
 
 import LoginActivityReport from '@/components/admin/login-report';
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { canAccessLoginActivity } from '@/lib/constants';
 
 export default function LoginReportPage() {
@@ -11,11 +11,7 @@ export default function LoginReportPage() {
   const isAuthorized = canAccessLoginActivity(userProfile?.uid || user?.uid, isSuperAdmin);
 
   if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center min-h-[60vh]">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   if (!isAuthorized) {

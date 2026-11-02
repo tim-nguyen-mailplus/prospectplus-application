@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
 import { getAllUserTasks } from '@/services/firebase';
 import { useToast } from '@/hooks/use-toast';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import TasksClientPage from '@/components/tasks-client';
 import type { Task } from '@/lib/types';
 
@@ -53,12 +53,7 @@ export default function TasksPage() {
   }, [userName, authLoading, fetchTasks]);
 
   if (authLoading || (loading && tasks.length === 0)) {
-    return (
-      <div className="flex h-[calc(100vh-10rem)] w-full items-center justify-center flex-col gap-3">
-        <Loader />
-        <p className="text-sm text-muted-foreground animate-pulse">Loading your tasks & reminders...</p>
-      </div>
-    );
+    return <FullScreenLoader message="Loading your tasks & reminders..." />;
   }
 
   return <TasksClientPage initialTasks={tasks} />;

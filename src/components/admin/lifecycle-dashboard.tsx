@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -646,6 +646,10 @@ export default function LifecycleDashboard() {
     link.click();
     document.body.removeChild(link);
   };
+
+  if (isLoading) {
+    return <FullScreenLoader message="Loading Trial & Deal Lifecycle Dashboard..." />;
+  }
 
   return (
     <div className="flex flex-col gap-6 p-6 bg-[#d0dfcd]/50 min-h-screen">

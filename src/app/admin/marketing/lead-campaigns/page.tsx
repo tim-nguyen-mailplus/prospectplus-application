@@ -3,7 +3,7 @@
 import { useAuth } from '@/hooks/use-auth';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { LeadCampaignsClient } from '@/components/marketing/lead-campaigns-client';
 
 export default function LeadCampaignsPage() {
@@ -19,11 +19,7 @@ export default function LeadCampaignsPage() {
   }, [loading, isAllowed, router]);
 
   if (loading || !isAllowed) {
-    return (
-      <div className="flex h-[60vh] w-full items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   return <LeadCampaignsClient />;

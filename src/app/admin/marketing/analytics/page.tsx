@@ -1,7 +1,7 @@
 'use client';
 
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { CampaignAnalytics } from '@/components/marketing/campaign-analytics';
@@ -23,11 +23,7 @@ export default function RealTimeAnalyticsPage() {
   }, [loading, isAllowed, router]);
 
   if (loading || !isAllowed) {
-    return (
-      <div className="min-h-screen bg-[#d0dfcd] flex h-[60vh] w-full items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   return (

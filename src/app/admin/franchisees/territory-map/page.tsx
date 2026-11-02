@@ -3,7 +3,7 @@
 import TerritoryMapClient from '@/components/admin/territory-map-client';
 import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 
 export default function TerritoryMapPage() {
   const { userProfile, loading, isSuperAdmin } = useAuth();
@@ -16,11 +16,7 @@ export default function TerritoryMapPage() {
     activeRoleLower.includes('operations');
 
   if (loading || loadingPermissions) {
-    return (
-      <div className="flex h-full items-center justify-center min-h-[400px]">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   if (!isAllowed) {

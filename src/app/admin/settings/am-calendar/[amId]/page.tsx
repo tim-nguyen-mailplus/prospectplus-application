@@ -6,7 +6,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { UserProfile } from '@/lib/types';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Button } from '@/components/ui/button';
 import { ChevronLeft } from 'lucide-react';
 import { CalendarSettingsConfig } from '@/components/account-manager/calendar-settings-config';
@@ -46,7 +46,7 @@ export default function AdminAMCalendarIndividualSettingsPage() {
   }
 
   if (loading) {
-    return <div className="flex justify-center items-center h-[calc(100vh-100px)]"><Loader /></div>;
+    return <FullScreenLoader />;
   }
 
   if (!amUser) {

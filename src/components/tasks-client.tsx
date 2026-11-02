@@ -26,7 +26,7 @@ import type { Task, UserProfile } from '@/lib/types';
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Button } from '@/components/ui/button';
 import {
   Trash2,
@@ -474,12 +474,8 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
     </Table>
   );
 
-  if (authLoading) {
-    return (
-      <div className="flex h-[calc(100vh-10rem)] w-full items-center justify-center">
-        <Loader />
-      </div>
-    );
+  if (authLoading || loading) {
+    return <FullScreenLoader message="Loading tasks & reminders..." />;
   }
 
   return (

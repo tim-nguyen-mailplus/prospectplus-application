@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { usePermissions } from "@/hooks/use-permissions";
 import { AccessDenied } from "@/components/access-denied";
-import { Loader } from "@/components/ui/loader";
+import { Loader, FullScreenLoader } from "@/components/ui/loader";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -257,12 +257,8 @@ export default function PostHogReportingClient() {
     !posthogWebAnalyticsUrl.includes("/shared_dashboard/") &&
     !posthogWebAnalyticsUrl.includes("/embedded/");
 
-  if (authLoading) {
-    return (
-      <div className="flex h-96 items-center justify-center">
-        <Loader />
-      </div>
-    );
+  if (authLoading || loadingLeads) {
+    return <FullScreenLoader message="Loading PostHog & Campaign Analytics..." />;
   }
 
   if (!isAuthorized) {

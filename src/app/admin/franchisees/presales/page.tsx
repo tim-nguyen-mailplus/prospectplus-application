@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Search, Tag, FileCheck, Building2, Plus, Edit3, ShieldAlert } from 'lucide-react';
 import { PresaleRecord } from '@/lib/presale-types';
 import { getAllFranchisees } from '@/services/firebase';
@@ -175,6 +175,10 @@ export default function TerritoryPresalesPage() {
   const handleOpenWizard = (id: string) => {
     router.push(`/admin/franchisees/presales/${id}`);
   };
+
+  if (loading) {
+    return <FullScreenLoader message="Loading presale territories..." />;
+  }
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">

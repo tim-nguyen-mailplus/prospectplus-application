@@ -17,6 +17,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 interface RequestForDocsPageProps {
   params: Promise<{ token: string }>;
@@ -85,13 +86,10 @@ export default function RequestForDocsPage({ params }: RequestForDocsPageProps) 
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#f4f7f8] flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl p-8 shadow-sm border border-slate-200 text-center max-w-md w-full">
-          <Clock className="w-10 h-10 text-[#095c7b] animate-spin mx-auto mb-4" />
-          <h2 className="text-xl font-bold text-slate-800">Loading Legal Instructions...</h2>
-          <p className="text-slate-500 text-sm mt-1">Ingesting template parameters and pre-populating Prospect+ data</p>
-        </div>
-      </div>
+      <FullScreenLoader
+        message="Loading Legal Instructions..."
+        sublabel="Ingesting template parameters and pre-populating Prospect+ data"
+      />
     );
   }
 

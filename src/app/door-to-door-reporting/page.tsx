@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
 import type { Lead, Activity, UserProfile, SavedRoute } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { CheckSquare, UserPlus, Percent, TrendingUp, Filter, SlidersHorizontal, X, RefreshCw, BarChart3, Users, Route, Clock } from 'lucide-react';
 import { Label } from '@/components/ui/label';
@@ -233,7 +233,7 @@ export default function DoorToDoorReportingPage() {
   }, [allFieldSalesUsers]);
 
   if (authLoading || loading) {
-    return <div className="flex h-full items-center justify-center"><Loader /></div>;
+    return <FullScreenLoader />;
   }
   
   if (!hasAccess) {

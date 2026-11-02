@@ -19,7 +19,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
@@ -915,12 +915,7 @@ export function ScansClient() {
   }, [packages]);
 
   if (loading) {
-    return (
-      <div className="flex flex-col justify-center items-center h-96 gap-4">
-        <Loader />
-        <p className="text-muted-foreground text-sm">Loading Scan Events...</p>
-      </div>
-    )
+    return <FullScreenLoader message="Loading Scan Events..." />;
   }
 
   return (

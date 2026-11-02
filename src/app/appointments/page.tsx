@@ -19,7 +19,7 @@ import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useAuth } from '@/hooks/use-auth'
-import { Loader } from '@/components/ui/loader'
+import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Button } from '@/components/ui/button'
 import { Calendar, Clock, Filter, SlidersHorizontal, User, X, Briefcase, Download, ArrowUpDown, Route, ClipboardCheck, MoreHorizontal, BarChart3, CalendarCheck } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
@@ -413,11 +413,7 @@ export default function AllAppointmentsPage() {
     document.body.removeChild(link);
   };
   if (loading || authLoading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   if (!hasAccess) {

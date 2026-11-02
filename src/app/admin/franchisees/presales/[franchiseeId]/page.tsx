@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardContent } from '@/components/ui/card';
 import { DeedOfVariationDialog } from '@/components/admin/deed-of-variation-dialog';
 import { useAuth } from '@/hooks/use-auth';
@@ -793,6 +793,10 @@ export default function DedicatedTerritoryPresalePage() {
         return <Badge variant="outline" className="text-[10px] text-slate-500 border-slate-300">Not Started</Badge>;
     }
   };
+
+  if (loading) {
+    return <FullScreenLoader message="Loading territory presale details..." />;
+  }
 
   return (
     <div className="min-h-screen bg-background p-4 md:p-6 lg:p-8 w-full">

@@ -21,7 +21,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { 
   ShieldAlert, 
   Smile, 
@@ -1073,11 +1073,7 @@ export default function CancellationDashboard() {
   }, [requests]);
 
   if (loading) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-[#d0dfcd]">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   return (

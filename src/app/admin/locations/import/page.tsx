@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { ImportLocationsClient } from '@/components/admin/import-locations-client';
 
 export default function ImportLocationsPage() {
@@ -20,11 +20,7 @@ export default function ImportLocationsPage() {
   }, [userProfile, loading, router, isAllowed]);
 
   if (loading || !isAllowed) {
-    return (
-      <div className="flex h-full items-center justify-center min-h-[400px]">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   return <ImportLocationsClient />;

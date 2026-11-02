@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/use-auth';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { OpenTrackingTips } from '@/components/ui/open-tracking-tips';
 import { firestore, storage } from '@/lib/firebase';
@@ -371,15 +372,8 @@ export default function MailboxPage() {
     setDraftBody('');
   }, [selectedLog]);
 
-  if (authLoading || !hasAccess) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-slate-50">
-        <div className="flex flex-col items-center gap-2">
-          <Loader2 className="h-8 w-8 animate-spin text-[#095c7b]" />
-          <span className="text-sm text-slate-500 font-medium">Verifying credentials...</span>
-        </div>
-      </div>
-    );
+  if (authLoading || loading || !hasAccess) {
+    return <FullScreenLoader message="Loading AI Mailbox & email records..." />;
   }
 
   // Filtering logs

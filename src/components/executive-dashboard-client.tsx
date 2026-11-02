@@ -232,25 +232,11 @@ export default function ExecutiveDashboardClient() {
 
   if (loading || authLoading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] p-6 text-center">
-        <div className="w-full max-w-lg bg-card p-8 rounded-2xl border shadow-sm space-y-6">
-          <div className="flex flex-col items-center gap-3">
-            <div className="p-3.5 bg-primary/10 rounded-full text-primary">
-              <TrendingUp className="h-8 w-8" />
-            </div>
-            <h2 className="text-2xl font-bold tracking-tight text-foreground">Executive Dashboard</h2>
-            <p className="text-sm text-muted-foreground">Gathering Outbound, Field Activity & Inbound leads analytics...</p>
-          </div>
-
-          <PercentageLoader 
-            value={fetchProgress}
-            label="Loading Executive Analytics"
-            sublabel="Connecting to Cloud Firestore & aggregating real-time metrics"
-            minHeight="min-h-0"
-            className="border-none shadow-none bg-transparent p-0"
-          />
-        </div>
-      </div>
+      <PercentageLoader 
+        value={fetchProgress}
+        label="Loading Executive Dashboard..."
+        sublabel="Gathering Outbound, Field Activity & Inbound leads analytics..."
+      />
     );
   }
 

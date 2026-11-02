@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import {
   FileText,
   CheckCircle2,
@@ -195,14 +195,7 @@ export default function PublicFranchiseeIMPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="text-center space-y-4">
-          <Loader className="mx-auto text-[#095c7b] h-10 w-10" />
-          <p className="text-slate-600 text-sm font-medium">Loading territory profile & schedule...</p>
-        </div>
-      </div>
-    );
+    return <FullScreenLoader message="Loading territory profile & schedule..." />;
   }
 
   if (errorMsg || !presale) {

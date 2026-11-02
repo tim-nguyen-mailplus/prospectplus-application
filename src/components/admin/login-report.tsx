@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
 import { 
   Clock, 
@@ -357,6 +357,10 @@ export default function LoginActivityReport() {
   };
 
   const isFilterActive = searchQuery !== '' || selectedRole !== 'ALL' || sortOption !== 'lastActive_desc';
+
+  if (isLoading) {
+    return <FullScreenLoader message="Loading Daily Login Activity Report..." />;
+  }
 
   return (
     <div className="flex flex-col gap-6 p-6 bg-[#d0dfcd]/50 min-h-screen">

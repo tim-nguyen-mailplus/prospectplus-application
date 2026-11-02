@@ -3,7 +3,7 @@
 import { useAuth } from '@/hooks/use-auth';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { NurtureJourneys } from '@/components/marketing/nurture-journeys';
 import { GitBranch, Clock } from 'lucide-react';
 
@@ -20,11 +20,7 @@ export default function NurtureJourneysPage() {
   }, [loading, isAllowed, router]);
 
   if (loading || !isAllowed) {
-    return (
-      <div className="flex h-[60vh] w-full items-center justify-center bg-[#d0dfcd]">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   return (

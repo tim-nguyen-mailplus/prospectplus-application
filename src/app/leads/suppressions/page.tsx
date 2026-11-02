@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 
 export default function LeadsSuppressionsPage() {
   const router = useRouter();
@@ -11,9 +11,5 @@ export default function LeadsSuppressionsPage() {
     router.replace('/admin/marketing/suppressions');
   }, [router]);
 
-  return (
-    <div className="flex h-full items-center justify-center min-h-[60vh]">
-      <Loader />
-    </div>
-  );
+  return <FullScreenLoader />;
 }

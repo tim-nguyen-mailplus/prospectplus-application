@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { UserProfile } from '@/lib/types';
@@ -54,7 +54,7 @@ export default function AdminAMCalendarSettingsPage() {
   }
 
   if (loading) {
-    return <div className="flex justify-center items-center h-[calc(100vh-100px)]"><Loader /></div>;
+    return <FullScreenLoader />;
   }
 
   return (

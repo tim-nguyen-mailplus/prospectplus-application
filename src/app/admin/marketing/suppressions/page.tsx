@@ -1,7 +1,7 @@
 'use client';
 
 import { useAuth } from '@/hooks/use-auth';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { SuppressionList } from '@/components/marketing/suppression-list';
@@ -22,11 +22,7 @@ export default function OptOutsSuppressionsPage() {
   }, [loading, isAllowed, router]);
 
   if (loading || !isAllowed) {
-    return (
-      <div className="flex h-[60vh] w-full items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   return (

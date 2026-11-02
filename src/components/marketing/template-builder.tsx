@@ -34,6 +34,7 @@ import { generateMarketingAsset } from '@/ai/flows/generate-marketing-asset';
 import { useAuth } from '@/hooks/use-auth';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 interface Template {
   id?: string;
@@ -635,6 +636,10 @@ export function TemplateBuilder() {
 
     return true;
   });
+
+  if (loading) {
+    return <FullScreenLoader message="Loading email templates..." />;
+  }
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:h-[calc(100vh-220px)] min-h-[720px]">

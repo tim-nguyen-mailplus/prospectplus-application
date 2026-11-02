@@ -6,7 +6,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { isFranchiseeRole } from '@/lib/lead-permissions';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
-import { Loader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader } from '@/components/ui/loader';
 
 export default function ScansPage() {
   const { userProfile, loading } = useAuth();
@@ -15,11 +15,7 @@ export default function ScansPage() {
 
   const hasAccess = canView('scans') || isFranchiseeRole(userProfile);
   if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Loader />
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   if (!hasAccess) {
