@@ -10997,6 +10997,7 @@ return (
                                 )}
                               </button>
                             </TableHead>
+                            <TableHead>Invoice Type</TableHead>
                             <TableHead>Status</TableHead>
                             <TableHead className="text-center">Items</TableHead>
                             <TableHead className="text-right">Total</TableHead>
@@ -11009,6 +11010,17 @@ return (
                             const lineItems = getInvoiceLineItems(inv);
                             const itemsCount = lineItems.length;
                             const statusStr = inv.invoiceStatus || inv.status || 'N/A';
+                            const rawInvoiceType = String(inv.invoiceType || inv.type || inv.invoice_type || '').trim();
+                            const lowerInvoiceType = rawInvoiceType.toLowerCase();
+                            const invoiceTypeStr =
+                              !rawInvoiceType ||
+                              rawInvoiceType === '- None -' ||
+                              lowerInvoiceType === 'service invoice' ||
+                              lowerInvoiceType === 'serivce invoice' ||
+                              lowerInvoiceType === 'serivce' ||
+                              lowerInvoiceType === 'standard service'
+                                ? 'Service'
+                                : rawInvoiceType;
 
                             let badgeClass = "bg-slate-50 text-slate-700 border-slate-200 dark:bg-slate-900/40 dark:text-slate-300 dark:border-slate-800";
                             const lowerStatus = statusStr.toLowerCase();
@@ -11043,6 +11055,11 @@ return (
                                   </TableCell>
                                   <TableCell className="font-mono text-sm font-semibold">
                                     {inv.invoiceDocumentID || inv.documentId || 'N/A'}
+                                  </TableCell>
+                                  <TableCell>
+                                    <Badge variant="outline" className="text-xs font-medium px-2.5 py-0.5 bg-slate-50 text-slate-700 border-slate-200 dark:bg-slate-900/40 dark:text-slate-300 dark:border-slate-800">
+                                      {invoiceTypeStr}
+                                    </Badge>
                                   </TableCell>
                                   <TableCell>
                                     <Badge variant="outline" className={`text-xs font-semibold px-2.5 py-0.5 ${badgeClass}`}>
@@ -11085,7 +11102,7 @@ return (
                                 </TableRow>
                                 {isExpanded && (
                                   <TableRow className="bg-muted/20 hover:bg-muted/20 border-t-0">
-                                    <TableCell colSpan={7} className="py-3 px-6">
+                                    <TableCell colSpan={8} className="py-3 px-6">
                                       <div className="rounded-lg border bg-background p-3 shadow-xs">
                                         <div className="flex items-center justify-between mb-2">
                                           <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">

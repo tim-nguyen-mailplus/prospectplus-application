@@ -185,13 +185,25 @@ export async function POST(
       abn: resolvedAbn || null,
     };
 
+    const rawInvoiceType = String(body.invoiceType || existingData.invoiceType || '').trim();
+    const lowerInvoiceType = rawInvoiceType.toLowerCase();
+    const resolvedInvoiceType =
+      !rawInvoiceType ||
+      rawInvoiceType === '- None -' ||
+      lowerInvoiceType === 'service invoice' ||
+      lowerInvoiceType === 'serivce invoice' ||
+      lowerInvoiceType === 'serivce' ||
+      lowerInvoiceType === 'standard service'
+        ? 'Service'
+        : rawInvoiceType;
+
     const invoicePayload = {
       invoiceDate: body.invoiceDate || new Date().toISOString(),
       invoiceDocumentID: body.invoiceDocumentID || body.invoiceNum || docId,
       invoiceInternalID: body.invoiceInternalID || body.internalid || '',
       invoiceStatus: body.invoiceStatus || body.status || 'Paid In Full',
       invoiceTotal: body.invoiceTotal != null ? String(body.invoiceTotal) : '0.00',
-      invoiceType: body.invoiceType || 'Service Invoice',
+      invoiceType: resolvedInvoiceType,
       invoiceURL: body.invoiceURL || '',
       syncedWithNetSuite: body.syncedWithNetSuite !== undefined ? Boolean(body.syncedWithNetSuite) : true,
       items: items,

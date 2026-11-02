@@ -111,6 +111,20 @@ interface FranchiseeSummary {
 // Keyword categorization helper for Services vs Products
 function classifyInvoiceItem(serviceName: string, invoiceType?: string): 'service' | 'product' {
   const text = (serviceName || '').toLowerCase() + ' ' + (invoiceType || '').toLowerCase();
+
+  const explicitServiceKeywords = [
+    'po box',
+    'p.o. box',
+    'clearance',
+    'outgoing mail',
+    'lodgement',
+    'banking',
+    'hand-to-hand',
+    'hand to hand',
+  ];
+  for (const skw of explicitServiceKeywords) {
+    if (text.includes(skw)) return 'service';
+  }
   
   const productKeywords = [
     'satchel', 'box', 'envelope', 'packaging', 'product', 'supply', 'label', 'bag', 

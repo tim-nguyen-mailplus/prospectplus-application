@@ -399,8 +399,16 @@ function mapDocToInvoice(id: string, rawDocData: any): Invoice {
   const rawInvoiceType = String(
     data.invoiceType || data.type || data.invoice_type || ''
   ).trim();
+  const lowerInvoiceType = rawInvoiceType.toLowerCase();
   const resolvedInvoiceType =
-    !rawInvoiceType || rawInvoiceType === '- None -' ? 'Service' : rawInvoiceType;
+    !rawInvoiceType ||
+    rawInvoiceType === '- None -' ||
+    lowerInvoiceType === 'service invoice' ||
+    lowerInvoiceType === 'serivce invoice' ||
+    lowerInvoiceType === 'serivce' ||
+    lowerInvoiceType === 'standard service'
+      ? 'Service'
+      : rawInvoiceType;
   return {
     id,
     documentId: id,
@@ -468,6 +476,7 @@ const EXCLUDED_CUSTOMER_INVOICING_LINE_ITEMS = new Set([
   'resource',
   'resources',
   'service invoice',
+  'serivce invoice',
   'standard service',
 ]);
 

@@ -1,14 +1,30 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
 import { usePerformance } from '@/hooks/use-performance';
 import { FranchiseeSwitcher } from '@/components/franchisee-switcher';
-import { getLeadsFromFirebase, getAllAppointments } from '@/services/firebase';
-import type { Lead, Appointment, Task } from '@/lib/types';
+import {
+  getLeadsFromFirebase,
+  getAllAppointments,
+  getCompaniesFromFirebase,
+  getCompanyInvoicesByIdsFromFirebase,
+  extractInvoiceYearMonth,
+  hasExcludedCustomerInvoicingLineItems,
+  resolveInvoicesForMonthFromGrouped,
+  parseInvoiceTimestamp,
+} from '@/services/firebase';
+import type { Lead, Appointment, Task, Invoice } from '@/lib/types';
 import { AccessDenied } from '@/components/access-denied';
+import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
+import {
+  isSignedOrWonCompany,
+  canFranchiseeAccessLead,
+  hasFranchiseeCustomerInvoicingAccess,
+} from '@/lib/lead-permissions';
+import { resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -18,11 +34,13 @@ import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
-import { addDays, startOfDay, isBefore, format } from 'date-fns';
+import { addDays, addMonths, subMonths, startOfDay, isBefore, format, parse } from 'date-fns';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { isWeekendOrPublicHoliday } from '@/lib/australian-holidays';
-import { formatInTimezone } from '@/lib/utils';
+import { formatInTimezone, safeFormatDate, getInvoiceLineItems } from '@/lib/utils';
 
 import {
   Dialog,
@@ -50,6 +68,7 @@ import {
   Flame,
   Zap,
   Info,
+  ChevronLeft,
   ChevronRight,
   Bell,
   Users,
@@ -67,13 +86,134 @@ import {
   ArrowUpRight,
   Layers,
   Target,
-  ShieldCheck
+  ShieldCheck,
+  DollarSign,
+  Receipt,
+  Package,
+  Wrench,
+  Eye,
+  Filter,
+  AlertTriangle,
+  MailCheck
 } from 'lucide-react';
 
 interface AvailableSlot {
   start: string;
   end: string;
   formattedTime: string;
+}
+
+const DEFAULT_INVOICE_TYPES = ['Service', 'MP Products', 'Product', 'Adhoc', 'Consumables'] as const;
+
+function normalizeInvoiceTypeLabel(raw?: string): string {
+  const s = String(raw || '').trim();
+  if (!s || s === '- None -') return 'Service';
+  const lower = s.toLowerCase();
+  if (
+    lower === 'service' ||
+    lower === 'service invoice' ||
+    lower === 'serivce invoice' ||
+    lower === 'serivce' ||
+    lower === 'standard service'
+  ) {
+    return 'Service';
+  }
+  if (lower === 'mp products' || lower === 'mp product' || lower.includes('mp products')) {
+    return 'MP Products';
+  }
+  if (lower === 'product' || lower === 'products') {
+    return 'Product';
+  }
+  if (lower === 'adhoc' || lower === 'ad-hoc' || lower === 'ad hoc') {
+    return 'Adhoc';
+  }
+  if (lower === 'consumables' || lower === 'consumable') {
+    return 'Consumables';
+  }
+  return s;
+}
+
+function classifyInvoiceItemCategory(serviceName?: string, invoiceType?: string): 'service' | 'product' {
+  const text = `${serviceName || ''} ${invoiceType || ''}`.toLowerCase();
+  const explicitServiceKeywords = [
+    'po box',
+    'p.o. box',
+    'clearance',
+    'outgoing mail',
+    'lodgement',
+    'banking',
+    'hand-to-hand',
+    'hand to hand',
+  ];
+  for (const skw of explicitServiceKeywords) {
+    if (text.includes(skw)) return 'service';
+  }
+
+  const productKeywords = [
+    'satchel',
+    'box',
+    'envelope',
+    'packaging',
+    'product',
+    'supply',
+    'label',
+    'bag',
+    'carton',
+    'tape',
+    'mailbag',
+    'flyer',
+    'satchel express',
+    'prepaid',
+    'mp express satchel',
+    'startrack satchel',
+    'stationery',
+    'mailer',
+    'bubble',
+    'roll',
+    'hardware',
+    'scanner',
+    'consumable',
+  ];
+  for (const kw of productKeywords) {
+    if (text.includes(kw)) return 'product';
+  }
+  return 'service';
+}
+
+function parseInvoiceAmount(inv: Invoice | null | undefined): number {
+  if (!inv) return 0;
+  const raw = inv.invoiceTotal ?? (inv as any).totalAmount ?? (inv as any).totalIncGst ?? 0;
+  if (typeof raw === 'number') return isNaN(raw) ? 0 : raw;
+  const parsed = parseFloat(String(raw).replace(/[^0-9.-]/g, ''));
+  return isNaN(parsed) ? 0 : parsed;
+}
+
+function parseAnyYearMonth(val: any): string | null {
+  if (!val) return null;
+  if (typeof val === 'object' && ('seconds' in val || '_seconds' in val)) {
+    const secs = Number(val.seconds ?? val._seconds ?? 0);
+    if (!isNaN(secs) && secs > 0) {
+      const dt = new Date(secs * 1000);
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+    }
+  }
+  const s = String(val).trim();
+  if (!s) return null;
+  if (/^\d{4}-\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 7);
+  if (s.includes('/')) {
+    const parts = s.split('/');
+    if (parts.length === 3) {
+      const m = parts[1].padStart(2, '0');
+      const y = parts[2].length === 2 ? `20${parts[2]}` : parts[2];
+      if (/^\d{4}$/.test(y) && /^\d{2}$/.test(m)) return `${y}-${m}`;
+    }
+  }
+  const d = new Date(s);
+  if (!isNaN(d.getTime())) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+  return null;
 }
 
 export default function FranchiseeHomeClient() {
@@ -84,21 +224,110 @@ export default function FranchiseeHomeClient() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loadingData, setLoadingData] = useState(true);
 
+  // Signed companies & customer invoices for the active franchisee territory
+  const [signedCompanies, setSignedCompanies] = useState<Lead[]>([]);
+  const [groupedInvoices, setGroupedInvoices] = useState<Record<string, Invoice[]>>({});
+  const [loadingInvoices, setLoadingInvoices] = useState<boolean>(true);
+  const [resolvedFranchiseeName, setResolvedFranchiseeName] = useState<string>('');
+  const [selectedInvoiceTypeFilter, setSelectedInvoiceTypeFilter] = useState<string>('all');
+  const [invoiceSearchQuery, setInvoiceSearchQuery] = useState<string>('');
+  const [selectedInvoiceDetail, setSelectedInvoiceDetail] = useState<Invoice | null>(null);
+  const [selectedInvoiceCompany, setSelectedInvoiceCompany] = useState<Lead | null>(null);
+  const [isInvoiceDialogOpen, setIsInvoiceDialogOpen] = useState<boolean>(false);
+  const [invoicingReminderState, setInvoicingReminderState] = useState<{
+    loaded: boolean;
+    billingMonth: string;
+    billingMonthLabel: string;
+    completed: boolean;
+    totalSigned: number;
+    invoicedCount: number;
+    uninvoicedCount: number;
+  } | null>(null);
+
   // Selected date & active calendar month state on calendar widget
   const [calendarMonth, setCalendarMonth] = useState<Date>(new Date());
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(new Date());
   const [isVideoOpen, setIsVideoOpen] = useState(false);
 
+  // Active month relies on calendarMonth so browsing months via header or calendar updates all sections
   const activeMonthDate = useMemo(() => {
-    return selectedDate || calendarMonth || new Date();
-  }, [selectedDate, calendarMonth]);
+    return calendarMonth || selectedDate || new Date();
+  }, [calendarMonth, selectedDate]);
+
+  const activeYearMonth = useMemo(() => {
+    return format(activeMonthDate, 'yyyy-MM');
+  }, [activeMonthDate]);
 
   const activeMonthName = useMemo(() => {
     return activeMonthDate.toLocaleString('en-AU', { month: 'long', year: 'numeric' });
   }, [activeMonthDate]);
 
+  const isCurrentMonthSelected = useMemo(() => {
+    const now = new Date();
+    return (
+      activeMonthDate.getFullYear() === now.getFullYear() &&
+      activeMonthDate.getMonth() === now.getMonth()
+    );
+  }, [activeMonthDate]);
+
+  // Month options for quick dropdown selector (Last 18 months + Current + Next 2 months)
+  const monthOptions = useMemo(() => {
+    const now = new Date();
+    const list: Array<{ value: string; label: string }> = [];
+    for (let offset = -18; offset <= 2; offset++) {
+      const d = addMonths(now, offset);
+      const ym = format(d, 'yyyy-MM');
+      const lbl = format(d, 'MMMM yyyy');
+      list.push({ value: ym, label: lbl });
+    }
+    if (!list.some((m) => m.value === activeYearMonth)) {
+      list.push({
+        value: activeYearMonth,
+        label: activeMonthName,
+      });
+    }
+    return list.sort((a, b) => b.value.localeCompare(a.value));
+  }, [activeYearMonth, activeMonthName]);
+
+  const handleSelectMonthYear = useCallback((yearMonthStr: string) => {
+    try {
+      const parsed = parse(`${yearMonthStr}-01`, 'yyyy-MM-dd', new Date());
+      if (!isNaN(parsed.getTime())) {
+        setCalendarMonth(parsed);
+        const now = new Date();
+        if (parsed.getFullYear() === now.getFullYear() && parsed.getMonth() === now.getMonth()) {
+          setSelectedDate(now);
+        } else {
+          setSelectedDate(parsed);
+        }
+      }
+    } catch {
+      // ignore invalid format
+    }
+  }, []);
+
+  const handleStepMonth = useCallback(
+    (delta: number) => {
+      const next = addMonths(activeMonthDate, delta);
+      setCalendarMonth(next);
+      const now = new Date();
+      if (next.getFullYear() === now.getFullYear() && next.getMonth() === now.getMonth()) {
+        setSelectedDate(now);
+      } else {
+        setSelectedDate(new Date(next.getFullYear(), next.getMonth(), 1));
+      }
+    },
+    [activeMonthDate]
+  );
+
+  const handleResetToCurrentMonth = useCallback(() => {
+    const now = new Date();
+    setCalendarMonth(now);
+    setSelectedDate(now);
+  }, []);
+
   // Quick View Pop-Up Modal State
-  const [activeQuickViewModal, setActiveQuickViewModal] = useState<'won' | 'quotes' | 'trials' | 'appointments' | null>(null);
+  const [activeQuickViewModal, setActiveQuickViewModal] = useState<'won' | 'quotes' | 'trials' | 'appointments' | 'invoices' | null>(null);
   const [quickViewSearch, setQuickViewSearch] = useState<string>('');
 
   // Booking Modal States - Earliest booking date is TOMORROW (no same-day or past)
@@ -135,6 +364,29 @@ export default function FranchiseeHomeClient() {
     const active = linked.find((f) => f.franchiseeId === currentFranId);
     return active?.franchiseeName || userProfile.franchisee || 'My Franchise';
   }, [userProfile, currentFranId]);
+
+  // Check whether Customer Invoicing is turned on for this franchisee in Admin Settings
+  const isInvoicingEnabled = useMemo(() => {
+    if (!userProfile) return false;
+    const hasExplicitActiveFran =
+      Boolean(activeFranName) &&
+      activeFranName !== 'Franchise Territory' &&
+      activeFranName !== 'My Franchise';
+
+    return hasFranchiseeCustomerInvoicingAccess({
+      ...userProfile,
+      franchisee: hasExplicitActiveFran ? activeFranName : userProfile.franchisee,
+      linkedFranchisees: hasExplicitActiveFran
+        ? [
+            {
+              franchiseeId: String(currentFranId || ''),
+              franchiseeName: activeFranName,
+              relationship: 'owner',
+            },
+          ]
+        : userProfile.linkedFranchisees,
+    });
+  }, [userProfile, activeFranName, currentFranId]);
 
   const userDisplayName = userProfile?.displayName || user?.displayName || 'Franchisee';
 
@@ -204,6 +456,392 @@ export default function FranchiseeHomeClient() {
     }
   }, [user, userProfile, authLoading, currentFranId, activeFranName, setLoadTime]);
 
+  // Check mandatory monthly customer invoicing completion status for the active billing period
+  useEffect(() => {
+    if (!user || !userProfile || authLoading) return;
+    if (!isInvoicingEnabled) {
+      setInvoicingReminderState(null);
+      return;
+    }
+    let isMounted = true;
+
+    async function checkMonthlyInvoicingStatus() {
+      try {
+        const now = new Date();
+        const targetDate = now.getDate() <= 14 ? subMonths(now, 1) : now;
+        const billingMonth = format(targetDate, 'yyyy-MM');
+        const billingMonthLabel = format(targetDate, 'MMMM yyyy');
+
+        const franName =
+          activeFranName &&
+          activeFranName !== 'Franchise Territory' &&
+          activeFranName !== 'My Franchise'
+            ? activeFranName
+            : userProfile?.franchisee || '';
+
+        if (!franName) return;
+
+        const [compRes, invRes] = await Promise.all([
+          fetch(
+            `/api/invoices/complete-month?franchisee=${encodeURIComponent(
+              franName
+            )}&billingMonth=${encodeURIComponent(billingMonth)}`,
+            { cache: 'no-store' }
+          ).catch(() => null),
+          fetch(
+            `/api/invoices/customer-invoicing?franchisee=${encodeURIComponent(
+              franName
+            )}&isFranchisee=true&includeInvoices=true${
+              userProfile?.uid ? `&uid=${encodeURIComponent(userProfile.uid)}` : ''
+            }${userProfile?.email ? `&email=${encodeURIComponent(userProfile.email)}` : ''}`,
+            { cache: 'no-store' }
+          ).catch(() => null),
+        ]);
+
+        let completed = false;
+        if (compRes && compRes.ok) {
+          const compData = await compRes.json();
+          completed = Boolean(compData?.completed);
+        }
+
+        let totalSigned = 0;
+        let invoicedCount = 0;
+        if (invRes && invRes.ok) {
+          const invData = await invRes.json();
+          if (invData?.success && Array.isArray(invData.companies)) {
+            const comps: Lead[] = invData.companies;
+            totalSigned = comps.length;
+            const resolved = resolveInvoicesForMonthFromGrouped(
+              invData.groupedInvoices || {},
+              comps.map((c) => c.id),
+              billingMonth
+            );
+            invoicedCount = comps.filter((c) => Boolean(resolved.monthInvoicesMap[c.id])).length;
+          }
+        }
+
+        if (!isMounted) return;
+        setInvoicingReminderState({
+          loaded: true,
+          billingMonth,
+          billingMonthLabel,
+          completed,
+          totalSigned,
+          invoicedCount,
+          uninvoicedCount: Math.max(0, totalSigned - invoicedCount),
+        });
+      } catch (err) {
+        console.warn('Could not check monthly invoicing completion status:', err);
+      }
+    }
+
+    checkMonthlyInvoicingStatus();
+    return () => {
+      isMounted = false;
+    };
+  }, [user, userProfile, authLoading, activeFranName, isInvoicingEnabled]);
+
+  // Load Signed Companies & Invoices for the active franchisee territory
+  useEffect(() => {
+    async function loadTerritoryInvoicing() {
+      if (!user || !userProfile) return;
+      if (!isInvoicingEnabled) {
+        setSignedCompanies([]);
+        setGroupedInvoices({});
+        setLoadingInvoices(false);
+        return;
+      }
+      setLoadingInvoices(true);
+      try {
+        const targetFranchisee =
+          activeFranName && activeFranName !== 'Franchise Territory' && activeFranName !== 'My Franchise'
+            ? activeFranName
+            : userProfile.franchisee || '';
+
+        let loadedCompanies: Lead[] | null = null;
+        let loadedGroupedInvoices: Record<string, Invoice[]> | null = null;
+
+        try {
+          const params = new URLSearchParams();
+          if (user.uid) params.set('uid', user.uid);
+          if (userProfile.email || user.email) params.set('email', userProfile.email || user.email || '');
+          if (targetFranchisee) params.set('franchisee', targetFranchisee);
+          if (currentFranId) params.set('franchiseeId', String(currentFranId));
+          params.set('isFranchisee', 'true');
+          params.set('includeInvoices', 'true');
+
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 10000);
+          const res = await fetch(`/api/invoices/customer-invoicing?${params.toString()}`, {
+            cache: 'no-store',
+            signal: controller.signal,
+          });
+          clearTimeout(timer);
+
+          if (res.ok) {
+            const payload = await res.json();
+            if (payload?.success && Array.isArray(payload.companies)) {
+              if (payload.resolvedFranchiseeName) {
+                setResolvedFranchiseeName(payload.resolvedFranchiseeName);
+              } else if (targetFranchisee) {
+                setResolvedFranchiseeName(targetFranchisee);
+              }
+              loadedCompanies = payload.companies;
+              if (payload.groupedInvoices && typeof payload.groupedInvoices === 'object') {
+                loadedGroupedInvoices = payload.groupedInvoices;
+              }
+            }
+          }
+        } catch (apiErr) {
+          console.warn('Server API customer-invoicing fetch failed on home, using client fallback:', apiErr);
+        }
+
+        if (!loadedCompanies) {
+          const rawCompanies = await getCompaniesFromFirebase({
+            skipCoordinateCheck: true,
+            franchisee: targetFranchisee || undefined,
+          });
+          let signedOnly = rawCompanies.filter((c) => isSignedOrWonCompany(c));
+          const scopedProfile = {
+            ...userProfile,
+            franchisee: targetFranchisee || userProfile.franchisee,
+            franchiseeId: currentFranId ? String(currentFranId) : userProfile.franchiseeId,
+          };
+          signedOnly = signedOnly.filter((c) => canFranchiseeAccessLead(c, scopedProfile));
+          signedOnly = signedOnly.filter((c) => {
+            const specInfo = resolveSpecialCustomerInfo(c);
+            if (specInfo.isSpecial && specInfo.type === 'Secure Cash') {
+              return c.specialBillingRole === 'Parent Company' || specInfo.role === 'Parent Company';
+            }
+            return true;
+          });
+          loadedCompanies = signedOnly;
+        }
+
+        setSignedCompanies(loadedCompanies || []);
+
+        if (loadedGroupedInvoices && Object.keys(loadedGroupedInvoices).length > 0) {
+          setGroupedInvoices(loadedGroupedInvoices);
+        } else if (loadedCompanies && loadedCompanies.length > 0) {
+          const ids = loadedCompanies.map((c) => c.id);
+          const fetchedInvs = await getCompanyInvoicesByIdsFromFirebase(ids).catch(() => ({}));
+          setGroupedInvoices(fetchedInvs || {});
+        } else {
+          setGroupedInvoices({});
+        }
+      } catch (err) {
+        console.error('Failed to load territory invoicing data:', err);
+      } finally {
+        setLoadingInvoices(false);
+      }
+    }
+
+    if (!authLoading) {
+      loadTerritoryInvoicing();
+    }
+  }, [user, userProfile, authLoading, currentFranId, activeFranName, isInvoicingEnabled]);
+
+  // Scope signed companies to active franchisee
+  const franchiseeScopedCompanies = useMemo(() => {
+    const targetName = (activeFranName !== 'Franchise Territory' && activeFranName !== 'My Franchise'
+      ? activeFranName
+      : resolvedFranchiseeName || userProfile?.franchisee || ''
+    ).trim().toLowerCase();
+    const targetId = String(currentFranId || '').trim().toLowerCase();
+    if (!targetName && !targetId) return signedCompanies;
+    return signedCompanies.filter((c) => {
+      const cName = String(c.franchisee || '').trim().toLowerCase();
+      const cId = String(c.franchisee_id || (c as any).franchiseeId || (c as any).franchiseeInternalId || '').trim().toLowerCase();
+      if (targetName && cName) return cName === targetName;
+      if (targetId && cId) return cId === targetId;
+      return targetName ? cName === targetName : true;
+    });
+  }, [signedCompanies, activeFranName, resolvedFranchiseeName, userProfile?.franchisee, currentFranId]);
+
+  const companyByIdMap = useMemo(() => {
+    return new Map(franchiseeScopedCompanies.map((c) => [c.id, c]));
+  }, [franchiseeScopedCompanies]);
+
+  // Resolve primary monthly invoice map for activeYearMonth
+  const { monthInvoicesMap } = useMemo(() => {
+    if (franchiseeScopedCompanies.length === 0) {
+      return { monthInvoicesMap: {} as Record<string, Invoice | null> };
+    }
+    const ids = franchiseeScopedCompanies.map((c) => c.id);
+    return resolveInvoicesForMonthFromGrouped(groupedInvoices, ids, activeYearMonth);
+  }, [franchiseeScopedCompanies, groupedInvoices, activeYearMonth]);
+
+  // Comprehensive Monthly Invoice Analytics & Type Breakdown for activeYearMonth
+  const monthlyInvoiceAnalytics = useMemo(() => {
+    const typeTotals: Record<
+      string,
+      {
+        type: string;
+        count: number;
+        totalAmount: number;
+        customers: Set<string>;
+      }
+    > = {};
+
+    for (const defaultType of DEFAULT_INVOICE_TYPES) {
+      typeTotals[defaultType] = {
+        type: defaultType,
+        count: 0,
+        totalAmount: 0,
+        customers: new Set<string>(),
+      };
+    }
+
+    let totalInvoicesCount = 0;
+    let totalInvoicedAmount = 0;
+    let servicesLineRevenue = 0;
+    let productsLineRevenue = 0;
+    const invoicedCompanyIds = new Set<string>();
+    const monthInvoicesList: Array<{ invoice: Invoice; company: Lead; normalizedType: string; amount: number }> = [];
+
+    for (const company of franchiseeScopedCompanies) {
+      const compInvoices = groupedInvoices[company.id] || [];
+      for (const inv of compInvoices) {
+        if (hasExcludedCustomerInvoicingLineItems(inv)) continue;
+        const yms = extractInvoiceYearMonth(inv);
+        if (!yms.includes(activeYearMonth)) continue;
+
+        const normType = normalizeInvoiceTypeLabel(
+          inv.invoiceType || (inv as any).type || (inv as any).invoice_type
+        );
+        const amt = parseInvoiceAmount(inv);
+
+        if (!typeTotals[normType]) {
+          typeTotals[normType] = {
+            type: normType,
+            count: 0,
+            totalAmount: 0,
+            customers: new Set<string>(),
+          };
+        }
+
+        typeTotals[normType].count += 1;
+        typeTotals[normType].totalAmount += amt;
+        typeTotals[normType].customers.add(company.id);
+
+        totalInvoicesCount += 1;
+        totalInvoicedAmount += amt;
+        invoicedCompanyIds.add(company.id);
+
+        // Classify line items into Services Revenue vs Products/Consumables Revenue
+        const lineItems = getInvoiceLineItems(inv);
+        if (lineItems && lineItems.length > 0) {
+          let lineSum = 0;
+          let srvSum = 0;
+          let prodSum = 0;
+          for (const li of lineItems) {
+            const liAmt = Number(li.totalAmount ?? Number(li.rate || 0) * Number(li.qty || 1)) || 0;
+            lineSum += liAmt;
+            const cat = classifyInvoiceItemCategory(li.service, normType);
+            if (cat === 'product') prodSum += liAmt;
+            else srvSum += liAmt;
+          }
+          // Scale proportionally to invoiceTotal (which includes GST / fuel surcharge) if needed
+          if (lineSum > 0 && Math.abs(amt - lineSum) > 0.01) {
+            const ratio = amt / lineSum;
+            servicesLineRevenue += srvSum * ratio;
+            productsLineRevenue += prodSum * ratio;
+          } else {
+            servicesLineRevenue += srvSum;
+            productsLineRevenue += prodSum;
+          }
+        } else {
+          const cat = classifyInvoiceItemCategory('', normType);
+          if (cat === 'product') productsLineRevenue += amt;
+          else servicesLineRevenue += amt;
+        }
+
+        monthInvoicesList.push({
+          invoice: inv,
+          company,
+          normalizedType: normType,
+          amount: amt,
+        });
+      }
+    }
+
+    // Sort invoices newest first, then by highest value
+    monthInvoicesList.sort((a, b) => {
+      const diff = parseInvoiceTimestamp(b.invoice) - parseInvoiceTimestamp(a.invoice);
+      if (diff !== 0) return diff;
+      return b.amount - a.amount;
+    });
+
+    const breakdownItems = Object.values(typeTotals)
+      .filter((t) => t.totalAmount > 0)
+      .map((t) => ({
+        type: t.type,
+        count: t.count,
+        totalAmount: t.totalAmount,
+        customerCount: t.customers.size,
+        percentage: totalInvoicedAmount > 0 ? Math.round((t.totalAmount / totalInvoicedAmount) * 100) : 0,
+      }))
+      .sort((a, b) => {
+        const idxA = DEFAULT_INVOICE_TYPES.indexOf(a.type as any);
+        const idxB = DEFAULT_INVOICE_TYPES.indexOf(b.type as any);
+        if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+        if (idxA !== -1) return -1;
+        if (idxB !== -1) return 1;
+        return b.totalAmount - a.totalAmount;
+      });
+
+    const totalSignedCustomers = franchiseeScopedCompanies.length;
+    const invoicedCustomersCount = invoicedCompanyIds.size;
+    const uninvoicedCustomersCount = Math.max(0, totalSignedCustomers - invoicedCustomersCount);
+    const completionPct =
+      totalSignedCustomers > 0 ? Math.round((invoicedCustomersCount / totalSignedCustomers) * 100) : 0;
+
+    return {
+      totalInvoicesCount,
+      totalInvoicedAmount,
+      servicesLineRevenue,
+      productsLineRevenue,
+      totalSignedCustomers,
+      invoicedCustomersCount,
+      uninvoicedCustomersCount,
+      completionPct,
+      breakdownItems,
+      monthInvoicesList,
+    };
+  }, [franchiseeScopedCompanies, groupedInvoices, activeYearMonth]);
+
+  // Reset selectedInvoiceTypeFilter if the newly chosen month has $0 for that type
+  useEffect(() => {
+    if (
+      selectedInvoiceTypeFilter !== 'all' &&
+      !monthlyInvoiceAnalytics.breakdownItems.some(
+        (item) => item.type.toLowerCase() === selectedInvoiceTypeFilter.toLowerCase()
+      )
+    ) {
+      setSelectedInvoiceTypeFilter('all');
+    }
+  }, [monthlyInvoiceAnalytics.breakdownItems, selectedInvoiceTypeFilter]);
+
+  // Filtered invoices for the interactive Invoice Type & Search Explorer
+  const filteredMonthInvoices = useMemo(() => {
+    let list = monthlyInvoiceAnalytics.monthInvoicesList;
+    if (selectedInvoiceTypeFilter !== 'all') {
+      list = list.filter((item) => item.normalizedType === selectedInvoiceTypeFilter);
+    }
+    if (invoiceSearchQuery.trim()) {
+      const q = invoiceSearchQuery.trim().toLowerCase();
+      list = list.filter((item) => {
+        const compName = (item.company.companyName || '').toLowerCase();
+        const docId = String(
+          item.invoice.invoiceDocumentID || item.invoice.documentId || item.invoice.id || ''
+        ).toLowerCase();
+        const entityId = String(item.company.entityId || item.company.prospectPlusId || '').toLowerCase();
+        return compName.includes(q) || docId.includes(q) || entityId.includes(q);
+      });
+    }
+    return list;
+  }, [monthlyInvoiceAnalytics.monthInvoicesList, selectedInvoiceTypeFilter, invoiceSearchQuery]);
+
   // Fetch real Teams calendar availability for Aleyna when bookingDate changes
   useEffect(() => {
     async function fetchAleynaAvailability() {
@@ -258,19 +896,32 @@ export default function FranchiseeHomeClient() {
 
   // Detailed distribution of leads based on requested categories for active selected month
   const targetMonthLeads = useMemo(() => {
-    const targetYear = activeMonthDate.getFullYear();
-    const targetMonth = activeMonthDate.getMonth();
     return leads.filter((l) => {
-      const dateVal = (l as any).createdAt || (l as any).created_at || (l as any).updatedAt || (l as any).updated_at;
-      if (!dateVal) return true;
-      const d = new Date(dateVal);
-      if (isNaN(d.getTime())) return true;
-      return d.getFullYear() === targetYear && d.getMonth() === targetMonth;
+      const candidates = [
+        (l as any).createdAt,
+        (l as any).created_at,
+        (l as any).dateLeadEntered,
+        (l as any).updatedAt,
+        (l as any).updated_at,
+        (l as any).lastProspected,
+      ];
+      for (const raw of candidates) {
+        const ym = parseAnyYearMonth(raw);
+        if (ym) {
+          return ym === activeYearMonth;
+        }
+      }
+      // Also check statusHistory entries for the selected month
+      if (Array.isArray((l as any).statusHistory)) {
+        const matchedHist = (l as any).statusHistory.some((h: any) => parseAnyYearMonth(h?.date) === activeYearMonth);
+        if (matchedHist) return true;
+      }
+      return false;
     });
-  }, [leads, activeMonthDate]);
+  }, [leads, activeYearMonth]);
 
   const leadDistribution = useMemo(() => {
-    const pool = targetMonthLeads.length > 0 ? targetMonthLeads : leads;
+    const pool = targetMonthLeads;
     const quoteSentAccepted = pool.filter((l) =>
       ['Quote Sent', 'Quote Accepted'].includes(l.status as string)
     ).length;
@@ -320,39 +971,10 @@ export default function FranchiseeHomeClient() {
       hotPriorityLeads,
       newLeads
     };
-  }, [leads, targetMonthLeads]);
-
-  // Current Month Performance Snapshot (High level view of selected month)
-  const currentMonthSnapshot = useMemo(() => {
-    const monthName = activeMonthName;
-
-    const pool = targetMonthLeads.length > 0 ? targetMonthLeads : leads;
-    const totalLeads = pool.length;
-    const wonLeads = pool.filter((l) => l.status === 'Won').length;
-    const inDiscussion = pool.filter((l) =>
-      ['In Progress', 'Contacted', 'Pre Qualified', 'Quote Sent', 'Quote Accepted', 'Qualified'].includes(l.status as string)
-    ).length;
-    const quotesSent = pool.filter((l) =>
-      ['Quote Sent', 'Quote Accepted'].includes(l.status as string)
-    ).length;
-
-    const conversionRate = totalLeads > 0 ? Math.round((wonLeads / totalLeads) * 100) : 0;
-
-    return {
-      monthName,
-      totalLeads,
-      wonLeads,
-      inDiscussion,
-      quotesSent,
-      conversionRate
-    };
-  }, [leads, targetMonthLeads, activeMonthName]);
+  }, [targetMonthLeads]);
 
   // Metric 1: Leads Won / Signed Up This Month
   const wonLeadsThisMonth = useMemo(() => {
-    const targetYear = activeMonthDate.getFullYear();
-    const targetMonth = activeMonthDate.getMonth();
-
     return leads.filter((l) => {
       const statusStr = (l.status || '').toLowerCase();
       const custStatusStr = ((l as any).customerStatus || '').toLowerCase();
@@ -381,21 +1003,15 @@ export default function FranchiseeHomeClient() {
       }
 
       if (!dateVal) {
-        dateVal = (l as any).createdAt || (l as any).created_at;
+        dateVal = (l as any).createdAt || (l as any).created_at || (l as any).dateLeadEntered;
       }
 
-      if (!dateVal) return false;
-      const d = new Date(dateVal);
-      if (isNaN(d.getTime())) return false;
-      return d.getFullYear() === targetYear && d.getMonth() === targetMonth;
+      return parseAnyYearMonth(dateVal) === activeYearMonth;
     });
-  }, [leads, activeMonthDate]);
+  }, [leads, activeYearMonth]);
 
   // Metric 2: Quotes Sent Leads (Filtered for active month)
   const quotesSentLeads = useMemo(() => {
-    const targetYear = activeMonthDate.getFullYear();
-    const targetMonth = activeMonthDate.getMonth();
-
     return leads.filter((l) => {
       const statusStr = (l.status || '').toLowerCase();
       const isQuote =
@@ -421,21 +1037,15 @@ export default function FranchiseeHomeClient() {
       }
 
       if (!dateVal) {
-        dateVal = (l as any).createdAt || (l as any).created_at;
+        dateVal = (l as any).createdAt || (l as any).created_at || (l as any).dateLeadEntered;
       }
 
-      if (!dateVal) return false;
-      const d = new Date(dateVal);
-      if (isNaN(d.getTime())) return false;
-      return d.getFullYear() === targetYear && d.getMonth() === targetMonth;
+      return parseAnyYearMonth(dateVal) === activeYearMonth;
     });
-  }, [leads, activeMonthDate]);
+  }, [leads, activeYearMonth]);
 
   // Metric 3: Trials (ShipMate or LocalMile) Leads (Filtered for active month)
   const trialLeads = useMemo(() => {
-    const targetYear = activeMonthDate.getFullYear();
-    const targetMonth = activeMonthDate.getMonth();
-
     return leads.filter((l) => {
       const statusStr = (l.status || '').toLowerCase();
       const trialTypeStr = ((l as any).trialType || '').toLowerCase();
@@ -468,15 +1078,35 @@ export default function FranchiseeHomeClient() {
       }
 
       if (!dateVal) {
-        dateVal = (l as any).createdAt || (l as any).created_at;
+        dateVal = (l as any).createdAt || (l as any).created_at || (l as any).dateLeadEntered;
       }
 
-      if (!dateVal) return false;
-      const d = new Date(dateVal);
-      if (isNaN(d.getTime())) return false;
-      return d.getFullYear() === targetYear && d.getMonth() === targetMonth;
+      return parseAnyYearMonth(dateVal) === activeYearMonth;
     });
-  }, [leads, activeMonthDate]);
+  }, [leads, activeYearMonth]);
+
+  // Current Month Performance Snapshot (High level view of selected month)
+  const currentMonthSnapshot = useMemo(() => {
+    const monthName = activeMonthName;
+    const pool = targetMonthLeads;
+    const totalLeads = pool.length;
+    const wonLeads = wonLeadsThisMonth.length;
+    const inDiscussion = pool.filter((l) =>
+      ['In Progress', 'Contacted', 'Pre Qualified', 'Quote Sent', 'Quote Accepted', 'Qualified'].includes(l.status as string)
+    ).length;
+    const quotesSent = quotesSentLeads.length;
+
+    const conversionRate = totalLeads > 0 ? Math.round((wonLeads / totalLeads) * 100) : wonLeads > 0 ? 100 : 0;
+
+    return {
+      monthName,
+      totalLeads,
+      wonLeads,
+      inDiscussion,
+      quotesSent,
+      conversionRate
+    };
+  }, [targetMonthLeads, wonLeadsThisMonth, quotesSentLeads, activeMonthName]);
 
   // Label for active month appointment scope
   const threeMonthWindowLabel = useMemo(() => {
@@ -561,16 +1191,25 @@ export default function FranchiseeHomeClient() {
     else if (activeQuickViewModal === 'quotes') baseList = quotesSentLeads;
     else if (activeQuickViewModal === 'trials') baseList = trialLeads;
     else if (activeQuickViewModal === 'appointments') baseList = franchiseeAppointments;
+    else if (activeQuickViewModal === 'invoices') baseList = monthlyInvoiceAnalytics.monthInvoicesList;
 
     if (!quickViewSearch.trim()) return baseList;
     const q = quickViewSearch.toLowerCase().trim();
     return baseList.filter((item) => {
+      if (activeQuickViewModal === 'invoices') {
+        const compName = (item.company?.companyName || '').toLowerCase();
+        const docId = String(
+          item.invoice?.invoiceDocumentID || item.invoice?.documentId || item.invoice?.id || ''
+        ).toLowerCase();
+        const invType = (item.normalizedType || '').toLowerCase();
+        return compName.includes(q) || docId.includes(q) || invType.includes(q);
+      }
       const companyName = (item.companyName || item.leadName || '').toLowerCase();
       const contactName = (item.contactName || item.contactPerson || item.assignedTo || '').toLowerCase();
       const status = (item.status || item.appointmentStatus || '').toLowerCase();
       return companyName.includes(q) || contactName.includes(q) || status.includes(q);
     });
-  }, [activeQuickViewModal, wonLeadsThisMonth, quotesSentLeads, trialLeads, franchiseeAppointments, quickViewSearch]);
+  }, [activeQuickViewModal, wonLeadsThisMonth, quotesSentLeads, trialLeads, franchiseeAppointments, monthlyInvoiceAnalytics.monthInvoicesList, quickViewSearch]);
 
   // Agenda appointments for selected date on home calendar widget
   const dayAppointments = useMemo(() => {
@@ -817,7 +1456,7 @@ export default function FranchiseeHomeClient() {
     ? user.displayName.split(' ')[0]
     : 'Franchisee';
 
-  const openQuickView = (type: 'won' | 'quotes' | 'trials' | 'appointments') => {
+  const openQuickView = (type: 'won' | 'quotes' | 'trials' | 'appointments' | 'invoices') => {
     setQuickViewSearch('');
     setActiveQuickViewModal(type);
   };
@@ -840,50 +1479,233 @@ export default function FranchiseeHomeClient() {
             className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-teal-400/10 blur-3xl"
           />
 
-          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-            <div className="space-y-2 max-w-2xl">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 backdrop-blur-xs text-xs font-semibold text-slate-100">
-                <span className="h-2 w-2 rounded-full bg-[#eaf143] animate-pulse" aria-hidden="true" />
-                <span>MailPlus Franchisee Portal</span>
-                <span className="text-white/40" aria-hidden="true">•</span>
-                <span className="text-[#eaf143] font-bold">{activeMonthName}</span>
+          <div className="relative z-10 flex flex-col gap-6">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div className="space-y-2 max-w-2xl">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 backdrop-blur-xs text-xs font-semibold text-slate-100">
+                  <span className="h-2 w-2 rounded-full bg-[#eaf143] animate-pulse" aria-hidden="true" />
+                  <span>MailPlus Franchisee Portal</span>
+                  <span className="text-white/40" aria-hidden="true">•</span>
+                  <span className="text-[#eaf143] font-bold">{activeMonthName}</span>
+                </div>
+                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-white">
+                  Welcome back, <span className="text-[#eaf143]">{userFirstName}</span>
+                </h1>
+                <p className="text-slate-100/90 text-sm sm:text-base leading-relaxed">
+                  Track your territory pipeline, monthly invoice values by type, customer appointments, and conversions in real time.
+                </p>
               </div>
-              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-white">
-                Welcome back, <span className="text-[#eaf143]">{userFirstName}</span>
-              </h1>
-              <p className="text-slate-100/90 text-sm sm:text-base leading-relaxed">
-                Track your territory pipeline, manage customer appointments, and monitor monthly conversions in real time.
-              </p>
+
+              {/* Territory Switcher & Primary Actions */}
+              <div className="flex flex-wrap items-center gap-3 self-start lg:self-center">
+                <div className="flex items-center gap-3 bg-white/10 hover:bg-white/15 transition-colors backdrop-blur-md px-3.5 py-2 rounded-xl border border-white/20">
+                  <div className="p-2 rounded-lg bg-[#eaf143]/20 text-[#eaf143] shrink-0">
+                    <Store className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <div className="flex flex-col pr-1">
+                    <span className="text-[10px] uppercase font-bold text-slate-200 tracking-wider">Active Territory</span>
+                    <span className="text-sm font-bold text-white leading-tight">{activeFranName}</span>
+                  </div>
+                  <FranchiseeSwitcher />
+                </div>
+
+                <Button
+                  asChild
+                  className="bg-[#eaf143] hover:bg-[#dce336] text-[#095c7b] font-extrabold shadow-md hover:shadow-lg transition-all duration-200 flex items-center gap-2 h-12 px-5 rounded-xl border border-[#eaf143] shrink-0 cursor-pointer"
+                >
+                  <Link href="/leads/new">
+                    <PlusCircle className="h-5 w-5 text-[#095c7b]" aria-hidden="true" />
+                    <span>Create New Lead</span>
+                  </Link>
+                </Button>
+              </div>
             </div>
 
-            {/* Territory Switcher & Primary Actions */}
-            <div className="flex flex-wrap items-center gap-3 self-start lg:self-center">
-              <div className="flex items-center gap-3 bg-white/10 hover:bg-white/15 transition-colors backdrop-blur-md px-3.5 py-2 rounded-xl border border-white/20">
-                <div className="p-2 rounded-lg bg-[#eaf143]/20 text-[#eaf143] shrink-0">
-                  <Store className="h-4 w-4" aria-hidden="true" />
+            {/* GLOBAL MONTH SELECTOR COMMAND BAR */}
+            <div className="pt-4 border-t border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-100">
+                <div className="p-1.5 rounded-lg bg-[#eaf143]/20 text-[#eaf143] shrink-0">
+                  <CalendarIcon className="h-4 w-4" aria-hidden="true" />
                 </div>
-                <div className="flex flex-col pr-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-200 tracking-wider">Active Territory</span>
-                  <span className="text-sm font-bold text-white leading-tight">{activeFranName}</span>
-                </div>
-                <FranchiseeSwitcher />
+                <span>
+                  Showing territory data, invoices, appointments & conversions for{' '}
+                  <strong className="text-[#eaf143] font-extrabold">{activeMonthName}</strong>
+                </span>
               </div>
 
-              <Button
-                asChild
-                className="bg-[#eaf143] hover:bg-[#dce336] text-[#095c7b] font-extrabold shadow-md hover:shadow-lg transition-all duration-200 flex items-center gap-2 h-12 px-5 rounded-xl border border-[#eaf143] shrink-0 cursor-pointer"
-              >
-                <Link href="/leads/new">
-                  <PlusCircle className="h-5 w-5 text-[#095c7b]" aria-hidden="true" />
-                  <span>Create New Lead</span>
-                </Link>
-              </Button>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                <div className="flex items-center bg-black/20 backdrop-blur-md rounded-xl p-1 border border-white/20 shadow-inner">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => handleStepMonth(-1)}
+                    className="h-8 w-8 text-white hover:bg-white/20 hover:text-white rounded-lg cursor-pointer"
+                    title="Previous Month"
+                    aria-label="Previous Month"
+                  >
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+
+                  <Select value={activeYearMonth} onValueChange={handleSelectMonthYear}>
+                    <SelectTrigger
+                      aria-label="Select Month and Year"
+                      className="h-8 min-w-[175px] bg-transparent border-0 text-white font-bold text-xs focus:ring-0 focus:ring-offset-0 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <CalendarIcon className="h-3.5 w-3.5 text-[#eaf143]" aria-hidden="true" />
+                        <SelectValue />
+                      </div>
+                    </SelectTrigger>
+                    <SelectContent className="max-h-72">
+                      {monthOptions.map((m) => {
+                        const isNowMonth = m.value === format(new Date(), 'yyyy-MM');
+                        return (
+                          <SelectItem key={m.value} value={m.value} className="text-xs font-semibold cursor-pointer">
+                            {m.label}
+                            {isNowMonth ? ' (Current)' : ''}
+                          </SelectItem>
+                        );
+                      })}
+                    </SelectContent>
+                  </Select>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => handleStepMonth(1)}
+                    className="h-8 w-8 text-white hover:bg-white/20 hover:text-white rounded-lg cursor-pointer"
+                    title="Next Month"
+                    aria-label="Next Month"
+                  >
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </div>
+
+                {!isCurrentMonthSelected && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleResetToCurrentMonth}
+                    className="h-10 px-3 text-xs font-bold bg-white/15 hover:bg-white/25 text-[#eaf143] border-white/25 rounded-xl cursor-pointer transition-colors"
+                  >
+                    Reset to Current Month
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
         </section>
 
-        {/* HERO QUICK METRICS STRIP (4 INTERACTIVE KPI CARDS) */}
-        <section aria-label="Monthly Key Performance Indicators" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* MANDATORY MONTHLY CUSTOMER INVOICING ALERT BANNER (ONLY IF INVOICING ENABLED & NOT YET COMPLETED) */}
+        {isInvoicingEnabled &&
+          invoicingReminderState?.loaded &&
+          !invoicingReminderState.completed &&
+          invoicingReminderState.totalSigned > 0 && (
+            <section
+              aria-label={`Mandatory Monthly Customer Invoicing Alert for ${invoicingReminderState.billingMonthLabel}`}
+              className={`rounded-2xl border bg-white p-5 sm:p-6 shadow-sm transition-all ${
+                invoicingReminderState.uninvoicedCount === 0
+                  ? 'border-rose-300 border-l-4 border-l-rose-600'
+                  : 'border-amber-300 border-l-4 border-l-amber-500'
+              }`}
+            >
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="flex items-start gap-3.5">
+                  <div
+                    className={`h-11 w-11 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                      invoicingReminderState.uninvoicedCount === 0
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-amber-100 text-amber-700'
+                    }`}
+                  >
+                    <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Badge
+                        className={`text-[10px] font-bold uppercase tracking-wider border-0 ${
+                          invoicingReminderState.uninvoicedCount === 0
+                            ? 'bg-rose-600 text-white animate-pulse'
+                            : 'bg-amber-500 text-white'
+                        }`}
+                      >
+                        Mandatory Monthly Task Pending
+                      </Badge>
+                      <Badge
+                        variant="outline"
+                        className="text-[11px] font-semibold border-slate-200 text-slate-700 bg-slate-50"
+                      >
+                        {invoicingReminderState.invoicedCount} of{' '}
+                        {invoicingReminderState.totalSigned} Signed Customers Invoiced
+                      </Badge>
+                    </div>
+                    <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+                      {invoicingReminderState.uninvoicedCount === 0
+                        ? `All ${invoicingReminderState.totalSigned} Customers Invoiced for ${invoicingReminderState.billingMonthLabel} — Click "Complete Invoicing" Now!`
+                        : `Action Required: Complete ${invoicingReminderState.billingMonthLabel} Customer Invoicing`}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-600 max-w-3xl leading-relaxed">
+                      {invoicingReminderState.uninvoicedCount === 0 ? (
+                        <>
+                          You have invoiced all active customers for{' '}
+                          <strong>{invoicingReminderState.billingMonthLabel}</strong>, but you have{' '}
+                          <strong>not yet marked Monthly Invoicing as Completed</strong>. Please
+                          complete this mandatory step so <strong>accounts@mailplus.com.au</strong>{' '}
+                          is notified.
+                        </>
+                      ) : (
+                        <>
+                          You currently have{' '}
+                          <strong>{invoicingReminderState.uninvoicedCount}</strong> signed customer
+                          {invoicingReminderState.uninvoicedCount === 1 ? '' : 's'} left to invoice
+                          or reconcile for{' '}
+                          <strong>{invoicingReminderState.billingMonthLabel}</strong>. Once finished,
+                          you must click <strong>Complete Invoicing</strong> to notify Accounts.
+                        </>
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0 self-start lg:self-center">
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="border-[#095c7b]/30 text-[#095c7b] hover:bg-sky-50 font-bold text-xs h-10 px-4"
+                  >
+                    <Link
+                      href={`/admin/customer-invoicing?month=${encodeURIComponent(
+                        invoicingReminderState.billingMonth
+                      )}`}
+                    >
+                      <Receipt className="h-4 w-4 mr-1.5" />
+                      Open Customer Invoicing
+                    </Link>
+                  </Button>
+
+                  <Button
+                    asChild
+                    className="bg-[#095c7b] hover:bg-[#074861] text-white font-extrabold text-xs h-10 px-4 shadow-md"
+                  >
+                    <Link
+                      href={`/admin/customer-invoicing?month=${encodeURIComponent(
+                        invoicingReminderState.billingMonth
+                      )}&complete=true`}
+                    >
+                      <MailCheck className="h-4 w-4 mr-1.5 text-[#eaf143]" />
+                      Mark Invoicing Completed
+                    </Link>
+                  </Button>
+                </div>
+              </div>
+            </section>
+          )}
+
+        {/* HERO QUICK METRICS STRIP (5 INTERACTIVE KPI CARDS) */}
+        <section aria-label="Monthly Key Performance Indicators" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           {/* KPI 1: LEADS WON / SIGNED UP THIS MONTH */}
           <Card
             role="button"
@@ -905,7 +1727,7 @@ export default function FranchiseeHomeClient() {
                   <p className="text-xs font-bold text-slate-500 uppercase tracking-wider truncate">
                     Leads Won / Signed
                   </p>
-                  <div className="flex items-baseline gap-2">
+                  <div className="flex items-baseline gap-2 flex-wrap">
                     <span className="text-3xl font-extrabold text-slate-900 tabular-nums tracking-tight">
                       {wonLeadsThisMonth.length}
                     </span>
@@ -929,7 +1751,7 @@ export default function FranchiseeHomeClient() {
           <Card
             role="button"
             tabIndex={0}
-            aria-label={`View ${quotesSentLeads.length} leads with quotes sent`}
+            aria-label={`View ${quotesSentLeads.length} leads with quotes sent in ${activeMonthName}`}
             onClick={() => openQuickView('quotes')}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
@@ -946,12 +1768,12 @@ export default function FranchiseeHomeClient() {
                   <p className="text-xs font-bold text-slate-500 uppercase tracking-wider truncate">
                     Quotes Sent
                   </p>
-                  <div className="flex items-baseline gap-2">
+                  <div className="flex items-baseline gap-2 flex-wrap">
                     <span className="text-3xl font-extrabold text-slate-900 tabular-nums tracking-tight">
                       {quotesSentLeads.length}
                     </span>
                     <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 text-[10px] font-semibold px-2 py-0">
-                      Active Proposals
+                      {activeMonthName}
                     </Badge>
                   </div>
                 </div>
@@ -970,7 +1792,7 @@ export default function FranchiseeHomeClient() {
           <Card
             role="button"
             tabIndex={0}
-            aria-label={`View ${trialLeads.length} leads on ShipMate or LocalMile trials`}
+            aria-label={`View ${trialLeads.length} leads on ShipMate or LocalMile trials in ${activeMonthName}`}
             onClick={() => openQuickView('trials')}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
@@ -987,12 +1809,12 @@ export default function FranchiseeHomeClient() {
                   <p className="text-xs font-bold text-slate-500 uppercase tracking-wider truncate">
                     Active Trials
                   </p>
-                  <div className="flex items-baseline gap-2">
+                  <div className="flex items-baseline gap-2 flex-wrap">
                     <span className="text-3xl font-extrabold text-slate-900 tabular-nums tracking-tight">
                       {trialLeads.length}
                     </span>
                     <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-[10px] font-semibold px-2 py-0">
-                      ShipMate & LocalMile
+                      {activeMonthName}
                     </Badge>
                   </div>
                 </div>
@@ -1028,7 +1850,7 @@ export default function FranchiseeHomeClient() {
                   <p className="text-xs font-bold text-slate-500 uppercase tracking-wider truncate">
                     Appointments
                   </p>
-                  <div className="flex items-baseline gap-2">
+                  <div className="flex items-baseline gap-2 flex-wrap">
                     <span className="text-3xl font-extrabold text-slate-900 tabular-nums tracking-tight">
                       {franchiseeAppointments.length}
                     </span>
@@ -1047,7 +1869,635 @@ export default function FranchiseeHomeClient() {
               </div>
             </CardContent>
           </Card>
+
+          {/* KPI 5: MONTHLY INVOICED REVENUE */}
+          <Card
+            role={isInvoicingEnabled ? 'button' : undefined}
+            tabIndex={isInvoicingEnabled ? 0 : undefined}
+            aria-label={
+              isInvoicingEnabled
+                ? `View $${monthlyInvoiceAnalytics.totalInvoicedAmount.toFixed(2)} invoiced revenue across ${monthlyInvoiceAnalytics.totalInvoicesCount} invoices in ${activeMonthName}`
+                : 'Invoiced Revenue — Coming Soon'
+            }
+            onClick={() => {
+              if (isInvoicingEnabled) openQuickView('invoices');
+            }}
+            onKeyDown={(e) => {
+              if (isInvoicingEnabled && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                openQuickView('invoices');
+              }
+            }}
+            className={`group relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm transition-all duration-200 sm:col-span-2 lg:col-span-1 ${
+              isInvoicingEnabled
+                ? 'hover:shadow-md hover:border-cyan-600/60 hover:-translate-y-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-2'
+                : 'opacity-95'
+            }`}
+          >
+            <div className="h-1 w-full bg-gradient-to-r from-[#095c7b] via-cyan-600 to-emerald-500" aria-hidden="true" />
+            <CardContent className="p-5 flex flex-col justify-between gap-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wider truncate">
+                    Invoiced Revenue
+                  </p>
+                  {isInvoicingEnabled ? (
+                    <>
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <span className="text-2xl xl:text-3xl font-extrabold text-[#095c7b] tabular-nums tracking-tight">
+                          ${monthlyInvoiceAnalytics.totalInvoicedAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                        <Badge variant="outline" className="bg-cyan-50 text-cyan-800 border-cyan-200 text-[10px] font-semibold px-2 py-0 tabular-nums">
+                          {monthlyInvoiceAnalytics.totalInvoicesCount} {monthlyInvoiceAnalytics.totalInvoicesCount === 1 ? 'Invoice' : 'Invoices'}
+                        </Badge>
+                        <span className="text-[10px] font-semibold text-slate-400">
+                          • {monthlyInvoiceAnalytics.invoicedCustomersCount}/{monthlyInvoiceAnalytics.totalSignedCustomers} Customers
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-2 pt-1">
+                        <Badge className="bg-amber-100 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-extrabold px-2.5 py-0.5">
+                          <Sparkles className="h-3 w-3 mr-1 text-amber-600" aria-hidden="true" />
+                          Coming Soon
+                        </Badge>
+                      </div>
+                      <p className="text-[11px] font-medium text-slate-500 pt-0.5">
+                        Customer invoicing &amp; revenue tracking
+                      </p>
+                    </>
+                  )}
+                </div>
+                <div className="p-3 rounded-xl bg-cyan-50 text-[#095c7b] group-hover:bg-[#095c7b] group-hover:text-white transition-colors shrink-0">
+                  <Receipt className="h-5 w-5" aria-hidden="true" />
+                </div>
+              </div>
+              <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-semibold text-slate-500 group-hover:text-[#095c7b] transition-colors">
+                <span>
+                  {isInvoicingEnabled ? `Inspect ${activeMonthName} invoices` : 'Rollout in progress'}
+                </span>
+                {isInvoicingEnabled && (
+                  <ChevronRight className="h-4 w-4 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
+                )}
+              </div>
+            </CardContent>
+          </Card>
         </section>
+
+        {/* SECTION: MONTHLY REVENUE SUMMARY */}
+        <Card className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
+          <CardHeader className="bg-slate-50/70 border-b border-slate-100 px-5 py-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-start sm:items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-[#095c7b] text-white shadow-xs shrink-0">
+                  <Receipt className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <CardTitle className="text-base sm:text-lg font-extrabold text-slate-900">
+                      Monthly Revenue Summary
+                    </CardTitle>
+                    {isInvoicingEnabled ? (
+                      <Badge className="bg-[#095c7b] hover:bg-[#095c7b] text-white font-bold text-xs px-2.5 py-0.5 flex items-center gap-1">
+                        <CalendarIcon className="h-3 w-3 text-[#eaf143]" aria-hidden="true" />
+                        <span>{activeMonthName}</span>
+                      </Badge>
+                    ) : (
+                      <Badge className="bg-amber-100 hover:bg-amber-100 text-amber-900 border border-amber-300 font-extrabold text-xs px-2.5 py-0.5 flex items-center gap-1">
+                        <Sparkles className="h-3 w-3 text-amber-600" aria-hidden="true" />
+                        <span>Coming Soon</span>
+                      </Badge>
+                    )}
+                  </div>
+                  <CardDescription className="text-xs text-slate-500 mt-0.5">
+                    {isInvoicingEnabled ? (
+                      <>
+                        Monthly customer billing revenue across services, products, and active invoice types for <strong>{activeMonthName}</strong>
+                      </>
+                    ) : (
+                      'Automated territory customer invoicing, services vs. products revenue analytics, and monthly billing registers'
+                    )}
+                  </CardDescription>
+                </div>
+              </div>
+
+              {isInvoicingEnabled && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    asChild
+                    size="sm"
+                    className="bg-[#095c7b] hover:bg-[#074861] text-white font-bold text-xs h-9 px-3.5 rounded-xl shadow-xs"
+                  >
+                    <Link href={`/admin/customer-invoicing?month=${encodeURIComponent(activeYearMonth)}`}>
+                      <DollarSign className="h-3.5 w-3.5 mr-1 text-[#eaf143]" aria-hidden="true" />
+                      <span>Open Customer Invoicing</span>
+                      <ArrowUpRight className="h-3.5 w-3.5 ml-1" aria-hidden="true" />
+                    </Link>
+                  </Button>
+                </div>
+              )}
+            </div>
+          </CardHeader>
+
+          <CardContent className="p-5 space-y-6">
+            {!isInvoicingEnabled ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-gradient-to-br from-slate-50/90 via-white to-sky-50/40 p-6 sm:p-8 flex flex-col items-center text-center space-y-4">
+                <div className="p-3.5 rounded-2xl bg-[#095c7b]/10 text-[#095c7b] ring-4 ring-[#095c7b]/5">
+                  <Receipt className="h-7 w-7" aria-hidden="true" />
+                </div>
+                <div className="space-y-1.5 max-w-xl">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100/90 text-amber-900 border border-amber-300/80 text-[11px] font-extrabold uppercase tracking-wider">
+                    <Sparkles className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                    Coming Soon to Your Territory
+                  </div>
+                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900 pt-1">
+                    Monthly Revenue Summary &amp; Customer Invoicing
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Track your monthly invoiced revenue, compare <strong>Services Revenue</strong> (PO Box Clearance, Outgoing Mail Lodgement, Banking &amp; Hand-to-Hand) against <strong>Products &amp; Consumables</strong>, and inspect invoices by type directly from your Franchisee Home Page once Customer Invoicing is enabled for your territory.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full max-w-2xl pt-2 text-left">
+                  <div className="p-3.5 rounded-xl bg-white border border-slate-200/80 shadow-2xs flex items-start gap-2.5">
+                    <Wrench className="h-4 w-4 text-sky-600 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <div className="text-xs font-bold text-slate-800">Services Revenue</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        PO Box Clearance, Mail Lodgement, Banking &amp; Hand-to-Hand
+                      </div>
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-white border border-slate-200/80 shadow-2xs flex items-start gap-2.5">
+                    <Package className="h-4 w-4 text-violet-600 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <div className="text-xs font-bold text-slate-800">Products &amp; Consumables</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        Satchels, Boxes, Labels &amp; Packaging Supplies
+                      </div>
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-white border border-slate-200/80 shadow-2xs flex items-start gap-2.5">
+                    <Filter className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <div className="text-xs font-bold text-slate-800">Revenue by Invoice Type</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        Service, MP Products, Product, Adhoc &amp; Consumables
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : loadingInvoices ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {[1, 2, 3, 4].map((n) => (
+                  <Skeleton key={n} className="h-28 w-full rounded-xl bg-slate-100" />
+                ))}
+              </div>
+            ) : (
+              <>
+                {/* TOP SUMMARY ROW: TOTAL VALUE + SERVICES VS PRODUCTS SPLIT + BILLING COVERAGE */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {/* Card A: Total Monthly Invoice Value */}
+                  <div className="p-4 rounded-xl bg-gradient-to-br from-[#095c7b] to-[#063f54] text-white shadow-sm flex flex-col justify-between gap-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-teal-200/90 block">
+                          Total Invoice Value ({activeMonthName})
+                        </span>
+                        <div className="text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight mt-1">
+                          ${monthlyInvoiceAnalytics.totalInvoicedAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-white/10 text-[#eaf143] shrink-0">
+                        <DollarSign className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-slate-200 pt-2 border-t border-white/15">
+                      <span className="font-semibold">{monthlyInvoiceAnalytics.totalInvoicesCount} {monthlyInvoiceAnalytics.totalInvoicesCount === 1 ? 'Invoice' : 'Invoices'} Issued</span>
+                      <span className="font-bold text-[#eaf143]">Excl. / Incl. GST</span>
+                    </div>
+                  </div>
+
+                  {/* Card B: Services Line-Item Revenue */}
+                  <div className="p-4 rounded-xl bg-sky-50/70 border border-sky-200/80 flex flex-col justify-between gap-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-sky-800 block">
+                          Services Revenue
+                        </span>
+                        <div className="text-2xl font-extrabold text-sky-950 tabular-nums tracking-tight mt-1">
+                          ${monthlyInvoiceAnalytics.servicesLineRevenue.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-sky-100 text-sky-700 shrink-0">
+                        <Wrench className="h-4 w-4" aria-hidden="true" />
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex items-start justify-between gap-2 text-[11px] font-semibold text-sky-800">
+                        <span className="leading-snug">
+                          PO Box Clearance, Outgoing Mail Lodgement, Banking &amp; Hand-to-Hand
+                        </span>
+                        <span className="tabular-nums font-bold shrink-0">
+                          {monthlyInvoiceAnalytics.totalInvoicedAmount > 0
+                            ? `${Math.round((monthlyInvoiceAnalytics.servicesLineRevenue / monthlyInvoiceAnalytics.totalInvoicedAmount) * 100)}%`
+                            : '0%'}
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 bg-sky-200/80 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-sky-600 rounded-full transition-all duration-500"
+                          style={{
+                            width: `${
+                              monthlyInvoiceAnalytics.totalInvoicedAmount > 0
+                                ? Math.min(100, Math.round((monthlyInvoiceAnalytics.servicesLineRevenue / monthlyInvoiceAnalytics.totalInvoicedAmount) * 100))
+                                : 0
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card C: Products & Consumables Revenue */}
+                  <div className="p-4 rounded-xl bg-violet-50/70 border border-violet-200/80 flex flex-col justify-between gap-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-violet-800 block">
+                          Products & Consumables
+                        </span>
+                        <div className="text-2xl font-extrabold text-violet-950 tabular-nums tracking-tight mt-1">
+                          ${monthlyInvoiceAnalytics.productsLineRevenue.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-violet-100 text-violet-700 shrink-0">
+                        <Package className="h-4 w-4" aria-hidden="true" />
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-violet-800">
+                        <span>Satchels, Boxes, Labels & Supplies</span>
+                        <span className="tabular-nums font-bold">
+                          {monthlyInvoiceAnalytics.totalInvoicedAmount > 0
+                            ? `${Math.round((monthlyInvoiceAnalytics.productsLineRevenue / monthlyInvoiceAnalytics.totalInvoicedAmount) * 100)}%`
+                            : '0%'}
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 bg-violet-200/80 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-violet-600 rounded-full transition-all duration-500"
+                          style={{
+                            width: `${
+                              monthlyInvoiceAnalytics.totalInvoicedAmount > 0
+                                ? Math.min(100, Math.round((monthlyInvoiceAnalytics.productsLineRevenue / monthlyInvoiceAnalytics.totalInvoicedAmount) * 100))
+                                : 0
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card D: Customer Invoicing Coverage */}
+                  <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex flex-col justify-between gap-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
+                          Customer Billing Coverage
+                        </span>
+                        <div className="text-2xl font-extrabold text-emerald-950 tabular-nums tracking-tight mt-1">
+                          {monthlyInvoiceAnalytics.invoicedCustomersCount}{' '}
+                          <span className="text-sm font-bold text-emerald-700">
+                            / {monthlyInvoiceAnalytics.totalSignedCustomers} Customers
+                          </span>
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-emerald-100 text-emerald-700 shrink-0">
+                        <Building2 className="h-4 w-4" aria-hidden="true" />
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-800">
+                        <span>{monthlyInvoiceAnalytics.uninvoicedCustomersCount} uninvoiced in {activeMonthName}</span>
+                        <span className="tabular-nums font-bold">
+                          {monthlyInvoiceAnalytics.totalSignedCustomers > 0
+                            ? `${Math.round((monthlyInvoiceAnalytics.invoicedCustomersCount / monthlyInvoiceAnalytics.totalSignedCustomers) * 100)}%`
+                            : '0%'}
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 bg-emerald-200/80 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-600 rounded-full transition-all duration-500"
+                          style={{
+                            width: `${
+                              monthlyInvoiceAnalytics.totalSignedCustomers > 0
+                                ? Math.min(100, Math.round((monthlyInvoiceAnalytics.invoicedCustomersCount / monthlyInvoiceAnalytics.totalSignedCustomers) * 100))
+                                : 0
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* DIFFERENTIATED INVOICE TYPES GRID (ONLY NON-ZERO TYPES SHOWN) */}
+                {monthlyInvoiceAnalytics.breakdownItems.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Filter className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                          Revenue by Invoice Type ({activeMonthName})
+                        </h3>
+                      </div>
+                      <span className="text-[11px] text-slate-500 font-medium">
+                        Click any invoice type card below to filter the monthly invoice register
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                      {/* ALL TYPES CARD */}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedInvoiceTypeFilter('all')}
+                        className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                          selectedInvoiceTypeFilter === 'all'
+                            ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-sm ring-2 ring-[#095c7b]/30'
+                            : 'bg-slate-50/80 hover:bg-white text-slate-800 border-slate-200/90 hover:border-[#095c7b]/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className={`text-xs font-extrabold truncate ${selectedInvoiceTypeFilter === 'all' ? 'text-white' : 'text-slate-800'}`}>
+                            All Types
+                          </span>
+                          <Badge
+                            variant="secondary"
+                            className={`text-[10px] font-bold px-1.5 py-0 tabular-nums ${
+                              selectedInvoiceTypeFilter === 'all' ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-700'
+                            }`}
+                          >
+                            {monthlyInvoiceAnalytics.totalInvoicesCount}
+                          </Badge>
+                        </div>
+                        <div>
+                          <div className={`text-lg font-extrabold tabular-nums tracking-tight ${selectedInvoiceTypeFilter === 'all' ? 'text-[#eaf143]' : 'text-[#095c7b]'}`}>
+                            ${monthlyInvoiceAnalytics.totalInvoicedAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </div>
+                          <div className={`text-[10px] font-semibold mt-0.5 ${selectedInvoiceTypeFilter === 'all' ? 'text-slate-200' : 'text-slate-500'}`}>
+                            {monthlyInvoiceAnalytics.invoicedCustomersCount} {monthlyInvoiceAnalytics.invoicedCustomersCount === 1 ? 'Customer' : 'Customers'} • 100%
+                          </div>
+                        </div>
+                      </button>
+
+                      {/* INDIVIDUAL TYPE CARDS (ONLY TYPES WITH REVENUE > $0) */}
+                      {monthlyInvoiceAnalytics.breakdownItems.map((item) => {
+                        const isSelected = selectedInvoiceTypeFilter.toLowerCase() === item.type.toLowerCase();
+                        const sharePercent =
+                          monthlyInvoiceAnalytics.totalInvoicedAmount > 0
+                            ? Math.round((item.totalAmount / monthlyInvoiceAnalytics.totalInvoicedAmount) * 100)
+                            : 0;
+
+                        let accentClasses = 'border-slate-200/90 bg-white hover:border-[#095c7b]/40';
+                        let badgeClasses = 'bg-slate-100 text-slate-700 border-slate-200';
+                        let amountColor = 'text-slate-900';
+                        let barColor = 'bg-[#095c7b]';
+
+                        if (item.type === 'Service') {
+                          badgeClasses = 'bg-sky-50 text-sky-800 border-sky-200';
+                          amountColor = 'text-sky-900';
+                          barColor = 'bg-sky-600';
+                        } else if (item.type === 'MP Products') {
+                          badgeClasses = 'bg-indigo-50 text-indigo-800 border-indigo-200';
+                          amountColor = 'text-indigo-900';
+                          barColor = 'bg-indigo-600';
+                        } else if (item.type === 'Product') {
+                          badgeClasses = 'bg-violet-50 text-violet-800 border-violet-200';
+                          amountColor = 'text-violet-900';
+                          barColor = 'bg-violet-600';
+                        } else if (item.type === 'Adhoc') {
+                          badgeClasses = 'bg-amber-50 text-amber-800 border-amber-200';
+                          amountColor = 'text-amber-900';
+                          barColor = 'bg-amber-500';
+                        } else if (item.type === 'Consumables') {
+                          badgeClasses = 'bg-emerald-50 text-emerald-800 border-emerald-200';
+                          amountColor = 'text-emerald-900';
+                          barColor = 'bg-emerald-600';
+                        }
+
+                        if (isSelected) {
+                          accentClasses = 'bg-[#095c7b] text-white border-[#095c7b] shadow-sm ring-2 ring-[#095c7b]/30';
+                        }
+
+                        return (
+                          <button
+                            key={item.type}
+                            type="button"
+                            onClick={() =>
+                              setSelectedInvoiceTypeFilter(isSelected ? 'all' : item.type)
+                            }
+                            className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-2 ${accentClasses}`}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span
+                                className={`text-xs font-extrabold truncate ${
+                                  isSelected ? 'text-white' : 'text-slate-800'
+                                }`}
+                              >
+                                {item.type}
+                              </span>
+                              <Badge
+                                variant="outline"
+                                className={`text-[10px] font-bold px-1.5 py-0 tabular-nums ${
+                                  isSelected
+                                    ? 'bg-white/20 text-white border-white/30'
+                                    : badgeClasses
+                                }`}
+                              >
+                                {item.count}
+                              </Badge>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <div
+                                className={`text-lg font-extrabold tabular-nums tracking-tight ${
+                                  isSelected ? 'text-[#eaf143]' : amountColor
+                                }`}
+                              >
+                                ${item.totalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </div>
+                              <div className="flex items-center justify-between text-[10px] font-semibold">
+                                <span className={isSelected ? 'text-slate-200' : 'text-slate-500'}>
+                                  {item.customerCount} {item.customerCount === 1 ? 'Cust.' : 'Custs.'}
+                                </span>
+                                <span className={`tabular-nums ${isSelected ? 'text-white font-bold' : 'text-slate-600'}`}>
+                                  {sharePercent}%
+                                </span>
+                              </div>
+                              <div className={`w-full h-1 rounded-full overflow-hidden ${isSelected ? 'bg-white/20' : 'bg-slate-100'}`}>
+                                <div
+                                  className={`h-full rounded-full transition-all duration-500 ${isSelected ? 'bg-[#eaf143]' : barColor}`}
+                                  style={{ width: `${Math.max(item.count > 0 ? 6 : 0, sharePercent)}%` }}
+                                />
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* MONTHLY INVOICE REGISTER TABLE / LIST */}
+                <div className="space-y-3 pt-2 border-t border-slate-100">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                        {activeMonthName} Invoices Register
+                      </h4>
+                      <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200 text-[11px] font-bold tabular-nums">
+                        Showing {filteredMonthInvoices.length} of {monthlyInvoiceAnalytics.monthInvoicesList.length}
+                      </Badge>
+                      {selectedInvoiceTypeFilter !== 'all' && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setSelectedInvoiceTypeFilter('all')}
+                          className="h-6 px-2 text-[11px] font-bold text-[#095c7b] hover:bg-[#095c7b]/10"
+                        >
+                          Clear Filter ({selectedInvoiceTypeFilter}) ×
+                        </Button>
+                      )}
+                    </div>
+
+                    <div className="relative w-full sm:w-72">
+                      <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                      <Input
+                        type="text"
+                        aria-label={`Search ${activeMonthName} invoices`}
+                        placeholder="Search customer, invoice # or type..."
+                        value={invoiceSearchQuery}
+                        onChange={(e) => setInvoiceSearchQuery(e.target.value)}
+                        className="pl-8 h-8 text-xs bg-slate-50 border-slate-200"
+                      />
+                    </div>
+                  </div>
+
+                  {filteredMonthInvoices.length === 0 ? (
+                    <div className="p-8 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50/50 space-y-2">
+                      <Receipt className="h-7 w-7 text-slate-400 mx-auto" aria-hidden="true" />
+                      <div className="text-xs font-bold text-slate-700">
+                        No invoices recorded for {activeMonthName}
+                        {selectedInvoiceTypeFilter !== 'all' ? ` under "${selectedInvoiceTypeFilter}"` : ''}
+                      </div>
+                      <p className="text-[11px] text-slate-500 max-w-md mx-auto">
+                        Use the month selector at the top of the page to inspect another billing period or open the Customer Invoicing Hub.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="border border-slate-200/90 rounded-xl overflow-hidden bg-white">
+                      <div className="overflow-x-auto max-h-80 overflow-y-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead className="bg-slate-50 border-b border-slate-200/90 text-[11px] font-bold uppercase tracking-wider text-slate-500 sticky top-0 z-10">
+                            <tr>
+                              <th className="py-2.5 px-3.5">Customer</th>
+                              <th className="py-2.5 px-3">Invoice #</th>
+                              <th className="py-2.5 px-3">Invoice Type</th>
+                              <th className="py-2.5 px-3">Date / Billing Period</th>
+                              <th className="py-2.5 px-3">Status</th>
+                              <th className="py-2.5 px-3 text-right">Invoice Value</th>
+                              <th className="py-2.5 px-3.5 text-right">Action</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {filteredMonthInvoices.slice(0, 50).map((item, idx) => {
+                              const inv = item.invoice as any;
+                              const invDocId = String(inv.invoiceDocumentID || inv.invoiceNumber || inv.id || `INV-${idx + 1}`);
+                              const rawDate = inv.invoiceDate || inv.tranDate || inv.periodStartDate || inv.createdAt;
+                              let dateDisplay = activeMonthName;
+                              if (rawDate) {
+                                const parsed = new Date(rawDate);
+                                if (!isNaN(parsed.getTime())) {
+                                  dateDisplay = parsed.toLocaleDateString('en-AU', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    year: 'numeric',
+                                  });
+                                } else {
+                                  dateDisplay = String(rawDate);
+                                }
+                              }
+
+                              let typeBadgeClass = 'bg-slate-100 text-slate-700 border-slate-200';
+                              if (item.normalizedType === 'Service') typeBadgeClass = 'bg-sky-50 text-sky-800 border-sky-200';
+                              else if (item.normalizedType === 'MP Products') typeBadgeClass = 'bg-indigo-50 text-indigo-800 border-indigo-200';
+                              else if (item.normalizedType === 'Product') typeBadgeClass = 'bg-violet-50 text-violet-800 border-violet-200';
+                              else if (item.normalizedType === 'Adhoc') typeBadgeClass = 'bg-amber-50 text-amber-800 border-amber-200';
+                              else if (item.normalizedType === 'Consumables') typeBadgeClass = 'bg-emerald-50 text-emerald-800 border-emerald-200';
+
+                              return (
+                                <tr key={`${item.company.id}-${invDocId}-${idx}`} className="hover:bg-slate-50/80 transition-colors">
+                                  <td className="py-2.5 px-3.5 font-bold text-slate-900 max-w-[220px] truncate">
+                                    <Link
+                                      href={`/companies/${item.company.id}`}
+                                      className="hover:text-[#095c7b] hover:underline transition-colors"
+                                    >
+                                      {item.company.companyName}
+                                    </Link>
+                                  </td>
+                                  <td className="py-2.5 px-3 font-semibold text-slate-700 tabular-nums">
+                                    {invDocId}
+                                  </td>
+                                  <td className="py-2.5 px-3">
+                                    <Badge variant="outline" className={`text-[10px] font-bold px-2 py-0 ${typeBadgeClass}`}>
+                                      {item.normalizedType}
+                                    </Badge>
+                                  </td>
+                                  <td className="py-2.5 px-3 text-slate-600 tabular-nums">
+                                    {dateDisplay}
+                                  </td>
+                                  <td className="py-2.5 px-3">
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[10px] font-semibold bg-emerald-50 text-emerald-800 border-emerald-200"
+                                    >
+                                      {String(inv.status || inv.invoiceStatus || 'Invoiced')}
+                                    </Badge>
+                                  </td>
+                                  <td className="py-2.5 px-3 text-right font-extrabold text-slate-900 tabular-nums">
+                                    ${item.amount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </td>
+                                  <td className="py-2.5 px-3.5 text-right">
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => {
+                                        setSelectedInvoiceDetail(item.invoice);
+                                        setSelectedInvoiceCompany(item.company);
+                                        setIsInvoiceDialogOpen(true);
+                                      }}
+                                      className="h-7 px-2.5 text-[11px] font-bold border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b] hover:text-white cursor-pointer"
+                                    >
+                                      <Eye className="h-3 w-3 mr-1" aria-hidden="true" />
+                                      View
+                                    </Button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
 
         {/* ROW 1: CALENDAR & APPOINTMENTS WORKBENCH */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1062,18 +2512,14 @@ export default function FranchiseeHomeClient() {
                   <div>
                     <CardTitle className="text-base font-bold text-slate-900">Territory Calendar</CardTitle>
                     <CardDescription className="text-xs text-slate-500">
-                      Select a date to filter daily agenda & monthly metrics
+                      Select a date or switch months to filter daily agenda & monthly metrics
                     </CardDescription>
                   </div>
                 </div>
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    const now = new Date();
-                    setSelectedDate(now);
-                    setCalendarMonth(now);
-                  }}
+                  onClick={handleResetToCurrentMonth}
                   className="h-8 px-2.5 text-xs font-semibold text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/10 shrink-0"
                 >
                   Today
@@ -1087,10 +2533,14 @@ export default function FranchiseeHomeClient() {
                   selected={selectedDate}
                   onSelect={(d) => {
                     setSelectedDate(d);
-                    if (d) setCalendarMonth(d);
+                    if (d) setCalendarMonth(new Date(d.getFullYear(), d.getMonth(), 1));
                   }}
                   month={calendarMonth}
-                  onMonthChange={setCalendarMonth}
+                  onMonthChange={(m) => {
+                    const monthStart = new Date(m.getFullYear(), m.getMonth(), 1);
+                    setCalendarMonth(monthStart);
+                    setSelectedDate(monthStart);
+                  }}
                   className="rounded-md"
                 />
               </div>
@@ -1267,7 +2717,7 @@ export default function FranchiseeHomeClient() {
           {/* CARD 1: ALL LEADS BREAKDOWN */}
           <Card className="flex flex-col rounded-2xl border border-slate-200/90 bg-white shadow-sm hover:shadow-md transition-all overflow-hidden group">
             <CardHeader className="px-5 py-4 border-b border-slate-100 bg-slate-50/70">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-3">
                   <div className="p-2.5 rounded-xl bg-[#095c7b] text-white shadow-xs">
                     <Briefcase className="h-5 w-5" aria-hidden="true" />
@@ -1275,18 +2725,23 @@ export default function FranchiseeHomeClient() {
                   <div>
                     <CardTitle className="text-base font-bold text-slate-900">Territory Lead Pipeline</CardTitle>
                     <CardDescription className="text-xs text-slate-500">
-                      Live status breakdown across your active territory leads
+                      Status breakdown for {activeMonthName} ({metrics.total} all-time territory leads)
                     </CardDescription>
                   </div>
                 </div>
-                <Badge variant="outline" className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 font-bold text-xs px-2.5 py-1 tabular-nums">
-                  {metrics.total} Total Leads
-                </Badge>
+                <div className="flex items-center gap-1.5">
+                  <Badge variant="outline" className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 font-bold text-xs px-2.5 py-1 tabular-nums">
+                    {targetMonthLeads.length} in {activeMonthName}
+                  </Badge>
+                  <Badge variant="secondary" className="bg-slate-100 text-slate-700 font-semibold text-[11px] px-2 py-0.5 tabular-nums">
+                    {metrics.total} All-Time
+                  </Badge>
+                </div>
               </div>
             </CardHeader>
             <CardContent className="p-5 flex-1 flex flex-col justify-between space-y-4">
               <p className="text-xs text-slate-600 leading-relaxed">
-                Real-time distribution of your territory pipeline grouped by active product trials, quote stages, work in progress, and priority flags.
+                Distribution of territory leads created in <strong>{activeMonthName}</strong> grouped by active product trials, quote stages, work in progress, and priority flags.
               </p>
 
               {/* Territory Live Lead Distribution Grid */}
@@ -1849,20 +3304,25 @@ export default function FranchiseeHomeClient() {
                 icon = <CheckCircle2 className="h-5 w-5 text-emerald-600" aria-hidden="true" />;
                 badgeBg = 'bg-emerald-100 text-emerald-800';
               } else if (activeQuickViewModal === 'quotes') {
-                title = 'Quotes Sent Leads';
-                subtitle = 'Territory leads with active quotes or proposals sent';
+                title = `Quotes Sent Leads (${activeMonthName})`;
+                subtitle = `Territory leads with active quotes or proposals in ${activeMonthName}`;
                 icon = <FileText className="h-5 w-5 text-amber-600" aria-hidden="true" />;
                 badgeBg = 'bg-amber-100 text-amber-800';
               } else if (activeQuickViewModal === 'trials') {
-                title = 'Trials (ShipMate & LocalMile)';
-                subtitle = 'Territory leads currently on active ShipMate or LocalMile trials';
+                title = `Trials — ShipMate & LocalMile (${activeMonthName})`;
+                subtitle = `Territory leads on ShipMate or LocalMile trials in ${activeMonthName}`;
                 icon = <TrendingUp className="h-5 w-5 text-indigo-600" aria-hidden="true" />;
                 badgeBg = 'bg-indigo-100 text-indigo-800';
               } else if (activeQuickViewModal === 'appointments') {
-                title = 'Territory Appointments';
-                subtitle = `Scheduled appointments for ${threeMonthWindowLabel}`;
+                title = `Territory Appointments (${activeMonthName})`;
+                subtitle = `Scheduled appointments for ${activeMonthName}`;
                 icon = <CalendarCheck className="h-5 w-5 text-teal-600" aria-hidden="true" />;
                 badgeBg = 'bg-teal-100 text-teal-800';
+              } else if (activeQuickViewModal === 'invoices') {
+                title = `Invoiced Revenue (${activeMonthName})`;
+                subtitle = `Customer invoices issued in ${activeMonthName} — Total: $${monthlyInvoiceAnalytics.totalInvoicedAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                icon = <Receipt className="h-5 w-5 text-[#095c7b]" aria-hidden="true" />;
+                badgeBg = 'bg-cyan-100 text-[#095c7b]';
               }
 
               return (
@@ -1877,7 +3337,12 @@ export default function FranchiseeHomeClient() {
                         </div>
                       </div>
                       <Badge variant="secondary" className={`font-bold text-xs tabular-nums ${badgeBg}`}>
-                        {quickViewItems.length} {activeQuickViewModal === 'appointments' ? 'Appointments' : 'Leads'}
+                        {quickViewItems.length}{' '}
+                        {activeQuickViewModal === 'appointments'
+                          ? 'Appointments'
+                          : activeQuickViewModal === 'invoices'
+                          ? 'Invoices'
+                          : 'Leads'}
                       </Badge>
                     </div>
 
@@ -1887,7 +3352,13 @@ export default function FranchiseeHomeClient() {
                       <Input
                         type="text"
                         aria-label="Search records"
-                        placeholder={`Search ${activeQuickViewModal === 'appointments' ? 'appointments or leads' : 'company, contact or status'}...`}
+                        placeholder={`Search ${
+                          activeQuickViewModal === 'appointments'
+                            ? 'appointments or leads'
+                            : activeQuickViewModal === 'invoices'
+                            ? 'customer, invoice # or type'
+                            : 'company, contact or status'
+                        }...`}
                         value={quickViewSearch}
                         onChange={(e) => setQuickViewSearch(e.target.value)}
                         className="pl-9 text-xs h-9 bg-slate-50 border-slate-200"
@@ -1897,7 +3368,7 @@ export default function FranchiseeHomeClient() {
 
                   {/* Body Content List */}
                   <div className="flex-1 overflow-y-auto py-3 space-y-2.5 pr-1 max-h-[55vh]">
-                    {loadingData ? (
+                    {loadingData || (activeQuickViewModal === 'invoices' && loadingInvoices) ? (
                       <div className="py-12 flex justify-center">
                         <Loader />
                       </div>
@@ -1906,9 +3377,55 @@ export default function FranchiseeHomeClient() {
                         <Building2 className="h-8 w-8 text-slate-400" aria-hidden="true" />
                         <p className="text-xs font-semibold text-slate-600">No matching records found</p>
                         <p className="text-[11px] text-slate-400">
-                          {quickViewSearch ? 'Try a different search term.' : 'There are currently no records in this section.'}
+                          {quickViewSearch ? 'Try a different search term.' : `There are currently no records for ${activeMonthName} in this section.`}
                         </p>
                       </div>
+                    ) : activeQuickViewModal === 'invoices' ? (
+                      quickViewItems.map((item: any, idx: number) => {
+                        const inv = item.invoice;
+                        const invDocId = String(inv.invoiceDocumentID || inv.invoiceNumber || inv.id || `INV-${idx + 1}`);
+                        return (
+                          <div
+                            key={`${item.company.id}-${invDocId}-${idx}`}
+                            className="p-3.5 rounded-xl border bg-white hover:border-[#095c7b]/40 transition-all shadow-xs flex items-center justify-between gap-3 text-xs"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="p-2 rounded-lg bg-[#095c7b]/10 text-[#095c7b] shrink-0">
+                                <Receipt className="h-4 w-4" aria-hidden="true" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <h4 className="font-bold text-slate-900 truncate">{item.company.companyName}</h4>
+                                  <Badge variant="outline" className="text-[10px] font-bold bg-slate-50 text-slate-700 border-slate-200">
+                                    {item.normalizedType}
+                                  </Badge>
+                                </div>
+                                <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
+                                  <span>Invoice #: <strong>{invDocId}</strong></span>
+                                  <span aria-hidden="true">•</span>
+                                  <span className="font-bold text-[#095c7b] tabular-nums">
+                                    ${item.amount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setSelectedInvoiceDetail(item.invoice);
+                                setSelectedInvoiceCompany(item.company);
+                                setIsInvoiceDialogOpen(true);
+                              }}
+                              className="h-8 text-xs border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b] hover:text-white font-bold shrink-0 cursor-pointer"
+                            >
+                              <Eye className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                              View Invoice
+                            </Button>
+                          </div>
+                        );
+                      })
                     ) : activeQuickViewModal === 'appointments' ? (
                       quickViewItems.map((appt: any) => {
                         const rawName = appt.leadName && appt.leadName !== 'Unknown Lead' ? appt.leadName : null;
@@ -2102,6 +3619,19 @@ export default function FranchiseeHomeClient() {
             )}
           </DialogContent>
         </Dialog>
+
+        {/* INVOICE DETAILS DIALOG MODAL */}
+        <InvoiceDetailsDialog
+          isOpen={isInvoiceDialogOpen}
+          onOpenChange={setIsInvoiceDialogOpen}
+          invoice={selectedInvoiceDetail}
+          companyId={selectedInvoiceCompany?.id}
+          companyName={selectedInvoiceCompany?.companyName}
+          companyAbn={selectedInvoiceCompany?.abn}
+          maapBankAcctNo={selectedInvoiceCompany?.maapBankAcctNo}
+          companyAddress={selectedInvoiceCompany?.billingAddress || selectedInvoiceCompany?.address}
+          franchiseeName={activeFranName}
+        />
       </div>
     </div>
   );

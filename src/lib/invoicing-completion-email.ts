@@ -268,3 +268,240 @@ export async function sendInvoicingCompletionEmail(data: InvoicingCompletionEmai
   }
 }
 
+export interface InvoicingReminderEmailData {
+  toEmail: string;
+  ccEmails?: string[];
+  franchiseeName: string;
+  franchiseeId?: string;
+  billingMonth: string; // e.g. "2026-10"
+  billingMonthLabel: string; // e.g. "October 2026"
+  totalSignedCustomers?: number;
+  invoicedCustomersCount?: number;
+  uninvoicedCustomersCount?: number;
+  totalInvoicedAmount?: number;
+  remindedByName?: string;
+  customMessage?: string;
+  baseUrl?: string;
+}
+
+export async function sendInvoicingReminderEmail(data: InvoicingReminderEmailData) {
+  try {
+    const {
+      toEmail,
+      ccEmails = [],
+      franchiseeName,
+      franchiseeId,
+      billingMonth,
+      billingMonthLabel,
+      totalSignedCustomers = 0,
+      invoicedCustomersCount = 0,
+      uninvoicedCustomersCount = Math.max(0, totalSignedCustomers - invoicedCustomersCount),
+      totalInvoicedAmount = 0,
+      remindedByName,
+      customMessage,
+      baseUrl: rawBaseUrl,
+    } = data;
+
+    const baseUrl = (
+      rawBaseUrl ||
+      process.env.NEXT_PUBLIC_APP_URL ||
+      'https://prospect.mailplus.com.au'
+    ).replace(/\/$/, '');
+
+    const customerInvoicingUrl = `${baseUrl}/admin/customer-invoicing?month=${encodeURIComponent(
+      billingMonth
+    )}`;
+    const completeNowUrl = `${baseUrl}/admin/customer-invoicing?month=${encodeURIComponent(
+      billingMonth
+    )}&complete=true`;
+
+    const escapeHtml = (str?: string | null) =>
+      String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const allInvoiced = totalSignedCustomers > 0 && uninvoicedCustomersCount === 0;
+    const subject = allInvoiced
+      ? `Action Required: Mark ${billingMonthLabel} Customer Invoicing as Completed (${franchiseeName})`
+      : `Reminder: Complete ${billingMonthLabel} Customer Invoicing — ${franchiseeName}`;
+
+    const cc = ccEmails.filter((e) => e && e.includes('@')).join(', ') || undefined;
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monthly Customer Invoicing Reminder</title>
+  <style>
+    @media screen and (max-width: 600px) {
+      .email-container {
+        width: 100% !important;
+        max-width: 100% !important;
+      }
+      .content-cell {
+        padding: 24px 16px !important;
+      }
+    }
+  </style>
+</head>
+<body style="margin: 0; padding: 0; width: 100% !important; background-color: #f4f7f8; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+  <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f4f7f8; padding: 20px 0;">
+    <tr>
+      <td align="center">
+        <table class="email-container" align="center" width="600" border="0" cellpadding="0" cellspacing="0" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden;">
+          
+          <!-- Brand Navy Banner -->
+          <tr>
+            <td align="center" style="background-color: #095c7b; padding: 25px 20px; text-align: center;">
+              <img src="https://lh3.googleusercontent.com/d/1hhLMkl8NmyhkhDT9jDg9AYIhbIRsjQQD" alt="MailPlus Logo" width="135" style="display: inline-block; vertical-align: middle; border: 0; outline: none; text-decoration: none; max-height: 42px; width: auto;" />
+            </td>
+          </tr>
+
+          <!-- Main Body Content -->
+          <tr>
+            <td class="content-cell" style="padding: 36px 32px; color: #2d3748; font-size: 15px; line-height: 1.6; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+              
+              <h2 style="margin: 0 0 12px; font-size: 20px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                Action Required: Mark ${escapeHtml(billingMonthLabel)} Invoicing as Completed
+              </h2>
+              
+              <p style="margin: 0 0 16px; font-size: 14px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.6;">
+                Hi <strong>${escapeHtml(franchiseeName)}</strong>,
+              </p>
+
+              <p style="margin: 0 0 20px; font-size: 14px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.6;">
+                Our records show that monthly customer invoicing for <strong>${escapeHtml(billingMonthLabel)}</strong> has not yet been marked as <strong>Completed</strong> in ProspectPlus. Clicking <strong>&ldquo;Complete Invoicing for ${escapeHtml(billingMonthLabel)}&rdquo;</strong> is a mandatory monthly step so Accounts can finalize your territory billing.
+              </p>
+
+              ${
+                customMessage
+                  ? `<table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; margin: 0 0 20px; padding: 14px;">
+                      <tr>
+                        <td style="font-size: 13px; color: #92400e; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                          <strong>Note from ${escapeHtml(remindedByName || 'MailPlus Accounts')}:</strong><br />
+                          ${escapeHtml(customMessage)}
+                        </td>
+                      </tr>
+                    </table>`
+                  : ''
+              }
+
+              <!-- Live Territory Snapshot Box -->
+              <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin: 0 0 24px; padding: 16px;">
+                <tr>
+                  <td style="font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.7;">
+                    <p style="margin: 0 0 6px;"><strong style="color: #095c7b;">Franchisee Territory:</strong> ${escapeHtml(franchiseeName)}${franchiseeId ? ` (#${escapeHtml(franchiseeId)})` : ''}</p>
+                    <p style="margin: 0 0 6px;"><strong style="color: #095c7b;">Billing Period:</strong> ${escapeHtml(billingMonthLabel)}</p>
+                    <p style="margin: 0 0 6px;"><strong style="color: #095c7b;">Monthly Completion Status:</strong> <span style="color: #d97706; font-weight: 700;">PENDING COMPLETION</span></p>
+                    ${
+                      totalSignedCustomers > 0
+                        ? `<p style="margin: 0 0 6px;"><strong style="color: #095c7b;">Signed Customers Invoiced:</strong> ${invoicedCustomersCount} of ${totalSignedCustomers}${totalInvoicedAmount > 0 ? ` ($${totalInvoicedAmount.toFixed(2)} AUD)` : ''}</p>
+                           <p style="margin: 0;"><strong style="color: #095c7b;">Customers Remaining / To Reconcile:</strong> ${uninvoicedCustomersCount}</p>`
+                        : ''
+                    }
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Mandatory Checklist Steps (Table-Based Bullets) -->
+              <p style="margin: 0 0 10px; font-size: 14px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                How to Complete Your Monthly Invoicing:
+              </p>
+              <table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin: 0 0 24px;">
+                <tr>
+                  <td width="32" valign="top" style="padding: 6px 0; font-size: 14px; color: #095c7b; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                    1.
+                  </td>
+                  <td valign="top" style="padding: 6px 0; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                    <strong>Submit Active Customer Invoices:</strong> Review your signed customers for ${escapeHtml(billingMonthLabel)} and submit any remaining invoices.
+                  </td>
+                </tr>
+                <tr>
+                  <td width="32" valign="top" style="padding: 6px 0; font-size: 14px; color: #095c7b; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                    2.
+                  </td>
+                  <td valign="top" style="padding: 6px 0; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                    <strong>Reconcile Uninvoiced Customers:</strong> Click <strong>&ldquo;Complete Invoicing for ${escapeHtml(billingMonthLabel)}&rdquo;</strong> and mark any uninvoiced customers as either <em>No Services for Month</em> or <em>Need to Cancel</em>.
+                  </td>
+                </tr>
+                <tr>
+                  <td width="32" valign="top" style="padding: 6px 0; font-size: 14px; color: #095c7b; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                    3.
+                  </td>
+                  <td valign="top" style="padding: 6px 0; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                    <strong>Confirm &amp; Notify Accounts:</strong> Submit the dialog to lock your monthly reconciliation and automatically notify <strong>accounts@mailplus.com.au</strong>.
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Action Buttons -->
+              <table border="0" cellpadding="0" cellspacing="0" style="margin: 24px 0 16px;">
+                <tr>
+                  <td align="center" style="border-radius: 6px; background-color: #095c7b;">
+                    <a href="${completeNowUrl}" target="_blank" style="font-size: 13px; font-family: 'Inter', system-ui, -apple-system, sans-serif; color: #ffffff; text-decoration: none; border-radius: 6px; padding: 12px 20px; display: inline-block; font-weight: 700; background-color: #095c7b;">
+                      Complete ${escapeHtml(billingMonthLabel)} Invoicing Now &rarr;
+                    </a>
+                  </td>
+                  <td width="12"></td>
+                  <td align="center" style="border-radius: 6px; background-color: #f1f5f9; border: 1px solid #cbd5e1;">
+                    <a href="${customerInvoicingUrl}" target="_blank" style="font-size: 13px; font-family: 'Inter', system-ui, -apple-system, sans-serif; color: #095c7b; text-decoration: none; border-radius: 6px; padding: 11px 18px; display: inline-block; font-weight: 600;">
+                      Open Invoicing Portal
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin: 20px 0 4px; font-size: 14px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                Kind regards,
+              </p>
+              <p style="margin: 0; font-size: 14px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                MailPlus Accounts &amp; ProspectPlus Team
+              </p>
+            </td>
+          </tr>
+
+          <!-- Standardized Brand and Legal Footer -->
+          <tr>
+            <td align="center" style="background-color: #f8fafb; padding: 30px 20px; text-align: center; border-top: 1px solid #edf2f7; font-size: 12px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+              <p style="margin: 0 0 6px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                <strong style="font-weight: 700; color: #4a5568;">MailPlus</strong> | Business logistics, made simple.
+              </p>
+              <p style="margin: 0 0 15px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                Powered by MailPlus Australia
+              </p>
+              <p style="margin: 0; font-size: 11px; color: #a0aec0; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                &copy; 2026 MailPlus. All rights reserved. <br />
+                If you no longer wish to receive marketing communications, you can&nbsp;
+                <a href="${baseUrl}/unsubscribe" style="color: #095c7b; text-decoration: underline;">Unsubscribe here</a>
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+    return await sendPhysicalEmail({
+      to: toEmail,
+      cc,
+      subject,
+      html,
+      skipTracking: true,
+    });
+  } catch (error: any) {
+    console.error('[Invoicing Reminder Email Error]:', error);
+    return {
+      success: false,
+      simulated: false,
+      error: error?.message || 'Failed to send reminder email',
+    };
+  }
+}
+
+

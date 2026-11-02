@@ -93,12 +93,24 @@ export async function POST(
 
     const createdAt = existingSnap.exists ? existingSnap.data()?.createdAt || nowIso : nowIso;
 
+    const rawInvoiceType = String(body.invoiceType || '').trim();
+    const lowerInvoiceType = rawInvoiceType.toLowerCase();
+    const resolvedInvoiceType =
+      !rawInvoiceType ||
+      rawInvoiceType === '- None -' ||
+      lowerInvoiceType === 'service invoice' ||
+      lowerInvoiceType === 'serivce invoice' ||
+      lowerInvoiceType === 'serivce' ||
+      lowerInvoiceType === 'standard service'
+        ? 'Service'
+        : rawInvoiceType;
+
     const templateData: CustomerInvoiceTemplate = {
       id: 'default',
       companyId,
       customerId: body.customerId || companyId,
       companyName: body.companyName || '',
-      invoiceType: body.invoiceType || 'Service',
+      invoiceType: resolvedInvoiceType,
       location: body.location || '',
       department: body.department || '',
       includeAdminFee: Boolean(body.includeAdminFee),

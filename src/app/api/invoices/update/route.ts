@@ -646,7 +646,22 @@ async function handleInvoiceUpdate(req: NextRequest) {
             customerInvoiceTerms: String(customerInvoiceTerms || terms),
           }
         : {}),
-      ...(invoiceType ? { invoiceType: String(invoiceType) } : {}),
+      ...(invoiceType
+        ? {
+            invoiceType: (() => {
+              const raw = String(invoiceType).trim();
+              const lower = raw.toLowerCase();
+              return !raw ||
+                raw === '- None -' ||
+                lower === 'service invoice' ||
+                lower === 'serivce invoice' ||
+                lower === 'serivce' ||
+                lower === 'standard service'
+                ? 'Service'
+                : raw;
+            })(),
+          }
+        : {}),
       ...(location !== undefined ? { location: location ? String(location) : null } : {}),
       ...(department !== undefined ? { department: department ? String(department) : null } : {}),
       ...(billingAddress

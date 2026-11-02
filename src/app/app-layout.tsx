@@ -686,6 +686,48 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [user, loading, isAuthPage, signOut]);
+
+  const [hasPendingMonthlyInvoicing, setHasPendingMonthlyInvoicing] = useState(false);
+
+  useEffect(() => {
+    if (!userProfile || isSuperAdmin || isAuthPage) {
+      setHasPendingMonthlyInvoicing(false);
+      return;
+    }
+    const roleLower = String(userProfile.activeRole || userProfile.role || '').toLowerCase();
+    if (roleLower !== 'franchisee') {
+      setHasPendingMonthlyInvoicing(false);
+      return;
+    }
+
+    const linked = Array.isArray(userProfile.linkedFranchisees) ? userProfile.linkedFranchisees : [];
+    const activeId = (userProfile as any).activeFranchiseeId || userProfile.franchiseeId;
+    const matchedLinked = linked.find((f) => f?.franchiseeId === activeId) || linked[0];
+    const franName = String(matchedLinked?.franchiseeName || userProfile.franchisee || '').trim();
+    if (!franName) return;
+
+    const now = new Date();
+    const targetDate = now.getDate() <= 14 ? new Date(now.getFullYear(), now.getMonth() - 1, 1) : now;
+    const billingMonth = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, '0')}`;
+
+    let isMounted = true;
+    fetch(
+      `/api/invoices/complete-month?franchisee=${encodeURIComponent(
+        franName
+      )}&billingMonth=${encodeURIComponent(billingMonth)}`,
+      { cache: 'no-store' }
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!isMounted || !data) return;
+        setHasPendingMonthlyInvoicing(!data.completed);
+      })
+      .catch(() => {});
+
+    return () => {
+      isMounted = false;
+    };
+  }, [userProfile, isSuperAdmin, isAuthPage, pathname]);
   
   const formatAustralianPhoneNumber = (phoneNumber: string) => {
     if (!phoneNumber) return '';
@@ -1742,9 +1784,17 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             {canViewCustomerInvoicing && (
                               <SidebarMenuItem>
                                 <SidebarMenuButton asChild isActive={isActive("/admin/customer-invoicing")} tooltip="Customer Invoicing">
-                                  <Link href="/admin/customer-invoicing">
-                                    <DollarSign />
-                                    <span>Customer Invoicing</span>
+                                  <Link href="/admin/customer-invoicing" className="flex items-center justify-between w-full">
+                                    <span className="flex items-center gap-2">
+                                      <DollarSign className="h-4 w-4 shrink-0" />
+                                      <span>Customer Invoicing</span>
+                                    </span>
+                                    {hasPendingMonthlyInvoicing && (
+                                      <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-300/40 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#eaf143]">
+                                        <span className="h-1.5 w-1.5 rounded-full bg-[#eaf143] animate-pulse" />
+                                        Pending
+                                      </span>
+                                    )}
                                   </Link>
                                 </SidebarMenuButton>
                               </SidebarMenuItem>

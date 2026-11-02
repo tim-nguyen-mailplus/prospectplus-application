@@ -1865,7 +1865,20 @@ export function CreateInvoiceWorkbench({
         }
       }
     }
-    if (tmpl.invoiceType) setInvoiceType(tmpl.invoiceType);
+    if (tmpl.invoiceType) {
+      const rawType = String(tmpl.invoiceType).trim();
+      const lowerType = rawType.toLowerCase();
+      setInvoiceType(
+        !rawType ||
+          rawType === '- None -' ||
+          lowerType === 'service invoice' ||
+          lowerType === 'serivce invoice' ||
+          lowerType === 'serivce' ||
+          lowerType === 'standard service'
+          ? 'Service'
+          : rawType
+      );
+    }
     if (tmpl.location) setLocation(tmpl.location);
     if (tmpl.department) setDepartment(tmpl.department);
 

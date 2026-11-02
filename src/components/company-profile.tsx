@@ -3614,17 +3614,35 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                                                 )}
                                             </button>
                                         </TableHead>
+                                        <TableHead>Invoice Type</TableHead>
                                         <TableHead>Status</TableHead>
                                         <TableHead className="text-right">Total</TableHead>
                                         <TableHead className="text-right">Action</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {displayedInvoices.map(inv => (
+                                    {displayedInvoices.map(inv => {
+                                        const rawInvoiceType = String(inv.invoiceType || (inv as any).type || (inv as any).invoice_type || '').trim();
+                                        const lowerInvoiceType = rawInvoiceType.toLowerCase();
+                                        const invoiceTypeStr =
+                                          !rawInvoiceType ||
+                                          rawInvoiceType === '- None -' ||
+                                          lowerInvoiceType === 'service invoice' ||
+                                          lowerInvoiceType === 'serivce invoice' ||
+                                          lowerInvoiceType === 'serivce' ||
+                                          lowerInvoiceType === 'standard service'
+                                            ? 'Service'
+                                            : rawInvoiceType;
+                                        return (
                                         <React.Fragment key={inv.id}>
                                             <TableRow>
                                                 <TableCell>{inv.invoiceDate ? safeFormatDate(inv.invoiceDate, 'PP') : 'N/A'}</TableCell>
                                                 <TableCell className="font-medium">{inv.invoiceDocumentID || inv.documentId}</TableCell>
+                                                <TableCell>
+                                                    <Badge variant="outline" className="text-[11px] font-medium bg-slate-50 text-slate-700 border-slate-200">
+                                                        {invoiceTypeStr}
+                                                    </Badge>
+                                                </TableCell>
                                                 <TableCell>
                                                     {(() => {
                                                         const statusStr = inv.invoiceStatus || inv.status;
@@ -3672,7 +3690,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                                                 if (lineItems.length === 0) return null;
                                                 return (
                                                     <TableRow key={`${inv.id}-items`} className="bg-slate-50/50 hover:bg-slate-50/50">
-                                                        <TableCell colSpan={5} className="py-2 pl-8 pr-4">
+                                                        <TableCell colSpan={6} className="py-2 pl-8 pr-4">
                                                             <div className="text-xs font-semibold text-slate-700 mb-1">Line Items ({lineItems.length}):</div>
                                                             <div className="rounded-md border border-slate-200 overflow-hidden bg-white">
                                                                 <Table className="text-xs">
@@ -3701,7 +3719,8 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                                                 );
                                             })()}
                                         </React.Fragment>
-                                    ))}
+                                        );
+                                    })}
                                 </TableBody>
                             </Table>
                             {olderInvoices.length > 0 && !hasActiveInvoiceFilters && (

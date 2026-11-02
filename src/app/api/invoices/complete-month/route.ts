@@ -92,9 +92,47 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const franchisee = searchParams.get('franchisee') || 'all';
     const billingMonth = searchParams.get('billingMonth') || '';
+    const fetchAll = searchParams.get('all') === 'true';
 
     if (!billingMonth) {
-      return NextResponse.json({ completed: false, completion: null });
+      return NextResponse.json({ completed: false, completion: null, completions: {}, reminders: {} });
+    }
+
+    if (fetchAll) {
+      const [compSnap, remSnap] = await Promise.all([
+        db
+          .collection('franchisee_invoicing_completions')
+          .where('billingMonth', '==', billingMonth)
+          .get(),
+        db
+          .collection('franchisee_invoicing_reminders')
+          .where('billingMonth', '==', billingMonth)
+          .get()
+          .catch(() => null),
+      ]);
+
+      const completions: Record<string, any> = {};
+      compSnap.docs.forEach((doc) => {
+        const data = doc.data();
+        const key = String(data.franchiseeName || doc.id).trim().toLowerCase();
+        completions[key] = { id: doc.id, ...data };
+      });
+
+      const reminders: Record<string, any> = {};
+      if (remSnap) {
+        remSnap.docs.forEach((doc) => {
+          const data = doc.data();
+          const key = String(data.franchiseeName || doc.id).trim().toLowerCase();
+          reminders[key] = { id: doc.id, ...data };
+        });
+      }
+
+      return NextResponse.json({
+        success: true,
+        billingMonth,
+        completions,
+        reminders,
+      });
     }
 
     const docKey = `${sanitizeDocKey(franchisee)}_${billingMonth}`;

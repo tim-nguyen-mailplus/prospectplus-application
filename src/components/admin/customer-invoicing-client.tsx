@@ -36,11 +36,19 @@ import {
   DollarSign,
   Trash2,
   Loader2,
-  Download
+  Download,
+  AlertTriangle,
+  Bell,
+  Send,
+  ChevronDown,
+  ChevronUp,
+  Sparkles,
+  ArrowRight
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { format, subMonths, addMonths, parse } from 'date-fns';
+import { toast as sonnerToast } from 'sonner';
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -249,7 +257,13 @@ export function normalizeInvoiceTypeLabel(raw?: string): string {
   const s = String(raw || '').trim();
   if (!s || s === '- None -') return 'Service';
   const lower = s.toLowerCase();
-  if (lower === 'service' || lower === 'service invoice' || lower === 'standard service') {
+  if (
+    lower === 'service' ||
+    lower === 'service invoice' ||
+    lower === 'serivce invoice' ||
+    lower === 'serivce' ||
+    lower === 'standard service'
+  ) {
     return 'Service';
   }
   if (lower === 'mp products' || lower === 'mp product' || lower.includes('mp products')) {
@@ -358,6 +372,13 @@ export function CustomerInvoicingClient() {
   // Monthly completion state
   const [monthCompletion, setMonthCompletion] = useState<any | null>(null);
   const [isCompleteDialogOpen, setIsCompleteDialogOpen] = useState<boolean>(false);
+  const [allMonthCompletions, setAllMonthCompletions] = useState<Record<string, any>>({});
+  const [allMonthReminders, setAllMonthReminders] = useState<Record<string, any>>({});
+  const [isTrackerExpanded, setIsTrackerExpanded] = useState<boolean>(false);
+  const [trackerStatusFilter, setTrackerStatusFilter] = useState<'all' | 'pending' | 'completed'>('pending');
+  const [remindingFranchiseeKey, setRemindingFranchiseeKey] = useState<string | null>(null);
+  const [isBulkReminding, setIsBulkReminding] = useState<boolean>(false);
+  const [showStickyCompletionBar, setShowStickyCompletionBar] = useState<boolean>(false);
 
   // Active dialogs state
   const [createInvoiceCompany, setCreateInvoiceCompany] = useState<Lead | null>(null);
@@ -1013,23 +1034,35 @@ export function CustomerInvoicingClient() {
     return sliced;
   }, [franchiseeScopedCompanies, filters.companyName, filters.customerId]);
 
-  // Fetch completion status for the active franchisee + selectedMonth
+  // Fetch completion status for the active franchisee + selectedMonth (and all territories for Admins)
   const fetchMonthCompletionStatus = useCallback(async () => {
-    if (!selectedMonth || !activeFranchiseeName) return;
+    if (!selectedMonth) return;
     try {
-      const res = await fetch(
-        `/api/invoices/complete-month?franchisee=${encodeURIComponent(
-          activeFranchiseeName
-        )}&billingMonth=${encodeURIComponent(selectedMonth)}`
-      );
-      if (res.ok) {
-        const data = await res.json();
-        setMonthCompletion(data.completed ? data.completion : null);
+      if (activeFranchiseeName) {
+        const res = await fetch(
+          `/api/invoices/complete-month?franchisee=${encodeURIComponent(
+            activeFranchiseeName
+          )}&billingMonth=${encodeURIComponent(selectedMonth)}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          setMonthCompletion(data.completed ? data.completion : null);
+        }
+      }
+      if (!isFranchisee) {
+        const allRes = await fetch(
+          `/api/invoices/complete-month?all=true&billingMonth=${encodeURIComponent(selectedMonth)}`
+        );
+        if (allRes.ok) {
+          const allData = await allRes.json();
+          if (allData.completions) setAllMonthCompletions(allData.completions);
+          if (allData.reminders) setAllMonthReminders(allData.reminders);
+        }
       }
     } catch (e) {
       console.error('Error checking monthly completion status:', e);
     }
-  }, [activeFranchiseeName, selectedMonth]);
+  }, [activeFranchiseeName, selectedMonth, isFranchisee]);
 
   useEffect(() => {
     fetchMonthCompletionStatus();
@@ -1152,14 +1185,16 @@ export function CustomerInvoicingClient() {
       }
     }
 
-    const items = Object.values(typeTotals).sort((a, b) => {
-      const idxA = DEFAULT_INVOICE_TYPES.indexOf(a.type as any);
-      const idxB = DEFAULT_INVOICE_TYPES.indexOf(b.type as any);
-      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-      if (idxA !== -1) return -1;
-      if (idxB !== -1) return 1;
-      return b.totalAmount - a.totalAmount;
-    });
+    const items = Object.values(typeTotals)
+      .filter((item) => item.totalAmount > 0)
+      .sort((a, b) => {
+        const idxA = DEFAULT_INVOICE_TYPES.indexOf(a.type as any);
+        const idxB = DEFAULT_INVOICE_TYPES.indexOf(b.type as any);
+        if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+        if (idxA !== -1) return -1;
+        if (idxB !== -1) return 1;
+        return b.totalAmount - a.totalAmount;
+      });
 
     const activeTotalAmount =
       filters.invoiceType === 'all'
@@ -1178,6 +1213,18 @@ export function CustomerInvoicingClient() {
       activeTotalCount,
     };
   }, [baseFilteredCompanies, groupedInvoices, selectedMonth, filters.invoiceType]);
+
+  // Reset invoiceType filter to 'all' if the selected type has $0 value in the current month/scope
+  useEffect(() => {
+    if (
+      !loading &&
+      !loadingInvoices &&
+      filters.invoiceType !== 'all' &&
+      !invoiceTypeBreakdown.items.some((item) => item.type === filters.invoiceType)
+    ) {
+      setFilters((prev) => ({ ...prev, invoiceType: 'all' }));
+    }
+  }, [loading, loadingInvoices, filters.invoiceType, invoiceTypeBreakdown.items]);
 
   // Total pages and Paginated subset
   const totalPages = Math.max(1, Math.ceil(filteredCompanies.length / pageSize));
@@ -1272,6 +1319,255 @@ export function CustomerInvoicingClient() {
       uninvoicedList,
     };
   }, [franchiseeScopedCompanies, monthInvoicesMap]);
+
+  // Admin Territory Completion Tracker Matrix (across all franchisees)
+  const adminFranchiseeTrackerList = useMemo(() => {
+    if (isFranchisee || uniqueFranchisees.length === 0) return [];
+    const byFranchisee: Record<
+      string,
+      {
+        name: string;
+        totalSigned: number;
+        invoicedCount: number;
+        totalAmount: number;
+      }
+    > = {};
+
+    for (const f of uniqueFranchisees) {
+      byFranchisee[f.name] = {
+        name: f.name,
+        totalSigned: f.count,
+        invoicedCount: 0,
+        totalAmount: 0,
+      };
+    }
+
+    for (const c of companies) {
+      const fName = (c.franchisee || '').trim();
+      if (!fName || !byFranchisee[fName]) continue;
+      const invs = groupedInvoices[c.id] || [];
+      const monthInv = invs.find(
+        (inv) =>
+          !hasExcludedCustomerInvoicingLineItems(inv) &&
+          extractInvoiceYearMonth(inv).includes(selectedMonth)
+      );
+      if (monthInv) {
+        byFranchisee[fName].invoicedCount += 1;
+        byFranchisee[fName].totalAmount += parseInvoiceAmount(monthInv);
+      }
+    }
+
+    return Object.values(byFranchisee)
+      .map((item) => {
+        const keyLower = item.name.trim().toLowerCase();
+        const sanitizedKey = `${keyLower.replace(/[^a-z0-9_-]/g, '_')}_${selectedMonth}`;
+        const completion =
+          allMonthCompletions[keyLower] || allMonthCompletions[sanitizedKey] || null;
+        const reminder =
+          allMonthReminders[keyLower] || allMonthReminders[sanitizedKey] || null;
+        const uninvoicedCount = Math.max(0, item.totalSigned - item.invoicedCount);
+        const pct =
+          item.totalSigned > 0 ? Math.round((item.invoicedCount / item.totalSigned) * 100) : 0;
+
+        return {
+          ...item,
+          uninvoicedCount,
+          pct,
+          isCompleted: Boolean(completion),
+          completion,
+          reminder,
+        };
+      })
+      .sort((a, b) => {
+        if (a.isCompleted !== b.isCompleted) return a.isCompleted ? 1 : -1;
+        if (b.pct !== a.pct) return b.pct - a.pct;
+        return a.name.localeCompare(b.name);
+      });
+  }, [
+    isFranchisee,
+    uniqueFranchisees,
+    companies,
+    groupedInvoices,
+    selectedMonth,
+    allMonthCompletions,
+    allMonthReminders,
+  ]);
+
+  const adminTrackerSummary = useMemo(() => {
+    const total = adminFranchiseeTrackerList.length;
+    const completed = adminFranchiseeTrackerList.filter((f) => f.isCompleted).length;
+    const pending = total - completed;
+    const readyButUnmarked = adminFranchiseeTrackerList.filter(
+      (f) => !f.isCompleted && f.totalSigned > 0 && f.invoicedCount > 0
+    ).length;
+    return { total, completed, pending, readyButUnmarked };
+  }, [adminFranchiseeTrackerList]);
+
+  const handleSendFranchiseeReminder = useCallback(
+    async (target: {
+      name: string;
+      totalSigned: number;
+      invoicedCount: number;
+      uninvoicedCount: number;
+      totalAmount: number;
+    }) => {
+      setRemindingFranchiseeKey(target.name);
+      try {
+        const res = await fetch('/api/invoices/remind-franchisee', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            billingMonth: selectedMonth,
+            billingMonthLabel: selectedMonthLabel,
+            remindedByUid: userProfile?.uid,
+            remindedByName:
+              userProfile?.displayName ||
+              [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ') ||
+              'MailPlus Accounts',
+            targets: [
+              {
+                franchiseeName: target.name,
+                totalSignedCustomers: target.totalSigned,
+                invoicedCustomersCount: target.invoicedCount,
+                uninvoicedCustomersCount: target.uninvoicedCount,
+                totalInvoicedAmount: target.totalAmount,
+              },
+            ],
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to send reminder');
+
+        const keyLower = target.name.trim().toLowerCase();
+        setAllMonthReminders((prev) => ({
+          ...prev,
+          [keyLower]: {
+            franchiseeName: target.name,
+            billingMonth: selectedMonth,
+            lastRemindedAt: new Date().toISOString(),
+            lastRemindedByName: userProfile?.displayName || 'Admin',
+            reminderCount: (prev[keyLower]?.reminderCount || 0) + 1,
+          },
+        }));
+
+        toast({
+          title: `Reminder Sent to ${target.name}`,
+          description: `Email and in-app notification sent for ${selectedMonthLabel} invoicing completion.`,
+        });
+      } catch (err: any) {
+        toast({
+          variant: 'destructive',
+          title: 'Failed to Send Reminder',
+          description: err?.message || 'Could not send reminder.',
+        });
+      } finally {
+        setRemindingFranchiseeKey(null);
+      }
+    },
+    [selectedMonth, selectedMonthLabel, userProfile, toast]
+  );
+
+  const handleBulkRemindPending = useCallback(async () => {
+    const pendingTargets = adminFranchiseeTrackerList.filter((f) => !f.isCompleted);
+    if (pendingTargets.length === 0) return;
+
+    const confirmed = window.confirm(
+      `Send a monthly invoicing completion reminder (Email + In-App Notification) to all ${pendingTargets.length} pending franchisee(s) for ${selectedMonthLabel}?`
+    );
+    if (!confirmed) return;
+
+    setIsBulkReminding(true);
+    try {
+      const res = await fetch('/api/invoices/remind-franchisee', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          billingMonth: selectedMonth,
+          billingMonthLabel: selectedMonthLabel,
+          remindedByUid: userProfile?.uid,
+          remindedByName:
+            userProfile?.displayName ||
+            [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ') ||
+            'MailPlus Accounts',
+          targets: pendingTargets.map((t) => ({
+            franchiseeName: t.name,
+            totalSignedCustomers: t.totalSigned,
+            invoicedCustomersCount: t.invoicedCount,
+            uninvoicedCustomersCount: t.uninvoicedCount,
+            totalInvoicedAmount: t.totalAmount,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to send bulk reminders');
+
+      await fetchMonthCompletionStatus();
+      toast({
+        title: `Sent ${pendingTargets.length} Completion Reminders`,
+        description: `All pending franchisees have been notified via email and in-app notification for ${selectedMonthLabel}.`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Bulk Reminder Error',
+        description: err?.message || 'Failed to send bulk reminders.',
+      });
+    } finally {
+      setIsBulkReminding(false);
+    }
+  }, [adminFranchiseeTrackerList, selectedMonth, selectedMonthLabel, userProfile, fetchMonthCompletionStatus, toast]);
+
+  // Show sticky bottom completion bar when scrolling down the page
+  useEffect(() => {
+    const onScroll = () => {
+      if (typeof window === 'undefined') return;
+      setShowStickyCompletionBar(window.scrollY > 280);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Track latest completion & stats for exit-intent reminder toast when franchisee navigates away
+  const exitReminderStateRef = useRef({
+    isFranchisee: false,
+    hasCompleted: false,
+    invoicedCount: 0,
+    totalSigned: 0,
+    selectedMonth: '',
+    selectedMonthLabel: '',
+  });
+  exitReminderStateRef.current = {
+    isFranchisee,
+    hasCompleted: Boolean(monthCompletion),
+    invoicedCount: monthlyStats.invoicedCount,
+    totalSigned: monthlyStats.totalSigned,
+    selectedMonth,
+    selectedMonthLabel,
+  };
+
+  useEffect(() => {
+    return () => {
+      const st = exitReminderStateRef.current;
+      if (typeof window === 'undefined') return;
+      // Don't show exit toast if navigating into the customer invoice creation workbench
+      if (window.location.pathname.includes('/invoices/create')) return;
+      if (!st.hasCompleted && st.invoicedCount > 0 && st.totalSigned > 0) {
+        sonnerToast.warning(`Mandatory Step Pending: ${st.selectedMonthLabel} Invoicing`, {
+          description: `You have invoiced ${st.invoicedCount} of ${st.totalSigned} customers, but haven't clicked "Complete Invoicing" to notify Accounts yet.`,
+          duration: 9000,
+          action: {
+            label: 'Complete Now',
+            onClick: () => {
+              window.location.href = `/admin/customer-invoicing?month=${encodeURIComponent(
+                st.selectedMonth
+              )}&complete=true`;
+            },
+          },
+        });
+      }
+    };
+  }, []);
 
   // Save the current customer queue and active filters into sessionStorage and navigate to the workbench
   const navigateToCustomerInvoiceWorkbench = useCallback(
@@ -1792,6 +2088,423 @@ export function CustomerInvoicingClient() {
         </div>
       )}
 
+      {/* Pending Mandatory Monthly Completion Banner (When Not Yet Marked Completed) */}
+      {!monthCompletion && monthlyStats.totalSigned > 0 && (isFranchisee || filters.franchisee !== 'all') && (
+        <div
+          role="region"
+          aria-label={`Mandatory Monthly Invoicing Status for ${selectedMonthLabel}`}
+          className={`rounded-2xl border p-4 sm:p-5 shadow-sm transition-all ${
+            monthlyStats.notInvoicedCount === 0
+              ? 'border-rose-300 bg-white border-l-4 border-l-rose-600'
+              : 'border-amber-300 bg-white border-l-4 border-l-amber-500'
+          }`}
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div
+                className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                  monthlyStats.notInvoicedCount === 0
+                    ? 'bg-rose-100 text-rose-700'
+                    : 'bg-amber-100 text-amber-700'
+                }`}
+              >
+                <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Badge
+                    className={`text-[10px] font-bold uppercase tracking-wider border-0 ${
+                      monthlyStats.notInvoicedCount === 0
+                        ? 'bg-rose-600 text-white animate-pulse'
+                        : 'bg-amber-500 text-white'
+                    }`}
+                  >
+                    {monthlyStats.notInvoicedCount === 0
+                      ? 'Final Mandatory Step Required'
+                      : 'Mandatory Monthly Process Incomplete'}
+                  </Badge>
+                  <span className="text-xs font-semibold text-slate-500">
+                    Territory: <strong className="text-slate-800">{activeFranchiseeName}</strong>
+                  </span>
+                </div>
+
+                <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                  {monthlyStats.notInvoicedCount === 0
+                    ? `All ${monthlyStats.totalSigned} Signed Customers Are Invoiced — Mark ${selectedMonthLabel} Invoicing as Completed Now!`
+                    : `${selectedMonthLabel} Invoicing Not Yet Marked as Completed (${monthlyStats.invoicedCount} of ${monthlyStats.totalSigned} Customers Invoiced)`}
+                </h3>
+
+                <p className="text-xs text-slate-600 max-w-3xl leading-relaxed">
+                  {monthlyStats.notInvoicedCount === 0 ? (
+                    <>
+                      Every signed customer has an invoice for <strong>{selectedMonthLabel}</strong>,
+                      but <strong>accounts@mailplus.com.au has not been notified yet</strong>. You
+                      must click <strong>&ldquo;Complete Invoicing for {selectedMonthLabel}&rdquo;</strong>{' '}
+                      to finalize your monthly billing.
+                    </>
+                  ) : (
+                    <>
+                      Submitting individual invoices does not finalize your month. Once you finish
+                      invoicing active customers, click{' '}
+                      <strong>&ldquo;Complete Invoicing for {selectedMonthLabel}&rdquo;</strong> to
+                      reconcile the remaining <strong>{monthlyStats.notInvoicedCount}</strong>{' '}
+                      uninvoiced account{monthlyStats.notInvoicedCount === 1 ? '' : 's'} (as{' '}
+                      <em>No Services</em> or <em>Cancel</em>) and notify Accounts.
+                    </>
+                  )}
+                </p>
+
+                {/* 3-Step Visual Progress Tracker */}
+                <div className="pt-2 grid grid-cols-1 sm:grid-cols-3 gap-2 max-w-3xl">
+                  <div
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
+                      monthlyStats.invoicedCount > 0
+                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                        : 'border-slate-200 bg-slate-50 text-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`h-5 w-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${
+                        monthlyStats.notInvoicedCount === 0
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-[#095c7b] text-white'
+                      }`}
+                    >
+                      {monthlyStats.notInvoicedCount === 0 ? '✓' : '1'}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-bold truncate">1. Invoice Active Customers</p>
+                      <p className="text-[11px] opacity-80">
+                        {monthlyStats.invoicedCount} / {monthlyStats.totalSigned} invoiced ($
+                        {monthlyStats.totalInvoicedAmount.toFixed(2)})
+                      </p>
+                    </div>
+                  </div>
+
+                  <div
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
+                      monthlyStats.notInvoicedCount === 0
+                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                        : 'border-amber-200 bg-amber-50/60 text-amber-900'
+                    }`}
+                  >
+                    <span
+                      className={`h-5 w-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${
+                        monthlyStats.notInvoicedCount === 0
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-amber-500 text-white'
+                      }`}
+                    >
+                      {monthlyStats.notInvoicedCount === 0 ? '✓' : '2'}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-bold truncate">2. Reconcile Uninvoiced</p>
+                      <p className="text-[11px] opacity-80">
+                        {monthlyStats.notInvoicedCount === 0
+                          ? '0 uninvoiced remaining'
+                          : `${monthlyStats.notInvoicedCount} to mark No Services / Cancel`}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50/70 text-rose-900 px-3 py-2 text-xs">
+                    <span className="h-5 w-5 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                      3
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-bold truncate">3. Mark Month Completed</p>
+                      <p className="text-[11px] font-semibold text-rose-700">
+                        Pending — Required for Accounts
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0 self-start lg:self-center">
+              {firstUninvoicedCustomer && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    navigateToCustomerInvoiceWorkbench(
+                      firstUninvoicedCustomer,
+                      franchiseeScopedCompanies
+                    )
+                  }
+                  className="border-[#095c7b]/30 text-[#095c7b] hover:bg-sky-50 font-bold text-xs h-9 px-3.5"
+                >
+                  <Play className="h-3.5 w-3.5 mr-1.5 fill-[#095c7b]" />
+                  {monthlyStats.invoicedCount > 0
+                    ? `Invoice Remaining (${monthlyStats.notInvoicedCount})`
+                    : 'Start Invoicing Queue'}
+                </Button>
+              )}
+
+              <Button
+                size="sm"
+                onClick={() => setIsCompleteDialogOpen(true)}
+                className="bg-[#095c7b] hover:bg-[#074861] text-white font-extrabold text-xs h-9 px-4 shadow-md"
+              >
+                <MailCheck className="h-4 w-4 mr-1.5 text-[#eaf143]" />
+                Complete Invoicing for {selectedMonthLabel}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Franchisee Monthly Completion Tracker & One-Click Nudge Drawer */}
+      {!isFranchisee && adminFranchiseeTrackerList.length > 0 && (
+        <Card className="border-slate-200 shadow-sm bg-white overflow-hidden">
+          <div className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70 border-b border-slate-100">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="h-9 w-9 rounded-xl bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
+                <Bell className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Franchisee Completion Tracker — {selectedMonthLabel}
+                  </h3>
+                  <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-0 text-[10px] font-bold">
+                    {adminTrackerSummary.completed} Completed
+                  </Badge>
+                  <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-0 text-[10px] font-bold">
+                    {adminTrackerSummary.pending} Pending Completion
+                  </Badge>
+                  {adminTrackerSummary.readyButUnmarked > 0 && (
+                    <Badge className="bg-rose-100 text-rose-800 hover:bg-rose-100 border-0 text-[10px] font-bold">
+                      {adminTrackerSummary.readyButUnmarked} Invoiced &amp; Unsubmitted
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Monitor which franchisees have marked {selectedMonthLabel} invoicing as completed and send one-click email &amp; in-app bell reminders.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {adminTrackerSummary.pending > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isBulkReminding}
+                  onClick={handleBulkRemindPending}
+                  className="h-8 text-xs border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold"
+                >
+                  {isBulkReminding ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                      Sending Reminders...
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-3.5 w-3.5 mr-1.5 text-amber-700" />
+                      Remind All Pending ({adminTrackerSummary.pending})
+                    </>
+                  )}
+                </Button>
+              )}
+
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setIsTrackerExpanded((prev) => !prev)}
+                className="h-8 text-xs font-semibold text-[#095c7b] hover:bg-sky-50"
+              >
+                {isTrackerExpanded ? (
+                  <>
+                    <ChevronUp className="h-4 w-4 mr-1" />
+                    Hide Territories
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-4 w-4 mr-1" />
+                    View Territories ({adminFranchiseeTrackerList.length})
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+
+          {isTrackerExpanded && (
+            <CardContent className="p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setTrackerStatusFilter('pending')}
+                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${
+                      trackerStatusFilter === 'pending'
+                        ? 'bg-white text-amber-800 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Pending Completion ({adminTrackerSummary.pending})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTrackerStatusFilter('completed')}
+                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${
+                      trackerStatusFilter === 'completed'
+                        ? 'bg-white text-emerald-800 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Completed ({adminTrackerSummary.completed})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTrackerStatusFilter('all')}
+                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${
+                      trackerStatusFilter === 'all'
+                        ? 'bg-white text-[#095c7b] shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    All ({adminTrackerSummary.total})
+                  </button>
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  Clicking &ldquo;Notify Franchisee&rdquo; sends an HTML email reminder and an in-app Bell notification with a direct completion link.
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[360px] overflow-y-auto pr-1">
+                {adminFranchiseeTrackerList
+                  .filter((item) => {
+                    if (trackerStatusFilter === 'pending') return !item.isCompleted;
+                    if (trackerStatusFilter === 'completed') return item.isCompleted;
+                    return true;
+                  })
+                  .map((item) => {
+                    const isSelectedFran = filters.franchisee === item.name;
+                    const isRemindingThis = remindingFranchiseeKey === item.name;
+
+                    return (
+                      <div
+                        key={item.name}
+                        className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition-all ${
+                          item.isCompleted
+                            ? 'border-emerald-200 bg-emerald-50/30'
+                            : item.invoicedCount > 0 && item.uninvoicedCount === 0
+                            ? 'border-rose-200 bg-rose-50/40'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        } ${isSelectedFran ? 'ring-2 ring-[#095c7b]' : ''}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFilters((prev) => ({
+                                  ...prev,
+                                  franchisee:
+                                    prev.franchisee === item.name ? 'all' : item.name,
+                                  customerId: 'all',
+                                }));
+                                setCurrentPage(1);
+                              }}
+                              className="text-left font-bold text-xs text-slate-900 hover:text-[#095c7b] truncate block max-w-[200px]"
+                              title={`Click to filter by ${item.name}`}
+                            >
+                              {item.name}
+                            </button>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              {item.invoicedCount} / {item.totalSigned} invoiced ({item.pct}%)
+                              {item.totalAmount > 0 ? ` • $${item.totalAmount.toFixed(0)}` : ''}
+                            </p>
+                          </div>
+
+                          {item.isCompleted ? (
+                            <Badge className="bg-emerald-600 text-white border-0 text-[10px] px-2 py-0 shrink-0">
+                              <CheckCircle2 className="h-3 w-3 mr-1" />
+                              Completed
+                            </Badge>
+                          ) : item.invoicedCount > 0 && item.uninvoicedCount === 0 ? (
+                            <Badge className="bg-rose-600 text-white border-0 text-[10px] px-2 py-0 shrink-0">
+                              100% Billed • Unmarked
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className="bg-amber-50 text-amber-800 border-amber-200 text-[10px] px-2 py-0 shrink-0"
+                            >
+                              Pending
+                            </Badge>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                          <div className="text-[10px] text-slate-500 truncate">
+                            {item.isCompleted && item.completion?.completedAt ? (
+                              <span className="text-emerald-700 font-medium">
+                                Done {safeFormatDate(item.completion.completedAt)}
+                              </span>
+                            ) : item.reminder?.lastRemindedAt ? (
+                              <span className="text-amber-700 font-medium">
+                                Reminded {safeFormatDate(item.reminder.lastRemindedAt)}
+                                {item.reminder.reminderCount > 1
+                                  ? ` (${item.reminder.reminderCount}x)`
+                                  : ''}
+                              </span>
+                            ) : (
+                              <span>No reminder sent yet</span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setFilters((prev) => ({
+                                  ...prev,
+                                  franchisee:
+                                    prev.franchisee === item.name ? 'all' : item.name,
+                                  customerId: 'all',
+                                }));
+                                setCurrentPage(1);
+                              }}
+                              className="h-7 px-2 text-[11px] text-slate-600 hover:text-[#095c7b]"
+                            >
+                              {isSelectedFran ? 'Clear Filter' : 'Filter'}
+                            </Button>
+
+                            {!item.isCompleted && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={isRemindingThis}
+                                onClick={() => handleSendFranchiseeReminder(item)}
+                                className="h-7 px-2.5 text-[11px] border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b] hover:text-white font-semibold"
+                              >
+                                {isRemindingThis ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <>
+                                    <Bell className="h-3 w-3 mr-1" />
+                                    Notify Franchisee
+                                  </>
+                                )}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </CardContent>
+          )}
+        </Card>
+      )}
+
       {/* Stats Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card
@@ -1991,120 +2704,112 @@ export function CustomerInvoicingClient() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-            {/* All Types Summary Pill */}
-            <button
-              type="button"
-              onClick={() => {
-                setFilters((prev) => ({ ...prev, invoiceType: 'all' }));
-                setCurrentPage(1);
-              }}
-              className={`text-left rounded-xl border p-3 transition-all ${
-                filters.invoiceType === 'all'
-                  ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/20 shadow-sm'
-                  : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#095c7b] truncate">
-                  All Types
-                </span>
-                <Badge
-                  variant="secondary"
-                  className="text-[10px] px-1.5 py-0 h-4 bg-white border border-slate-200 text-slate-700 font-mono"
-                >
-                  {loading || loadingInvoices ? '…' : invoiceTypeBreakdown.allTypesCount}
-                </Badge>
-              </div>
-              <div className="mt-1.5">
-                {loading || loadingInvoices ? (
-                  <Skeleton className="h-6 w-20" />
-                ) : (
-                  <p className="text-base font-extrabold text-slate-900">
-                    $
-                    {invoiceTypeBreakdown.allTypesTotalAmount.toLocaleString('en-AU', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
-                  </p>
-                )}
-                <p className="text-[10px] text-slate-500 mt-0.5">Combined total</p>
-              </div>
-            </button>
-
-            {/* Individual Invoice Type Cards */}
-            {invoiceTypeBreakdown.items.map((item) => {
-              const isSelected = filters.invoiceType === item.type;
-              const pct =
-                invoiceTypeBreakdown.allTypesTotalAmount > 0
-                  ? Math.round(
-                      (item.totalAmount / invoiceTypeBreakdown.allTypesTotalAmount) * 100
-                    )
-                  : 0;
-
-              return (
-                <button
-                  key={item.type}
-                  type="button"
-                  onClick={() => {
-                    setFilters((prev) => ({
-                      ...prev,
-                      invoiceType: prev.invoiceType === item.type ? 'all' : item.type,
-                    }));
-                    setCurrentPage(1);
-                  }}
-                  className={`text-left rounded-xl border p-3 transition-all ${
-                    isSelected
-                      ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/20 shadow-sm'
-                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span
-                      className="text-[11px] font-bold uppercase tracking-wider text-slate-600 truncate"
-                      title={item.type}
-                    >
-                      {item.type}
-                    </span>
-                    <Badge
-                      variant="secondary"
-                      className={`text-[10px] px-1.5 py-0 h-4 font-mono ${
-                        item.count > 0
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-slate-100 text-slate-500'
-                      }`}
-                    >
-                      {loading || loadingInvoices ? '…' : item.count}
-                    </Badge>
-                  </div>
-                  <div className="mt-1.5">
-                    {loading || loadingInvoices ? (
-                      <Skeleton className="h-6 w-20" />
-                    ) : (
-                      <p
-                        className={`text-base font-extrabold ${
-                          item.totalAmount > 0 ? 'text-slate-900' : 'text-slate-400'
-                        }`}
-                      >
-                        $
-                        {item.totalAmount.toLocaleString('en-AU', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
-                      </p>
-                    )}
-                    <p className="text-[10px] text-slate-500 mt-0.5">
-                      {loading || loadingInvoices
-                        ? 'Loading...'
-                        : `${item.count} ${item.count === 1 ? 'invoice' : 'invoices'}${
-                            item.totalAmount > 0 ? ` • ${pct}%` : ''
-                          }`}
+          {invoiceTypeBreakdown.items.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {/* All Types Summary Pill */}
+              <button
+                type="button"
+                onClick={() => {
+                  setFilters((prev) => ({ ...prev, invoiceType: 'all' }));
+                  setCurrentPage(1);
+                }}
+                className={`text-left rounded-xl border p-3 transition-all ${
+                  filters.invoiceType === 'all'
+                    ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/20 shadow-sm'
+                    : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#095c7b] truncate">
+                    All Types
+                  </span>
+                  <Badge
+                    variant="secondary"
+                    className="text-[10px] px-1.5 py-0 h-4 bg-white border border-slate-200 text-slate-700 font-mono"
+                  >
+                    {loading || loadingInvoices ? '…' : invoiceTypeBreakdown.allTypesCount}
+                  </Badge>
+                </div>
+                <div className="mt-1.5">
+                  {loading || loadingInvoices ? (
+                    <Skeleton className="h-6 w-20" />
+                  ) : (
+                    <p className="text-base font-extrabold text-slate-900">
+                      $
+                      {invoiceTypeBreakdown.allTypesTotalAmount.toLocaleString('en-AU', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
                     </p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                  )}
+                  <p className="text-[10px] text-slate-500 mt-0.5">Combined total</p>
+                </div>
+              </button>
+
+              {/* Individual Invoice Type Cards (only types with value > $0) */}
+              {invoiceTypeBreakdown.items.map((item) => {
+                const isSelected = filters.invoiceType === item.type;
+                const pct =
+                  invoiceTypeBreakdown.allTypesTotalAmount > 0
+                    ? Math.round(
+                        (item.totalAmount / invoiceTypeBreakdown.allTypesTotalAmount) * 100
+                      )
+                    : 0;
+
+                return (
+                  <button
+                    key={item.type}
+                    type="button"
+                    onClick={() => {
+                      setFilters((prev) => ({
+                        ...prev,
+                        invoiceType: prev.invoiceType === item.type ? 'all' : item.type,
+                      }));
+                      setCurrentPage(1);
+                    }}
+                    className={`text-left rounded-xl border p-3 transition-all ${
+                      isSelected
+                        ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/20 shadow-sm'
+                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className="text-[11px] font-bold uppercase tracking-wider text-slate-600 truncate"
+                        title={item.type}
+                      >
+                        {item.type}
+                      </span>
+                      <Badge
+                        variant="secondary"
+                        className="text-[10px] px-1.5 py-0 h-4 font-mono bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      >
+                        {loading || loadingInvoices ? '…' : item.count}
+                      </Badge>
+                    </div>
+                    <div className="mt-1.5">
+                      {loading || loadingInvoices ? (
+                        <Skeleton className="h-6 w-20" />
+                      ) : (
+                        <p className="text-base font-extrabold text-slate-900">
+                          $
+                          {item.totalAmount.toLocaleString('en-AU', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </p>
+                      )}
+                      <p className="text-[10px] text-slate-500 mt-0.5">
+                        {loading || loadingInvoices
+                          ? 'Loading...'
+                          : `${item.count} ${item.count === 1 ? 'invoice' : 'invoices'} • ${pct}%`}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -3100,6 +3805,69 @@ export function CustomerInvoicingClient() {
         </CardContent>
       </Card>
 
+      {/* Floating Sticky Bottom Bar for Mandatory Monthly Completion */}
+      {!monthCompletion &&
+        monthlyStats.totalSigned > 0 &&
+        showStickyCompletionBar &&
+        (isFranchisee || filters.franchisee !== 'all') && (
+          <div className="fixed bottom-4 left-4 right-4 z-40 max-w-5xl mx-auto pointer-events-none">
+            <div className="pointer-events-auto rounded-2xl border border-[#095c7b]/30 bg-gradient-to-r from-[#064259] via-[#095c7b] to-[#0c7296] text-white px-4 py-3 sm:px-6 sm:py-3.5 shadow-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-9 w-9 rounded-xl bg-[#eaf143]/20 text-[#eaf143] flex items-center justify-center shrink-0">
+                  <MailCheck className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs sm:text-sm font-extrabold text-white truncate">
+                      {monthlyStats.notInvoicedCount === 0
+                        ? `All ${monthlyStats.totalSigned} Customers Invoiced — Mark ${selectedMonthLabel} Completed!`
+                        : `Mandatory Step Pending: Complete ${selectedMonthLabel} Invoicing`}
+                    </span>
+                    <Badge className="bg-[#eaf143] text-[#095c7b] hover:bg-[#eaf143] border-0 text-[10px] font-bold">
+                      {monthlyStats.invoicedCount}/{monthlyStats.totalSigned} Invoiced ($
+                      {monthlyStats.totalInvoicedAmount.toFixed(0)})
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] text-sky-100 truncate">
+                    {monthlyStats.notInvoicedCount === 0
+                      ? 'Click Complete Invoicing to send your confirmation to accounts@mailplus.com.au'
+                      : `${monthlyStats.notInvoicedCount} uninvoiced customer${
+                          monthlyStats.notInvoicedCount === 1 ? '' : 's'
+                        } remaining to invoice or reconcile as No Services / Cancel`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {firstUninvoicedCustomer && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      navigateToCustomerInvoiceWorkbench(
+                        firstUninvoicedCustomer,
+                        franchiseeScopedCompanies
+                      )
+                    }
+                    className="h-8 text-xs bg-white/10 hover:bg-white/20 text-white border-white/25 font-semibold"
+                  >
+                    <Play className="h-3 w-3 mr-1.5 fill-white" />
+                    Next Customer
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  onClick={() => setIsCompleteDialogOpen(true)}
+                  className="h-8 text-xs bg-[#eaf143] hover:bg-[#dce336] text-[#095c7b] font-extrabold px-4 shadow-md"
+                >
+                  <MailCheck className="h-3.5 w-3.5 mr-1.5" />
+                  Complete Invoicing Now
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
       {/* Complete Monthly Invoicing & Uninvoiced Reconciliation Dialog */}
       {isCompleteDialogOpen && (
         <CompleteMonthlyInvoicingDialog
@@ -3125,6 +3893,7 @@ export function CustomerInvoicingClient() {
           onCompleted={(comp) => {
             setMonthCompletion(comp);
             fetchCompanies();
+            fetchMonthCompletionStatus();
           }}
           onInvoiceCustomer={(company) => {
             navigateToCustomerInvoiceWorkbench(company, franchiseeScopedCompanies);

@@ -1393,8 +1393,19 @@ async function getSubCollection<T>(
         const snapshot = await getDocs(ref);
         const items = snapshot.docs.map(doc => {
             const data = sanitizeData(doc.data() || {});
-            if (subCollectionName === 'invoices' && (!data.invoiceType || data.invoiceType === '- None -')) {
-                data.invoiceType = 'Service';
+            if (subCollectionName === 'invoices') {
+                const rawType = String(data.invoiceType || data.type || data.invoice_type || '').trim();
+                const lowerType = rawType.toLowerCase();
+                if (
+                    !rawType ||
+                    rawType === '- None -' ||
+                    lowerType === 'service invoice' ||
+                    lowerType === 'serivce invoice' ||
+                    lowerType === 'serivce' ||
+                    lowerType === 'standard service'
+                ) {
+                    data.invoiceType = 'Service';
+                }
             }
             return { id: doc.id, ...data } as T;
         });
@@ -4440,6 +4451,7 @@ const EXCLUDED_CUSTOMER_INVOICING_LINE_ITEMS = new Set([
     'resource',
     'resources',
     'service invoice',
+    'serivce invoice',
     'standard service',
 ]);
 
@@ -4530,8 +4542,14 @@ function parseInvoiceTimestamp(inv: any): number {
 function mapDocToInvoice(docSnap: { id: string; data: () => any }): Invoice {
     const data = sanitizeData(docSnap.data() || {});
     const rawInvoiceType = String(data.invoiceType || data.type || data.invoice_type || '').trim();
+    const lowerInvoiceType = rawInvoiceType.toLowerCase();
     const resolvedInvoiceType =
-        !rawInvoiceType || rawInvoiceType === '- None -'
+        !rawInvoiceType ||
+        rawInvoiceType === '- None -' ||
+        lowerInvoiceType === 'service invoice' ||
+        lowerInvoiceType === 'serivce invoice' ||
+        lowerInvoiceType === 'serivce' ||
+        lowerInvoiceType === 'standard service'
             ? 'Service'
             : rawInvoiceType;
     return {

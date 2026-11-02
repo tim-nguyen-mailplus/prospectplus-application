@@ -35,6 +35,7 @@ import {
   buildCustomerInvoicingQueryString,
 } from '@/components/admin/customer-invoicing-client';
 import { useToast } from '@/hooks/use-toast';
+import { toast as sonnerToast } from 'sonner';
 
 export default function CreateCompanyInvoicePage() {
   const params = useParams();
@@ -317,6 +318,23 @@ export default function CreateCompanyInvoicePage() {
             })
           );
         } catch {}
+
+        const remainingUninvoiced = updated.filter((item) => !item.isInvoiced).length;
+        if (updated.length > 0 && remainingUninvoiced === 0) {
+          sonnerToast.success('All Queue Customers Invoiced!', {
+            description:
+              'Opening the mandatory Monthly Invoicing Completion step so you can notify Accounts...',
+            duration: 6000,
+            action: {
+              label: 'Complete Month Now',
+              onClick: () => handleCompleteMonthlyInvoicing(),
+            },
+          });
+          setTimeout(() => {
+            handleCompleteMonthlyInvoicing();
+          }, 1600);
+        }
+
         return updated;
       });
 
@@ -324,10 +342,10 @@ export default function CreateCompanyInvoicePage() {
         title: 'Invoice Submitted & Locked',
         description: `Invoice #${invoiceId} has been created for ${
           company.companyName || 'customer'
-        }. You can now move to the next customer.`,
+        }. You can now move to the next customer or click Complete Invoicing when finished.`,
       });
     },
-    [company, activeMonth, toast]
+    [company, activeMonth, toast, handleCompleteMonthlyInvoicing]
   );
 
   const handleInvoiceDeleted = useCallback(() => {

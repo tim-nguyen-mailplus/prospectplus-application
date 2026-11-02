@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
-import { Bell, Check, Trash2, Info, AlertTriangle, Phone, FileText, Send, Clock, MessageSquare, MailCheck } from 'lucide-react';
+import { useRouter, usePathname } from 'next/navigation';
+import { Bell, Check, Trash2, Info, AlertTriangle, Phone, FileText, Send, Clock, MessageSquare, MailCheck, Receipt } from 'lucide-react';
 import {
   Popover,
   PopoverContent,
@@ -15,7 +15,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { firestore } from '@/lib/firebase';
 import { collection, query, where, onSnapshot, orderBy, limit } from 'firebase/firestore';
 import { markNotificationAsRead, markAllNotificationsAsRead } from '@/services/firebase';
-import { formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNow, format, subMonths } from 'date-fns';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
 
@@ -34,8 +34,14 @@ interface Notification {
 export function NotificationCenter() {
     const [notifications, setNotifications] = useState<Notification[]>([]);
     const [open, setOpen] = useState(false);
-    const { user } = useAuth();
+    const [pendingInvoicingAlert, setPendingInvoicingAlert] = useState<{
+        billingMonth: string;
+        billingMonthLabel: string;
+        franchiseeName: string;
+    } | null>(null);
+    const { user, userProfile, isSuperAdmin } = useAuth();
     const router = useRouter();
+    const pathname = usePathname();
 
     useEffect(() => {
         if (!user?.uid) return;
@@ -58,9 +64,63 @@ export function NotificationCenter() {
         return () => unsubscribe();
     }, [user?.uid]);
 
-    const unreadCount = useMemo(() => 
-        notifications.filter(n => !n.isRead).length
-    , [notifications]);
+    // Check if logged-in franchisee has not yet completed mandatory monthly customer invoicing
+    useEffect(() => {
+        if (!userProfile || isSuperAdmin) {
+            setPendingInvoicingAlert(null);
+            return;
+        }
+        const roleLower = String(userProfile.activeRole || userProfile.role || '').toLowerCase();
+        if (roleLower !== 'franchisee') {
+            setPendingInvoicingAlert(null);
+            return;
+        }
+
+        const linked = Array.isArray(userProfile.linkedFranchisees) ? userProfile.linkedFranchisees : [];
+        const activeId = (userProfile as any).activeFranchiseeId || userProfile.franchiseeId;
+        const matchedLinked = linked.find((f) => f?.franchiseeId === activeId) || linked[0];
+        const franName = String(
+            matchedLinked?.franchiseeName || userProfile.franchisee || ''
+        ).trim();
+
+        if (!franName) return;
+
+        const now = new Date();
+        const targetDate = now.getDate() <= 14 ? subMonths(now, 1) : now;
+        const billingMonth = format(targetDate, 'yyyy-MM');
+        const billingMonthLabel = format(targetDate, 'MMMM yyyy');
+
+        let isMounted = true;
+        fetch(
+            `/api/invoices/complete-month?franchisee=${encodeURIComponent(
+                franName
+            )}&billingMonth=${encodeURIComponent(billingMonth)}`,
+            { cache: 'no-store' }
+        )
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (!isMounted || !data) return;
+                if (!data.completed) {
+                    setPendingInvoicingAlert({
+                        billingMonth,
+                        billingMonthLabel,
+                        franchiseeName: franName,
+                    });
+                } else {
+                    setPendingInvoicingAlert(null);
+                }
+            })
+            .catch(() => {});
+
+        return () => {
+            isMounted = false;
+        };
+    }, [userProfile, isSuperAdmin, pathname, open]);
+
+    const unreadCount = useMemo(
+        () => notifications.filter((n) => !n.isRead).length + (pendingInvoicingAlert ? 1 : 0),
+        [notifications, pendingInvoicingAlert]
+    );
 
     const handleMarkAsRead = async (id: string) => {
         if (!user?.uid) return;
@@ -75,6 +135,8 @@ export function NotificationCenter() {
     const getTypeIcon = (type: string) => {
         switch (type) {
             case 'admin_broadcast': return <AlertTriangle className="h-4 w-4 text-amber-500" />;
+            case 'invoicing_reminder':
+            case 'invoicing_pending': return <Receipt className="h-4 w-4 text-amber-600" />;
             case 'call_sync': return <Phone className="h-4 w-4 text-blue-500" />;
             case 'transcript_sync': return <FileText className="h-4 w-4 text-green-500" />;
             case 'app_ticket_waiting': return <Clock className="h-4 w-4 text-amber-600 animate-pulse" />;
@@ -119,8 +181,42 @@ export function NotificationCenter() {
                     )}
                 </div>
                 <ScrollArea className="h-80">
-                    {notifications.length > 0 ? (
+                    {pendingInvoicingAlert || notifications.length > 0 ? (
                         <div className="flex flex-col">
+                            {pendingInvoicingAlert && (
+                                <div
+                                    className="p-4 border-b border-amber-200 bg-amber-50/80 hover:bg-amber-100/80 transition-colors cursor-pointer relative"
+                                    onClick={() => {
+                                        router.push(
+                                            `/admin/customer-invoicing?month=${encodeURIComponent(
+                                                pendingInvoicingAlert.billingMonth
+                                            )}&complete=true`
+                                        );
+                                        setOpen(false);
+                                    }}
+                                >
+                                    <div className="absolute left-1 top-1/2 -translate-y-1/2 w-1 h-10 bg-amber-500 rounded-full" />
+                                    <div className="flex items-start gap-3">
+                                        <div className="mt-0.5 shrink-0 h-7 w-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                                            <MailCheck className="h-4 w-4" />
+                                        </div>
+                                        <div className="space-y-1 overflow-hidden">
+                                            <div className="flex items-center gap-1.5">
+                                                <Badge className="bg-amber-500 text-white hover:bg-amber-500 border-0 text-[9px] px-1.5 py-0 font-bold uppercase">
+                                                    Mandatory
+                                                </Badge>
+                                                <p className="text-xs font-extrabold text-amber-950 truncate">
+                                                    Complete {pendingInvoicingAlert.billingMonthLabel} Invoicing
+                                                </p>
+                                            </div>
+                                            <p className="text-xs text-amber-900 leading-normal">
+                                                You have not yet marked {pendingInvoicingAlert.billingMonthLabel} customer invoicing as completed for{' '}
+                                                <strong>{pendingInvoicingAlert.franchiseeName}</strong>. Click to complete &amp; notify Accounts.
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
                             {notifications.map((notif) => (
                                 <div 
                                     key={notif.id} 

@@ -23,8 +23,25 @@ const EXCLUDED_CUSTOMER_INVOICING_LINE_ITEMS = new Set([
   'resource',
   'resources',
   'service invoice',
+  'serivce invoice',
   'standard service',
 ]);
+
+function normalizeInvoiceTypeValue(typeVal?: any): string {
+  const raw = String(typeVal || '').trim();
+  const lower = raw.toLowerCase();
+  if (
+    !raw ||
+    raw === '- None -' ||
+    lower === 'service invoice' ||
+    lower === 'serivce invoice' ||
+    lower === 'serivce' ||
+    lower === 'standard service'
+  ) {
+    return 'Service';
+  }
+  return raw;
+}
 
 function isServiceInvoiceType(typeVal?: any): boolean {
   const raw = String(typeVal || '').trim().toLowerCase();
@@ -39,7 +56,15 @@ function isServiceInvoiceType(typeVal?: any): boolean {
   ) {
     return false;
   }
-  return raw === 'service' || raw === 'service invoice' || raw === 'standard service' || raw.includes('service');
+  return (
+    raw === 'service' ||
+    raw === 'service invoice' ||
+    raw === 'serivce invoice' ||
+    raw === 'serivce' ||
+    raw === 'standard service' ||
+    raw.includes('service') ||
+    raw.includes('serivce')
+  );
 }
 
 function isExcludedServiceInvoiceRecord(invData: any): boolean {
@@ -477,7 +502,7 @@ export async function POST(req: NextRequest) {
       periodStartDate: String(periodStartDate).trim(),
       periodEndDate: String(periodEndDate).trim(),
       ...(invoiceDate || tranDate ? { invoiceDate: String(invoiceDate || tranDate).trim(), tranDate: String(tranDate || invoiceDate).trim() } : {}),
-      ...(invoiceType ? { invoiceType: String(invoiceType).trim() } : {}),
+      invoiceType: normalizeInvoiceTypeValue(invoiceType),
       lines: resolvedLines
         .filter((l: any) => !isFuelSurchargeItem(l))
         .map((l: any) => ({
@@ -720,7 +745,7 @@ export async function POST(req: NextRequest) {
       gstTotal: gstTotalNumber,
       invoiceTotal: invoiceTotalNumber,
       totalIncGst: invoiceTotalNumber,
-      invoiceType: invoiceType || 'Service',
+      invoiceType: normalizeInvoiceTypeValue(invoiceType),
       invoiceStatus: 'Open',
       status: 'Open',
       syncedWithNetSuite: true,
