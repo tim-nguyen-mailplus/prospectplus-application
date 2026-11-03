@@ -147,9 +147,27 @@ const trackDailyLogin = async (uid: string, email: string, displayName: string, 
 
 
 
+const isProfileAdminOrSuperAdmin = (profile?: UserProfile | null): boolean => {
+    if (!profile) return false;
+    if (profile.uid && SUPER_ADMIN_UIDS.includes(profile.uid)) return true;
+    const check = (r?: string) => {
+        const norm = String(r || '').trim().toLowerCase();
+        return norm === 'admin' || norm === 'superadmin' || norm === 'super user';
+    };
+    if (check(profile.role) || check(profile.activeRole) || check(profile.defaultRole)) return true;
+    if (Array.isArray(profile.assignedRoles) && profile.assignedRoles.some(check)) return true;
+    return false;
+};
+
 interface AuthContextType {
     user: User | null;
     userProfile: UserProfile | null;
+    realAdminProfile: UserProfile | null;
+    isImpersonating: boolean;
+    isStartingImpersonation: boolean;
+    isRealAdmin: boolean;
+    impersonateFranchisee: (targetUid: string) => Promise<void>;
+    stopImpersonating: () => Promise<void>;
     savedRoutes: SavedRoute[];
     setSavedRoutes: React.Dispatch<React.SetStateAction<SavedRoute[]>>;
     loading: boolean;
@@ -176,6 +194,12 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType>({
     user: null,
     userProfile: null,
+    realAdminProfile: null,
+    isImpersonating: false,
+    isStartingImpersonation: false,
+    isRealAdmin: false,
+    impersonateFranchisee: async () => {},
+    stopImpersonating: async () => {},
     savedRoutes: [],
     setSavedRoutes: () => {},
     loading: true,
@@ -202,6 +226,8 @@ const AuthContext = createContext<AuthContextType>({
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const [user, setUser] = useState<User | null>(null);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+    const [impersonatedProfile, setImpersonatedProfile] = useState<UserProfile | null>(null);
+    const [isStartingImpersonation, setIsStartingImpersonation] = useState(false);
     const [savedRoutes, setSavedRoutes] = useState<SavedRoute[]>([]);
     const [loading, setLoading] = useState(true);
     const [isSigningIn, setIsSigningIn] = useState(false);
@@ -310,6 +336,26 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
                         setUser(user);
                         setUserProfile(fullProfile);
+
+                        // Restore active franchisee impersonation session if the real user is an Admin or SuperAdmin
+                        if (typeof window !== 'undefined' && isProfileAdminOrSuperAdmin(fullProfile)) {
+                            try {
+                                const storedImpersonation = sessionStorage.getItem(`impersonated_franchisee_${user.uid}`);
+                                if (storedImpersonation) {
+                                    const parsedImp = JSON.parse(storedImpersonation) as UserProfile;
+                                    if (parsedImp && parsedImp.uid) {
+                                        setImpersonatedProfile(parsedImp);
+                                    }
+                                } else {
+                                    setImpersonatedProfile(null);
+                                }
+                            } catch (e) {
+                                console.warn('[useAuth] Failed to restore impersonated franchisee session:', e);
+                                setImpersonatedProfile(null);
+                            }
+                        } else {
+                            setImpersonatedProfile(null);
+                        }
 
                         // Track daily login only when tab is actively visible (prevents background tab refreshes overnight)
                         const runTracking = () => trackDailyLogin(user.uid, user.email || '', displayName || user.email || '', fullProfile.activeRole || fullProfile.defaultRole || fullProfile.role);
@@ -641,6 +687,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             }
             if (user?.uid) {
                 clear2FAVerifiedStorage(user.uid);
+                sessionStorage.removeItem(`impersonated_franchisee_${user.uid}`);
             }
             localStorage.removeItem('session_init_time');
             localStorage.removeItem('last_session_day');
@@ -649,6 +696,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         await firebaseSignOut(auth);
         setUser(null);
         setUserProfile(null);
+        setImpersonatedProfile(null);
         setIs2FAVerified(false);
         setSavedRoutes([]);
         setIsSigningOut(false);
@@ -820,7 +868,64 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         return await auth.currentUser.getIdToken(true);
     }, [auth]);
 
+    const impersonateFranchisee = useCallback(async (targetUid: string) => {
+        if (!user || !userProfile) {
+            throw new Error("You must be signed in as an Admin or Super Admin.");
+        }
+        setIsStartingImpersonation(true);
+        try {
+            const token = await user.getIdToken();
+            const res = await fetch('/api/admin/impersonate', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`,
+                },
+                body: JSON.stringify({ action: 'start', targetUid }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success || !data.profile) {
+                throw new Error(data.message || 'Failed to impersonate franchisee.');
+            }
+            const targetProfile = data.profile as UserProfile;
+            if (typeof window !== 'undefined') {
+                sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, JSON.stringify(targetProfile));
+            }
+            setImpersonatedProfile(targetProfile);
+            router.push('/franchisee-home');
+        } finally {
+            setIsStartingImpersonation(false);
+        }
+    }, [user, userProfile, router]);
+
+    const stopImpersonating = useCallback(async () => {
+        const previousTargetUid = impersonatedProfile?.uid;
+        if (typeof window !== 'undefined' && user?.uid) {
+            sessionStorage.removeItem(`impersonated_franchisee_${user.uid}`);
+        }
+        setImpersonatedProfile(null);
+        if (user && previousTargetUid) {
+            user.getIdToken().then(token => {
+                fetch('/api/admin/impersonate', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({ action: 'stop', targetUid: previousTargetUid }),
+                }).catch(() => {});
+            }).catch(() => {});
+        }
+        router.push('/admin/settings');
+    }, [user, impersonatedProfile, router]);
+
     const switchRole = useCallback(async (newRole: UserRole) => {
+        if (impersonatedProfile && user?.uid) {
+            if (typeof window !== 'undefined') {
+                sessionStorage.removeItem(`impersonated_franchisee_${user.uid}`);
+            }
+            setImpersonatedProfile(null);
+        }
         if (userProfile) {
             if (typeof window !== 'undefined') {
                 localStorage.setItem(`activeRole_${userProfile.uid}`, newRole);
@@ -832,13 +937,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             }
             router.push('/');
         }
-    }, [user, userProfile, router]);
+    }, [user, userProfile, impersonatedProfile, router]);
 
     const switchFranchisee = useCallback(async (targetFranchiseeId: string) => {
-        if (!userProfile) return;
-        const target = userProfile.linkedFranchisees?.find(f => f.franchiseeId === targetFranchiseeId);
+        const activeProfile = impersonatedProfile || userProfile;
+        if (!activeProfile) return;
+        const target = activeProfile.linkedFranchisees?.find(f => f.franchiseeId === targetFranchiseeId);
         if (target) {
-            const currentFranId = userProfile.activeFranchiseeId || userProfile.franchiseeId;
+            const currentFranId = activeProfile.activeFranchiseeId || activeProfile.franchiseeId;
             if (currentFranId === target.franchiseeId) return;
 
             setIsSwitchingFranchisee(true);
@@ -850,13 +956,36 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     franchisee: target.franchiseeName,
                     franchiseeRole: target.relationship,
                 };
-                if (typeof window !== 'undefined') {
-                    localStorage.setItem(`activeFranchiseeId_${userProfile.uid}`, target.franchiseeId);
-                }
-                setUserProfile(prev => prev ? { ...prev, ...updates } : prev);
-                if (user) {
-                    const userDocRef = doc(firestore, "users", user.uid);
-                    await updateDoc(userDocRef, updates).catch(err => console.warn("Failed saving active franchisee to Firestore:", err));
+                if (impersonatedProfile) {
+                    const updatedImp = { ...impersonatedProfile, ...updates };
+                    setImpersonatedProfile(updatedImp);
+                    if (typeof window !== 'undefined' && user?.uid) {
+                        sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, JSON.stringify(updatedImp));
+                    }
+                    if (user) {
+                        const token = await user.getIdToken();
+                        await fetch('/api/admin/impersonate', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token}`,
+                            },
+                            body: JSON.stringify({
+                                action: 'update_profile',
+                                targetUid: impersonatedProfile.uid,
+                                updates,
+                            }),
+                        }).catch(err => console.warn("Failed saving impersonated franchisee switch:", err));
+                    }
+                } else {
+                    if (typeof window !== 'undefined') {
+                        localStorage.setItem(`activeFranchiseeId_${activeProfile.uid}`, target.franchiseeId);
+                    }
+                    setUserProfile(prev => prev ? { ...prev, ...updates } : prev);
+                    if (user) {
+                        const userDocRef = doc(firestore, "users", user.uid);
+                        await updateDoc(userDocRef, updates).catch(err => console.warn("Failed saving active franchisee to Firestore:", err));
+                    }
                 }
             } finally {
                 setTimeout(() => {
@@ -864,24 +993,54 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 }, 750);
             }
         }
-    }, [user, userProfile]);
+    }, [user, userProfile, impersonatedProfile]);
 
     const completeOnboardingState = useCallback(async (routeKey: string) => {
+        if (impersonatedProfile && user) {
+            const updatedStates = { ...impersonatedProfile.userOnboardingStates, [routeKey]: true };
+            const updatedImp = { ...impersonatedProfile, userOnboardingStates: updatedStates };
+            setImpersonatedProfile(updatedImp);
+            if (typeof window !== 'undefined') {
+                sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, JSON.stringify(updatedImp));
+            }
+            return;
+        }
         if (user && userProfile) {
             const updatedStates = { ...userProfile.userOnboardingStates, [routeKey]: true };
             const userDocRef = doc(firestore, "users", user.uid);
             await setDoc(userDocRef, { userOnboardingStates: updatedStates }, { merge: true });
             setUserProfile({ ...userProfile, userOnboardingStates: updatedStates });
         }
-    }, [user, userProfile]);
+    }, [user, userProfile, impersonatedProfile]);
 
     const updateUserProfile = useCallback(async (updates: Partial<UserProfile>) => {
+        if (impersonatedProfile && user) {
+            const updatedImp = { ...impersonatedProfile, ...updates };
+            setImpersonatedProfile(updatedImp);
+            if (typeof window !== 'undefined') {
+                sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, JSON.stringify(updatedImp));
+            }
+            const token = await user.getIdToken();
+            await fetch('/api/admin/impersonate', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`,
+                },
+                body: JSON.stringify({
+                    action: 'update_profile',
+                    targetUid: impersonatedProfile.uid,
+                    updates,
+                }),
+            });
+            return;
+        }
         if (user && userProfile) {
             const userDocRef = doc(firestore, "users", user.uid);
             await setDoc(userDocRef, updates, { merge: true });
             setUserProfile({ ...userProfile, ...updates });
         }
-    }, [user, userProfile]);
+    }, [user, userProfile, impersonatedProfile]);
 
     useEffect(() => {
         if (!user || !userProfile) return;
@@ -904,10 +1063,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         };
     }, [user, userProfile]);
 
+    const effectiveUserProfile = impersonatedProfile || userProfile;
+    const isImpersonating = Boolean(impersonatedProfile);
+    const isRealAdmin = isProfileAdminOrSuperAdmin(userProfile);
 
     const value = {
         user,
-        userProfile,
+        userProfile: effectiveUserProfile,
+        realAdminProfile: userProfile,
+        isImpersonating,
+        isStartingImpersonation,
+        isRealAdmin,
+        impersonateFranchisee,
+        stopImpersonating,
         savedRoutes,
         setSavedRoutes,
         loading,
@@ -924,7 +1092,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         switchFranchisee,
         completeOnboardingState,
         updateUserProfile,
-        isSuperAdmin: userProfile ? SUPER_ADMIN_UIDS.includes(userProfile.uid) : false,
+        isSuperAdmin: isImpersonating ? false : (userProfile ? SUPER_ADMIN_UIDS.includes(userProfile.uid) : false),
         is2FAVerified,
         verify2FACode,
         confirm2FAMobileAndSend,

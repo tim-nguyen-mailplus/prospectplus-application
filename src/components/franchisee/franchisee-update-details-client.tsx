@@ -112,9 +112,9 @@ export default function FranchiseeUpdateDetailsClient() {
 
       // Fallback: If no token provided, check authenticated session
       if (!authLoading && user && userProfile) {
-        setUid(user.uid);
-        setName(userProfile.displayName || `${userProfile.firstName || ''} ${userProfile.lastName || ''}`.trim() || user.email || '');
-        setEmail(user.email || userProfile.email || '');
+        setUid(userProfile.uid || user.uid);
+        setName(userProfile.displayName || `${userProfile.firstName || ''} ${userProfile.lastName || ''}`.trim() || userProfile.email || user.email || '');
+        setEmail(userProfile.email || user.email || '');
         setFranchisee(userProfile.franchisee || (userProfile.linkedFranchisees && userProfile.linkedFranchisees[0]?.franchiseeName) || 'MailPlus Franchise');
         setFranchiseeId(userProfile.franchiseeId || userProfile.franchiseeInternalId || '');
         setFranchiseeRole(userProfile.franchiseeRole || 'Owner');

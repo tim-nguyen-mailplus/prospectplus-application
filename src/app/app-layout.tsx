@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, Phone, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, XCircle, Tag, Plus, X, Globe, Network, TrendingDown, Store, Home, KeyRound, ListTree } from "lucide-react"
+import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, Phone, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, XCircle, Tag, Plus, X, Globe, Network, TrendingDown, Store, Home, KeyRound, ListTree, Eye } from "lucide-react"
 import { useAuth } from "@/hooks/use-auth"
 import { useToast } from "@/hooks/use-toast"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -64,7 +64,7 @@ import { canAccessCustomerInvoicing, canManageRunSchedules } from "@/lib/lead-pe
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
-  const { user, userProfile, loading, signOut, isSigningOut, isSigningIn, isSwitchingFranchisee, isSuperAdmin, switchRole, updateUserProfile, sendPasswordReset } = useAuth()
+  const { user, userProfile, loading, signOut, isSigningOut, isSigningIn, isSwitchingFranchisee, isSuperAdmin, isRealAdmin, isImpersonating, stopImpersonating, switchRole, updateUserProfile, sendPasswordReset } = useAuth()
   const { canView } = usePermissions()
   const { isMobile, state, toggleSidebar, setOpenMobile } = useSidebar()
   const { startTour } = useOnboarding()
@@ -2760,8 +2760,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         </SidebarMenuSubItem>
                       </>
                     )}
-                    {isSuperAdmin && (
-                    <>
+                    {(isSuperAdmin || (isRealAdmin && !isImpersonating)) && (
                     <SidebarMenuSubItem>
                       <SidebarMenuSubButton asChild isActive={pathname === '/admin/settings'}>
                         <Link href="/admin/settings">
@@ -2770,6 +2769,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         </Link>
                       </SidebarMenuSubButton>
                     </SidebarMenuSubItem>
+                    )}
+                    {isSuperAdmin && (
+                    <>
                     <SidebarMenuSubItem>
                       <SidebarMenuSubButton asChild isActive={isActive('/admin/data')}>
                         <Link href="/admin/data">
@@ -2797,7 +2799,42 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         <SidebarRail />
       </Sidebar>
       <SidebarInset>
-          <header className="flex h-14 items-center justify-between gap-2 sm:gap-4 border-b border-white/10 bg-sidebar/95 backdrop-blur-md text-sidebar-foreground px-2.5 sm:px-5 sticky top-0 z-30 shadow-xs">
+          {isImpersonating && userProfile && (
+            <div className="bg-amber-400 text-slate-950 px-3 sm:px-5 py-2 border-b border-amber-500/60 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-40 shadow-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm min-w-0">
+                <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-[11px] bg-slate-950 text-amber-300 px-2 py-0.5 rounded-md shrink-0">
+                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  Franchisee Session
+                </span>
+                <span className="font-semibold truncate">
+                  Logged in as <strong className="underline decoration-slate-950/40">{userProfile.displayName || userProfile.email}</strong>
+                  {userProfile.email ? ` (${userProfile.email})` : ''}
+                </span>
+                {userProfile.franchisee && (
+                  <span className="hidden md:inline-flex items-center gap-1 text-xs font-semibold bg-amber-500/40 border border-slate-950/15 px-2 py-0.5 rounded-md">
+                    <Store className="h-3 w-3" aria-hidden="true" />
+                    Territory: {userProfile.franchisee}
+                  </span>
+                )}
+                <span className="hidden lg:inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-950/10 text-slate-900 px-2 py-0.5 rounded-md">
+                  Full Edit &amp; Debug Access
+                </span>
+              </div>
+              <Button
+                size="sm"
+                variant="default"
+                onClick={() => stopImpersonating()}
+                className="h-7 px-3 text-xs font-bold bg-slate-950 hover:bg-slate-800 text-white rounded-lg shrink-0 gap-1.5 shadow-2xs"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                Exit Franchisee View
+              </Button>
+            </div>
+          )}
+          <header className={cn(
+            "flex h-14 items-center justify-between gap-2 sm:gap-4 border-b border-white/10 bg-sidebar/95 backdrop-blur-md text-sidebar-foreground px-2.5 sm:px-5 sticky z-30 shadow-xs",
+            isImpersonating ? "top-[41px]" : "top-0"
+          )}>
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <SidebarTrigger />
             <div className="h-4 w-px bg-white/15 hidden md:block shrink-0" aria-hidden="true" />
@@ -2868,11 +2905,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   className="flex items-center gap-2 h-10 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 hover:border-white/20 text-white focus-visible:ring-2 focus-visible:ring-[#eaf143] px-1.5 sm:px-2.5 transition-all"
                 >
                   <div className="h-7 w-7 rounded-full bg-[#eaf143] text-[#095c7b] font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs">
-                    {getUserInitials(user?.displayName, user?.email)}
+                    {getUserInitials(userProfile?.displayName || user?.displayName, userProfile?.email || user?.email)}
                   </div>
                   <div className="hidden md:flex flex-col items-start text-left max-w-[150px]">
                     <span className="font-semibold text-xs leading-tight text-white truncate w-full">
-                      {user?.displayName || user?.email?.split("@")[0] || "Account"}
+                      {userProfile?.displayName || user?.displayName || (userProfile?.email || user?.email)?.split("@")[0] || "Account"}
                     </span>
                     {(userProfile?.aircallPhoneNumber || userProfile?.phoneNumber) ? (
                       <span className="text-[10px] leading-tight text-white/70 truncate w-full">
@@ -2888,12 +2925,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 </Button>
               </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-64">
-              <DropdownMenuLabel>My Account</DropdownMenuLabel>
+              <DropdownMenuLabel>{isImpersonating ? 'Impersonated Account' : 'My Account'}</DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem disabled className="opacity-100 cursor-default">
                   <div className="flex flex-col w-full gap-1.5 py-0.5">
-                      <span className="font-medium text-sm truncate text-foreground">{user?.displayName}</span>
-                      <span className="text-xs text-muted-foreground truncate">{user?.email}</span>
+                      <span className="font-medium text-sm truncate text-foreground">{userProfile?.displayName || user?.displayName}</span>
+                      <span className="text-xs text-muted-foreground truncate">{userProfile?.email || user?.email}</span>
                       <div className="mt-1 pt-1.5 border-t border-border/60 flex items-center justify-between">
                           <span className="text-xs text-muted-foreground font-medium">Viewing as</span>
                           <span className="text-xs font-semibold text-[#095c7b] bg-[#095c7b]/10 px-2 py-0.5 rounded-full capitalize">
@@ -2902,6 +2939,18 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       </div>
                   </div>
               </DropdownMenuItem>
+              {isImpersonating && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => stopImpersonating()}
+                    className="cursor-pointer text-amber-700 dark:text-amber-400 font-semibold focus:text-amber-800"
+                  >
+                    <LogOut className="mr-2 h-4 w-4" />
+                    <span>Exit Franchisee View</span>
+                  </DropdownMenuItem>
+                </>
+              )}
               {isFranchiseeRole && (
                 <>
                   <DropdownMenuSeparator />

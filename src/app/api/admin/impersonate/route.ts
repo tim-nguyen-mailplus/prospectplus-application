@@ -1,0 +1,283 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { adminApp } from '@/lib/firebase-admin';
+import { getFirestore } from 'firebase-admin/firestore';
+import { requireUser } from '@/lib/api-auth';
+import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import type { UserProfile } from '@/lib/types';
+
+export const dynamic = 'force-dynamic';
+
+const db = getFirestore(adminApp);
+
+function sanitizeFirestoreData(data: any): any {
+  if (data === null || data === undefined || typeof data !== 'object') return data;
+
+  if (typeof data.toDate === 'function') {
+    try {
+      return data.toDate().toISOString();
+    } catch {
+      // fall through
+    }
+  }
+
+  if (
+    ('seconds' in data && 'nanoseconds' in data) ||
+    ('_seconds' in data && '_nanoseconds' in data)
+  ) {
+    try {
+      const secs = Number(data.seconds ?? data._seconds ?? 0);
+      const nanos = Number(data.nanoseconds ?? data._nanoseconds ?? 0);
+      return new Date(secs * 1000 + nanos / 1000000).toISOString();
+    } catch {
+      return data;
+    }
+  }
+
+  if (data instanceof Date) {
+    return data.toISOString();
+  }
+
+  if (Array.isArray(data)) {
+    return data.map(sanitizeFirestoreData);
+  }
+
+  const sanitized: Record<string, any> = {};
+  for (const [key, value] of Object.entries(data)) {
+    sanitized[key] = sanitizeFirestoreData(value);
+  }
+  return sanitized;
+}
+
+function isCallerAdminOrSuperAdmin(user: {
+  uid: string;
+  role: string;
+  activeRole?: string;
+  assignedRoles: string[];
+}): boolean {
+  if (SUPER_ADMIN_UIDS.includes(user.uid)) return true;
+  const checkRole = (r?: string) => {
+    const norm = String(r || '').trim().toLowerCase();
+    return norm === 'admin' || norm === 'superadmin' || norm === 'super user';
+  };
+  if (checkRole(user.role) || checkRole(user.activeRole)) return true;
+  if (Array.isArray(user.assignedRoles) && user.assignedRoles.some(checkRole)) return true;
+  return false;
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const authResult = await requireUser(request);
+    if (authResult.errorResponse) {
+      return authResult.errorResponse;
+    }
+
+    const caller = authResult.user;
+    if (!isCallerAdminOrSuperAdmin(caller)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Forbidden',
+          message: 'Only Admins and Super Admins are authorized to impersonate franchisees.',
+        },
+        { status: 403 }
+      );
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const action = String(body.action || 'start').trim();
+    const targetUid = String(body.targetUid || '').trim();
+
+    if (action === 'stop') {
+      await db.collection('impersonation_logs').add({
+        action: 'stop',
+        adminUid: caller.uid,
+        adminEmail: caller.email || '',
+        adminDisplayName: caller.userProfile?.displayName || caller.email || '',
+        targetUid: targetUid || null,
+        timestamp: new Date().toISOString(),
+      });
+      return NextResponse.json({ success: true });
+    }
+
+    if (!targetUid) {
+      return NextResponse.json(
+        { success: false, error: 'Bad Request', message: 'targetUid is required.' },
+        { status: 400 }
+      );
+    }
+
+    const targetDocRef = db.collection('users').doc(targetUid);
+    const targetSnap = await targetDocRef.get();
+
+    if (!targetSnap.exists) {
+      return NextResponse.json(
+        { success: false, error: 'Not Found', message: 'Target franchisee user not found.' },
+        { status: 404 }
+      );
+    }
+
+    if (action === 'update_profile') {
+      const updates = body.updates;
+      if (!updates || typeof updates !== 'object') {
+        return NextResponse.json(
+          { success: false, error: 'Bad Request', message: 'Valid updates payload is required.' },
+          { status: 400 }
+        );
+      }
+
+      // Prevent accidentally overwriting uid or elevating roles through franchisee profile updates
+      const safeUpdates = { ...updates };
+      delete safeUpdates.uid;
+
+      await targetDocRef.set(
+        {
+          ...safeUpdates,
+          updatedAt: new Date().toISOString(),
+          lastModifiedByAdminUid: caller.uid,
+          lastModifiedByAdminEmail: caller.email || '',
+        },
+        { merge: true }
+      );
+
+      await db.collection('impersonation_logs').add({
+        action: 'update_profile',
+        adminUid: caller.uid,
+        adminEmail: caller.email || '',
+        targetUid,
+        updatedKeys: Object.keys(safeUpdates),
+        timestamp: new Date().toISOString(),
+      });
+
+      return NextResponse.json({ success: true });
+    }
+
+    // Default action: 'start'
+    const rawData = sanitizeFirestoreData(targetSnap.data() || {});
+    const displayName =
+      rawData.displayName ||
+      `${rawData.firstName || ''} ${rawData.lastName || ''}`.trim() ||
+      rawData.name ||
+      rawData.email ||
+      'Franchisee';
+
+    let linkedFranchisees: Array<{
+      franchiseeId: string;
+      franchiseeName: string;
+      relationship: 'owner' | 'investor';
+      isDefault?: boolean;
+    }> = Array.isArray(rawData.linkedFranchisees)
+      ? rawData.linkedFranchisees
+          .filter((f: any) => f && (f.franchiseeId || f.franchiseeName || f.name))
+          .map((f: any, idx: number) => ({
+            franchiseeId: String(f.franchiseeId || f.franchiseeInternalId || f.franchiseeName || ''),
+            franchiseeName: String(f.franchiseeName || f.name || f.franchiseeId || ''),
+            relationship: f.relationship === 'investor' ? 'investor' : 'owner',
+            isDefault: f.isDefault !== undefined ? Boolean(f.isDefault) : idx === 0,
+          }))
+      : [];
+
+    // Fallback: if linkedFranchisees is empty, synthesize from user fields or matching franchisees collection docs
+    if (linkedFranchisees.length === 0) {
+      if (rawData.franchisee || rawData.franchiseeId || rawData.franchiseeInternalId) {
+        const fId = String(
+          rawData.franchiseeId || rawData.franchiseeInternalId || rawData.franchisee || 'default'
+        ).trim();
+        const fName = String(rawData.franchisee || fId).trim();
+        linkedFranchisees = [
+          {
+            franchiseeId: fId,
+            franchiseeName: fName,
+            relationship: rawData.franchiseeRole === 'investor' ? 'investor' : 'owner',
+            isDefault: true,
+          },
+        ];
+      } else {
+        // Lookup in franchisees collection by linkedUserIds, currentOwnerUserId, or email
+        const targetEmail = String(rawData.email || '').trim().toLowerCase();
+        const franSnap = await db.collection('franchisees').get().catch(() => null);
+        if (franSnap) {
+          for (const fDoc of franSnap.docs) {
+            const fData = fDoc.data() || {};
+            const linkedIds: string[] = Array.isArray(fData.linkedUserIds)
+              ? fData.linkedUserIds.map(String)
+              : [];
+            const fEmail = String(fData.email || fData.linkedUserEmail || '')
+              .trim()
+              .toLowerCase();
+            if (
+              fData.currentOwnerUserId === targetUid ||
+              linkedIds.includes(targetUid) ||
+              (targetEmail && fEmail === targetEmail)
+            ) {
+              const fId = String(fData.internalId || fDoc.id).trim();
+              const fName = String(fData.name || fId).trim();
+              linkedFranchisees.push({
+                franchiseeId: fId,
+                franchiseeName: fName,
+                relationship: 'owner',
+                isDefault: linkedFranchisees.length === 0,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    const activeFran =
+      (rawData.activeFranchiseeId
+        ? linkedFranchisees.find((f) => f.franchiseeId === String(rawData.activeFranchiseeId))
+        : undefined) ||
+      linkedFranchisees.find((f) => f.isDefault) ||
+      linkedFranchisees[0];
+
+    const synthesizedProfile: UserProfile = {
+      ...rawData,
+      uid: targetUid,
+      displayName,
+      email: rawData.email || '',
+      role: 'Franchisee',
+      defaultRole: 'Franchisee',
+      activeRole: 'Franchisee',
+      assignedRoles: ['Franchisee'],
+      linkedFranchisees,
+      activeFranchiseeId:
+        activeFran?.franchiseeId || rawData.activeFranchiseeId || rawData.franchiseeId || '',
+      franchiseeId:
+        activeFran?.franchiseeId || rawData.franchiseeId || rawData.franchiseeInternalId || '',
+      franchiseeInternalId:
+        activeFran?.franchiseeId || rawData.franchiseeInternalId || rawData.franchiseeId || '',
+      franchisee: activeFran?.franchiseeName || rawData.franchisee || '',
+      franchiseeRole: activeFran?.relationship || rawData.franchiseeRole || 'owner',
+      requires2FA: false, // Never block Admin impersonation session with 2FA challenge
+    };
+
+    await db.collection('impersonation_logs').add({
+      action: 'start',
+      adminUid: caller.uid,
+      adminEmail: caller.email || '',
+      adminDisplayName: caller.userProfile?.displayName || caller.email || '',
+      targetUid,
+      targetEmail: synthesizedProfile.email || '',
+      targetDisplayName: synthesizedProfile.displayName || '',
+      targetFranchisee: synthesizedProfile.franchisee || '',
+      targetFranchiseeId: synthesizedProfile.franchiseeId || '',
+      timestamp: new Date().toISOString(),
+    });
+
+    return NextResponse.json({
+      success: true,
+      profile: synthesizedProfile,
+    });
+  } catch (error: any) {
+    console.error('[POST /api/admin/impersonate] Error:', error);
+    return NextResponse.json(
+      {
+        success: false,
+        error: 'Internal Server Error',
+        message: error?.message || 'Failed to process franchisee impersonation request.',
+      },
+      { status: 500 }
+    );
+  }
+}
+

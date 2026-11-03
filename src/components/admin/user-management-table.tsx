@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Loader } from '../ui/loader';
 import { getAllUsers, updateUser, getAllFranchisees, deleteUserCompletely, unlinkUserFromFranchiseeCompletely } from '@/services/firebase';
-import { Lock, Mail, MailCheck, UserX, UserCheck, Edit, Search, ArrowUpDown, LogOut, CheckSquare, X, BellRing, Clock, ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, Trash2, Unlink, Key, RefreshCw, Plus, Building2, Store, Smartphone, Filter, User, RotateCcw, ChevronsUpDown, Check, Phone, Copy, ExternalLink, Send, Eye, EyeOff, Receipt } from 'lucide-react';
+import { Lock, Mail, MailCheck, UserX, UserCheck, Edit, Search, ArrowUpDown, LogOut, LogIn, CheckSquare, X, BellRing, Clock, ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, Trash2, Unlink, Key, RefreshCw, Plus, Building2, Store, Smartphone, Filter, User, RotateCcw, ChevronsUpDown, Check, Phone, Copy, ExternalLink, Send, Eye, EyeOff, Receipt } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { hasFranchiseeCustomerInvoicingAccess } from '@/lib/lead-permissions';
@@ -138,11 +138,31 @@ export function UserManagementTable() {
   const [newContactDetailsConfirmed, setNewContactDetailsConfirmed] = useState(false);
   const [newCustomerInvoicingAccess, setNewCustomerInvoicingAccess] = useState(false);
   const [togglingInvoicingUid, setTogglingInvoicingUid] = useState<string | null>(null);
+  const [impersonatingUid, setImpersonatingUid] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [sortConfig, setSortConfig] = useState<{ key: keyof UserProfile; direction: 'ascending' | 'descending' } | null>({ key: 'displayName', direction: 'ascending' });
 
   const { toast } = useToast();
-  const { sendPasswordReset, userProfile, isSuperAdmin, user } = useAuth();
+  const { sendPasswordReset, userProfile, isSuperAdmin, isRealAdmin, impersonateFranchisee, user } = useAuth();
+
+  const handleLoginAsFranchisee = useCallback(async (targetUser: UserProfile) => {
+    setImpersonatingUid(targetUser.uid);
+    try {
+      await impersonateFranchisee(targetUser.uid);
+      toast({
+        title: 'Logged in as Franchisee',
+        description: `Now viewing and acting as ${targetUser.displayName || targetUser.email}${targetUser.franchisee ? ` (${targetUser.franchisee})` : ''}.`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Impersonation Failed',
+        description: err?.message || 'Could not log in as franchisee.',
+      });
+    } finally {
+      setImpersonatingUid(null);
+    }
+  }, [impersonateFranchisee, toast]);
 
   const isOriginalAdmin = userProfile?.uid === ORIGINAL_ADMIN_UID;
   const isSuperAdminRequiringApproval = userProfile?.uid === SUPER_ADMIN_REQUIRING_APPROVAL_UID;
@@ -2107,6 +2127,23 @@ export function UserManagementTable() {
                               {isManualVerifying === user.uid ? <Loader className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
                             </Button>
                           </>
+                        )}
+                        {isFranchiseeUser(user) && (isSuperAdmin || isRealAdmin) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 px-2.5 text-xs font-semibold text-[#095c7b] border-[#095c7b]/30 bg-[#095c7b]/5 hover:bg-[#095c7b] hover:text-white transition-colors gap-1.5"
+                            onClick={() => handleLoginAsFranchisee(user)}
+                            disabled={impersonatingUid === user.uid}
+                            title={`Login as ${user.displayName || user.email} (Franchisee View & Debug)`}
+                          >
+                            {impersonatingUid === user.uid ? (
+                              <Loader className="h-3.5 w-3.5" />
+                            ) : (
+                              <LogIn className="h-3.5 w-3.5" />
+                            )}
+                            <span>Login as Franchisee</span>
+                          </Button>
                         )}
                         {isFranchiseeUser(user) && (
                           <>

@@ -26,9 +26,10 @@ import { useToast } from '@/hooks/use-toast';
 
 export default function AdminSettingsPage() {
   const [isCreateUserOpen, setIsCreateUserOpen] = useState(false);
-  const { user, userProfile, loading: authLoading, isSuperAdmin } = useAuth();
+  const { user, userProfile, loading: authLoading, isSuperAdmin, isRealAdmin, isImpersonating } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
+  const canAccessAdminSettings = (isSuperAdmin || isRealAdmin) && !isImpersonating;
 
   // Security 2FA Settings State
   const [franchisee2FAEnabled, setFranchisee2FAEnabled] = useState(false);
@@ -52,10 +53,10 @@ export default function AdminSettingsPage() {
   const [auditInfo, setAuditInfo] = useState<{ updatedAt?: string; updatedBy?: string } | null>(null);
 
   useEffect(() => {
-    if (!authLoading && !isSuperAdmin) {
-      router.replace('/leads');
+    if (!authLoading && !canAccessAdminSettings) {
+      router.replace(isImpersonating ? '/franchisee-home' : '/leads');
     }
-  }, [userProfile, authLoading, router, isSuperAdmin]);
+  }, [userProfile, authLoading, router, canAccessAdminSettings, isImpersonating]);
 
   const fetchSecuritySettings = useCallback(async () => {
     try {
@@ -74,10 +75,10 @@ export default function AdminSettingsPage() {
   }, []);
 
   useEffect(() => {
-    if (isSuperAdmin) {
+    if (canAccessAdminSettings) {
       fetchSecuritySettings();
     }
-  }, [isSuperAdmin, fetchSecuritySettings]);
+  }, [canAccessAdminSettings, fetchSecuritySettings]);
 
   const handleToggleFranchisee2FA = async (checked: boolean) => {
     setSaving2FASettings(true);
@@ -122,7 +123,7 @@ export default function AdminSettingsPage() {
     fetchSecuritySettings();
   }, [fetchSecuritySettings]);
 
-  if (authLoading || !isSuperAdmin) {
+  if (authLoading || !canAccessAdminSettings) {
     return <FullScreenLoader />;
   }
 

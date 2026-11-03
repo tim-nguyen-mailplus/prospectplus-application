@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { verifyFranchiseeProfileToken } from '@/lib/franchisee-token';
+import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { 
   normalizeAustralianMobile, 
   isValidAustralianMobile, 
@@ -47,7 +48,16 @@ export async function POST(request: Request) {
         const idToken = authHeader.replace('Bearer ', '').trim();
         try {
           const decoded = await adminApp.auth().verifyIdToken(idToken);
-          targetUid = decoded.uid;
+          if (bodyUid && decoded.uid !== bodyUid) {
+            const callerDoc = await db.collection('users').doc(decoded.uid).get();
+            const callerData = callerDoc.exists ? callerDoc.data() || {} : {};
+            const isAdmin =
+              SUPER_ADMIN_UIDS.includes(decoded.uid) ||
+              ['admin', 'superadmin'].includes(String(callerData.role || callerData.activeRole || '').toLowerCase());
+            targetUid = isAdmin ? String(bodyUid) : decoded.uid;
+          } else {
+            targetUid = decoded.uid;
+          }
         } catch {
           return NextResponse.json({ success: false, message: 'Unauthorized session.' }, { status: 401 });
         }

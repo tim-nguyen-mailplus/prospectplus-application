@@ -563,7 +563,8 @@ export default function FranchiseeHomeClient() {
 
         try {
           const params = new URLSearchParams();
-          if (user.uid) params.set('uid', user.uid);
+          const effectiveUid = userProfile.uid || user.uid;
+          if (effectiveUid) params.set('uid', effectiveUid);
           if (userProfile.email || user.email) params.set('email', userProfile.email || user.email || '');
           if (targetFranchisee) params.set('franchisee', targetFranchisee);
           if (currentFranId) params.set('franchiseeId', String(currentFranId));
@@ -1131,7 +1132,7 @@ export default function FranchiseeHomeClient() {
       const isAssignedToUser =
         appt.assignedTo === userDisplayName ||
         appt.assignedTo === userProfile?.email ||
-        (appt as any).franchiseeUserId === user?.uid;
+        (appt as any).franchiseeUserId === (userProfile?.uid || user?.uid);
       const isTerritoryFran =
         (appt as any).franchisee === activeFranName ||
         (appt as any).franchisee === userProfile?.franchisee;
@@ -1381,7 +1382,7 @@ export default function FranchiseeHomeClient() {
             user?.displayName ||
             user?.email ||
             'Franchisee User',
-          userId: user?.uid || '',
+          userId: userProfile?.uid || user?.uid || '',
           notes: bookingNotes,
           additionalEmails
         })
@@ -1419,7 +1420,7 @@ export default function FranchiseeHomeClient() {
           leadId: apptToCancel.leadId,
           reason: cancelReason,
           cancelledBy: userProfile?.displayName || user?.displayName || userProfile?.email || 'Franchisee User',
-          userEmail: user?.email || userProfile?.email || ''
+          userEmail: userProfile?.email || user?.email || ''
         })
       });
 
