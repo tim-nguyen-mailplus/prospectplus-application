@@ -43,7 +43,9 @@ import {
   ChevronDown,
   ChevronUp,
   Sparkles,
-  ArrowRight
+  ArrowRight,
+  LifeBuoy,
+  PhoneForwarded
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -1077,11 +1079,19 @@ export function CustomerInvoicingClient() {
 
   // Map of reconciled dispositions (from monthCompletion if already completed)
   const reconciliationByCompanyId = useMemo(() => {
-    const map: Record<string, { action: 'no_services' | 'cancel'; notes?: string; cancellationReason?: string }> = {};
+    const map: Record<
+      string,
+      {
+        action: 'no_services' | 'cancel' | 'accounts_assistance' | 'sales_followup';
+        notes?: string;
+        issueReason?: string;
+        cancellationReason?: string;
+      }
+    > = {};
     const list = monthCompletion?.reconciliations;
     if (Array.isArray(list)) {
       for (const item of list) {
-        if (item?.companyId) {
+        if (item?.companyId && !item?.isMissingCustomer) {
           map[item.companyId] = item;
         }
       }
@@ -1764,6 +1774,10 @@ export function CustomerInvoicingClient() {
         statusLabel = 'Invoiced';
       } else if (isCancellationRequested) {
         statusLabel = 'Cancellation Requested';
+      } else if (reconciledDisposition?.action === 'accounts_assistance') {
+        statusLabel = 'Assistance from Accounts';
+      } else if (reconciledDisposition?.action === 'sales_followup') {
+        statusLabel = 'Follow-up from Sales';
       } else if (reconciledDisposition?.action === 'no_services') {
         statusLabel = 'No Services';
       }
@@ -2073,6 +2087,8 @@ export function CustomerInvoicingClient() {
                 <strong>{monthCompletion.invoicedCustomersCount}</strong> Invoiced ($
                 {Number(monthCompletion.totalInvoicedAmount || 0).toFixed(2)}),{' '}
                 <strong>{monthCompletion.noServicesCount || 0}</strong> No Services,{' '}
+                <strong>{monthCompletion.accountsAssistanceCount || 0}</strong> Accounts Assistance,{' '}
+                <strong>{monthCompletion.salesFollowupCount || 0}</strong> Sales Follow-up,{' '}
                 <strong>{monthCompletion.cancelledCount || 0}</strong> Cancelled.
               </p>
             </div>
@@ -2149,7 +2165,8 @@ export function CustomerInvoicingClient() {
                       <strong>&ldquo;Complete Invoicing for {selectedMonthLabel}&rdquo;</strong> to
                       reconcile the remaining <strong>{monthlyStats.notInvoicedCount}</strong>{' '}
                       uninvoiced account{monthlyStats.notInvoicedCount === 1 ? '' : 's'} (as{' '}
-                      <em>No Services</em> or <em>Cancel</em>) and notify Accounts.
+                      <em>No Services</em>, <em>Assistance from Accounts</em>,{' '}
+                      <em>Follow-up from Sales</em>, or <em>Cancel</em>) and notify Accounts.
                     </>
                   )}
                 </p>
@@ -3621,6 +3638,22 @@ export function CustomerInvoicingClient() {
                             <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-[11px] font-semibold gap-1">
                               <Ban className="h-3 w-3 text-rose-700" />
                               Cancellation Requested
+                            </Badge>
+                          ) : reconciledDisposition?.action === 'accounts_assistance' ? (
+                            <Badge
+                              className="bg-amber-100 text-amber-900 border-amber-300 text-[11px] font-semibold gap-1"
+                              title={reconciledDisposition.notes || reconciledDisposition.issueReason || 'Assistance from Accounts requested'}
+                            >
+                              <LifeBuoy className="h-3 w-3 text-amber-700" />
+                              Assistance from Accounts
+                            </Badge>
+                          ) : reconciledDisposition?.action === 'sales_followup' ? (
+                            <Badge
+                              className="bg-purple-100 text-purple-900 border-purple-300 text-[11px] font-semibold gap-1"
+                              title={reconciledDisposition.notes || reconciledDisposition.issueReason || 'Follow-up from Sales requested'}
+                            >
+                              <PhoneForwarded className="h-3 w-3 text-purple-700" />
+                              Follow-up from Sales
                             </Badge>
                           ) : reconciledDisposition?.action === 'no_services' ? (
                             <Badge className="bg-slate-100 text-slate-700 border-slate-300 text-[11px] font-medium gap-1">

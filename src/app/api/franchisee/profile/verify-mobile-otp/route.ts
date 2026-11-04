@@ -103,7 +103,7 @@ export async function POST(request: Request) {
     // Attempts check
     const currentAttempts = (verifData.attempts || 0) + 1;
     if (currentAttempts > 5) {
-      await verifRef.delete().catch(() => {});
+      await verifRef.delete().catch(() => { });
       return NextResponse.json(
         {
           success: false,

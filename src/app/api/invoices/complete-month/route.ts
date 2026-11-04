@@ -3,7 +3,11 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import { Lead, ServiceSelection } from '@/lib/types';
-import { sendInvoicingCompletionEmail } from '@/lib/invoicing-completion-email';
+import {
+  sendInvoicingCompletionEmail,
+  sendSalesFollowupInvoicingEmail,
+  UninvoicedCustomerReconciliation,
+} from '@/lib/invoicing-completion-email';
 import { sendCSRequestNotificationEmail } from '@/lib/cancellation-email';
 import { findLeadByIdOrInternalId } from '@/lib/lead-lookup';
 import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
@@ -17,8 +21,11 @@ const ReconciliationItemSchema = z.object({
   entityId: z.string().optional().nullable(),
   netsuiteId: z.string().optional().nullable(),
   prospectPlusId: z.string().optional().nullable(),
-  action: z.enum(['no_services', 'cancel']),
+  action: z.enum(['no_services', 'cancel', 'accounts_assistance', 'sales_followup']),
   notes: z.string().optional().nullable(),
+  issueReason: z.string().optional().nullable(),
+  isMissingCustomer: z.boolean().optional().nullable(),
+  salesRepAssigned: z.string().optional().nullable(),
   cancellationReason: z.string().optional().nullable(),
   cancellationDate: z.string().optional().nullable(),
   cancellationTheme: z.string().optional().nullable(),
@@ -194,27 +201,34 @@ export async function POST(request: Request) {
     const nowIso = new Date().toISOString();
     const todayDate = nowIso.split('T')[0];
 
-    const noServicesCustomers: Array<{
-      companyId: string;
-      companyName: string;
-      entityId?: string;
-      action: 'no_services' | 'cancel';
-      notes?: string;
-    }> = [];
+    const noServicesCustomers: UninvoicedCustomerReconciliation[] = [];
+    const cancelledCustomers: UninvoicedCustomerReconciliation[] = [];
+    const accountsAssistanceCustomers: UninvoicedCustomerReconciliation[] = [];
+    const salesFollowupCustomers: UninvoicedCustomerReconciliation[] = [];
 
-    const cancelledCustomers: Array<{
-      companyId: string;
-      companyName: string;
-      entityId?: string;
-      action: 'no_services' | 'cancel';
-      cancellationReason?: string;
-      cancellationDate?: string;
-      csRequestId?: string;
-    }> = [];
+    const reqUrl = new URL(request.url);
+    const baseUrl = `${reqUrl.protocol}//${reqUrl.host}`;
+
+    // Cache users for sales rep lookup if any sales_followup items exist
+    let allUsersCache: Array<{ uid: string; email?: string; name?: string; displayName?: string; firstName?: string; lastName?: string }> | null = null;
+    const hasSalesFollowup = reconciliations.some((r) => r.action === 'sales_followup');
+    if (hasSalesFollowup) {
+      try {
+        const usersSnap = await db.collection('users').get();
+        allUsersCache = usersSnap.docs.map((d) => ({ uid: d.id, ...(d.data() as any) }));
+      } catch (uErr) {
+        console.warn('[POST /api/invoices/complete-month] Could not load users for sales lookup:', uErr);
+      }
+    }
+
+    const salesRepEmailsToNotify = new Set<string>();
+    const salesRepUidsToNotify = new Set<string>();
 
     // Process each uninvoiced customer reconciliation
     for (const item of reconciliations) {
-      const lookupId = item.companyId || item.netsuiteId || item.prospectPlusId;
+      const lookupId = item.isMissingCustomer
+        ? null
+        : item.companyId || item.netsuiteId || item.prospectPlusId;
       let existingLead: Lead | null = null;
       let resolvedId = item.companyId;
       let collectionName: 'companies' | 'leads' = 'companies';
@@ -238,7 +252,7 @@ export async function POST(request: Request) {
         });
 
         // Log activity on company record
-        if (resolvedId) {
+        if (resolvedId && !item.isMissingCustomer) {
           await db
             .collection(collectionName)
             .doc(resolvedId)
@@ -250,6 +264,93 @@ export async function POST(request: Request) {
               notes: `Marked as "No Services for ${billingMonthLabel}" during monthly invoicing completion by ${submittedByName}.${item.notes ? ` Note: ${item.notes}` : ''}`,
               billingMonth,
               disposition: 'no_services',
+            });
+        }
+      } else if (item.action === 'accounts_assistance') {
+        const issueReason =
+          item.issueReason ||
+          (item.isMissingCustomer
+            ? 'Customer not listed in Invoicing Portal'
+            : 'Unable to raise invoice due to a bug / system issue');
+
+        accountsAssistanceCustomers.push({
+          companyId: resolvedId,
+          companyName: item.companyName,
+          entityId: item.isMissingCustomer
+            ? 'Missing / Unlisted'
+            : item.entityId || (existingLead as any)?.entityId || resolvedId,
+          action: 'accounts_assistance',
+          issueReason,
+          isMissingCustomer: Boolean(item.isMissingCustomer),
+          notes: item.notes || '',
+        });
+
+        if (resolvedId && !item.isMissingCustomer) {
+          await db
+            .collection(collectionName)
+            .doc(resolvedId)
+            .collection('activity')
+            .add({
+              type: 'Invoicing Reconciliation',
+              date: nowIso,
+              author: submittedByName,
+              notes: `Marked as "Assistance from Accounts" during ${billingMonthLabel} invoicing completion by ${submittedByName}. Issue: ${issueReason}.${item.notes ? ` Details: ${item.notes}` : ''}`,
+              billingMonth,
+              disposition: 'accounts_assistance',
+              issueReason,
+            });
+        }
+      } else if (item.action === 'sales_followup') {
+        const issueReason =
+          item.issueReason || 'Service has not yet started — needs Sales follow-up';
+        const assignedSalesRep =
+          item.salesRepAssigned ||
+          existingLead?.salesRepAssigned ||
+          existingLead?.fieldRepAssigned ||
+          existingLead?.dialerAssigned ||
+          existingLead?.accountManagerAssigned ||
+          '';
+
+        salesFollowupCustomers.push({
+          companyId: resolvedId,
+          companyName: item.companyName,
+          entityId: item.entityId || (existingLead as any)?.entityId || resolvedId,
+          action: 'sales_followup',
+          issueReason,
+          salesRepAssigned: assignedSalesRep || undefined,
+          notes: item.notes || '',
+        });
+
+        // Match sales rep user to notify
+        if (assignedSalesRep && allUsersCache) {
+          const repTargetLower = assignedSalesRep.trim().toLowerCase();
+          for (const u of allUsersCache) {
+            const fullName = [u.firstName, u.lastName].filter(Boolean).join(' ').trim().toLowerCase();
+            const dName = (u.displayName || u.name || '').trim().toLowerCase();
+            const uEmail = (u.email || '').trim().toLowerCase();
+            if (
+              (repTargetLower && (fullName === repTargetLower || dName === repTargetLower || uEmail === repTargetLower)) ||
+              (uEmail && repTargetLower.includes(uEmail))
+            ) {
+              if (u.email && u.email.includes('@')) salesRepEmailsToNotify.add(u.email.trim());
+              if (u.uid) salesRepUidsToNotify.add(u.uid);
+            }
+          }
+        }
+
+        if (resolvedId && !item.isMissingCustomer) {
+          await db
+            .collection(collectionName)
+            .doc(resolvedId)
+            .collection('activity')
+            .add({
+              type: 'Invoicing Reconciliation',
+              date: nowIso,
+              author: submittedByName,
+              notes: `Marked as "Follow-up from Sales" (Service not yet started) during ${billingMonthLabel} invoicing completion by ${submittedByName}. Reason: ${issueReason}.${item.notes ? ` Note: ${item.notes}` : ''}`,
+              billingMonth,
+              disposition: 'sales_followup',
+              issueReason,
             });
         }
       } else if (item.action === 'cancel') {
@@ -380,8 +481,6 @@ export async function POST(request: Request) {
 
         // 5. Notify CS team via standard CS Request email
         try {
-          const reqUrl = new URL(request.url);
-          const baseUrl = `${reqUrl.protocol}//${reqUrl.host}`;
           await sendCSRequestNotificationEmail({
             requestType: 'cancellation',
             leadId: resolvedId,
@@ -417,6 +516,50 @@ export async function POST(request: Request) {
       }
     }
 
+    // Dispatch Sales Follow-up notifications if any customers were flagged for Sales Follow-up
+    if (salesFollowupCustomers.length > 0) {
+      try {
+        await sendSalesFollowupInvoicingEmail({
+          toEmails: Array.from(salesRepEmailsToNotify),
+          franchiseeName,
+          franchiseeId: franchiseeId || undefined,
+          billingMonth,
+          billingMonthLabel,
+          submittedByName,
+          submittedByEmail: submittedByEmail || undefined,
+          customers: salesFollowupCustomers,
+          baseUrl,
+        });
+
+        // Also create in-app Bell Notifications for matched Sales Reps
+        const repUids = Array.from(salesRepUidsToNotify);
+        if (repUids.length > 0) {
+          const customerNames = salesFollowupCustomers.map((c) => c.companyName).join(', ');
+          await Promise.all(
+            repUids.map((uid) =>
+              db
+                .collection('users')
+                .doc(uid)
+                .collection('notifications')
+                .add({
+                  title: `Sales Follow-up Needed (${franchiseeName})`,
+                  message: `${franchiseeName} flagged ${salesFollowupCustomers.length} customer(s) (${customerNames}) during ${billingMonthLabel} invoicing because service has not yet started.`,
+                  type: 'sales_followup_invoicing',
+                  billingMonth,
+                  franchiseeName,
+                  createdAt: nowIso,
+                  isRead: false,
+                  link: `/companies/${encodeURIComponent(salesFollowupCustomers[0].companyId)}`,
+                })
+                .catch((err) => console.warn('Could not write sales rep notification:', err))
+            )
+          );
+        }
+      } catch (salesErr) {
+        console.error('[POST /api/invoices/complete-month] Sales follow-up notification error:', salesErr);
+      }
+    }
+
     // Save completion record in `franchisee_invoicing_completions`
     const completionDocId = `${sanitizeDocKey(franchiseeName)}_${billingMonth}`;
     const completionPayload = {
@@ -433,8 +576,12 @@ export async function POST(request: Request) {
       totalInvoicedAmount,
       noServicesCount: noServicesCustomers.length,
       cancelledCount: cancelledCustomers.length,
+      accountsAssistanceCount: accountsAssistanceCustomers.length,
+      salesFollowupCount: salesFollowupCustomers.length,
       noServicesCustomers,
       cancelledCustomers,
+      accountsAssistanceCustomers,
+      salesFollowupCustomers,
       reconciliations,
       updatedAt: FieldValue.serverTimestamp(),
     };
@@ -445,8 +592,6 @@ export async function POST(request: Request) {
       .set(completionPayload, { merge: true });
 
     // Send completion notification email to accounts@mailplus.com.au
-    const reqUrl = new URL(request.url);
-    const baseUrl = `${reqUrl.protocol}//${reqUrl.host}`;
     const emailResult = await sendInvoicingCompletionEmail({
       franchiseeName,
       franchiseeId: franchiseeId || undefined,
@@ -459,6 +604,8 @@ export async function POST(request: Request) {
       totalInvoicedAmount,
       noServicesCustomers,
       cancelledCustomers,
+      accountsAssistanceCustomers,
+      salesFollowupCustomers,
       baseUrl,
     });
 
@@ -468,6 +615,8 @@ export async function POST(request: Request) {
       completion: { id: completionDocId, ...completionPayload },
       cancelledCount: cancelledCustomers.length,
       noServicesCount: noServicesCustomers.length,
+      accountsAssistanceCount: accountsAssistanceCustomers.length,
+      salesFollowupCount: salesFollowupCustomers.length,
       emailResult,
     });
   } catch (error: any) {
