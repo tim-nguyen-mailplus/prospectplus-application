@@ -39,6 +39,110 @@ const SectionHelp = ({ content }: { content: React.ReactNode }) => (
   </Popover>
 );
 
+type ChartPeriod = 'week' | 'month' | 'quarter' | 'year';
+
+const CHART_PERIOD_OPTIONS: { value: ChartPeriod; label: string }[] = [
+  { value: 'week', label: 'Week' },
+  { value: 'month', label: 'Month' },
+  { value: 'quarter', label: 'Quarter' },
+  { value: 'year', label: 'Year' },
+];
+
+const RETENTION_PERIOD_META: Record<ChartPeriod, { titleSuffix: string; dialogTitle: string; dialogDescription: string }> = {
+  week: {
+    titleSuffix: 'Last 7 Days',
+    dialogTitle: 'Last 7 Days Context',
+    dialogDescription: 'New and lost customers over the last 7 days.',
+  },
+  month: {
+    titleSuffix: 'Last 30 Days',
+    dialogTitle: 'Last 30 Days Context',
+    dialogDescription: 'New and lost customers over the last 30 days.',
+  },
+  quarter: {
+    titleSuffix: 'Rolling 12 Weeks',
+    dialogTitle: 'Rolling 12 Weeks Context',
+    dialogDescription: 'New and lost customers over the last 12 weeks.',
+  },
+  year: {
+    titleSuffix: 'Last 12 Months',
+    dialogTitle: 'Last 12 Months Context',
+    dialogDescription: 'New and lost customers over the last 12 months.',
+  },
+};
+
+const SCANS_PERIOD_META: Record<ChartPeriod, { title: string; description: string }> = {
+  week: {
+    title: 'Scans per Day',
+    description: 'Volume of scan events over the last 7 days (filtered)',
+  },
+  month: {
+    title: 'Scans per Day',
+    description: 'Volume of scan events over the last 30 days (filtered)',
+  },
+  quarter: {
+    title: 'Scans per Week',
+    description: 'Volume of scan events over the last 12 weeks (filtered)',
+  },
+  year: {
+    title: 'Scans per Month',
+    description: 'Volume of scan events over the last 12 months (filtered)',
+  },
+};
+
+const PRODUCT_TYPES_PERIOD_META: Record<ChartPeriod, { title: string; description: string }> = {
+  week: {
+    title: 'Product Types per Day',
+    description: 'Scan volume by product type over the last 7 days (filtered)',
+  },
+  month: {
+    title: 'Product Types per Day',
+    description: 'Scan volume by product type over the last 30 days (filtered)',
+  },
+  quarter: {
+    title: 'Product Types per Week',
+    description: 'Scan volume by product type over the last 12 weeks (filtered)',
+  },
+  year: {
+    title: 'Product Types per Month',
+    description: 'Scan volume by product type over the last 12 months (filtered)',
+  },
+};
+
+const ChartPeriodToggle = ({
+  value,
+  onChange,
+}: {
+  value: ChartPeriod;
+  onChange: (val: ChartPeriod) => void;
+}) => (
+  <div
+    className="inline-flex items-center rounded-lg bg-slate-200/70 p-0.5 border border-slate-200/80 shrink-0 self-start sm:self-auto"
+    onClick={(e) => e.stopPropagation()}
+  >
+    {CHART_PERIOD_OPTIONS.map((opt) => {
+      const active = value === opt.value;
+      return (
+        <button
+          key={opt.value}
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onChange(opt.value);
+          }}
+          className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
+            active
+              ? 'bg-[#095c7b] text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+          }`}
+        >
+          {opt.label}
+        </button>
+      );
+    })}
+  </div>
+);
+
 interface ScanRecord {
   id: number;
   scan_type: string;
@@ -287,6 +391,11 @@ export function ScansReportingClient({
   } | null>(null)
   const [fetchError, setFetchError] = useState<string | null>(null)
   const [isRefreshing, setIsRefreshing] = useState(false)
+
+  // Individual Chart Timeframe Selectors (Week / Month / Quarter / Year)
+  const [retentionPeriod, setRetentionPeriod] = useState<ChartPeriod>('quarter')
+  const [scansTimelinePeriod, setScansTimelinePeriod] = useState<ChartPeriod>('month')
+  const [productTypesPeriod, setProductTypesPeriod] = useState<ChartPeriod>('month')
 
   // Pending Filters State (UI Inputs)
   const [filterBarcode, setFilterBarcode] = useState('')
@@ -1186,22 +1295,31 @@ export function ScansReportingClient({
         </CardContent>
       </Card>
 
-      {/* 12-Week Rolling Customers Metric */}
+      {/* Rolling Customers Retention Metric (Week / Month / Quarter / Year) */}
       <div className="grid gap-4 md:grid-cols-1 lg:grid-cols-1">
         <Dialog>
           <DialogTrigger asChild>
             <Card className="cursor-pointer border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-md hover:border-[#095c7b]/40 transition-all overflow-hidden">
               <CardHeader className="py-4 px-6 border-b border-slate-100 bg-slate-50/50">
-                <CardTitle className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-1.5">
-                  <span>New Customers vs Lost Customers — Rolling 12 Weeks</span>
-                  <SectionHelp content="Compares newly acquired customers (first scan seen in past 12 weeks) against lost customers (no scans seen in past 12 weeks after previously scanning)." />
-                </CardTitle>
-                <CardDescription className="text-xs text-slate-500">Click chart to view the detailed list of new and lost customers.</CardDescription>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <CardTitle className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-1.5">
+                      <span>New Customers vs Lost Customers — {RETENTION_PERIOD_META[retentionPeriod].titleSuffix}</span>
+                      <SectionHelp content="Compares newly acquired customers (first scan seen in selected period) against lost customers (no scans seen for 8 weeks after previously scanning)." />
+                    </CardTitle>
+                    <CardDescription className="text-xs text-slate-500 mt-0.5">Click chart to view the detailed list of new and lost customers.</CardDescription>
+                  </div>
+                  <ChartPeriodToggle value={retentionPeriod} onChange={setRetentionPeriod} />
+                </div>
               </CardHeader>
               <CardContent className="p-6">
                 <div className="h-[260px]">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={metrics.twelveWeeksData} margin={{ top: 5, right: 30, left: 20, bottom: 5 }} stackOffset="sign">
+                    <BarChart
+                      data={metrics.customerRetentionByPeriod?.[retentionPeriod]?.chartData ?? metrics.twelveWeeksData}
+                      margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
+                      stackOffset="sign"
+                    >
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                       <XAxis dataKey="weekLabel" tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
                       <YAxis tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
@@ -1217,75 +1335,86 @@ export function ScansReportingClient({
           </DialogTrigger>
           <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle className="text-[#095c7b] font-bold">Rolling 12 Weeks Context</DialogTitle>
-              <DialogDescription>New and lost customers over the last 12 weeks.</DialogDescription>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pr-6">
+                <div>
+                  <DialogTitle className="text-[#095c7b] font-bold">{RETENTION_PERIOD_META[retentionPeriod].dialogTitle}</DialogTitle>
+                  <DialogDescription>{RETENTION_PERIOD_META[retentionPeriod].dialogDescription}</DialogDescription>
+                </div>
+                <ChartPeriodToggle value={retentionPeriod} onChange={setRetentionPeriod} />
+              </div>
             </DialogHeader>
-            <div className="grid gap-6 md:grid-cols-2 mt-4">
-              <div>
-                <h3 className="font-bold text-slate-900 mb-2 text-sm">New Customers ({metrics.newCustomersLast12Weeks.length})</h3>
-                <div className="border rounded-xl overflow-hidden">
-                  <Table>
-                    <TableHeader className="bg-slate-50">
-                      <TableRow>
-                        <TableHead>Customer</TableHead>
-                        <TableHead>First Seen</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {metrics.newCustomersLast12Weeks.map((c: any, i: number) => (
-                        <TableRow key={i}>
-                          <TableCell className="font-medium">
-                            {c.companyId ? (
-                              <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
-                                {c.name}
-                              </Link>
-                            ) : c.name}
-                          </TableCell>
-                          <TableCell>{c.firstScanDate ? getFormattedDateDDMMYYYY(toYMD(c.firstScanDate)) : 'Unknown'}</TableCell>
-                        </TableRow>
-                      ))}
-                      {metrics.newCustomersLast12Weeks.length === 0 && (
-                        <TableRow>
-                          <TableCell colSpan={2} className="text-center text-muted-foreground h-16">No new customers found.</TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
+            {(() => {
+              const periodNewList = metrics.customerRetentionByPeriod?.[retentionPeriod]?.newCustomers ?? metrics.newCustomersLast12Weeks ?? [];
+              const periodLostList = metrics.customerRetentionByPeriod?.[retentionPeriod]?.lostCustomers ?? metrics.lostCustomersLast12Weeks ?? [];
+              return (
+                <div className="grid gap-6 md:grid-cols-2 mt-4">
+                  <div>
+                    <h3 className="font-bold text-slate-900 mb-2 text-sm">New Customers ({periodNewList.length})</h3>
+                    <div className="border rounded-xl overflow-hidden">
+                      <Table>
+                        <TableHeader className="bg-slate-50">
+                          <TableRow>
+                            <TableHead>Customer</TableHead>
+                            <TableHead>First Seen</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {periodNewList.map((c: any, i: number) => (
+                            <TableRow key={i}>
+                              <TableCell className="font-medium">
+                                {c.companyId ? (
+                                  <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
+                                    {c.name}
+                                  </Link>
+                                ) : c.name}
+                              </TableCell>
+                              <TableCell>{c.firstScanDate ? getFormattedDateDDMMYYYY(toYMD(c.firstScanDate)) : 'Unknown'}</TableCell>
+                            </TableRow>
+                          ))}
+                          {periodNewList.length === 0 && (
+                            <TableRow>
+                              <TableCell colSpan={2} className="text-center text-muted-foreground h-16">No new customers found.</TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-slate-900 mb-2 text-sm">Lost Customers ({periodLostList.length})</h3>
+                    <div className="border rounded-xl overflow-hidden">
+                      <Table>
+                        <TableHeader className="bg-slate-50">
+                          <TableRow>
+                            <TableHead>Customer</TableHead>
+                            <TableHead>Last Seen</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {periodLostList.map((c: any, i: number) => (
+                            <TableRow key={i}>
+                              <TableCell className="font-medium">
+                                {c.companyId ? (
+                                  <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
+                                    {c.name}
+                                  </Link>
+                                ) : c.name}
+                              </TableCell>
+                              <TableCell>{c.lastScanDate ? getFormattedDateDDMMYYYY(toYMD(c.lastScanDate)) : 'Unknown'}</TableCell>
+                            </TableRow>
+                          ))}
+                          {periodLostList.length === 0 && (
+                            <TableRow>
+                              <TableCell colSpan={2} className="text-center text-muted-foreground h-16">No lost customers found.</TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <h3 className="font-bold text-slate-900 mb-2 text-sm">Lost Customers ({metrics.lostCustomersLast12Weeks.length})</h3>
-                <div className="border rounded-xl overflow-hidden">
-                  <Table>
-                    <TableHeader className="bg-slate-50">
-                      <TableRow>
-                        <TableHead>Customer</TableHead>
-                        <TableHead>Last Seen</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {metrics.lostCustomersLast12Weeks.map((c: any, i: number) => (
-                        <TableRow key={i}>
-                          <TableCell className="font-medium">
-                            {c.companyId ? (
-                              <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
-                                {c.name}
-                              </Link>
-                            ) : c.name}
-                          </TableCell>
-                          <TableCell>{c.lastScanDate ? getFormattedDateDDMMYYYY(toYMD(c.lastScanDate)) : 'Unknown'}</TableCell>
-                        </TableRow>
-                      ))}
-                      {metrics.lostCustomersLast12Weeks.length === 0 && (
-                        <TableRow>
-                          <TableCell colSpan={2} className="text-center text-muted-foreground h-16">No lost customers found.</TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
-              </div>
-            </div>
+              );
+            })()}
           </DialogContent>
         </Dialog>
       </div>
@@ -1294,16 +1423,26 @@ export function ScansReportingClient({
       <div id="step-report-charts" className="grid gap-6 md:grid-cols-1 lg:grid-cols-2">
         <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
           <CardHeader className="py-4 px-6 border-b border-slate-100 bg-slate-50/50">
-            <CardTitle className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-1.5">
-              <span>Scans per Day</span>
-              <SectionHelp content="Daily volume of package scan events over the selected period (defaulting to the last 14 days)." />
-            </CardTitle>
-            <CardDescription className="text-xs text-slate-500">Volume of scan events over the last 14 days (filtered)</CardDescription>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-1.5">
+                  <span>{SCANS_PERIOD_META[scansTimelinePeriod].title}</span>
+                  <SectionHelp content="Volume of package scan events over the selected timeframe (Week, Month, Quarter, or Year)." />
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500 mt-0.5">
+                  {SCANS_PERIOD_META[scansTimelinePeriod].description}
+                </CardDescription>
+              </div>
+              <ChartPeriodToggle value={scansTimelinePeriod} onChange={setScansTimelinePeriod} />
+            </div>
           </CardHeader>
           <CardContent className="p-6">
             <div className="h-[300px]">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={metrics.timelineData} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                <BarChart
+                  data={metrics.timelineByPeriod?.[scansTimelinePeriod] ?? metrics.timelineData}
+                  margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
+                >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                   <XAxis dataKey="date" tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
                   <YAxis tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
@@ -1317,16 +1456,26 @@ export function ScansReportingClient({
 
         <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
           <CardHeader className="py-4 px-6 border-b border-slate-100 bg-slate-50/50">
-            <CardTitle className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-1.5">
-              <span>Product Types per Day</span>
-              <SectionHelp content="Daily scan volume breakdown by product types (e.g., Satchels, Parcels, Letters)." />
-            </CardTitle>
-            <CardDescription className="text-xs text-slate-500">Scan volume by product type over the last 14 days (filtered)</CardDescription>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-1.5">
+                  <span>{PRODUCT_TYPES_PERIOD_META[productTypesPeriod].title}</span>
+                  <SectionHelp content="Scan volume breakdown by product types (e.g., Satchels, Parcels, Letters) over the selected timeframe." />
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500 mt-0.5">
+                  {PRODUCT_TYPES_PERIOD_META[productTypesPeriod].description}
+                </CardDescription>
+              </div>
+              <ChartPeriodToggle value={productTypesPeriod} onChange={setProductTypesPeriod} />
+            </div>
           </CardHeader>
           <CardContent className="p-6">
             <div className="h-[300px]">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={metrics.productTypeDailyData} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                <BarChart
+                  data={metrics.productTypeByPeriod?.[productTypesPeriod] ?? metrics.productTypeDailyData}
+                  margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
+                >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                   <XAxis dataKey="date" tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
                   <YAxis tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />

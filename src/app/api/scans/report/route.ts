@@ -373,7 +373,14 @@ export async function GET(request: Request) {
 
         if (cachedDoc.exists) {
           const cachedData = cachedDoc.data();
-          if (cachedData && cachedData.payload && cachedData.cachedAt) {
+          if (
+            cachedData &&
+            cachedData.payload &&
+            cachedData.cachedAt &&
+            cachedData.payload?.metrics?.timelineByPeriod &&
+            cachedData.payload?.metrics?.productTypeByPeriod &&
+            cachedData.payload?.metrics?.customerRetentionByPeriod
+          ) {
             const ageMs = nowTime - new Date(cachedData.cachedAt).getTime();
             // Cache valid for 30 minutes
             if (ageMs < 30 * 60 * 1000) {
@@ -398,10 +405,15 @@ export async function GET(request: Request) {
       dateLimit = new Date(now.getFullYear(), now.getMonth() - 6, 1); // limit all-time to last 6 months to prevent crashing
     }
 
-    // Shifting query limit date back by 3 days buffer for edge-case scan events
+    // Shifting query limit date back by 3 days buffer for edge-case scan events,
+    // and ensure at least 14 months of history so Week / Month / Quarter / Year chart views have complete data
+    const chartHistoryStart = new Date(now.getFullYear() - 1, now.getMonth() - 2, 1, 0, 0, 0, 0);
     const queryDateLimit = new Date(dateLimit);
     if (filterDateRange !== 'all') {
       queryDateLimit.setDate(queryDateLimit.getDate() - 3);
+    }
+    if (queryDateLimit > chartHistoryStart) {
+      queryDateLimit.setTime(chartHistoryStart.getTime());
     }
 
     // Pre-fetch partner locations and companies with in-memory caching
@@ -516,6 +528,16 @@ export async function GET(request: Request) {
       currentPeriodScans: number;
       prevPeriodScans: number;
       currentPeriodUniquePackages: Set<string>;
+    }> = {};
+
+    // Time-Series Chart Accumulators (for Week / Month / Quarter / Year views)
+    const chartDateCount: Record<string, number> = {};
+    const chartProductTypeDaily: Record<string, Record<string, number>> = {};
+    const chartCustomerUsage: Record<string, {
+      name: string;
+      companyId: string | null;
+      firstScanDate: Date | null;
+      lastScanDate: Date | null;
     }> = {};
 
     let filteredCount = 0;
@@ -714,6 +736,52 @@ export async function GET(request: Request) {
         }
       });
 
+      const custHealthName = companyName || 'Unlinked';
+
+      // Accumulate time-series chart data across the full 14-month history for packages matching filters
+      if (custHealthName !== 'Unlinked') {
+        if (!chartCustomerUsage[custHealthName]) {
+          chartCustomerUsage[custHealthName] = {
+            name: custHealthName,
+            companyId: companyId,
+            firstScanDate: null,
+            lastScanDate: null,
+          };
+        } else if (companyId && !chartCustomerUsage[custHealthName].companyId) {
+          chartCustomerUsage[custHealthName].companyId = companyId;
+        }
+        allDates.forEach(d => {
+          if (!chartCustomerUsage[custHealthName].firstScanDate || d < chartCustomerUsage[custHealthName].firstScanDate!) {
+            chartCustomerUsage[custHealthName].firstScanDate = d;
+          }
+          if (!chartCustomerUsage[custHealthName].lastScanDate || d > chartCustomerUsage[custHealthName].lastScanDate!) {
+            chartCustomerUsage[custHealthName].lastScanDate = d;
+          }
+        });
+      }
+
+      const chartSeenDates = new Set<string>();
+      const chartSeenDateProd = new Set<string>();
+      pkg.scans?.forEach(scan => {
+        const scanDate = parseDateString(scan.updated_at);
+        if (!scanDate || isNaN(scanDate.getTime())) return;
+        if (filterDateRange === 'custom' && (scanDate < currentStart || scanDate > currentEnd)) return;
+        const date = getLocalIsoDate(scan.updated_at);
+        if (date === 'Unknown') return;
+        if (!chartSeenDates.has(date)) {
+          chartSeenDates.add(date);
+          chartDateCount[date] = (chartDateCount[date] || 0) + 1;
+        }
+        const prodType = scan.product_type || 'Unknown';
+        uniqueProductTypes.add(prodType);
+        const dateProdKey = `${date}|${prodType}`;
+        if (!chartSeenDateProd.has(dateProdKey)) {
+          chartSeenDateProd.add(dateProdKey);
+          if (!chartProductTypeDaily[date]) chartProductTypeDaily[date] = {};
+          chartProductTypeDaily[date][prodType] = (chartProductTypeDaily[date][prodType] || 0) + 1;
+        }
+      });
+
       // Determine if package has activity in current period and/or previous comparison period
       let inCurrentPeriod = false;
       let inPrevPeriod = false;
@@ -731,7 +799,6 @@ export async function GET(request: Request) {
       if (!inCurrentPeriod && !inPrevPeriod) continue;
 
       // Customer Health Metrics (calculated for packages matching active filters in either period)
-      const custHealthName = companyName || 'Unlinked';
       if (!customerUsage[custHealthName]) {
         customerUsage[custHealthName] = {
           name: custHealthName,
@@ -1001,62 +1068,179 @@ export async function GET(request: Request) {
       }
     }
 
-    // Rolling 12-week metrics
-    const todayEnd = new Date();
+    // Time-Series Buckets for Week (7d), Month (30d), Quarter (12w), and Year (12m)
+    const todayEnd = (filterDateRange === 'custom' && customEndDate && !isNaN(currentEnd.getTime()))
+      ? new Date(currentEnd)
+      : new Date();
     todayEnd.setHours(23, 59, 59, 999);
-    const twelveWeeksData: { weekLabel: string, startDate: Date, endDate: Date, newCount: number, lostCount: number }[] = [];
-    for (let i = 11; i >= 0; i--) {
-       const wEnd = new Date(todayEnd);
-       wEnd.setDate(todayEnd.getDate() - (i * 7));
-       const wStart = new Date(wEnd);
-       wStart.setDate(wEnd.getDate() - 6);
-       wStart.setHours(0, 0, 0, 0);
-       
-       twelveWeeksData.push({
-         weekLabel: getFormattedDateDDMMYYYY(toYMD(wStart)),
-         startDate: wStart,
-         endDate: wEnd,
-         newCount: 0,
-         lostCount: 0
-       });
+
+    type RetentionBucket = {
+      weekLabel: string;
+      startDate: Date;
+      endDate: Date;
+      startYmd: string;
+      endYmd: string;
+      newCount: number;
+      lostCount: number;
+    };
+
+    const weekRetentionBuckets: RetentionBucket[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const dEnd = new Date(todayEnd);
+      dEnd.setDate(todayEnd.getDate() - i);
+      dEnd.setHours(23, 59, 59, 999);
+      const dStart = new Date(dEnd);
+      dStart.setHours(0, 0, 0, 0);
+      const ymd = toYMD(dStart);
+      weekRetentionBuckets.push({
+        weekLabel: getFormattedDateDDMMYYYY(ymd),
+        startDate: dStart,
+        endDate: dEnd,
+        startYmd: ymd,
+        endYmd: ymd,
+        newCount: 0,
+        lostCount: 0,
+      });
     }
 
-    const newCustomersLast12Weeks: any[] = [];
-    const lostCustomersLast12Weeks: any[] = [];
+    const monthRetentionBuckets: RetentionBucket[] = [];
+    for (let i = 29; i >= 0; i--) {
+      const dEnd = new Date(todayEnd);
+      dEnd.setDate(todayEnd.getDate() - i);
+      dEnd.setHours(23, 59, 59, 999);
+      const dStart = new Date(dEnd);
+      dStart.setHours(0, 0, 0, 0);
+      const ymd = toYMD(dStart);
+      monthRetentionBuckets.push({
+        weekLabel: getFormattedDateDDMMYYYY(ymd),
+        startDate: dStart,
+        endDate: dEnd,
+        startYmd: ymd,
+        endYmd: ymd,
+        newCount: 0,
+        lostCount: 0,
+      });
+    }
+
+    const twelveWeeksData: RetentionBucket[] = [];
+    for (let i = 11; i >= 0; i--) {
+      const wEnd = new Date(todayEnd);
+      wEnd.setDate(todayEnd.getDate() - (i * 7));
+      wEnd.setHours(23, 59, 59, 999);
+      const wStart = new Date(wEnd);
+      wStart.setDate(wEnd.getDate() - 6);
+      wStart.setHours(0, 0, 0, 0);
+      const startYmd = toYMD(wStart);
+      const endYmd = toYMD(wEnd);
+      twelveWeeksData.push({
+        weekLabel: getFormattedDateDDMMYYYY(startYmd),
+        startDate: wStart,
+        endDate: wEnd,
+        startYmd,
+        endYmd,
+        newCount: 0,
+        lostCount: 0,
+      });
+    }
+
+    const yearRetentionBuckets: RetentionBucket[] = [];
+    for (let i = 11; i >= 0; i--) {
+      const mStart = new Date(todayEnd.getFullYear(), todayEnd.getMonth() - i, 1, 0, 0, 0, 0);
+      const mEnd = i === 0
+        ? new Date(todayEnd)
+        : new Date(todayEnd.getFullYear(), todayEnd.getMonth() - i + 1, 0, 23, 59, 59, 999);
+      const startYmd = toYMD(mStart);
+      const endYmd = toYMD(mEnd);
+      const monthLabel = mStart.toLocaleDateString('en-AU', { month: 'short', year: 'numeric' });
+      yearRetentionBuckets.push({
+        weekLabel: monthLabel,
+        startDate: mStart,
+        endDate: mEnd,
+        startYmd,
+        endYmd,
+        newCount: 0,
+        lostCount: 0,
+      });
+    }
+
+    const newCustomersByPeriod: Record<'week' | 'month' | 'quarter' | 'year', any[]> = {
+      week: [],
+      month: [],
+      quarter: [],
+      year: [],
+    };
+    const lostCustomersByPeriod: Record<'week' | 'month' | 'quarter' | 'year', any[]> = {
+      week: [],
+      month: [],
+      quarter: [],
+      year: [],
+    };
+
+    // Populate customer retention buckets across Week, Month, Quarter, and Year using full 14-month chartCustomerUsage
+    const newCustomerThresholdDate = new Date(chartHistoryStart.getTime() + 14 * 24 * 60 * 60 * 1000);
+    Object.values(chartCustomerUsage).forEach(cu => {
+      if (cu.name === 'Unlinked') return;
+
+      if (cu.firstScanDate && cu.firstScanDate >= newCustomerThresholdDate) {
+        const firstIso = cu.firstScanDate.toISOString();
+        const wBucket = weekRetentionBuckets.find(b => cu.firstScanDate! >= b.startDate && cu.firstScanDate! <= b.endDate);
+        if (wBucket) {
+          wBucket.newCount++;
+          newCustomersByPeriod.week.push({ name: cu.name, companyId: cu.companyId, firstScanDate: firstIso });
+        }
+        const mBucket = monthRetentionBuckets.find(b => cu.firstScanDate! >= b.startDate && cu.firstScanDate! <= b.endDate);
+        if (mBucket) {
+          mBucket.newCount++;
+          newCustomersByPeriod.month.push({ name: cu.name, companyId: cu.companyId, firstScanDate: firstIso });
+        }
+        const qBucket = twelveWeeksData.find(b => cu.firstScanDate! >= b.startDate && cu.firstScanDate! <= b.endDate);
+        if (qBucket) {
+          qBucket.newCount++;
+          newCustomersByPeriod.quarter.push({ name: cu.name, companyId: cu.companyId, firstScanDate: firstIso });
+        }
+        const yBucket = yearRetentionBuckets.find(b => cu.firstScanDate! >= b.startDate && cu.firstScanDate! <= b.endDate);
+        if (yBucket) {
+          yBucket.newCount++;
+          newCustomersByPeriod.year.push({ name: cu.name, companyId: cu.companyId, firstScanDate: firstIso });
+        }
+      }
+
+      if (cu.lastScanDate) {
+        const lostDate = new Date(cu.lastScanDate);
+        lostDate.setDate(lostDate.getDate() + 56); // 8 weeks later
+        const lastIso = cu.lastScanDate.toISOString();
+
+        const wLost = weekRetentionBuckets.find(b => lostDate >= b.startDate && lostDate <= b.endDate);
+        if (wLost) {
+          wLost.lostCount++;
+          lostCustomersByPeriod.week.push({ name: cu.name, companyId: cu.companyId, lastScanDate: lastIso });
+        }
+        const mLost = monthRetentionBuckets.find(b => lostDate >= b.startDate && lostDate <= b.endDate);
+        if (mLost) {
+          mLost.lostCount++;
+          lostCustomersByPeriod.month.push({ name: cu.name, companyId: cu.companyId, lastScanDate: lastIso });
+        }
+        const qLost = twelveWeeksData.find(b => lostDate >= b.startDate && lostDate <= b.endDate);
+        if (qLost) {
+          qLost.lostCount++;
+          lostCustomersByPeriod.quarter.push({ name: cu.name, companyId: cu.companyId, lastScanDate: lastIso });
+        }
+        const yLost = yearRetentionBuckets.find(b => lostDate >= b.startDate && lostDate <= b.endDate);
+        if (yLost) {
+          yLost.lostCount++;
+          lostCustomersByPeriod.year.push({ name: cu.name, companyId: cu.companyId, lastScanDate: lastIso });
+        }
+      }
+    });
+
+    const newCustomersLast12Weeks = newCustomersByPeriod.quarter;
+    const lostCustomersLast12Weeks = lostCustomersByPeriod.quarter;
 
     let totalActiveCurrentScans = 0;
     let totalActiveCurrentUniquePackages = 0;
 
     Object.values(customerUsage).forEach(cu => {
       if (cu.name === 'Unlinked') return;
-
-      // 12 Weeks Logic
-      if (cu.firstScanDate && (verifiedNewCustomers.has(cu.name) || filterDateRange === 'all')) {
-        const weekNew = twelveWeeksData.find(w => cu.firstScanDate! >= w.startDate && cu.firstScanDate! <= w.endDate);
-        if (weekNew) {
-           weekNew.newCount++;
-           newCustomersLast12Weeks.push({
-             name: cu.name,
-             companyId: cu.companyId,
-             firstScanDate: cu.firstScanDate.toISOString()
-           });
-        }
-      }
-      
-      if (cu.lastScanDate) {
-        const lostDate = new Date(cu.lastScanDate);
-        lostDate.setDate(lostDate.getDate() + 56); // 8 weeks later
-        
-        const weekLost = twelveWeeksData.find(w => lostDate >= w.startDate && lostDate <= w.endDate);
-        if (weekLost) {
-           weekLost.lostCount++;
-           lostCustomersLast12Weeks.push({
-             name: cu.name,
-             companyId: cu.companyId,
-             lastScanDate: cu.lastScanDate.toISOString()
-           });
-        }
-      }
 
       if (cu.currentPeriodScans > 0) {
         activeCustomers.push({
@@ -1119,15 +1303,81 @@ export async function GET(request: Request) {
         .slice(0, limit);
     };
 
-    const productTypeDailyArr = Object.entries(productTypeDaily)
+    const todayYmd = toYMD(todayEnd);
+    const weekStartYmd = weekRetentionBuckets[0].startYmd;
+    const monthStartYmd = monthRetentionBuckets[0].startYmd;
+
+    const allSortedTimeline = Object.entries(chartDateCount)
+      .map(([date, scans]) => ({ date, scans }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    const allSortedProductTypeDaily = Object.entries(chartProductTypeDaily)
       .map(([date, counts]) => ({ date, ...counts }))
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
-      .slice(-14);
-      
-    const timelineArr = Object.entries(dateCount)
-      .map(([date, value]) => ({ date, scans: value }))
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
-      .slice(-14);
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    const aggregateTimelineBuckets = (buckets: RetentionBucket[]) =>
+      buckets.map(b => {
+        let scans = 0;
+        for (const [d, val] of Object.entries(chartDateCount)) {
+          if (d >= b.startYmd && d <= b.endYmd) {
+            scans += val;
+          }
+        }
+        return { date: b.weekLabel, scans };
+      });
+
+    const aggregateProductTypeBuckets = (buckets: RetentionBucket[]) =>
+      buckets.map(b => {
+        const counts: Record<string, number> = {};
+        for (const [d, prodMap] of Object.entries(chartProductTypeDaily)) {
+          if (d >= b.startYmd && d <= b.endYmd) {
+            for (const [pt, val] of Object.entries(prodMap)) {
+              counts[pt] = (counts[pt] || 0) + val;
+            }
+          }
+        }
+        return { date: b.weekLabel, ...counts };
+      });
+
+    const timelineByPeriod = {
+      week: allSortedTimeline.filter(item => item.date >= weekStartYmd && item.date <= todayYmd),
+      month: allSortedTimeline.filter(item => item.date >= monthStartYmd && item.date <= todayYmd),
+      quarter: aggregateTimelineBuckets(twelveWeeksData),
+      year: aggregateTimelineBuckets(yearRetentionBuckets),
+    };
+
+    const productTypeByPeriod = {
+      week: allSortedProductTypeDaily.filter(item => item.date >= weekStartYmd && item.date <= todayYmd),
+      month: allSortedProductTypeDaily.filter(item => item.date >= monthStartYmd && item.date <= todayYmd),
+      quarter: aggregateProductTypeBuckets(twelveWeeksData),
+      year: aggregateProductTypeBuckets(yearRetentionBuckets),
+    };
+
+    const customerRetentionByPeriod = {
+      week: {
+        chartData: weekRetentionBuckets.map(w => ({ weekLabel: w.weekLabel, newCount: w.newCount, lostCount: -w.lostCount })),
+        newCustomers: newCustomersByPeriod.week.sort((a, b) => new Date(b.firstScanDate).getTime() - new Date(a.firstScanDate).getTime()),
+        lostCustomers: lostCustomersByPeriod.week.sort((a, b) => new Date(b.lastScanDate).getTime() - new Date(a.lastScanDate).getTime()),
+      },
+      month: {
+        chartData: monthRetentionBuckets.map(w => ({ weekLabel: w.weekLabel, newCount: w.newCount, lostCount: -w.lostCount })),
+        newCustomers: newCustomersByPeriod.month.sort((a, b) => new Date(b.firstScanDate).getTime() - new Date(a.firstScanDate).getTime()),
+        lostCustomers: lostCustomersByPeriod.month.sort((a, b) => new Date(b.lastScanDate).getTime() - new Date(a.lastScanDate).getTime()),
+      },
+      quarter: {
+        chartData: twelveWeeksData.map(w => ({ weekLabel: w.weekLabel, newCount: w.newCount, lostCount: -w.lostCount })),
+        newCustomers: newCustomersByPeriod.quarter.sort((a, b) => new Date(b.firstScanDate).getTime() - new Date(a.firstScanDate).getTime()),
+        lostCustomers: lostCustomersByPeriod.quarter.sort((a, b) => new Date(b.lastScanDate).getTime() - new Date(a.lastScanDate).getTime()),
+      },
+      year: {
+        chartData: yearRetentionBuckets.map(w => ({ weekLabel: w.weekLabel, newCount: w.newCount, lostCount: -w.lostCount })),
+        newCustomers: newCustomersByPeriod.year.sort((a, b) => new Date(b.firstScanDate).getTime() - new Date(a.firstScanDate).getTime()),
+        lostCustomers: lostCustomersByPeriod.year.sort((a, b) => new Date(b.lastScanDate).getTime() - new Date(a.lastScanDate).getTime()),
+      },
+    };
+
+    const productTypeDailyArr = productTypeByPeriod.month.slice(-14);
+    const timelineArr = timelineByPeriod.month.slice(-14);
 
     // Compute unique options for filters to pass back so client doesn't need to compute them
     const scanTypes = Array.from(uniqueScanTypesSet)
@@ -1169,6 +1419,9 @@ export async function GET(request: Request) {
         locationData: toChartData(locationCount, 15),
         timelineData: timelineArr,
         productTypeDailyData: productTypeDailyArr,
+        timelineByPeriod,
+        productTypeByPeriod,
+        customerRetentionByPeriod,
         productTypes: Array.from(uniqueProductTypes),
         retentionRate,
         avgUniqueBarcodesPerActive,
@@ -1176,9 +1429,9 @@ export async function GET(request: Request) {
         newCustomersList: newCustomers.sort((a,b) => b.currentPeriodScans - a.currentPeriodScans),
         droppedCustomersList: droppedCustomers.sort((a,b) => b.prevPeriodScans - a.prevPeriodScans),
         atRiskCustomersList: atRiskCustomers.sort((a,b) => b.prevPeriodScans - a.prevPeriodScans),
-        twelveWeeksData: twelveWeeksData.map(w => ({ weekLabel: w.weekLabel, newCount: w.newCount, lostCount: -w.lostCount })),
-        newCustomersLast12Weeks: newCustomersLast12Weeks.sort((a, b) => new Date(b.firstScanDate).getTime() - new Date(a.firstScanDate).getTime()),
-        lostCustomersLast12Weeks: lostCustomersLast12Weeks.sort((a, b) => new Date(b.lastScanDate).getTime() - new Date(a.lastScanDate).getTime()),
+        twelveWeeksData: customerRetentionByPeriod.quarter.chartData,
+        newCustomersLast12Weeks: customerRetentionByPeriod.quarter.newCustomers,
+        lostCustomersLast12Weeks: customerRetentionByPeriod.quarter.lostCustomers,
         prevPeriodString: filterDateRange !== 'all' ? `(${getFormattedDateDDMMYYYY(toYMD(prevStart))} to ${getFormattedDateDDMMYYYY(toYMD(prevEnd))})` : '',
         currentPeriodString: filterDateRange !== 'all' ? `(${getFormattedDateDDMMYYYY(toYMD(currentStart))} to ${getFormattedDateDDMMYYYY(toYMD(currentEnd))})` : '',
       },
