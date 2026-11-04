@@ -493,6 +493,16 @@ export interface Invoice {
     franchiseeName?: string;
     location?: string;
     department?: string;
+    linkedBillId?: string;
+    linkedBillNumber?: string;
+    linkedBillSubtotalExGst?: number;
+    linkedBillGstTotal?: number;
+    linkedBillTotalIncGst?: number;
+    linkedBillStatus?: string;
+    franchisorRetainedExGst?: number;
+    franchisorEffectiveMarginPercent?: number;
+    paidAt?: string | null;
+    paymentReference?: string | null;
     createdByUser?: {
         uid?: string | null;
         name?: string;
@@ -1276,6 +1286,12 @@ export interface FranchiseeAgreementRecord {
   };
 }
 
+export interface FranchisorFees {
+  adminFee?: number;
+  marketingFee?: number;
+  headOfficeFee?: number;
+}
+
 export interface Franchisee {
   id?: string;
   internalId: string;
@@ -1286,6 +1302,10 @@ export interface Franchisee {
   mobile: string;
   isCompanyOwned: boolean;
   commissionRate: number;
+  adminFee?: number;
+  marketingFee?: number;
+  headOfficeFee?: number;
+  franchisorFees?: FranchisorFees | number | string;
   salesRepAssigned: string;
   activeProjects: string[];
   mpExpressActivated: boolean;

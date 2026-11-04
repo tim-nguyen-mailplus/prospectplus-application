@@ -1,0 +1,703 @@
+import { Firestore } from 'firebase-admin/firestore';
+import {
+  calculateFranchiseeBillFromInvoice,
+  ChartOfAccountDoc,
+  DEFAULT_CHART_OF_ACCOUNTS,
+  FranchiseeBill,
+  GLJournalEntry,
+  hasValidLinkedFranchiseeBill,
+  isValidApplicationInvoiceForBill,
+} from './accounting-types';
+
+/**
+ * Fetches the merged Chart of Accounts from Firestore 'chart_of_accounts' merged with DEFAULT_CHART_OF_ACCOUNTS.
+ */
+export async function getMergedChartOfAccounts(db: Firestore): Promise<ChartOfAccountDoc[]> {
+  const byCode = new Map<string, ChartOfAccountDoc>();
+  for (const def of DEFAULT_CHART_OF_ACCOUNTS) {
+    byCode.set(def.code, { ...def });
+  }
+
+  try {
+    const snap = await db.collection('chart_of_accounts').get();
+    for (const docSnap of snap.docs) {
+      const data = docSnap.data() || {};
+      const code = String(data.code || docSnap.id).trim();
+      if (!code) continue;
+      const existing = byCode.get(code);
+      byCode.set(code, {
+        code,
+        name: String(data.name || existing?.name || `Account ${code}`),
+        type: (data.type || existing?.type || 'Revenue') as any,
+        normalBalance: (data.normalBalance || existing?.normalBalance || 'Credit') as any,
+        category: String(data.category || existing?.category || 'General'),
+        description: String(data.description || existing?.description || ''),
+        isSystemDefault: existing?.isSystemDefault ?? false,
+        isActive: data.isActive !== false,
+        updatedAt: data.updatedAt,
+      });
+    }
+  } catch (err) {
+    console.warn('[Accounting Server] Could not read chart_of_accounts collection:', err);
+  }
+
+  return Array.from(byCode.values()).sort((a, b) => a.code.localeCompare(b.code));
+}
+
+/**
+ * Resolves a franchisee record from Firestore by ID or name.
+ */
+export async function resolveFranchiseeData(
+  db: Firestore,
+  franchiseeId?: string | null,
+  franchiseeName?: string | null,
+  cachedFranchisees?: any[]
+): Promise<Record<string, any> | null> {
+  const targetId = String(franchiseeId || '').trim();
+  const targetName = String(franchiseeName || '').trim().toLowerCase();
+
+  let list = cachedFranchisees;
+  if (!list) {
+    try {
+      // Try direct doc lookup first if targetId is present
+      if (targetId) {
+        const directSnap = await db.collection('franchisees').doc(targetId).get();
+        if (directSnap.exists) {
+          return { id: directSnap.id, ...directSnap.data() };
+        }
+      }
+      const snap = await db.collection('franchisees').get();
+      list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch (err) {
+      console.warn('[Accounting Server] Could not fetch franchisees collection:', err);
+      return null;
+    }
+  }
+
+  if (!list || list.length === 0) return null;
+
+  if (targetId) {
+    const byId = list.find(
+      (f) => String(f.id) === targetId || String(f.internalId) === targetId
+    );
+    if (byId) return byId;
+  }
+
+  if (targetName) {
+    const byName = list.find((f) => {
+      const fName = String(f.name || '').trim().toLowerCase();
+      return fName && (fName === targetName || fName.includes(targetName) || targetName.includes(fName));
+    });
+    if (byName) return byName;
+  }
+
+  return null;
+}
+
+/**
+ * Synchronizes (creates or updates) the linked Franchisee Bill and General Ledger Journal Entries
+ * whenever a Customer Invoice is created, updated, or its payment status changes.
+ */
+export async function syncFranchiseeBillAndLedgerForInvoice(
+  db: Firestore,
+  params: {
+    invoiceId: string;
+    invoiceData: Record<string, any>;
+    companyDocRef?: FirebaseFirestore.DocumentReference | null;
+    firestoreServices?: any[];
+    cachedFranchisees?: any[];
+  }
+): Promise<{
+  bill: FranchiseeBill;
+  accrualJournalEntry: GLJournalEntry;
+  paymentJournalEntry: GLJournalEntry | null;
+}> {
+  const {
+    invoiceId,
+    invoiceData,
+    companyDocRef,
+    firestoreServices,
+    cachedFranchisees,
+  } = params;
+
+  const cleanInvoiceId = String(
+    invoiceData.invoiceDocumentID ||
+      invoiceData.documentId ||
+      invoiceData.invoiceInternalID ||
+      invoiceId
+  )
+    .trim()
+    .replace(/^#/, '');
+
+  // 1. Fetch services catalog if not provided
+  let servicesCatalog = firestoreServices;
+  if (!servicesCatalog) {
+    try {
+      const sSnap = await db.collection('services').get();
+      servicesCatalog = sSnap.docs.map((d) => ({ docId: d.id, ...d.data() }));
+    } catch {
+      servicesCatalog = [];
+    }
+  }
+
+  // 1b. If customerName or franchisee is missing on invoiceData, read parent companyDocRef
+  let enrichedInvoiceData: Record<string, any> = { ...invoiceData };
+  const hasValidCustomer =
+    enrichedInvoiceData.companyName &&
+    String(enrichedInvoiceData.companyName).trim().toLowerCase() !== 'customer';
+  const hasValidFranchisee =
+    (enrichedInvoiceData.franchiseeName &&
+      !String(enrichedInvoiceData.franchiseeName).toLowerCase().includes('unassigned')) ||
+    (enrichedInvoiceData.franchisee &&
+      !String(enrichedInvoiceData.franchisee).toLowerCase().includes('unassigned')) ||
+    (enrichedInvoiceData.franchiseeId &&
+      String(enrichedInvoiceData.franchiseeId).toUpperCase() !== 'UNASSIGNED');
+
+  if (!hasValidCustomer || !hasValidFranchisee) {
+    try {
+      let compSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+      if (companyDocRef) {
+        compSnap = await companyDocRef.get();
+      } else if (enrichedInvoiceData.companyId) {
+        compSnap = await db.collection('companies').doc(String(enrichedInvoiceData.companyId)).get();
+        if (!compSnap.exists) {
+          compSnap = await db.collection('leads').doc(String(enrichedInvoiceData.companyId)).get();
+        }
+      }
+      if (compSnap && compSnap.exists) {
+        const cData = compSnap.data() || {};
+        const resolvedCompName =
+          cData.companyName || cData.company || cData.name || cData.customerName || '';
+        const resolvedFranName =
+          cData.franchisee || cData.franchiseeName || cData.assignedFranchisee || '';
+        const resolvedFranId =
+          cData.franchisee_id || cData.franchiseeInternalId || cData.franchiseeId || '';
+
+        enrichedInvoiceData = {
+          ...enrichedInvoiceData,
+          companyId: enrichedInvoiceData.companyId || compSnap.id,
+          companyName: hasValidCustomer
+            ? enrichedInvoiceData.companyName
+            : resolvedCompName || enrichedInvoiceData.companyName,
+          customerName: hasValidCustomer
+            ? enrichedInvoiceData.customerName || enrichedInvoiceData.companyName
+            : resolvedCompName || enrichedInvoiceData.customerName,
+          franchiseeName:
+            enrichedInvoiceData.franchiseeName ||
+            enrichedInvoiceData.franchisee ||
+            resolvedFranName,
+          franchisee:
+            enrichedInvoiceData.franchisee ||
+            enrichedInvoiceData.franchiseeName ||
+            resolvedFranName,
+          franchiseeId:
+            enrichedInvoiceData.franchiseeId ||
+            enrichedInvoiceData.franchisee_id ||
+            resolvedFranId,
+        };
+      }
+    } catch {}
+  }
+
+  // 2. Resolve franchisee record (for standard commissionRate, e.g. 70%)
+  const franchiseeData = await resolveFranchiseeData(
+    db,
+    enrichedInvoiceData.franchiseeId || enrichedInvoiceData.franchisee_id,
+    enrichedInvoiceData.franchiseeName || enrichedInvoiceData.franchisee,
+    cachedFranchisees
+  );
+
+  // 3. Check if a bill already exists for this invoice
+  const billDocId = `BILL-${cleanInvoiceId}`;
+  const billRef = db.collection('franchisee_bills').doc(billDocId);
+  let existingBill: Partial<FranchiseeBill> | null = null;
+  try {
+    const existingSnap = await billRef.get();
+    if (existingSnap.exists) {
+      existingBill = existingSnap.data() as Partial<FranchiseeBill>;
+    }
+  } catch {}
+
+  // 4. Calculate the Franchisee Bill & GL Journal Entries
+  const { bill, accrualJournalEntry, paymentJournalEntry } =
+    calculateFranchiseeBillFromInvoice({
+      invoiceId: cleanInvoiceId,
+      invoiceData: enrichedInvoiceData,
+      franchiseeData,
+      servicesCatalog,
+      existingBill,
+    });
+
+  // 5. Persist Franchisee Bill in top-level `franchisee_bills` collection
+  await billRef.set(bill, { merge: true });
+
+  // 6. Persist Accrual Journal Entry (`JE-INV-{invoiceId}`)
+  await db
+    .collection('gl_journal_entries')
+    .doc(accrualJournalEntry.id)
+    .set(accrualJournalEntry, { merge: true });
+
+  // 7. Persist or remove Payment Settlement Journal Entry (`JE-PAY-{invoiceId}`)
+  const payJeRef = db.collection('gl_journal_entries').doc(`JE-PAY-${cleanInvoiceId}`);
+  if (paymentJournalEntry) {
+    await payJeRef.set(paymentJournalEntry, { merge: true });
+  } else {
+    // If invoice was reverted from Paid back to Open, remove any settlement journal entry
+    try {
+      const paySnap = await payJeRef.get();
+      if (paySnap.exists) {
+        await payJeRef.delete();
+      }
+    } catch {}
+  }
+
+  // 8. Enrich parent Customer Invoice document with linked Franchisee Bill summary & accounting codes
+  const invoiceAccountingPatch = {
+    linkedBillId: bill.id,
+    linkedBillNumber: bill.billNumber,
+    linkedBillSubtotalExGst: bill.billSubtotalExGst,
+    linkedBillGstTotal: bill.billGstTotal,
+    linkedBillTotalIncGst: bill.billTotalIncGst,
+    linkedBillStatus: bill.status,
+    franchisorRetainedExGst: bill.franchisorRetainedExGst,
+    franchisorEffectiveMarginPercent: bill.franchisorEffectiveMarginPercent,
+    franchiseeCommissionRateSnapshot: bill.franchiseeDefaultCommissionRate,
+    arAccountCode: '1200',
+    apAccountCode: '2100',
+  };
+
+  try {
+    if (companyDocRef) {
+      await companyDocRef
+        .collection('invoices')
+        .doc(String(invoiceData.id || cleanInvoiceId))
+        .set(invoiceAccountingPatch, { merge: true });
+    } else if (invoiceData.companyId) {
+      const compInvRef = db
+        .collection('companies')
+        .doc(String(invoiceData.companyId))
+        .collection('invoices')
+        .doc(String(invoiceData.id || cleanInvoiceId));
+      const compInvSnap = await compInvRef.get();
+      if (compInvSnap.exists) {
+        await compInvRef.set(invoiceAccountingPatch, { merge: true });
+      }
+    }
+  } catch (err) {
+    console.warn('[Accounting Server] Warning updating invoice accounting summary:', err);
+  }
+
+  return { bill, accrualJournalEntry, paymentJournalEntry };
+}
+
+/**
+ * Deletes the linked Franchisee Bill and GL Journal Entries when a Customer Invoice is deleted.
+ */
+export async function deleteLinkedBillAndLedgerForInvoice(
+  db: Firestore,
+  invoiceId: string
+): Promise<void> {
+  const cleanId = String(invoiceId || '').trim().replace(/^#/, '');
+  if (!cleanId) return;
+
+  const billRef = db.collection('franchisee_bills').doc(`BILL-${cleanId}`);
+  const invJeRef = db.collection('gl_journal_entries').doc(`JE-INV-${cleanId}`);
+  const payJeRef = db.collection('gl_journal_entries').doc(`JE-PAY-${cleanId}`);
+
+  await Promise.allSettled([
+    billRef.delete(),
+    invJeRef.delete(),
+    payJeRef.delete(),
+  ]);
+}
+
+/**
+ * Rebuilds/synchronizes all Franchisee Bills and GL Journal Entries from customer invoices,
+ * batch-resolving parent `companies` (and `leads`) documents so Customer Name, Franchisee Name/ID,
+ * and Invoice Payment Status are 100% accurate.
+ */
+export async function rebuildAllFranchiseeBillsFromInvoices(
+  db: Firestore,
+  options?: {
+    franchisees?: Record<string, any>[];
+    servicesCatalog?: Record<string, any>[];
+    existingBillsMap?: Map<string, Partial<FranchiseeBill>>;
+    limitCount?: number;
+  }
+): Promise<{
+  bills: FranchiseeBill[];
+  journalEntries: GLJournalEntry[];
+  syncedBillsCount: number;
+  paidBillsCount: number;
+  awaitingBillsCount: number;
+}> {
+  const TARGET_FRANCHISEE_KEYWORDS = ['waterloo', 'alexandria', 'byron bay'];
+
+  const [franList, servicesList, allCompaniesSnap, existingBillsSnap, existingJeSnap] =
+    await Promise.all([
+      options?.franchisees
+        ? Promise.resolve(options.franchisees)
+        : db
+            .collection('franchisees')
+            .get()
+            .then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      options?.servicesCatalog
+        ? Promise.resolve(options.servicesCatalog)
+        : db
+            .collection('services')
+            .get()
+            .then((s) => s.docs.map((d) => ({ docId: d.id, ...d.data() }))),
+      db
+        .collection('companies')
+        .select(
+          'companyName',
+          'company',
+          'name',
+          'customerName',
+          'franchisee',
+          'franchiseeName',
+          'assignedFranchisee',
+          'franchisee_id',
+          'franchiseeId',
+          'franchiseeInternalId',
+          'customerEntityId',
+          'entityId',
+          'internalid',
+          'internalId',
+          'hasInvoiceTemplate',
+          'updatedAt'
+        )
+        .get()
+        .catch(() => null),
+      db.collection('franchisee_bills').get().catch(() => null),
+      db.collection('gl_journal_entries').get().catch(() => null),
+    ]);
+
+  // Resolve target franchisee IDs for Waterloo, Alexandria, Byron Bay
+  const targetFranchiseeIds = new Set<string>();
+  for (const f of franList as any[]) {
+    const fNameLower = String(f.name || f.franchiseeName || '')
+      .trim()
+      .toLowerCase();
+    if (TARGET_FRANCHISEE_KEYWORDS.some((kw) => fNameLower.includes(kw))) {
+      if (f.id) targetFranchiseeIds.add(String(f.id).trim());
+      if (f.internalId) targetFranchiseeIds.add(String(f.internalId).trim());
+    }
+  }
+
+  const companyDataById = new Map<string, Record<string, any>>();
+  const priorityCompanyIds: string[] = [];
+
+  if (allCompaniesSnap) {
+    for (const cDoc of allCompaniesSnap.docs) {
+      const cData = cDoc.data() || {};
+      companyDataById.set(cDoc.id, cData);
+
+      const fNameLower = String(
+        cData.franchisee || cData.franchiseeName || cData.assignedFranchisee || ''
+      )
+        .trim()
+        .toLowerCase();
+      const fId = String(
+        cData.franchisee_id || cData.franchiseeId || cData.franchiseeInternalId || ''
+      ).trim();
+
+      if (
+        TARGET_FRANCHISEE_KEYWORDS.some((kw) => fNameLower.includes(kw)) ||
+        (fId && targetFranchiseeIds.has(fId)) ||
+        Boolean(cData.hasInvoiceTemplate)
+      ) {
+        priorityCompanyIds.push(cDoc.id);
+      }
+    }
+  }
+
+  const invoiceDocsByPath = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+
+  // 1. Directly fetch all invoices under Waterloo, Alexandria, Byron Bay, and app-updated companies so none are ever missed
+  const COMP_BATCH = 50;
+  for (let i = 0; i < priorityCompanyIds.length; i += COMP_BATCH) {
+    const chunk = priorityCompanyIds.slice(i, i + COMP_BATCH);
+    await Promise.all(
+      chunk.map(async (cid) => {
+        const invSnap = await db
+          .collection('companies')
+          .doc(cid)
+          .collection('invoices')
+          .get()
+          .catch(() => null);
+        if (!invSnap || invSnap.empty) return;
+        for (const d of invSnap.docs) {
+          invoiceDocsByPath.set(d.ref.path, d);
+        }
+      })
+    );
+  }
+
+  // 2. Also fetch recent / application-created invoices across the database via collectionGroup
+  try {
+    const [descSnap, ddMmSnap] = await Promise.all([
+      db
+        .collectionGroup('invoices')
+        .orderBy('invoiceDate', 'desc')
+        .limit(2500)
+        .get()
+        .catch(() => null),
+      db
+        .collectionGroup('invoices')
+        .where('invoiceDate', '<', '2000')
+        .limit(1000)
+        .get()
+        .catch(() => null),
+    ]);
+    if (descSnap) {
+      for (const d of descSnap.docs) {
+        if (!d.ref.path.startsWith('leads/')) {
+          invoiceDocsByPath.set(d.ref.path, d);
+        }
+      }
+    } else {
+      const fallbackSnap = await db
+        .collectionGroup('invoices')
+        .limit(2500)
+        .get()
+        .catch(() => null);
+      if (fallbackSnap) {
+        for (const d of fallbackSnap.docs) {
+          if (!d.ref.path.startsWith('leads/')) {
+            invoiceDocsByPath.set(d.ref.path, d);
+          }
+        }
+      }
+    }
+    if (ddMmSnap) {
+      for (const d of ddMmSnap.docs) {
+        if (!d.ref.path.startsWith('leads/')) {
+          invoiceDocsByPath.set(d.ref.path, d);
+        }
+      }
+    }
+  } catch {}
+
+  const primaryInvoiceDocs = Array.from(invoiceDocsByPath.values());
+
+  // Fetch any missing parent company docs (e.g. if stored in `leads`)
+  const missingParentIds: string[] = [];
+  for (const docSnap of primaryInvoiceDocs) {
+    const invData = docSnap.data() || {};
+    const parentId = String(
+      docSnap.ref.parent?.parent?.id || invData.companyId || invData.leadId || ''
+    ).trim();
+    if (parentId && !companyDataById.has(parentId)) {
+      missingParentIds.push(parentId);
+    }
+  }
+
+  const uniqueMissingIds = Array.from(new Set(missingParentIds));
+  for (let i = 0; i < uniqueMissingIds.length; i += 100) {
+    const chunk = uniqueMissingIds.slice(i, i + 100);
+    try {
+      const leadRefs = chunk.map((id) => db.collection('leads').doc(id));
+      const leadSnaps = await db.getAll(...leadRefs);
+      leadSnaps.forEach((ls, idx) => {
+        if (ls.exists) {
+          companyDataById.set(chunk[idx], ls.data() || {});
+        }
+      });
+    } catch {}
+  }
+
+  const bills: FranchiseeBill[] = [];
+  const journalEntries: GLJournalEntry[] = [];
+  const seenInvoiceIds = new Set<string>();
+  const validBillIds = new Set<string>();
+  const validJeIds = new Set<string>();
+
+  let syncedBillsCount = 0;
+  let paidBillsCount = 0;
+  let awaitingBillsCount = 0;
+
+  let batch = db.batch();
+  let batchOps = 0;
+
+  const commitBatchIfNeeded = async (force = false) => {
+    if (batchOps >= 380 || (force && batchOps > 0)) {
+      await batch
+        .commit()
+        .catch((err) => console.warn('[Accounting Rebuild] Batch commit warning:', err));
+      batch = db.batch();
+      batchOps = 0;
+    }
+  };
+
+  for (const docSnap of primaryInvoiceDocs) {
+    const invData = docSnap.data() || {};
+    const cleanId = String(
+      invData.invoiceDocumentID ||
+        invData.documentId ||
+        invData.invoiceInternalID ||
+        docSnap.id
+    )
+      .trim()
+      .replace(/^#/, '');
+
+    if (!cleanId || seenInvoiceIds.has(cleanId)) continue;
+
+    const parentCompanyId = String(
+      docSnap.ref.parent?.parent?.id || invData.companyId || invData.leadId || ''
+    ).trim();
+    const compData = companyDataById.get(parentCompanyId) || {};
+
+    const resolvedFranName = String(
+      compData.franchisee ||
+        compData.franchiseeName ||
+        compData.assignedFranchisee ||
+        (invData.franchiseeName && !String(invData.franchiseeName).includes('UNASSIGNED')
+          ? invData.franchiseeName
+          : '') ||
+        invData.franchisee ||
+        ''
+    ).trim();
+
+    // Strictly filter to invoices created from the application (including Waterloo, Alexandria, Byron Bay) with real service line items
+    if (!isValidApplicationInvoiceForBill(invData, resolvedFranName)) {
+      continue;
+    }
+
+    seenInvoiceIds.add(cleanId);
+
+    const resolvedCustomerName = String(
+      compData.companyName ||
+        compData.company ||
+        compData.name ||
+        compData.customerName ||
+        (invData.companyName && invData.companyName !== 'Customer' ? invData.companyName : '') ||
+        (invData.customerName && invData.customerName !== 'Customer' ? invData.customerName : '') ||
+        invData.billingAddress?.companyName ||
+        (parentCompanyId ? `Customer #${parentCompanyId}` : 'Customer')
+    ).trim();
+
+    const resolvedFranId = String(
+      compData.franchisee_id ||
+        compData.franchiseeInternalId ||
+        compData.franchiseeId ||
+        (invData.franchiseeId && invData.franchiseeId !== 'UNASSIGNED'
+          ? invData.franchiseeId
+          : '') ||
+        ''
+    ).trim();
+
+    const matchedFran = await resolveFranchiseeData(
+      db,
+      resolvedFranId,
+      resolvedFranName,
+      franList
+    );
+
+    const existingBill = options?.existingBillsMap?.get(`BILL-${cleanId}`) || null;
+
+    const { bill, accrualJournalEntry, paymentJournalEntry } =
+      calculateFranchiseeBillFromInvoice({
+        invoiceId: cleanId,
+        invoiceData: {
+          ...invData,
+          id: docSnap.id,
+          companyId: parentCompanyId || invData.companyId,
+          customerId:
+            compData.customerEntityId ||
+            compData.entityId ||
+            compData.internalid ||
+            compData.internalId ||
+            invData.customerId ||
+            parentCompanyId,
+          companyName: resolvedCustomerName,
+          customerName: resolvedCustomerName,
+          franchiseeId:
+            resolvedFranId ||
+            matchedFran?.internalId ||
+            matchedFran?.id ||
+            resolvedFranName ||
+            'UNASSIGNED',
+          franchiseeName:
+            resolvedFranName ||
+            matchedFran?.name ||
+            matchedFran?.franchiseeName ||
+            (resolvedFranId ? `Franchisee #${resolvedFranId}` : 'Unassigned Franchisee'),
+        },
+        franchiseeData: matchedFran,
+        servicesCatalog: servicesList,
+        existingBill,
+      });
+
+    // Only persist and display invoices that produce a genuine linked Franchisee Bill (> $0 and real service lines)
+    if (!hasValidLinkedFranchiseeBill(bill)) {
+      continue;
+    }
+
+    bills.push(bill);
+    validBillIds.add(bill.id);
+    journalEntries.push(accrualJournalEntry);
+    validJeIds.add(accrualJournalEntry.id);
+
+    if (paymentJournalEntry) {
+      journalEntries.push(paymentJournalEntry);
+      validJeIds.add(paymentJournalEntry.id);
+    }
+
+    batch.set(db.collection('franchisee_bills').doc(bill.id), bill, { merge: true });
+    batch.set(
+      db.collection('gl_journal_entries').doc(accrualJournalEntry.id),
+      accrualJournalEntry,
+      { merge: true }
+    );
+    batchOps += 2;
+
+    const payJeRef = db.collection('gl_journal_entries').doc(`JE-PAY-${cleanId}`);
+    if (paymentJournalEntry) {
+      batch.set(payJeRef, paymentJournalEntry, { merge: true });
+      batchOps += 1;
+    } else {
+      batch.delete(payJeRef);
+      batchOps += 1;
+    }
+
+    syncedBillsCount += 1;
+    if (bill.status === 'Paid') paidBillsCount += 1;
+    else awaitingBillsCount += 1;
+
+    await commitBatchIfNeeded(false);
+  }
+
+  // 3. Remove any stale/unlinked/header-only bills and journal entries from Firestore
+  if (existingBillsSnap) {
+    for (const bDoc of existingBillsSnap.docs) {
+      const bData = bDoc.data() as Partial<FranchiseeBill>;
+      if (!validBillIds.has(bDoc.id) || !hasValidLinkedFranchiseeBill(bData)) {
+        batch.delete(bDoc.ref);
+        batchOps += 1;
+        await commitBatchIfNeeded(false);
+      }
+    }
+  }
+
+  if (existingJeSnap) {
+    for (const jeDoc of existingJeSnap.docs) {
+      if (!validJeIds.has(jeDoc.id)) {
+        batch.delete(jeDoc.ref);
+        batchOps += 1;
+        await commitBatchIfNeeded(false);
+      }
+    }
+  }
+
+  await commitBatchIfNeeded(true);
+
+  return {
+    bills,
+    journalEntries,
+    syncedBillsCount,
+    paidBillsCount,
+    awaitingBillsCount,
+  };
+}
+

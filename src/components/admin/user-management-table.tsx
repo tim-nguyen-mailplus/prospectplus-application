@@ -782,7 +782,7 @@ export function UserManagementTable() {
           targetUserEmail: userToEdit.email,
           targetUserName: userToEdit.displayName || `${userToEdit.firstName || ''} ${userToEdit.lastName || ''}`.trim() || userToEdit.email,
           requestedByUid: userProfile?.uid || SUPER_ADMIN_REQUIRING_APPROVAL_UID,
-          requestedByName: userProfile?.displayName || userProfile?.email || 'Super Admin',
+          requestedByName: userProfile?.displayName || userProfile?.email || 'Admin',
         });
         approvalRequested = true;
       }

@@ -1,38 +1,29 @@
 'use client';
 
-import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
-import { Loader, FullScreenLoader } from '@/components/ui/loader';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { ServiceLineItemsManager } from '@/components/admin/service-line-items-manager';
+import { ProductsCatalogManager } from '@/components/admin/products-catalog-manager';
+import { Package, Box } from 'lucide-react';
+import { canAccessAccountingAndFinance } from '@/lib/lead-permissions';
 
-export default function AdminServicesPage() {
-  const { userProfile, loading: authLoading, isSuperAdmin } = useAuth();
+function AdminCatalogContent() {
+  const { user, userProfile, loading: authLoading, isSuperAdmin } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialTab = searchParams.get('tab') === 'products' ? 'products' : 'services';
+  const [activeCatalog, setActiveCatalog] = useState<'services' | 'products'>(initialTab);
 
-  const role = String(userProfile?.role || userProfile?.activeRole || '').trim().toLowerCase();
-  const assignedRoles = Array.isArray(userProfile?.assignedRoles)
-    ? userProfile.assignedRoles.map(r => String(r).trim().toLowerCase())
-    : [];
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'products' || tabParam === 'services') {
+      setActiveCatalog(tabParam);
+    }
+  }, [searchParams]);
 
-  const allowedRoles = [
-    'admin',
-    'super_admin',
-    'super admin',
-    'super user',
-    'outbound admin',
-    'data admin',
-    'operations manager',
-    'operations',
-    'sales manager',
-    'finance',
-    'finance manager',
-    'finanace manager'
-  ];
-
-  const hasAdminAccess = isSuperAdmin || 
-    allowedRoles.includes(role) || 
-    assignedRoles.some(r => allowedRoles.includes(r));
+  const hasAdminAccess = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
 
   useEffect(() => {
     if (!authLoading && !hasAdminAccess) {
@@ -45,8 +36,58 @@ export default function AdminServicesPage() {
   }
 
   return (
-    <div className="flex-1 space-y-4 p-4 sm:p-8 pt-6">
-      <ServiceLineItemsManager />
+    <div className="flex-1 min-h-screen bg-[#d0dfcd] space-y-6 p-4 sm:p-8 pt-6">
+      <div className="w-full max-w-7xl mx-auto flex flex-col gap-6">
+        {/* Top-level Segmented Switcher: Service Line Items vs Products & Price Plans */}
+        <div className="bg-white/95 backdrop-blur-xs rounded-2xl border border-slate-200/80 shadow-sm p-2 flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex items-center p-1 rounded-xl bg-slate-100/90 border border-slate-200/60">
+            <button
+              type="button"
+              onClick={() => setActiveCatalog('services')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all ${
+                activeCatalog === 'services'
+                  ? 'bg-[#095c7b] text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Package className="h-4 w-4" />
+              Service Line Items & Commissions
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveCatalog('products')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all ${
+                activeCatalog === 'products'
+                  ? 'bg-[#095c7b] text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Box className="h-4 w-4" />
+              Products & Price Plans Catalog
+            </button>
+          </div>
+
+          <span className="text-xs text-slate-500 px-3 hidden md:inline">
+            {activeCatalog === 'services'
+              ? 'Viewing Firestore collection: services'
+              : 'Viewing Firestore collection: products'}
+          </span>
+        </div>
+
+        {activeCatalog === 'services' ? (
+          <ServiceLineItemsManager />
+        ) : (
+          <ProductsCatalogManager />
+        )}
+      </div>
     </div>
+  );
+}
+
+export default function AdminServicesPage() {
+  return (
+    <Suspense fallback={<FullScreenLoader />}>
+      <AdminCatalogContent />
+    </Suspense>
   );
 }

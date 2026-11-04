@@ -71,6 +71,8 @@ export interface ServiceLineItemDoc {
   partnerCommissionAccount?: string; // e.g. "Franchise Commissions"
   partnerCommissionModel?: CommissionModelType;
   partnerCommissionRate?: number | string; // Default commission rate (e.g. 70 or 5.00)
+  revenueAccountCode?: string; // GL Account Code for Revenue (e.g. "4100")
+  commissionAccountCode?: string; // GL Account Code for Franchisee Commission (e.g. "5100")
   description?: string;
   isActive: boolean; // Active vs Inactive
   createdAt?: any;

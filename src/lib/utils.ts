@@ -690,10 +690,91 @@ export interface NormalizedInvoiceLineItem {
   gstApplicable?: string | boolean;
 }
 
+export function isAccountAdminFeeLineItem(item: any): boolean {
+  if (!item || typeof item !== 'object') return false;
+  const id = String(item.itemId || item.id || '').toLowerCase().trim();
+  const code = String(item.itemCode || item.code || '').toLowerCase().trim();
+  const name = String(
+    item.service ||
+      item.itemName ||
+      item.item ||
+      item.name ||
+      item.description ||
+      item.memo ||
+      item.serviceName ||
+      item.product ||
+      item.lineItem ||
+      item.title ||
+      item['Item'] ||
+      item['Description'] ||
+      item['Service'] ||
+      ''
+  )
+    .toLowerCase()
+    .trim();
+
+  return (
+    id === '10909' ||
+    code === 'admin fee' ||
+    code === 'account admin fee' ||
+    code === 'account administration fee' ||
+    name === 'account administration fee' ||
+    name === 'account admin fee' ||
+    name === 'admin fee' ||
+    name.includes('administration fee') ||
+    name.includes('admin fee')
+  );
+}
+
+export function isFuelSurchargeLineItem(item: any): boolean {
+  if (!item || typeof item !== 'object') return false;
+  const id = String(item.itemId || item.id || '').toLowerCase().trim();
+  const code = String(item.itemCode || item.code || '').toLowerCase().trim();
+  const name = String(
+    item.service ||
+      item.itemName ||
+      item.item ||
+      item.name ||
+      item.description ||
+      item.memo ||
+      item.serviceName ||
+      item.product ||
+      item.lineItem ||
+      item.title ||
+      item['Item'] ||
+      item['Description'] ||
+      item['Service'] ||
+      ''
+  )
+    .toLowerCase()
+    .trim();
+
+  return (
+    id === 'fuel_surcharge' ||
+    id.includes('fuel_surcharge') ||
+    code === 'fuel_surcharge' ||
+    code.includes('fuel_surcharge') ||
+    name.includes('fuel surcharge')
+  );
+}
+
+/**
+ * Returns sort priority for invoice line items so that:
+ * 0 = Standard service/product items
+ * 1 = Account Administration Fee (second-to-last line)
+ * 2 = Fuel Surcharge (very last line)
+ */
+export function getInvoiceLineItemSortPriority(item: any): number {
+  if (isFuelSurchargeLineItem(item)) return 2;
+  if (isAccountAdminFeeLineItem(item)) return 1;
+  return 0;
+}
+
 /**
  * Robustly parses and normalizes line items from an invoice document.
  * Handles arrays, JSON strings, object dictionaries/maps, and varied key naming conventions
  * (e.g. NetSuite imports with item/quantity/amount or standard service/rate/qty/totalAmount).
+ * Ensures Account Administration Fee and Fuel Surcharge are always the last 2 lines.
  */
 export function getInvoiceLineItems(invoice: any): NormalizedInvoiceLineItem[] {
   if (!invoice || typeof invoice !== 'object') return [];
@@ -733,11 +814,7 @@ export function getInvoiceLineItems(invoice: any): NormalizedInvoiceLineItem[] {
 
   // If invoice has adminFeeRows defined separately and not already in items, include them
   if (Array.isArray(invoice.adminFeeRows) && invoice.adminFeeRows.length > 0) {
-    const hasAdminFee = itemsList.some((it: any) => {
-      if (!it || typeof it !== 'object') return false;
-      const name = String(it.service || it.item || it.name || it.itemName || it.description || '').toLowerCase();
-      return name.includes('admin fee') || name.includes('administration fee');
-    });
+    const hasAdminFee = itemsList.some((it: any) => isAccountAdminFeeLineItem(it));
 
     if (!hasAdminFee) {
       invoice.adminFeeRows.forEach((r: any) => {
@@ -755,6 +832,25 @@ export function getInvoiceLineItems(invoice: any): NormalizedInvoiceLineItem[] {
           totalAmount: Number((qtyNum * rateNum).toFixed(2)),
           itemDetails: 'Standard monthly processing'
         });
+      });
+    }
+  }
+
+  // If invoice has fuelSurcharge defined on header and not already in items, include it
+  if (invoice.includeFuelSurcharge && Number(invoice.fuelSurchargeAmount || 0) > 0) {
+    const hasFuelSurcharge = itemsList.some((it: any) => isFuelSurchargeLineItem(it));
+    if (!hasFuelSurcharge) {
+      const fuelAmt = Number(Number(invoice.fuelSurchargeAmount).toFixed(2));
+      const fuelPct = Number(invoice.fuelSurchargePercent || 0);
+      itemsList.push({
+        service: 'Fuel Surcharge',
+        itemName: 'Fuel Surcharge',
+        itemId: 'fuel_surcharge',
+        qty: 1,
+        rate: fuelAmt,
+        totalAmount: fuelAmt,
+        itemDetails: fuelPct > 0 ? `${fuelPct.toFixed(2)}% on invoice subtotal` : undefined,
+        gstApplicable: 'Yes',
       });
     }
   }
@@ -815,7 +911,11 @@ export function getInvoiceLineItems(invoice: any): NormalizedInvoiceLineItem[] {
         gstApplicable: item.gstApplicable,
       };
     })
-    .sort((a, b) => (b.totalAmount || 0) - (a.totalAmount || 0));
+    .sort((a, b) => {
+      const priorityDiff = getInvoiceLineItemSortPriority(a) - getInvoiceLineItemSortPriority(b);
+      if (priorityDiff !== 0) return priorityDiff;
+      return (b.totalAmount || 0) - (a.totalAmount || 0);
+    });
 }
 
 

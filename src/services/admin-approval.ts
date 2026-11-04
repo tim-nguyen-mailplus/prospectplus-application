@@ -78,7 +78,7 @@ export async function createAdminApprovalRequest(params: {
               Admin Access Approval Requested
             </h2>
             <p style="margin: 0 0 20px; font-size: 14px; color: #4a5568;">
-              Super Admin <strong>${requestedByName}</strong> has requested to grant <strong>Admin</strong> access to the following user:
+              Admin <strong>${requestedByName}</strong> has requested to grant <strong>Admin</strong> access to the following user:
             </p>
 
             <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin: 0 0 24px;">

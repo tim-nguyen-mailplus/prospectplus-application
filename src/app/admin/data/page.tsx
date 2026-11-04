@@ -168,9 +168,17 @@ export default function AdminDataPage() {
       
       <CollapsibleCard
         title="Bulk Import Products"
-        description="Upload a CSV file to bulk import or update the products database."
+        description="Upload a CSV file to bulk import or update the products database (Internal ID, Name, Delivery Speeds, Price Plans, Carrier, Product Weight, Product Type, Sales/Purchase Prices, Partner Commission Rate)."
       >
-        <BulkImportProducts />
+        <div className="space-y-4">
+          <div className="flex items-center justify-between p-3 bg-blue-50/60 rounded-lg border border-blue-100 text-xs">
+            <span className="text-slate-700">Looking to view or edit products, price plans, or franchisee partner commission rates?</span>
+            <Button size="sm" variant="outline" className="text-xs h-7 bg-white text-[#095c7b] border-[#095c7b]/30" onClick={() => router.push('/admin/services?tab=products')}>
+              Open Products & Price Plans Catalog &rarr;
+            </Button>
+          </div>
+          <BulkImportProducts />
+        </div>
       </CollapsibleCard>
 
       <CollapsibleCard

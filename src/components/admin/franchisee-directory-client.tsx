@@ -26,10 +26,10 @@ import { Badge } from '@/components/ui/badge';
 import { Loader } from '@/components/ui/loader';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { 
+import {
   Search, MapPin, Download, RefreshCw, Tag, Upload, FileText, ExternalLink,
   Users, CreditCard, Building2, Calendar, Phone, Mail, ShieldCheck, UserCheck,
-  CheckCircle2, Info, UserX, AlertCircle, HeartHandshake, FileCheck, Landmark
+  CheckCircle2, Info, UserX, AlertCircle, HeartHandshake, FileCheck, Landmark, Percent, X
 } from 'lucide-react';
 import { SmsDialog } from '@/components/sms-dialog';
 import { EmailDialog } from '@/components/email-dialog';
@@ -39,6 +39,77 @@ import { UploadAgreementDialog } from '@/components/admin/upload-agreement-dialo
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
+
+export function getFranchiseeFeeBreakdown(f: Franchisee | null | undefined) {
+  if (!f) {
+    return {
+      adminFeePercent: 0,
+      marketingFeePercent: 0,
+      headOfficeFeePercent: 0,
+      totalFranchisorFeePercent: 0,
+      franchiseeCommissionPercent: 100,
+      hasFeeData: false,
+    };
+  }
+
+  const rawAny = f as any;
+  const feesObj =
+    rawAny.franchisorFees && typeof rawAny.franchisorFees === 'object'
+      ? rawAny.franchisorFees
+      : {};
+
+  const parseFeeToPercent = (val: any): number => {
+    if (val == null || val === '') return 0;
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      const hasPercent = trimmed.endsWith('%');
+      const num = parseFloat(trimmed.replace('%', ''));
+      if (isNaN(num)) return 0;
+      if (!hasPercent && num > 0 && num < 1) return Number((num * 100).toFixed(2));
+      return Number(num.toFixed(2));
+    }
+    if (typeof val === 'number') {
+      if (isNaN(val)) return 0;
+      if (val > 0 && val < 1) return Number((val * 100).toFixed(2));
+      return Number(val.toFixed(2));
+    }
+    return 0;
+  };
+
+  const adminFeePercent = parseFeeToPercent(feesObj.adminFee ?? rawAny.adminFee);
+  const marketingFeePercent = parseFeeToPercent(feesObj.marketingFee ?? rawAny.marketingFee);
+  const headOfficeFeePercent = parseFeeToPercent(feesObj.headOfficeFee ?? rawAny.headOfficeFee);
+
+  let totalFranchisorFeePercent = Number(
+    (adminFeePercent + marketingFeePercent + headOfficeFeePercent).toFixed(2)
+  );
+
+  if (
+    totalFranchisorFeePercent === 0 &&
+    (typeof rawAny.franchisorFees === 'number' || typeof rawAny.franchisorFees === 'string')
+  ) {
+    totalFranchisorFeePercent = parseFeeToPercent(rawAny.franchisorFees);
+  }
+
+  const franchiseeCommissionPercent = Number(
+    Math.max(0, 100 - totalFranchisorFeePercent).toFixed(2)
+  );
+
+  const hasFeeData =
+    rawAny.franchisorFees !== undefined ||
+    rawAny.adminFee !== undefined ||
+    rawAny.marketingFee !== undefined ||
+    rawAny.headOfficeFee !== undefined;
+
+  return {
+    adminFeePercent,
+    marketingFeePercent,
+    headOfficeFeePercent,
+    totalFranchisorFeePercent,
+    franchiseeCommissionPercent,
+    hasFeeData,
+  };
+}
 
 
 export function getLinkedUsersForFranchisee(f: Franchisee | null, allUsers: UserProfile[]) {
@@ -260,7 +331,7 @@ export default function FranchiseeDirectoryClient() {
   useEffect(() => {
     async function fetchLpoNamesForSelected() {
       if (!selectedFranchisee || !selectedFranchisee.ausPostSuburbsJson) return;
-      
+
       const uniqueLpoIds = Array.from(
         new Set(
           selectedFranchisee.ausPostSuburbsJson
@@ -302,7 +373,7 @@ export default function FranchiseeDirectoryClient() {
         lu => lu.name?.toLowerCase().includes(q) || lu.email?.toLowerCase().includes(q)
       );
 
-      const matchesText = !q || 
+      const matchesText = !q ||
         franchisee.name?.toLowerCase().includes(q) ||
         franchisee.mainContact?.toLowerCase().includes(q) ||
         franchisee.email?.toLowerCase().includes(q) ||
@@ -312,20 +383,20 @@ export default function FranchiseeDirectoryClient() {
       let matchesTerritory = !tq;
 
       if (tq && !matchesTerritory) {
-        const inMain = franchisee.territoryJson?.some(t => 
-          t.suburbs?.toLowerCase().includes(tq) || 
-          t.state?.toLowerCase().includes(tq) || 
+        const inMain = franchisee.territoryJson?.some(t =>
+          t.suburbs?.toLowerCase().includes(tq) ||
+          t.state?.toLowerCase().includes(tq) ||
           t.post_code?.toLowerCase().includes(tq)
         );
-        const inStarTrack = franchisee.mpStarTrackActivated && franchisee.starTrackSuburbsJson?.some(t => 
-          t.suburbs?.toLowerCase().includes(tq) || 
-          t.state?.toLowerCase().includes(tq) || 
+        const inStarTrack = franchisee.mpStarTrackActivated && franchisee.starTrackSuburbsJson?.some(t =>
+          t.suburbs?.toLowerCase().includes(tq) ||
+          t.state?.toLowerCase().includes(tq) ||
           t.post_code?.toLowerCase().includes(tq)
         );
 
-        const inAusPost = franchisee.ausPostSuburbsJson?.some(t => 
-          t.suburbs?.toLowerCase().includes(tq) || 
-          t.state?.toLowerCase().includes(tq) || 
+        const inAusPost = franchisee.ausPostSuburbsJson?.some(t =>
+          t.suburbs?.toLowerCase().includes(tq) ||
+          t.state?.toLowerCase().includes(tq) ||
           t.post_code?.toLowerCase().includes(tq)
         );
 
@@ -333,7 +404,7 @@ export default function FranchiseeDirectoryClient() {
       }
 
       const cq = campaignQuery.toLowerCase();
-      const matchesCampaign = !cq || 
+      const matchesCampaign = !cq ||
         franchisee.campaignPriorities?.some(cp => cp.campaign.toLowerCase().includes(cq));
 
       const matchesOwnership =
@@ -349,14 +420,14 @@ export default function FranchiseeDirectoryClient() {
     if (!campaignQuery) return filteredFranchisees;
     const cq = campaignQuery.toLowerCase();
     const priorityWeight = { 'High': 3, 'Medium': 2, 'Low': 1 };
-    
+
     return [...filteredFranchisees].sort((a, b) => {
       const aPriority = a.campaignPriorities?.find(cp => cp.campaign.toLowerCase().includes(cq))?.priority;
       const bPriority = b.campaignPriorities?.find(cp => cp.campaign.toLowerCase().includes(cq))?.priority;
-      
+
       const aWeight = aPriority ? priorityWeight[aPriority] : 0;
       const bWeight = bPriority ? priorityWeight[bPriority] : 0;
-      
+
       return bWeight - aWeight;
     });
   }, [filteredFranchisees, campaignQuery]);
@@ -487,7 +558,9 @@ export default function FranchiseeDirectoryClient() {
 
   const downloadCSV = () => {
     const header = [
-      "Internal ID", "Name", "Ownership", "Main Contact", "Linked Users", "Email", "Mobile", "Sales Rep", 
+      "Internal ID", "Name", "Ownership", "Main Contact", "Linked Users",
+      "Admin Fee (%)", "Marketing Fee (%)", "Head Office Fee (%)", "Total Franchisor Fees (%)", "Franchisee Service Commission (%)",
+      "Email", "Mobile", "Sales Rep",
       "AusPost Suburb", "AusPost State", "AusPost Postcode", "LPO ID", "LPO Name", "Nominated Post Office", "Campaigns"
     ];
     const rows: string[][] = [];
@@ -498,10 +571,13 @@ export default function FranchiseeDirectoryClient() {
         .map(u => `${u.name} (${u.email})${u.relationship ? ` [${u.relationship}]` : ''}`)
         .join("; ");
       const ownershipText = f.isCompanyOwned ? "Company Owned" : "Franchisee Owned";
+      const feeBreakdown = getFranchiseeFeeBreakdown(f);
 
       if (!f.ausPostSuburbsJson || f.ausPostSuburbsJson.length === 0) {
         rows.push([
-          f.internalId || "", f.name || "", ownershipText, f.mainContact || "", linkedUserText, f.email || "", f.mobile || "", f.salesRepAssigned || "",
+          f.internalId || "", f.name || "", ownershipText, f.mainContact || "", linkedUserText,
+          `${feeBreakdown.adminFeePercent}%`, `${feeBreakdown.marketingFeePercent}%`, `${feeBreakdown.headOfficeFeePercent}%`, `${feeBreakdown.totalFranchisorFeePercent}%`, `${feeBreakdown.franchiseeCommissionPercent}%`,
+          f.email || "", f.mobile || "", f.salesRepAssigned || "",
           "", "", "", "", "", nominatedLpoText, (f.campaignPriorities || []).map(cp => `${cp.campaign}:${cp.priority}`).join(", ")
         ]);
         return;
@@ -511,7 +587,9 @@ export default function FranchiseeDirectoryClient() {
         const lpoId = t.parent_lpo_id || "";
         const lpoName = lpoId ? (lpoNames[lpoId] || "") : "";
         rows.push([
-          f.internalId || "", f.name || "", ownershipText, f.mainContact || "", linkedUserText, f.email || "", f.mobile || "", f.salesRepAssigned || "",
+          f.internalId || "", f.name || "", ownershipText, f.mainContact || "", linkedUserText,
+          `${feeBreakdown.adminFeePercent}%`, `${feeBreakdown.marketingFeePercent}%`, `${feeBreakdown.headOfficeFeePercent}%`, `${feeBreakdown.totalFranchisorFeePercent}%`, `${feeBreakdown.franchiseeCommissionPercent}%`,
+          f.email || "", f.mobile || "", f.salesRepAssigned || "",
           t.suburbs || "", t.state || "", t.post_code || "", lpoId, lpoName, nominatedLpoText, (f.campaignPriorities || []).map(cp => `${cp.campaign}:${cp.priority}`).join(", ")
         ]);
       });
@@ -537,75 +615,329 @@ export default function FranchiseeDirectoryClient() {
     return getLinkedUsersForFranchisee(selectedFranchisee, allUsers);
   }, [selectedFranchisee, allUsers]);
 
+  const directoryKpiStats = useMemo(() => {
+    const list = sortedFranchisees;
+    const totalCount = list.length;
+    let companyOwnedCount = 0;
+    let franchiseeOwnedCount = 0;
+    let linkedCount = 0;
+    let totalFranchisorSum = 0;
+    let totalAdminSum = 0;
+    let totalMarketingSum = 0;
+    let totalHeadOfficeSum = 0;
+    let totalCommissionSum = 0;
+    let starTrackActiveCount = 0;
+    let ausPostActiveCount = 0;
+    let agreementsCount = 0;
+
+    list.forEach((f) => {
+      if (f.isCompanyOwned) companyOwnedCount++;
+      else franchiseeOwnedCount++;
+
+      const linked = getLinkedUsersForFranchisee(f, allUsers);
+      if (linked.length > 0) linkedCount++;
+
+      const fees = getFranchiseeFeeBreakdown(f);
+      totalFranchisorSum += fees.totalFranchisorFeePercent;
+      totalAdminSum += fees.adminFeePercent;
+      totalMarketingSum += fees.marketingFeePercent;
+      totalHeadOfficeSum += fees.headOfficeFeePercent;
+      totalCommissionSum += fees.franchiseeCommissionPercent;
+
+      if (f.mpStarTrackActivated) starTrackActiveCount++;
+      if (f.ausPostSuburbsJson && f.ausPostSuburbsJson.length > 0) ausPostActiveCount++;
+      if (f.agreements && f.agreements.length > 0) agreementsCount++;
+    });
+
+    const divisor = totalCount || 1;
+    return {
+      totalCount,
+      companyOwnedCount,
+      franchiseeOwnedCount,
+      linkedCount,
+      unlinkedCount: Math.max(0, totalCount - linkedCount),
+      avgFranchisorFee: Number((totalFranchisorSum / divisor).toFixed(1)),
+      avgAdminFee: Number((totalAdminSum / divisor).toFixed(1)),
+      avgMarketingFee: Number((totalMarketingSum / divisor).toFixed(1)),
+      avgHeadOfficeFee: Number((totalHeadOfficeSum / divisor).toFixed(1)),
+      avgServiceCommission: Number((totalCommissionSum / divisor).toFixed(1)),
+      starTrackActiveCount,
+      ausPostActiveCount,
+      agreementsCount,
+    };
+  }, [sortedFranchisees, allUsers]);
+
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() || territoryQuery.trim() || campaignQuery.trim() || ownershipFilter !== 'all'
+  );
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setTerritoryQuery('');
+    setCampaignQuery('');
+    setOwnershipFilter('all');
+  };
+
   if (loading) {
-    return <div className="flex justify-center p-8"><Loader /></div>;
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm flex justify-center p-12">
+        <Loader />
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row gap-4 items-center">
-        <div className="relative flex-1 w-full max-w-sm">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search by name, contact, email, or linked user..."
-            className="pl-8"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
+    <div className="space-y-6">
+      {/* Executive KPI Overview Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Active Territories
+            </span>
+            <div className="p-2 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+              <Building2 className="w-4 h-4" aria-hidden="true" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
+              {directoryKpiStats.totalCount}
+            </div>
+            <p className="text-[11px] text-slate-500 font-medium mt-0.5 tabular-nums">
+              {directoryKpiStats.franchiseeOwnedCount} Franchisee • {directoryKpiStats.companyOwnedCount} Corp
+            </p>
+          </div>
         </div>
-        <div className="relative flex-1 w-full max-w-sm">
-          <MapPin className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search territory (suburb, state, postcode)..."
-            className="pl-8"
-            value={territoryQuery}
-            onChange={(e) => setTerritoryQuery(e.target.value)}
-          />
-        </div>
-        <div className="relative flex-1 w-full max-w-sm">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Filter by campaign..."
-            className="pl-8"
-            value={campaignQuery}
-            onChange={(e) => setCampaignQuery(e.target.value)}
-          />
-        </div>
-        <div className="w-full sm:w-[180px]">
-          <Select value={ownershipFilter} onValueChange={(val: 'all' | 'company' | 'franchisee') => setOwnershipFilter(val)}>
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="Ownership" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Ownership</SelectItem>
-              <SelectItem value="company">Company Owned</SelectItem>
-              <SelectItem value="franchisee">Franchisee Owned</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          <Button
-            variant="default"
-            onClick={() => handleSync(selectedIds)}
-            disabled={syncing}
-            className="flex items-center gap-2 bg-[#095c7b] text-white hover:bg-[#07465e] transition-all duration-200 shadow-sm"
-          >
-            <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
-            {selectedIds.length > 0 ? `Sync Selected (${selectedIds.length})` : 'Sync Franchisees'}
-          </Button>
-          <BulkImportOperators />
 
-          <Button variant="outline" onClick={downloadCSV} className="flex items-center gap-2">
-            <Download className="w-4 h-4" />
-            Export CSV
-          </Button>
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Linked Accounts
+            </span>
+            <div className="p-2 rounded-lg bg-emerald-100 text-emerald-800">
+              <Users className="w-4 h-4" aria-hidden="true" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
+              {directoryKpiStats.linkedCount}
+            </div>
+            <p className="text-[11px] text-slate-500 font-medium mt-0.5 tabular-nums">
+              {directoryKpiStats.unlinkedCount} unlinked territory record(s)
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-blue-200/90 shadow-sm p-4 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#095c7b]">
+              Avg. Franchisor Fee
+            </span>
+            <div className="p-2 rounded-lg bg-blue-100 text-[#095c7b]">
+              <Landmark className="w-4 h-4" aria-hidden="true" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl font-extrabold text-[#095c7b] tabular-nums">
+              {directoryKpiStats.avgFranchisorFee}%
+            </div>
+            <p className="text-[10px] text-slate-600 font-medium mt-0.5 tabular-nums truncate" title={`Admin: ${directoryKpiStats.avgAdminFee}% • Marketing: ${directoryKpiStats.avgMarketingFee}% • Head Office: ${directoryKpiStats.avgHeadOfficeFee}%`}>
+              A: {directoryKpiStats.avgAdminFee}% • M: {directoryKpiStats.avgMarketingFee}% • HO: {directoryKpiStats.avgHeadOfficeFee}%
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-emerald-200/90 shadow-sm p-4 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+              Avg. Service Comm.
+            </span>
+            <div className="p-2 rounded-lg bg-emerald-100 text-emerald-800">
+              <Percent className="w-4 h-4" aria-hidden="true" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl font-extrabold text-emerald-800 tabular-nums">
+              {directoryKpiStats.avgServiceCommission}%
+            </div>
+            <p className="text-[11px] text-emerald-700 font-medium mt-0.5">
+              Remaining franchisee share
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Carrier Coverage
+            </span>
+            <div className="p-2 rounded-lg bg-purple-100 text-purple-800">
+              <MapPin className="w-4 h-4" aria-hidden="true" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
+              {directoryKpiStats.starTrackActiveCount} <span className="text-xs font-semibold text-slate-500">StarTrack</span>
+            </div>
+            <p className="text-[11px] text-slate-500 font-medium mt-0.5 tabular-nums">
+              {directoryKpiStats.ausPostActiveCount} AusPost LPO active
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Agreements On File
+            </span>
+            <div className="p-2 rounded-lg bg-amber-100 text-amber-800">
+              <FileCheck className="w-4 h-4" aria-hidden="true" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
+              {directoryKpiStats.agreementsCount}
+            </div>
+            <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+              AI-extracted PDF contracts
+            </p>
+          </div>
         </div>
       </div>
 
-      <div className="rounded-md border bg-white overflow-x-auto shadow-sm">
+      {/* Elevated Filter & Action Workbench Card */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 space-y-3">
+        <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400 pointer-events-none" aria-hidden="true" />
+            <Input
+              placeholder="Search by franchisee, contact, email, or linked user..."
+              className="pl-9 pr-8 bg-slate-50/60 border-slate-200 focus-visible:bg-white"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Search by franchisee, contact, email, or linked user"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                aria-label="Clear name search"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="relative flex-1 min-w-[200px]">
+            <MapPin className="absolute left-3 top-2.5 h-4 w-4 text-slate-400 pointer-events-none" aria-hidden="true" />
+            <Input
+              placeholder="Filter territory (suburb, state, postcode)..."
+              className="pl-9 pr-8 bg-slate-50/60 border-slate-200 focus-visible:bg-white"
+              value={territoryQuery}
+              onChange={(e) => setTerritoryQuery(e.target.value)}
+              aria-label="Filter territory by suburb, state, or postcode"
+            />
+            {territoryQuery && (
+              <button
+                type="button"
+                onClick={() => setTerritoryQuery('')}
+                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                aria-label="Clear territory filter"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="relative flex-1 min-w-[180px]">
+            <Tag className="absolute left-3 top-2.5 h-4 w-4 text-slate-400 pointer-events-none" aria-hidden="true" />
+            <Input
+              placeholder="Filter by campaign priority..."
+              className="pl-9 pr-8 bg-slate-50/60 border-slate-200 focus-visible:bg-white"
+              value={campaignQuery}
+              onChange={(e) => setCampaignQuery(e.target.value)}
+              aria-label="Filter by campaign priority"
+            />
+            {campaignQuery && (
+              <button
+                type="button"
+                onClick={() => setCampaignQuery('')}
+                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                aria-label="Clear campaign filter"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="w-full sm:w-[190px] shrink-0">
+            <Select value={ownershipFilter} onValueChange={(val: 'all' | 'company' | 'franchisee') => setOwnershipFilter(val)}>
+              <SelectTrigger className="w-full bg-slate-50/60 border-slate-200" aria-label="Filter by ownership type">
+                <SelectValue placeholder="Ownership" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Ownership</SelectItem>
+                <SelectItem value="company">Company Owned</SelectItem>
+                <SelectItem value="franchisee">Franchisee Owned</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200 text-xs font-semibold tabular-nums">
+              Showing {sortedFranchisees.length} of {franchisees.length} Franchisees
+            </Badge>
+            {selectedIds.length > 0 && (
+              <Badge className="bg-[#095c7b] text-white text-xs font-semibold tabular-nums">
+                {selectedIds.length} Selected
+              </Badge>
+            )}
+            {hasActiveFilters && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleResetFilters}
+                className="h-7 px-2.5 text-xs text-slate-600 hover:text-slate-900 gap-1 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                Reset Filters
+              </Button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => handleSync(selectedIds)}
+              disabled={syncing}
+              className="flex items-center gap-2 bg-[#095c7b] text-white hover:bg-[#07465e] transition-all duration-200 shadow-sm cursor-pointer font-semibold"
+            >
+              <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {selectedIds.length > 0 ? `Sync Selected (${selectedIds.length})` : 'Sync Franchisees'}
+            </Button>
+            <BulkImportOperators />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={downloadCSV}
+              className="flex items-center gap-2 border-slate-200 hover:bg-slate-50 cursor-pointer font-semibold"
+            >
+              <Download className="w-4 h-4" aria-hidden="true" />
+              Export CSV
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Directory Data Table Card */}
+      <div className="rounded-2xl border border-slate-200/80 bg-white overflow-x-auto shadow-sm">
         <Table>
           <TableHeader>
-            <TableRow className="bg-slate-50/80">
+            <TableRow className="bg-slate-50/90 border-b border-slate-200">
               {isSuperAdmin && (
                 <TableHead className="w-[50px] whitespace-nowrap">
                   <Checkbox
@@ -626,36 +958,46 @@ export default function FranchiseeDirectoryClient() {
                   />
                 </TableHead>
               )}
-              <TableHead className="whitespace-nowrap font-bold text-slate-700">Internal ID</TableHead>
-              <TableHead className="whitespace-nowrap font-bold text-slate-700">Franchisee Name</TableHead>
-              <TableHead className="whitespace-nowrap font-bold text-slate-700">Ownership</TableHead>
-              <TableHead className="whitespace-nowrap font-bold text-slate-700">Linked Users</TableHead>
-              <TableHead className="whitespace-nowrap font-bold text-slate-700">Main Contact</TableHead>
-              <TableHead className="whitespace-nowrap font-bold text-slate-700">Email</TableHead>
-              <TableHead className="whitespace-nowrap font-bold text-slate-700">Mobile</TableHead>
-              <TableHead className="whitespace-nowrap font-bold text-slate-700">Main Territory</TableHead>
-              <TableHead className="whitespace-nowrap font-bold text-slate-700">StarTrack</TableHead>
-              <TableHead className="whitespace-nowrap font-bold text-slate-700">AusPost</TableHead>
-              <TableHead className="whitespace-nowrap font-bold text-slate-700">Nominated LPO</TableHead>
-              <TableHead className="whitespace-nowrap font-bold text-slate-700">Campaigns</TableHead>
-              <TableHead className="whitespace-nowrap font-bold text-slate-700">Sales Rep</TableHead>
-              <TableHead className="whitespace-nowrap text-right font-bold text-slate-700">Actions</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">Internal ID</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">Franchisee Name</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">Ownership</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">Franchisor Fees</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">Franchisee Commission</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">Linked Users</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">Main Contact</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">Email</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">Mobile</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">Main Territory</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">StarTrack</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">AusPost</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">Nominated LPO</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">Campaigns</TableHead>
+              <TableHead className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-slate-600">Sales Rep</TableHead>
+              <TableHead className="whitespace-nowrap text-right text-[11px] font-bold uppercase tracking-wider text-slate-600">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {sortedFranchisees.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={15} className="text-center text-muted-foreground py-8">
-                  No active franchisees found matching your filters.
+                <TableCell colSpan={17} className="text-center text-muted-foreground py-12">
+                  <div className="space-y-2">
+                    <p className="text-sm font-semibold text-slate-700">No active franchisees found matching your filters.</p>
+                    {hasActiveFilters && (
+                      <Button variant="outline" size="sm" onClick={handleResetFilters} className="text-xs">
+                        Clear Active Filters
+                      </Button>
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             ) : (
               sortedFranchisees.map((franchisee) => {
                 const linkedUsers = getLinkedUsersForFranchisee(franchisee, allUsers);
+                const feeBreakdown = getFranchiseeFeeBreakdown(franchisee);
                 return (
-                  <TableRow 
+                  <TableRow
                     key={franchisee.internalId}
-                    className="cursor-pointer hover:bg-slate-50 transition-colors"
+                    className="cursor-pointer hover:bg-slate-50/90 transition-colors duration-150"
                     onClick={() => setSelectedFranchisee(franchisee)}
                   >
                     {isSuperAdmin && (
@@ -673,8 +1015,8 @@ export default function FranchiseeDirectoryClient() {
                         />
                       </TableCell>
                     )}
-                    <TableCell className="font-semibold text-slate-900">#{franchisee.internalId}</TableCell>
-                    <TableCell className="font-bold text-slate-900">{franchisee.name}</TableCell>
+                    <TableCell className="font-mono font-bold text-xs text-slate-700 tabular-nums">#{franchisee.internalId}</TableCell>
+                    <TableCell className="font-bold text-slate-900 whitespace-nowrap">{franchisee.name}</TableCell>
                     <TableCell onClick={(e) => e.stopPropagation()}>
                       {franchisee.isCompanyOwned ? (
                         <Badge variant="secondary" className="bg-amber-100 text-amber-800 border-amber-200 text-xs whitespace-nowrap font-medium">
@@ -685,6 +1027,52 @@ export default function FranchiseeDirectoryClient() {
                           Franchisee Owned
                         </Badge>
                       )}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col gap-1.5 min-w-[165px] py-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <Badge
+                            variant="secondary"
+                            className="bg-blue-50 text-[#095c7b] border-blue-200 text-[11px] font-bold px-2 py-0.5 whitespace-nowrap tabular-nums"
+                          >
+                            Total: {feeBreakdown.totalFranchisorFeePercent}%
+                          </Badge>
+                        </div>
+                        <div className="flex flex-wrap gap-1 text-[10px] text-slate-600 tabular-nums">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200/80 font-medium whitespace-nowrap" title="Admin Fee">
+                            Admin: <strong className="text-slate-900">{feeBreakdown.adminFeePercent}%</strong>
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200/80 font-medium whitespace-nowrap" title="Marketing Fee">
+                            Mktg: <strong className="text-slate-900">{feeBreakdown.marketingFeePercent}%</strong>
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200/80 font-medium whitespace-nowrap" title="Head Office Fee">
+                            HO: <strong className="text-slate-900">{feeBreakdown.headOfficeFeePercent}%</strong>
+                          </span>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col gap-1 min-w-[130px] py-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge
+                            variant="secondary"
+                            className="bg-emerald-50 text-emerald-800 border-emerald-200 text-xs font-extrabold px-2.5 py-0.5 w-max whitespace-nowrap tabular-nums"
+                            title="Remaining commission earned by the franchisee for performing a service (100% - Franchisor Fees)"
+                          >
+                            {feeBreakdown.franchiseeCommissionPercent}%
+                          </Badge>
+                          <span className="text-[10px] font-semibold text-emerald-700 whitespace-nowrap">Service Comm.</span>
+                        </div>
+                        <div
+                          className="w-full h-1.5 rounded-full bg-blue-100 overflow-hidden flex"
+                          title={`Service Commission: ${feeBreakdown.franchiseeCommissionPercent}% | Franchisor Fees: ${feeBreakdown.totalFranchisorFeePercent}%`}
+                        >
+                          <div
+                            className="h-full bg-emerald-600 transition-all duration-300"
+                            style={{ width: `${Math.min(100, Math.max(0, feeBreakdown.franchiseeCommissionPercent))}%` }}
+                          />
+                        </div>
+                      </div>
                     </TableCell>
                     <TableCell onClick={(e) => e.stopPropagation()}>
                       {linkedUsers.length === 0 ? (
@@ -715,7 +1103,7 @@ export default function FranchiseeDirectoryClient() {
                     <TableCell>{franchisee.mainContact || 'N/A'}</TableCell>
                     <TableCell>
                       {franchisee.email ? (
-                        <button 
+                        <button
                           onClick={(e) => {
                             e.stopPropagation();
                             setEmailDialogTarget({ email: franchisee.email!, name: franchisee.mainContact || franchisee.name || 'Franchisee' });
@@ -732,7 +1120,7 @@ export default function FranchiseeDirectoryClient() {
                     <TableCell>
                       {franchisee.mobile ? (
                         !isUserRole ? (
-                          <button 
+                          <button
                             onClick={(e) => {
                               e.stopPropagation();
                               setSmsDialogTarget({ phone: franchisee.mobile!, name: franchisee.mainContact || franchisee.name || 'Franchisee' });
@@ -783,7 +1171,7 @@ export default function FranchiseeDirectoryClient() {
                           </Badge>
                         ))}
                         {canEditCampaigns && (
-                          <button 
+                          <button
                             onClick={(e) => {
                               e.stopPropagation();
                               setCampaignsDialogTarget(franchisee);
@@ -907,49 +1295,84 @@ export default function FranchiseeDirectoryClient() {
                 </div>
 
                 {/* Key Summary Metric Cards Strip */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2">
-                  <div className="p-3 bg-slate-50 border rounded-xl flex items-center gap-3">
-                    <div className="p-2.5 bg-emerald-100 text-emerald-800 rounded-lg shrink-0">
-                      <Users className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Linked Users</span>
-                      <span className="text-lg font-extrabold text-slate-900">{selectedLinkedUsers.length} Account(s)</span>
-                    </div>
-                  </div>
+                {(() => {
+                  const selectedFees = getFranchiseeFeeBreakdown(selectedFranchisee);
+                  return (
+                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 pt-2">
+                      <div className="p-3 bg-slate-50 border rounded-xl flex items-center gap-3">
+                        <div className="p-2.5 bg-emerald-100 text-emerald-800 rounded-lg shrink-0">
+                          <Users className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Linked Users</span>
+                          <span className="text-base font-extrabold text-slate-900">{selectedLinkedUsers.length} Account(s)</span>
+                        </div>
+                      </div>
 
-                  <div className="p-3 bg-slate-50 border rounded-xl flex items-center gap-3">
-                    <div className="p-2.5 bg-blue-100 text-[#095c7b] rounded-lg shrink-0">
-                      <FileCheck className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Agreements</span>
-                      <span className="text-lg font-extrabold text-slate-900">{selectedFranchisee.agreements?.length || 0} Document(s)</span>
-                    </div>
-                  </div>
+                      <div className="p-3 bg-blue-50/60 border border-blue-200 rounded-xl flex items-center gap-3">
+                        <div className="p-2.5 bg-blue-100 text-[#095c7b] rounded-lg shrink-0">
+                          <Landmark className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold text-[#095c7b] uppercase tracking-wider block">Franchisor Fees</span>
+                          <span className="text-base font-extrabold text-slate-900 block">
+                            {selectedFees.totalFranchisorFeePercent}% Total
+                          </span>
+                          <span className="text-[10px] text-slate-600 font-medium block truncate" title={`Admin: ${selectedFees.adminFeePercent}% • Mktg: ${selectedFees.marketingFeePercent}% • HO: ${selectedFees.headOfficeFeePercent}%`}>
+                            A: {selectedFees.adminFeePercent}% • M: {selectedFees.marketingFeePercent}% • HO: {selectedFees.headOfficeFeePercent}%
+                          </span>
+                        </div>
+                      </div>
 
-                  <div className="p-3 bg-slate-50 border rounded-xl flex items-center gap-3">
-                    <div className="p-2.5 bg-purple-100 text-purple-800 rounded-lg shrink-0">
-                      <MapPin className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Total Territory</span>
-                      <span className="text-lg font-extrabold text-slate-900">
-                        {(selectedFranchisee.territoryJson?.length || 0) + (selectedFranchisee.starTrackSuburbsJson?.length || 0) + (selectedFranchisee.ausPostSuburbsJson?.length || 0)} Suburbs
-                      </span>
-                    </div>
-                  </div>
+                      <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-center gap-3">
+                        <div className="p-2.5 bg-emerald-100 text-emerald-800 rounded-lg shrink-0">
+                          <Percent className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">Franchisee Comm.</span>
+                          <span className="text-base font-extrabold text-emerald-900 block">
+                            {selectedFees.franchiseeCommissionPercent}%
+                          </span>
+                          <span className="text-[10px] text-emerald-700 font-medium block truncate">
+                            Service Commission
+                          </span>
+                        </div>
+                      </div>
 
-                  <div className="p-3 bg-slate-50 border rounded-xl flex items-center gap-3">
-                    <div className="p-2.5 bg-amber-100 text-amber-800 rounded-lg shrink-0">
-                      <UserCheck className="w-5 h-5" />
+                      <div className="p-3 bg-slate-50 border rounded-xl flex items-center gap-3">
+                        <div className="p-2.5 bg-blue-100 text-[#095c7b] rounded-lg shrink-0">
+                          <FileCheck className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Agreements</span>
+                          <span className="text-base font-extrabold text-slate-900">{selectedFranchisee.agreements?.length || 0} Document(s)</span>
+                        </div>
+                      </div>
+
+                      <div className="p-3 bg-slate-50 border rounded-xl flex items-center gap-3">
+                        <div className="p-2.5 bg-purple-100 text-purple-800 rounded-lg shrink-0">
+                          <MapPin className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Total Territory</span>
+                          <span className="text-base font-extrabold text-slate-900">
+                            {(selectedFranchisee.territoryJson?.length || 0) + (selectedFranchisee.starTrackSuburbsJson?.length || 0) + (selectedFranchisee.ausPostSuburbsJson?.length || 0)} Suburbs
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="p-3 bg-slate-50 border rounded-xl flex items-center gap-3">
+                        <div className="p-2.5 bg-amber-100 text-amber-800 rounded-lg shrink-0">
+                          <UserCheck className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Active Operators</span>
+                          <span className="text-base font-extrabold text-slate-900">{loadingOperators ? '...' : `${operators.length} Assigned`}</span>
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Active Operators</span>
-                      <span className="text-lg font-extrabold text-slate-900">{loadingOperators ? '...' : `${operators.length} Assigned`}</span>
-                    </div>
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
 
               {/* Main Content Tabs */}
@@ -957,8 +1380,8 @@ export default function FranchiseeDirectoryClient() {
                 {/* Main Content Tabs Header */}
                 <div className="px-6 py-3 bg-slate-50/80 border-b shrink-0 w-full">
                   <TabsList className="bg-slate-200/70 p-1.5 rounded-xl h-auto flex flex-wrap sm:flex-nowrap gap-1.5 w-full justify-start border border-slate-200 shadow-inner">
-                    <TabsTrigger 
-                      value="linked-users" 
+                    <TabsTrigger
+                      value="linked-users"
                       className="group flex-1 sm:flex-initial px-4 py-2.5 text-xs md:text-sm font-bold rounded-lg text-slate-600 border border-transparent transition-all duration-200 gap-2 hover:text-slate-900 hover:bg-white/60 data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:border-[#095c7b]"
                     >
                       <Users className="w-4 h-4 shrink-0 transition-transform group-hover:scale-110" />
@@ -968,8 +1391,8 @@ export default function FranchiseeDirectoryClient() {
                       </span>
                     </TabsTrigger>
 
-                    <TabsTrigger 
-                      value="agreements" 
+                    <TabsTrigger
+                      value="agreements"
                       className="group flex-1 sm:flex-initial px-4 py-2.5 text-xs md:text-sm font-bold rounded-lg text-slate-600 border border-transparent transition-all duration-200 gap-2 hover:text-slate-900 hover:bg-white/60 data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:border-[#095c7b]"
                     >
                       <FileText className="w-4 h-4 shrink-0 transition-transform group-hover:scale-110" />
@@ -979,24 +1402,24 @@ export default function FranchiseeDirectoryClient() {
                       </span>
                     </TabsTrigger>
 
-                    <TabsTrigger 
-                      value="territory" 
+                    <TabsTrigger
+                      value="territory"
                       className="group flex-1 sm:flex-initial px-4 py-2.5 text-xs md:text-sm font-bold rounded-lg text-slate-600 border border-transparent transition-all duration-200 gap-2 hover:text-slate-900 hover:bg-white/60 data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:border-[#095c7b]"
                     >
                       <MapPin className="w-4 h-4 shrink-0 transition-transform group-hover:scale-110" />
                       <span>Territory Bounds & LPO</span>
                     </TabsTrigger>
 
-                    <TabsTrigger 
-                      value="campaigns" 
+                    <TabsTrigger
+                      value="campaigns"
                       className="group flex-1 sm:flex-initial px-4 py-2.5 text-xs md:text-sm font-bold rounded-lg text-slate-600 border border-transparent transition-all duration-200 gap-2 hover:text-slate-900 hover:bg-white/60 data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:border-[#095c7b]"
                     >
                       <Tag className="w-4 h-4 shrink-0 transition-transform group-hover:scale-110" />
                       <span>Campaign Priorities</span>
                     </TabsTrigger>
 
-                    <TabsTrigger 
-                      value="operators" 
+                    <TabsTrigger
+                      value="operators"
                       className="group flex-1 sm:flex-initial px-4 py-2.5 text-xs md:text-sm font-bold rounded-lg text-slate-600 border border-transparent transition-all duration-200 gap-2 hover:text-slate-900 hover:bg-white/60 data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:border-[#095c7b]"
                     >
                       <UserCheck className="w-4 h-4 shrink-0 transition-transform group-hover:scale-110" />
@@ -1009,8 +1432,8 @@ export default function FranchiseeDirectoryClient() {
                 </div>
 
                 {/* TAB 1: LINKED USERS */}
-                <TabsContent 
-                  value="linked-users" 
+                <TabsContent
+                  value="linked-users"
                   className="data-[state=active]:flex data-[state=active]:flex-col flex-1 w-full min-h-0 overflow-y-auto p-6 mt-0 space-y-6 focus-visible:outline-none bg-white"
                 >
                   <div className="flex items-center justify-between w-full">
@@ -1143,7 +1566,7 @@ export default function FranchiseeDirectoryClient() {
                               <div className="flex items-center justify-between text-xs pt-1">
                                 <span className="font-bold text-slate-900">{usr.nextOfKin.name || 'N/A'} ({usr.nextOfKin.relationship || 'Emergency Contact'})</span>
                                 {usr.nextOfKin.mobile && !isUserRole && (
-                                  <button 
+                                  <button
                                     onClick={() => setSmsDialogTarget({ phone: usr.nextOfKin.mobile, name: usr.nextOfKin.name || 'Next of Kin' })}
                                     className="text-xs text-[#095c7b] hover:underline font-bold"
                                   >
@@ -1168,10 +1591,83 @@ export default function FranchiseeDirectoryClient() {
                 </TabsContent>
 
                 {/* TAB 2: AGREEMENTS */}
-                <TabsContent 
-                  value="agreements" 
+                <TabsContent
+                  value="agreements"
                   className="data-[state=active]:flex data-[state=active]:flex-col flex-1 w-full min-h-0 overflow-y-auto p-6 mt-0 space-y-6 focus-visible:outline-none bg-white"
                 >
+                  {/* Franchisor Fees & Franchisee Service Commission Breakdown */}
+                  {(() => {
+                    const feeBreakdown = getFranchiseeFeeBreakdown(selectedFranchisee);
+                    return (
+                      <div className="p-5 border border-slate-200 rounded-xl bg-slate-50/70 space-y-4 w-full shadow-sm">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                          <div>
+                            <h4 className="font-bold text-slate-900 text-base flex items-center gap-2">
+                              <Landmark className="w-4 h-4 text-[#095c7b]" />
+                              Franchisor Fees & Franchisee Service Commission
+                            </h4>
+                            <p className="text-xs text-slate-500">
+                              Fee deductions from <code className="text-[11px] bg-white px-1 py-0.5 rounded border">franchisorFees</code> and the remaining service commission earned by {selectedFranchisee.name}.
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Badge variant="outline" className="bg-blue-50 text-[#095c7b] border-blue-200 text-xs font-bold px-2.5 py-1">
+                              Franchisor Fees: {feeBreakdown.totalFranchisorFeePercent}%
+                            </Badge>
+                            <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-xs font-extrabold px-2.5 py-1">
+                              Service Commission: {feeBreakdown.franchiseeCommissionPercent}%
+                            </Badge>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs tabular-nums">
+                          <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1">
+                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Admin Fee</span>
+                            <span className="text-lg font-extrabold text-slate-900">{feeBreakdown.adminFeePercent}%</span>
+                          </div>
+                          <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1">
+                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Marketing Fee</span>
+                            <span className="text-lg font-extrabold text-slate-900">{feeBreakdown.marketingFeePercent}%</span>
+                          </div>
+                          <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1">
+                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Head Office Fee</span>
+                            <span className="text-lg font-extrabold text-slate-900">{feeBreakdown.headOfficeFeePercent}%</span>
+                          </div>
+                          <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-lg space-y-1">
+                            <span className="text-[10px] font-bold text-[#095c7b] uppercase tracking-wider block">Total Franchisor Fees</span>
+                            <span className="text-lg font-extrabold text-[#095c7b]">{feeBreakdown.totalFranchisorFeePercent}%</span>
+                          </div>
+                          <div className="p-3 bg-emerald-50/90 border border-emerald-200 rounded-lg space-y-1 col-span-2 sm:col-span-1">
+                            <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">Franchisee Commission</span>
+                            <span className="text-lg font-extrabold text-emerald-800">{feeBreakdown.franchiseeCommissionPercent}%</span>
+                            <span className="text-[10px] text-emerald-700 font-medium block">Remaining for Service</span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5 pt-1">
+                          <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums">
+                            <span className="text-emerald-800">
+                              Franchisee Service Commission ({feeBreakdown.franchiseeCommissionPercent}%)
+                            </span>
+                            <span className="text-[#095c7b]">
+                              Franchisor Fees ({feeBreakdown.totalFranchisorFeePercent}%)
+                            </span>
+                          </div>
+                          <div className="w-full h-2.5 rounded-full bg-[#095c7b]/20 overflow-hidden flex border border-slate-200">
+                            <div
+                              className="h-full bg-emerald-600 transition-all duration-300"
+                              style={{ width: `${Math.min(100, Math.max(0, feeBreakdown.franchiseeCommissionPercent))}%` }}
+                            />
+                            <div
+                              className="h-full bg-[#095c7b] transition-all duration-300"
+                              style={{ width: `${Math.min(100, Math.max(0, feeBreakdown.totalFranchisorFeePercent))}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   <div className="flex items-center justify-between border-b pb-3 w-full">
                     <div>
                       <h3 className="text-lg font-bold text-slate-900">Franchisee Agreements & Extracted Contract Details</h3>
@@ -1264,8 +1760,8 @@ export default function FranchiseeDirectoryClient() {
                 </TabsContent>
 
                 {/* TAB 3: TERRITORY & LPO */}
-                <TabsContent 
-                  value="territory" 
+                <TabsContent
+                  value="territory"
                   className="data-[state=active]:flex data-[state=active]:flex-col flex-1 w-full min-h-0 overflow-y-auto p-6 mt-0 space-y-6 focus-visible:outline-none bg-white"
                 >
                   {/* Nominated LPO Banner */}
@@ -1403,8 +1899,8 @@ export default function FranchiseeDirectoryClient() {
                 </TabsContent>
 
                 {/* TAB 4: CAMPAIGNS */}
-                <TabsContent 
-                  value="campaigns" 
+                <TabsContent
+                  value="campaigns"
                   className="data-[state=active]:flex data-[state=active]:flex-col flex-1 w-full min-h-0 overflow-y-auto p-6 mt-0 space-y-6 focus-visible:outline-none bg-white"
                 >
                   <div className="flex items-center justify-between border-b pb-3 w-full">
@@ -1467,8 +1963,8 @@ export default function FranchiseeDirectoryClient() {
                 </TabsContent>
 
                 {/* TAB 5: OPERATORS */}
-                <TabsContent 
-                  value="operators" 
+                <TabsContent
+                  value="operators"
                   className="data-[state=active]:flex data-[state=active]:flex-col flex-1 w-full min-h-0 overflow-y-auto p-6 mt-0 space-y-6 focus-visible:outline-none bg-white"
                 >
                   <div className="flex items-center justify-between border-b pb-3 w-full">
@@ -1499,7 +1995,7 @@ export default function FranchiseeDirectoryClient() {
                               <TableCell>
                                 {op.contactPhone ? (
                                   !isUserRole ? (
-                                    <button 
+                                    <button
                                       onClick={() => setSmsDialogTarget({ phone: op.contactPhone!, name: `${op.givenNames} ${op.surname}`.trim() || 'Operator' })}
                                       className="text-[#095c7b] hover:underline font-medium text-xs"
                                       title="Send SMS"
@@ -1515,7 +2011,7 @@ export default function FranchiseeDirectoryClient() {
                               </TableCell>
                               <TableCell>
                                 {op.contactEmail ? (
-                                  <button 
+                                  <button
                                     onClick={() => setEmailDialogTarget({ email: op.contactEmail!, name: `${op.givenNames} ${op.surname}`.trim() || 'Operator' })}
                                     className="text-[#095c7b] hover:underline font-medium text-xs"
                                     title="Send Email"
@@ -1588,7 +2084,7 @@ export default function FranchiseeDirectoryClient() {
             <div className="space-y-4 py-4 max-h-[60vh] overflow-y-auto">
               {editingCampaigns.map((cp, index) => (
                 <div key={index} className="flex items-center gap-2">
-                  <Input 
+                  <Input
                     value={cp.campaign}
                     onChange={(e) => {
                       const newArr = [...editingCampaigns];
@@ -1598,7 +2094,7 @@ export default function FranchiseeDirectoryClient() {
                     placeholder="Campaign Name"
                     className="flex-1"
                   />
-                  <select 
+                  <select
                     value={cp.priority}
                     onChange={(e) => {
                       const newArr = [...editingCampaigns];
@@ -1616,8 +2112,8 @@ export default function FranchiseeDirectoryClient() {
                   </Button>
                 </div>
               ))}
-              <Button 
-                variant="outline" 
+              <Button
+                variant="outline"
                 size="sm"
                 onClick={() => setEditingCampaigns([...editingCampaigns, { campaign: '', priority: 'Medium' }])}
               >

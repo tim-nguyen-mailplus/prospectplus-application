@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 
 async function checkAdminAuth(requestorUid?: string): Promise<boolean> {
   if (!requestorUid) return false;
+  if (EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) return false;
   if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
 
   const db = getFirestore(adminApp);
@@ -23,12 +25,8 @@ async function checkAdminAuth(requestorUid?: string): Promise<boolean> {
     'admin',
     'super_admin',
     'super admin',
+    'superadmin',
     'super user',
-    'outbound admin',
-    'data admin',
-    'operations manager',
-    'operations',
-    'sales manager',
     'finance',
     'finance manager',
     'finanace manager'

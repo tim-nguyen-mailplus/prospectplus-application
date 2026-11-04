@@ -907,6 +907,93 @@ export function isCustomerLinkedToLoggedInFranchisee(
   return canFranchiseeAccessLead(customer as Lead, userProfile as UserProfile);
 }
 
+/**
+ * Strictly checks whether a user is authorized to access the Accounting & Franchisee Billing pages
+ * (/admin/financial-dashboard, /admin/accounting, /admin/services).
+ * Restricted strictly to Admins, SuperAdmins, and Finance Managers.
+ */
+export const EXCLUDED_ACCOUNTING_UIDS = ['a543AEr3TcaHyj4c1Gh0fJoQ6UB2'];
+
+export function canAccessAccountingAndFinance(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  const uid = String(userProfile?.uid || fallbackUid || '').trim();
+  const emailLower = String(userProfile?.email || '').trim().toLowerCase();
+  if (
+    (uid && EXCLUDED_ACCOUNTING_UIDS.includes(uid)) ||
+    emailLower === 'aleyna.harnett@mailplus.com.au'
+  ) {
+    return false;
+  }
+
+  if (!userProfile && !isSuperAdmin) return false;
+
+  const allowedAccountingRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super_admin',
+    'super user',
+    'finance manager',
+    'finanace manager',
+    'finance',
+  ];
+
+  const activeRoleLower = String(
+    userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  // If the user has switched to a specific non-accounting role (e.g. 'user', 'franchisee', 'sales manager'), enforce activeRole
+  if (activeRoleLower) {
+    if (allowedAccountingRoles.includes(activeRoleLower)) {
+      return true;
+    }
+    // If they are a SuperAdmin and haven't switched to a restricted role, allow; if they explicitly switched to e.g. 'user' or 'franchisee', block
+    const nonAccountingSwitchedRoles = [
+      'user',
+      'dialer',
+      'dialers',
+      'franchisee',
+      'field sales',
+      'field sales admin',
+      'account manager',
+      'account managers',
+      'sales manager',
+      'customer success',
+      'customer service',
+      'marketing manager',
+      'lead gen',
+      'lead gen admin',
+      'operations',
+      'operations manager',
+      'outbound admin',
+    ];
+    if (nonAccountingSwitchedRoles.includes(activeRoleLower)) {
+      return false;
+    }
+  }
+
+  if (
+    isSuperAdmin ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin) ||
+    Boolean(userProfile?.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid))
+  ) {
+    return true;
+  }
+
+  const assignedRoles = Array.isArray(userProfile?.assignedRoles)
+    ? userProfile.assignedRoles.map((r) => String(r).toLowerCase().trim())
+    : [];
+
+  return assignedRoles.some((r) => allowedAccountingRoles.includes(r));
+}
+
+
 
 
 

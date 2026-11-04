@@ -14,6 +14,7 @@ import {
 import { calculateMonthlyValue } from '@/lib/mrr';
 import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
 import { getInvoiceLineItems } from '@/lib/utils';
+import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -786,13 +787,42 @@ export async function POST(req: NextRequest) {
     // 5. Save Document in invoices subcollection using invoiceId as doc ID
     await companyDocRef.collection('invoices').doc(String(invoiceId)).set(firestoreInvoiceDoc, { merge: true });
 
+    // 5b. Automatically create linked Franchisee Commission Bill & GL Journal Entries
+    let linkedBillData: any = null;
+    try {
+      const syncResult = await syncFranchiseeBillAndLedgerForInvoice(db, {
+        invoiceId: String(invoiceId),
+        invoiceData: firestoreInvoiceDoc,
+        companyDocRef,
+        firestoreServices,
+      });
+      linkedBillData = syncResult.bill;
+    } catch (billErr) {
+      console.warn('[Invoice Create API] Could not sync linked franchisee bill:', billErr);
+    }
+
     // Also mirror the frozen invoice document into leads/{id}/invoices if a matching lead record exists
     if (resolvedCompanyDocId && !companyDocRef.path.startsWith('leads/')) {
       try {
         const mirrorLeadRef = db.collection('leads').doc(resolvedCompanyDocId);
         const mirrorLeadSnap = await mirrorLeadRef.get();
         if (mirrorLeadSnap.exists) {
-          await mirrorLeadRef.collection('invoices').doc(String(invoiceId)).set(firestoreInvoiceDoc, { merge: true });
+          await mirrorLeadRef.collection('invoices').doc(String(invoiceId)).set(
+            {
+              ...firestoreInvoiceDoc,
+              ...(linkedBillData
+                ? {
+                    linkedBillId: linkedBillData.id,
+                    linkedBillNumber: linkedBillData.billNumber,
+                    linkedBillSubtotalExGst: linkedBillData.billSubtotalExGst,
+                    linkedBillTotalIncGst: linkedBillData.billTotalIncGst,
+                    linkedBillStatus: linkedBillData.status,
+                    franchisorRetainedExGst: linkedBillData.franchisorRetainedExGst,
+                  }
+                : {}),
+            },
+            { merge: true }
+          );
         }
       } catch {}
     }
@@ -1050,7 +1080,8 @@ export async function POST(req: NextRequest) {
       lpoInvoiceId,
       invoiceCustomerId,
       resolvedCustomerId,
-      companyId: resolvedCompanyDocId
+      companyId: resolvedCompanyDocId,
+      linkedBill: linkedBillData
     });
 
   } catch (err: any) {

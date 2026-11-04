@@ -31,12 +31,21 @@ import {
   X,
   RotateCcw,
   AlertCircle,
+  CheckCircle2,
+  Store,
 } from 'lucide-react';
 import type { Invoice } from '@/lib/types';
-import { safeFormatDate, getInvoiceLineItems } from '@/lib/utils';
+import type { FranchiseeBill } from '@/lib/accounting-types';
+import { FranchiseeBillDialog } from '@/components/admin/franchisee-bill-dialog';
+import {
+  safeFormatDate,
+  getInvoiceLineItems,
+  isAccountAdminFeeLineItem,
+  isFuelSurchargeLineItem,
+} from '@/lib/utils';
 import { format, addDays } from 'date-fns';
 import { useAuth } from '@/hooks/use-auth';
-import { canDeleteCustomerInvoice } from '@/lib/lead-permissions';
+import { canDeleteCustomerInvoice, canAccessAccountingAndFinance } from '@/lib/lead-permissions';
 import {
   canCreateCustomerInvoice,
   STANDARD_NETSUITE_SERVICES,
@@ -86,31 +95,9 @@ interface InvoiceDetailsDialogProps {
   onInvoiceUpdated?: (updatedInvoice: Invoice) => void;
 }
 
-const isFuelSurchargeLine = (item: any): boolean => {
-  const id = String(item?.itemId || '').toLowerCase().trim();
-  const code = String(item?.itemCode || item?.code || '').toLowerCase().trim();
-  const name = String(item?.itemName || item?.service || '').toLowerCase().trim();
-  return (
-    id === 'fuel_surcharge' ||
-    id.includes('fuel_surcharge') ||
-    code === 'fuel_surcharge' ||
-    code.includes('fuel_surcharge') ||
-    name.includes('fuel surcharge')
-  );
-};
+const isFuelSurchargeLine = (item: any): boolean => isFuelSurchargeLineItem(item);
 
-const isAdminFeeLine = (item: any): boolean => {
-  const id = String(item?.itemId || '').toLowerCase().trim();
-  const code = String(item?.itemCode || item?.code || '').toLowerCase().trim();
-  const name = String(item?.itemName || item?.service || '').toLowerCase().trim();
-  return (
-    id === '10909' ||
-    code === 'admin fee' ||
-    name === 'account administration fee' ||
-    name === 'admin fee' ||
-    name.includes('administration fee')
-  );
-};
+const isAdminFeeLine = (item: any): boolean => isAccountAdminFeeLineItem(item);
 
 export function InvoiceDetailsDialog({
   isOpen,
@@ -133,6 +120,9 @@ export function InvoiceDetailsDialog({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [fetchedMaapBankAcctNo, setFetchedMaapBankAcctNo] = useState<string>('');
+  const [linkedBill, setLinkedBill] = useState<FranchiseeBill | null>(null);
+  const [isBillDialogOpen, setIsBillDialogOpen] = useState(false);
+  const [isMarkingPaid, setIsMarkingPaid] = useState(false);
 
   // Edit mode state
   const [isEditing, setIsEditing] = useState(false);
@@ -147,6 +137,7 @@ export function InvoiceDetailsDialog({
 
   const canDelete = canDeleteCustomerInvoice(userProfile, isSuperAdmin);
   const canEdit = canCreateCustomerInvoice(userProfile, isSuperAdmin);
+  const canViewAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
 
   useEffect(() => {
     setLocalInvoice(invoice);
@@ -160,8 +151,44 @@ export function InvoiceDetailsDialog({
       setIsUpdating(false);
       setUpdateError(null);
       setFetchedMaapBankAcctNo('');
+      setLinkedBill(null);
+      setIsBillDialogOpen(false);
     }
   }, [isOpen, invoice?.id]);
+
+  // Fetch Linked Franchisee Commission Bill when dialog opens (for Admin / SuperAdmin / Finance Manager)
+  useEffect(() => {
+    if (!isOpen || !canViewAccounting) return;
+    const inv = localInvoice || invoice;
+    const targetInvId = String(
+      inv?.invoiceDocumentID || inv?.documentId || inv?.invoiceInternalID || inv?.id || ''
+    )
+      .trim()
+      .replace(/^#/, '');
+    if (!targetInvId) return;
+
+    const targetCompId = String(
+      companyId || (inv as any)?.companyId || (inv as any)?.customerId || ''
+    ).trim();
+
+    let isMounted = true;
+    fetch(
+      `/api/accounting/payments?invoiceId=${encodeURIComponent(targetInvId)}&companyId=${encodeURIComponent(
+        targetCompId
+      )}`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (isMounted && data?.bill) {
+          setLinkedBill(data.bill);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, invoice, localInvoice, companyId]);
 
   // Resolve MAAP Bank Account Number from the companies collection if not already provided
   useEffect(() => {
@@ -821,6 +848,65 @@ export function InvoiceDetailsDialog({
     window.print();
   };
 
+  const handlePaymentCascade = async (action: 'mark_paid' | 'mark_unpaid') => {
+    if (!activeInvoice || isMarkingPaid) return;
+    const targetInvId = String(
+      activeInvoice.invoiceDocumentID ||
+        activeInvoice.documentId ||
+        activeInvoice.invoiceInternalID ||
+        activeInvoice.id ||
+        ''
+    )
+      .trim()
+      .replace(/^#/, '');
+    if (!targetInvId) return;
+
+    setIsMarkingPaid(true);
+    try {
+      const res = await fetch('/api/accounting/payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          invoiceId: targetInvId,
+          companyId: companyId || (activeInvoice as any)?.companyId,
+          action,
+          recordedBy: userProfile?.name || user?.email || 'Admin',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to update payment status');
+      }
+      if (data.bill) {
+        setLinkedBill(data.bill);
+      }
+      const newStatus = action === 'mark_paid' ? 'Paid' : 'Open';
+      const updatedInv = {
+        ...activeInvoice,
+        invoiceStatus: newStatus,
+        status: newStatus,
+        linkedBillStatus: data.bill?.status,
+      };
+      setLocalInvoice(updatedInv);
+      onInvoiceUpdated?.(updatedInv);
+      toast({
+        title:
+          action === 'mark_paid'
+            ? 'Invoice Paid & Franchisee Bill Settled'
+            : 'Reverted to Open',
+        description: data.message,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Payment Update Failed',
+        description: err?.message || 'Could not update payment status.',
+      });
+    } finally {
+      setIsMarkingPaid(false);
+    }
+  };
+
   const handleDeleteInvoice = async () => {
     if (!canDelete || isDeleting) return;
     const targetInvId = String(
@@ -908,6 +994,95 @@ export function InvoiceDetailsDialog({
             >
               <X className="w-4 h-4" />
             </button>
+          </div>
+        )}
+
+        {/* Linked Franchisee Commission Bill Banner (Accounting Cascade) */}
+        {canViewAccounting && linkedBill && (
+          <div className="rounded-xl border border-[#095c7b]/25 bg-white p-3.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#095c7b]">
+                  <Store className="h-4 w-4" />
+                  Linked Franchisee Bill #{linkedBill.billNumber}
+                </span>
+                <Badge
+                  className={
+                    linkedBill.status === 'Paid'
+                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300 text-[11px] font-semibold'
+                      : 'bg-amber-100 text-amber-800 border-amber-300 text-[11px] font-semibold'
+                  }
+                >
+                  {linkedBill.status === 'Paid'
+                    ? 'Bill Paid (Commission Settled)'
+                    : 'Awaiting Customer Payment'}
+                </Badge>
+              </div>
+              <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                <span>
+                  Franchisee: <strong className="text-slate-900">{linkedBill.franchiseeName}</strong>
+                </span>
+                <span>&bull;</span>
+                <span>
+                  Franchisee Commission:{' '}
+                  <strong className="text-emerald-700 font-mono">
+                    ${Number(linkedBill.billSubtotalExGst || 0).toFixed(2)} ex GST ($
+                    {Number(linkedBill.billTotalIncGst || 0).toFixed(2)} inc GST)
+                  </strong>
+                </span>
+                <span>&bull;</span>
+                <span>
+                  MailPlus Retained:{' '}
+                  <strong className="text-[#095c7b] font-mono">
+                    ${Number(linkedBill.franchisorRetainedExGst || 0).toFixed(2)} ex GST
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsBillDialogOpen(true)}
+                className="h-8 text-xs font-semibold border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5"
+              >
+                View Commission Bill
+              </Button>
+              {canEdit &&
+                (linkedBill.status !== 'Paid' ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isMarkingPaid}
+                    onClick={() => handlePaymentCascade('mark_paid')}
+                    className="h-8 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                  >
+                    {isMarkingPaid ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    )}
+                    Mark Paid &rarr; Pay Bill
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isMarkingPaid}
+                    onClick={() => handlePaymentCascade('mark_unpaid')}
+                    className="h-8 text-xs border-slate-300"
+                  >
+                    {isMarkingPaid ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    )}
+                  </Button>
+                ))}
+            </div>
           </div>
         )}
 
@@ -1178,6 +1353,35 @@ export function InvoiceDetailsDialog({
                   </div>
                 )}
               </div>
+
+              {/* Fuel Surcharge Row (Last Line) */}
+              {Boolean((activeInvoice as any).includeFuelSurcharge) &&
+                editFinancials.fuelSurchargeAmount > 0 && (
+                  <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                      <span>Fuel Surcharge</span>
+                      {Number((activeInvoice as any).fuelSurchargePercent || 0) > 0 && (
+                        <span className="text-[11px] font-normal text-slate-500">
+                          ({Number((activeInvoice as any).fuelSurchargePercent).toFixed(2)}% on invoice subtotal)
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3 text-xs">
+                      <span className="text-slate-600">
+                        Qty: <strong>1</strong>
+                      </span>
+                      <span className="text-slate-600">
+                        Rate:{' '}
+                        <strong className="font-mono">
+                          ${editFinancials.fuelSurchargeAmount.toFixed(2)}
+                        </strong>
+                      </span>
+                      <span className="font-mono font-bold text-slate-900">
+                        ${editFinancials.fuelSurchargeAmount.toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                )}
             </div>
           ) : (
             <div className="border border-slate-200 rounded overflow-hidden">
@@ -1427,6 +1631,25 @@ export function InvoiceDetailsDialog({
             )}
           </div>
         </DialogFooter>
+
+        <FranchiseeBillDialog
+          isOpen={isBillDialogOpen}
+          onOpenChange={setIsBillDialogOpen}
+          bill={linkedBill}
+          canRecordPayment={canEdit}
+          onPaymentCascadeUpdated={(updatedBill) => {
+            setLinkedBill(updatedBill);
+            const newStatus = updatedBill.status === 'Paid' ? 'Paid' : 'Open';
+            const updatedInv = {
+              ...activeInvoice,
+              invoiceStatus: newStatus,
+              status: newStatus,
+              linkedBillStatus: updatedBill.status,
+            };
+            setLocalInvoice(updatedInv);
+            onInvoiceUpdated?.(updatedInv);
+          }}
+        />
       </DialogContent>
     </Dialog>
   );

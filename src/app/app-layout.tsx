@@ -58,7 +58,7 @@ import { AskChatbot } from "@/components/ask/ask-chatbot"
 import { useDialingSession } from "@/hooks/use-dialing-session"
 import { usePerformance } from "@/hooks/use-performance"
 import { cn } from "@/lib/utils"
-import { canAccessCustomerInvoicing, canManageRunSchedules } from "@/lib/lead-permissions"
+import { canAccessCustomerInvoicing, canManageRunSchedules, canAccessAccountingAndFinance } from "@/lib/lead-permissions"
 
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
@@ -168,6 +168,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const GROUP_LABELS: Record<string, string> = {
     'my-franchise-group': 'My Franchise',
     'dashboards': 'Dashboards',
+    'finance-accounting': 'Finance & Accounting',
     'search-ai': 'Search & AI',
     'sales-crm': 'Sales & CRM',
     'customer-success-group': 'Customer Success',
@@ -191,7 +192,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   };
   
   const getActiveGroupForPath = (path: string): string | null => {
-    if (path.startsWith('/admin/dashboard') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/mailbox')) {
+    if (path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services')) {
+      return 'finance-accounting';
+    }
+    if (path.startsWith('/admin/dashboard') || path.startsWith('/admin/mailbox')) {
       return 'dashboards';
     }
     if (path.startsWith('/account-lookup') || path.startsWith('/ask')) {
@@ -241,8 +245,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (collapsedGroups[groupId] !== undefined) {
       return collapsedGroups[groupId];
     }
-    if (groupId === 'my-franchise-group') {
-      return false; // Always open 'My Franchise' top section by default for Franchisees
+    if (groupId === 'my-franchise-group' || groupId === 'finance-accounting') {
+      return false; // Always open 'My Franchise' and 'Finance & Accounting' by default
     }
     const activeGroup = getActiveGroupForPath(pathname);
     if (activeGroup === groupId) {
@@ -329,7 +333,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
     // Dashboards
     '/admin/dashboard': { label: 'Executive Dashboard', category: 'Dashboards', icon: LayoutDashboard, href: '/admin/dashboard' },
-    '/admin/financial-dashboard': { label: 'Financial Dashboard', category: 'Dashboards', icon: DollarSign, href: '/admin/financial-dashboard' },
+    '/admin/financial-dashboard': { label: 'Financial & Accounting', category: 'Dashboards', icon: DollarSign, href: '/admin/financial-dashboard' },
+    '/admin/accounting': { label: 'Accounting & Franchisee Bills', category: 'Dashboards', icon: DollarSign, href: '/admin/accounting' },
     '/admin/mailbox': { label: 'AI Mailbox', category: 'Dashboards', icon: Sparkles, href: '/admin/mailbox' },
 
     // Sales & CRM
@@ -919,6 +924,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   const canViewCustomers = canView('signedCustomers');
   const canViewCustomerInvoicing = canAccessCustomerInvoicing(userProfile, isSuperAdmin) || canView('customerInvoicing');
+  const canAccessAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
   const canViewRunSchedules = canManageRunSchedules(userProfile, isSuperAdmin) || canView('runSchedules');
   const canViewAnalyticsReportsGroup = canViewReporting || 
                                         isFranchiseeRole || 
@@ -1070,7 +1076,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 <SidebarMenu>
                   {Object.values(PINNABLE_ITEMS)
                     .filter((item) => {
-                      if (isBlockedForUserRole(item.href, userProfile?.activeRole)) return false;
+                      if (isBlockedForUserRole(item.href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid)) return false;
                       if (isFranchiseeRole && (item.category === "Network" || item.href.startsWith("/admin/franchisees"))) return false;
                       const q = navFilter.toLowerCase().trim();
                       return item.label.toLowerCase().includes(q) || item.category.toLowerCase().includes(q);
@@ -1154,6 +1160,24 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   >
                     <LayoutDashboard className="h-4 w-4 text-white" />
                     <span>Dashboards</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
+
+              {/* Group 1B: FINANCE & ACCOUNTING */}
+              {canAccessAccounting && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton 
+                    tooltip="Finance & Accounting" 
+                    isActive={getActiveGroupForPath(pathname) === 'finance-accounting'} 
+                    onClick={() => {
+                      setCollapsedGroups(prev => ({ ...prev, 'finance-accounting': false }));
+                      toggleSidebar();
+                    }}
+                    className="hover:bg-sidebar-accent"
+                  >
+                    <DollarSign className="h-4 w-4 text-white" />
+                    <span>Finance &amp; Accounting</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               )}
@@ -1457,7 +1481,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           </button>
                         </div>
                       ) : (
-                        pinnedPaths.map(href => {
+                        pinnedPaths
+                          .filter(href => !isBlockedForUserRole(href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid))
+                          .map(href => {
                           const item = PINNABLE_ITEMS[href];
                           if (!item) return null;
                           const ItemIcon = item.icon;
@@ -1491,7 +1517,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               </SidebarGroup>
 
               {/* Group 1: DASHBOARDS */}
-              {(canAccessMailbox || canView('executiveDashboard') || (isSuperAdmin && userProfile?.activeRole !== 'user')) && (
+              {(canAccessMailbox || canView('executiveDashboard')) && (
                 <SidebarGroup>
                   <SidebarGroupLabel 
                     onClick={() => toggleGroup('dashboards')} 
@@ -1522,18 +1548,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         </SidebarMenuItem>
                       )}
 
-                      {/* Financial Dashboard */}
-                      {isSuperAdmin && userProfile?.activeRole !== 'user' && (
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/financial-dashboard")} tooltip="Financial Dashboard">
-                            <Link href="/admin/financial-dashboard">
-                              <DollarSign />
-                              <span>Financial Dashboard</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      )}
-
                       {/* AI Mailbox */}
                       {canAccessMailbox && (
                         <SidebarMenuItem>
@@ -1547,6 +1561,56 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       )}
                     </SidebarMenu>
                   </SidebarGroupContent>
+                  )}
+                </SidebarGroup>
+              )}
+
+              {/* Group 1B: FINANCE & ACCOUNTING (Only Admins, SuperAdmins, Finance Managers) */}
+              {canAccessAccounting && (
+                <SidebarGroup>
+                  <SidebarGroupLabel
+                    onClick={() => toggleGroup('finance-accounting')}
+                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
+                  >
+                    <span className="flex items-center gap-1.5 text-white font-extrabold">
+                      <DollarSign className="h-3.5 w-3.5 text-white/90" />
+                      <span>Finance &amp; Accounting</span>
+                    </span>
+                    {isGroupCollapsed('finance-accounting') ? (
+                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
+                    )}
+                  </SidebarGroupLabel>
+                  {!isGroupCollapsed('finance-accounting') && (
+                    <SidebarGroupContent>
+                      <SidebarMenu>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton
+                            asChild
+                            isActive={isActive("/admin/financial-dashboard") || isActive("/admin/accounting")}
+                            tooltip="Accounting & Franchisee Bills"
+                          >
+                            <Link href="/admin/financial-dashboard">
+                              <DollarSign />
+                              <span>Accounting &amp; Bills</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton
+                            asChild
+                            isActive={isActive("/admin/services")}
+                            tooltip="Service Commissions & GL Catalog"
+                          >
+                            <Link href="/admin/services">
+                              <Package />
+                              <span>Service Commissions</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      </SidebarMenu>
+                    </SidebarGroupContent>
                   )}
                 </SidebarGroup>
               )}
@@ -2665,14 +2729,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/services")} tooltip="Service Line Items & Commissions">
-                            <Link href="/admin/services">
-                              <Package />
-                              <span>Service Line Items</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
                       </SidebarMenu>
                     </SidebarGroupContent>
                   )}
@@ -2682,7 +2738,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           )}
         </SidebarContent>
         <SidebarFooter className="p-2 border-t border-white/10 bg-black/10">
-          {(isSuperAdmin || userProfile?.activeRole === 'Sales Manager' || canAccessLoginReport) && (
+          {(isSuperAdmin || (isRealAdmin && !isImpersonating) || userProfile?.activeRole === 'Sales Manager' || canAccessLoginReport || canAccessAccounting) && (
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton
@@ -2743,18 +2799,30 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
                         <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={isActive('/admin/services')}>
-                            <Link href="/admin/services">
-                              <Package className="h-3.5 w-3.5" />
-                              <span>Service Line Items & Commissions</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                        <SidebarMenuSubItem>
                           <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/cancellation-reasons')}>
                             <Link href="/admin/settings/cancellation-reasons">
                               <ListTree className="h-3.5 w-3.5" />
                               <span>Cancellation Hierarchy</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                      </>
+                    )}
+                    {canAccessAccounting && (
+                      <>
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton asChild isActive={isActive('/admin/financial-dashboard') || isActive('/admin/accounting')}>
+                            <Link href="/admin/financial-dashboard">
+                              <DollarSign className="h-3.5 w-3.5 text-[#eaf143]" />
+                              <span>Financial &amp; Accounting</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton asChild isActive={isActive('/admin/services')}>
+                            <Link href="/admin/services">
+                              <Package className="h-3.5 w-3.5" />
+                              <span>Service Line Items &amp; Commissions</span>
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
@@ -3103,7 +3171,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         )}
 
         <div ref={containerRef} className="p-3 sm:p-6 lg:p-8 pb-20 md:pb-8 flex-grow max-w-full overflow-x-hidden">
-            {isBlockedForUserRole(pathname, userProfile?.activeRole) ? (
+            {isBlockedForUserRole(pathname, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid) ? (
               <AccessDenied />
             ) : (
               children
@@ -3228,7 +3296,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   </h4>
                   <div className="grid grid-cols-1 gap-1.5 pl-1">
                     {Object.values(PINNABLE_ITEMS)
-                      .filter(i => i.category === category && (!isFranchiseeRole || !i.href.startsWith('/admin/franchisees')))
+                      .filter(i => i.category === category && (!isFranchiseeRole || !i.href.startsWith('/admin/franchisees')) && !isBlockedForUserRole(i.href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid))
                       .map(item => {
                         const isPinned = pinnedPaths.includes(item.href);
                         const ItemIcon = item.icon;
@@ -3266,7 +3334,19 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   )
 }
 
-const isBlockedForUserRole = (path: string, role?: string) => {
+const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: boolean, userProfileObj?: any, userUid?: string | null) => {
+  // Strictly lock Accounting, Financial Dashboard, and Service Line Items & Commissions to Admins, SuperAdmins, and Finance Managers
+  if (
+    path === '/admin/financial-dashboard' ||
+    path.startsWith('/admin/financial-dashboard/') ||
+    path === '/admin/accounting' ||
+    path.startsWith('/admin/accounting/') ||
+    path === '/admin/services' ||
+    path.startsWith('/admin/services/')
+  ) {
+    return !canAccessAccountingAndFinance(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+
   const isFranchisee = role === 'Franchisee' || role?.toLowerCase() === 'franchisee';
   if (!isFranchisee && (path === '/my-franchise' || path.startsWith('/my-franchise/'))) {
     return true;
@@ -3327,6 +3407,8 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/admin/mass-link-customers') return 'Mass Link Customers';
   if (path === '/admin/in-review-leads') return 'In Review Leads';
   if (path === '/admin/customer-invoicing') return 'Customer Invoicing';
+  if (path === '/admin/financial-dashboard' || path === '/admin/accounting') return 'Financial & Accounting';
+  if (path === '/admin/services') return 'Service Commissions & GL';
   if (path === '/leads/archive') return 'Archived Leads';
   if (path === '/leads/map') return 'Territory Map';
   if (path.startsWith('/leads/')) return 'Lead Profile';

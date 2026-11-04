@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import { ServiceLineItemDoc, CommissionModelType } from '@/lib/services-types';
+import { resolveServiceAccountingCodes } from '@/lib/accounting-types';
 
 async function checkAdminAuth(requestorUid?: string): Promise<boolean> {
   if (!requestorUid) return false;
+  if (EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) return false;
   if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
 
   const db = getFirestore(adminApp);
@@ -24,12 +27,8 @@ async function checkAdminAuth(requestorUid?: string): Promise<boolean> {
     'admin',
     'super_admin',
     'super admin',
+    'superadmin',
     'super user',
-    'outbound admin',
-    'data admin',
-    'operations manager',
-    'operations',
-    'sales manager',
     'finance',
     'finance manager',
     'finanace manager'
@@ -60,6 +59,14 @@ export async function GET(req: NextRequest) {
         ? Number(data.basePrice)
         : (data.defaultRate != null && !isNaN(Number(data.defaultRate)) ? Number(data.defaultRate) : 0);
 
+      const accCodes = resolveServiceAccountingCodes({
+        serviceDoc: data,
+        itemName: data.netsuiteItemName || data.name || data.code || doc.id,
+        itemCode: data.code || doc.id,
+        itemId: data.netsuiteItemId ? String(data.netsuiteItemId) : doc.id,
+        category: data.category,
+      });
+
       return {
         id: doc.id,
         code: data.code || doc.id,
@@ -75,6 +82,8 @@ export async function GET(req: NextRequest) {
         partnerCommissionAccount: data.partnerCommissionAccount || 'Franchise Commissions',
         partnerCommissionModel: (data.partnerCommissionModel || 'Percentage of Sales - Franchisee Defined') as CommissionModelType,
         partnerCommissionRate: data.partnerCommissionRate ?? '',
+        revenueAccountCode: data.revenueAccountCode || accCodes.revenueAccountCode,
+        commissionAccountCode: data.commissionAccountCode || accCodes.commissionAccountCode,
         description: data.description || '',
         isActive: data.isActive !== false, // default true
         createdAt: data.createdAt?.toDate?.()?.toISOString?.() || data.createdAt || null,
@@ -146,6 +155,8 @@ export async function POST(req: NextRequest) {
       partnerCommissionAccount: service.partnerCommissionAccount || 'Franchise Commissions',
       partnerCommissionModel: service.partnerCommissionModel || 'Percentage of Sales - Franchisee Defined',
       partnerCommissionRate: partnerCommRate,
+      revenueAccountCode: service.revenueAccountCode || '4100',
+      commissionAccountCode: service.commissionAccountCode || '5100',
       description: service.description || '',
       isActive: service.isActive !== false,
       franchiseeCommissions: service.franchiseeCommissions || {},

@@ -1,37 +1,36 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import Link from 'next/link';
 import { 
   Plus, 
   Search, 
   Edit3, 
-  Trash2, 
   RefreshCw, 
-  DollarSign, 
   Percent, 
-  ShieldAlert, 
   Check, 
   X, 
   Layers, 
   Tag, 
-  Building2, 
   Users, 
   Download, 
   Upload, 
   Info, 
   Lock, 
-  Unlock, 
-  AlertCircle,
-  HelpCircle,
   SlidersHorizontal,
-  ChevronDown,
   Sparkles,
-  ArrowUpDown,
   Filter,
   Package,
-  Calendar,
   CheckCircle2,
-  Copy
+  ShieldCheck,
+  Briefcase,
+  ArrowUpRight,
+  RotateCcw,
+  DollarSign,
+  FileText,
+  Database,
+  Store,
+  BarChart3
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FullScreenLoader } from '@/components/ui/loader';
@@ -73,9 +72,7 @@ import {
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
-  CardTitle,
 } from '@/components/ui/card';
 import {
   Popover,
@@ -91,7 +88,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { firestore } from '@/lib/firebase';
-import { collection, getDocs, doc, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, getDocs } from 'firebase/firestore';
 import { 
   ServiceLineItemDoc, 
   CommissionModelType, 
@@ -113,7 +110,7 @@ interface FranchiseeInfo {
 }
 
 export function ServiceLineItemsManager() {
-  const { user, userProfile, isSuperAdmin } = useAuth();
+  const { user, userProfile } = useAuth();
   const { toast } = useToast();
 
   // State for services & franchisees
@@ -159,11 +156,6 @@ export function ServiceLineItemsManager() {
   const [matrixSearchQuery, setMatrixSearchQuery] = useState<string>('');
   const [matrixStateFilter, setMatrixStateFilter] = useState<string>('all');
   const [savingMatrix, setSavingMatrix] = useState<boolean>(false);
-
-  // Quick Inline Rate Edit Popover
-  const [editingRateId, setEditingRateId] = useState<string | null>(null);
-  const [tempRateValue, setTempRateValue] = useState<string>('');
-  const [tempIsFixedValue, setTempIsFixedValue] = useState<boolean>(false);
 
   // Bulk Import Modal
   const [isBulkImportOpen, setIsBulkImportOpen] = useState<boolean>(false);
@@ -316,6 +308,16 @@ export function ServiceLineItemsManager() {
     };
   }, [services]);
 
+  const hasActiveFilters = searchQuery.trim() !== '' || typeFilter !== 'all' || categoryFilter !== 'all' || commissionModelFilter !== 'all' || statusFilter !== 'active';
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setTypeFilter('all');
+    setCategoryFilter('all');
+    setCommissionModelFilter('all');
+    setStatusFilter('active');
+  };
+
   // Open modal to Create New Service
   const handleOpenCreateModal = () => {
     setSelectedService({
@@ -325,7 +327,7 @@ export function ServiceLineItemsManager() {
       netsuiteItemId: '',
       itemType: 'service',
       category: 'Postal',
-      basePrice: 10.00,
+      basePrice: 0,
       isFixedRate: false,
       defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
       gstApplicable: 'Yes',
@@ -437,40 +439,6 @@ export function ServiceLineItemsManager() {
     }
   };
 
-  // Save Inline Quick Rate
-  const handleSaveInlineRate = async (serviceId: string) => {
-    const num = parseFloat(tempRateValue);
-    if (isNaN(num) || num < 0) {
-      toast({ variant: 'destructive', title: 'Invalid Rate', description: 'Please enter a valid non-negative number.' });
-      return;
-    }
-
-    try {
-      const res = await fetch(`/api/admin/services/${serviceId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          requestorUid: user?.uid,
-          updates: {
-            basePrice: num,
-            defaultRate: num,
-            isFixedRate: tempIsFixedValue
-          }
-        })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.message || 'Failed to update rate.');
-      }
-
-      setServices(prev => prev.map(s => s.id === serviceId ? { ...s, basePrice: num, defaultRate: num, isFixedRate: tempIsFixedValue } : s));
-      setEditingRateId(null);
-      toast({ title: 'Default Rate Updated', description: `Updated rate to $${num.toFixed(2)}.` });
-    } catch (err: any) {
-      toast({ variant: 'destructive', title: 'Update Failed', description: err.message });
-    }
-  };
-
   // Open Franchisee Commission Matrix for a specific service
   const handleOpenFranchiseeMatrix = (service: ServiceLineItemDoc) => {
     setMatrixTargetService(service);
@@ -503,7 +471,6 @@ export function ServiceLineItemsManager() {
         updatedBy: userProfile?.displayName || user?.email || 'admin'
       };
 
-      // If user sets model back to default, we can remove the override or keep it clean
       return {
         ...prev,
         [franId]: updated
@@ -519,6 +486,25 @@ export function ServiceLineItemsManager() {
       return copy;
     });
   };
+
+  // Matrix Filtered Franchisees
+  const filteredMatrixFranchisees = useMemo(() => {
+    return franchisees.filter(f => {
+      if (matrixStateFilter !== 'all') {
+        if (!f.state || !f.state.toUpperCase().includes(matrixStateFilter.toUpperCase())) {
+          return false;
+        }
+      }
+      if (matrixSearchQuery.trim()) {
+        const q = matrixSearchQuery.toLowerCase().trim();
+        const matchesName = f.name?.toLowerCase().includes(q);
+        const matchesId = f.internalId?.toLowerCase().includes(q);
+        const matchesTerr = f.territory?.toLowerCase().includes(q);
+        if (!matchesName && !matchesId && !matchesTerr) return false;
+      }
+      return true;
+    });
+  }, [franchisees, matrixStateFilter, matrixSearchQuery]);
 
   // Bulk Apply Model to Filtered Franchisees
   const handleBulkApplyModel = (model: CommissionModelType, rate?: number) => {
@@ -635,48 +621,63 @@ export function ServiceLineItemsManager() {
     document.body.removeChild(link);
   };
 
-  // Matrix Filtered Franchisees
-  const filteredMatrixFranchisees = useMemo(() => {
-    return franchisees.filter(f => {
-      if (matrixStateFilter !== 'all') {
-        if (!f.state || !f.state.toUpperCase().includes(matrixStateFilter.toUpperCase())) {
-          return false;
-        }
-      }
-      if (matrixSearchQuery.trim()) {
-        const q = matrixSearchQuery.toLowerCase().trim();
-        const matchesName = f.name?.toLowerCase().includes(q);
-        const matchesId = f.internalId?.toLowerCase().includes(q);
-        const matchesTerr = f.territory?.toLowerCase().includes(q);
-        if (!matchesName && !matchesId && !matchesTerr) return false;
-      }
-      return true;
-    });
-  }, [franchisees, matrixStateFilter, matrixSearchQuery]);
-
   // Helper Badge for Commission Model
   const renderCommissionModelBadge = (model?: string, rate?: any) => {
     switch (model) {
       case '100% Franchisee Commission':
-        return <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-medium border-0">100% Franchisee</Badge>;
+        return (
+          <Badge className="bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-xs font-semibold px-2.5 py-0.5 shadow-none">
+            100% Franchisee Commission
+          </Badge>
+        );
       case 'No Franchisee Commission':
-        return <Badge variant="secondary" className="bg-slate-200 text-slate-700 text-[11px] font-medium border-0">No Commission (0%)</Badge>;
+        return (
+          <Badge variant="secondary" className="bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200 text-xs font-semibold px-2.5 py-0.5 shadow-none">
+            No Commission (0%)
+          </Badge>
+        );
       case 'Unit Rate - Item Defined':
         return (
-          <Badge className="bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-medium border-0">
-            Unit Rate {rate ? `($${Number(rate).toFixed(2)})` : ''}
+          <Badge className="bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 text-xs font-semibold px-2.5 py-0.5 shadow-none">
+            Unit Rate {rate ? `($${Number(rate).toFixed(2)} / unit)` : ''}
           </Badge>
         );
       case 'Percentage of Sales - Item Defined':
         return (
-          <Badge className="bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-medium border-0">
+          <Badge className="bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 text-xs font-semibold px-2.5 py-0.5 shadow-none">
             Item Defined {rate ? `(${rate}%)` : ''}
           </Badge>
         );
       case 'Percentage of Sales - Franchisee Defined':
       default:
-        return <Badge className="bg-[#095c7b] hover:bg-[#074760] text-white text-[11px] font-medium border-0">Franchisee Defined (%)</Badge>;
+        return (
+          <Badge className="bg-[#095c7b]/10 text-[#095c7b] hover:bg-[#095c7b]/15 border border-[#095c7b]/25 text-xs font-semibold px-2.5 py-0.5 shadow-none">
+            Franchisee Defined (%)
+          </Badge>
+        );
     }
+  };
+
+  // Helper Badge for Category
+  const renderCategoryBadge = (category?: string) => {
+    const cat = category || 'General';
+    const lower = cat.toLowerCase();
+    if (lower.includes('postal')) {
+      return <Badge variant="outline" className="bg-sky-50/70 text-sky-700 border-sky-200 text-xs font-medium">{cat}</Badge>;
+    }
+    if (lower.includes('parcel')) {
+      return <Badge variant="outline" className="bg-purple-50/70 text-purple-700 border-purple-200 text-xs font-medium">{cat}</Badge>;
+    }
+    if (lower.includes('bank')) {
+      return <Badge variant="outline" className="bg-teal-50/70 text-teal-700 border-teal-200 text-xs font-medium">{cat}</Badge>;
+    }
+    if (lower.includes('hand') || lower.includes('delivery')) {
+      return <Badge variant="outline" className="bg-blue-50/70 text-blue-700 border-blue-200 text-xs font-medium">{cat}</Badge>;
+    }
+    if (lower.includes('extra') || lower.includes('ancillary')) {
+      return <Badge variant="outline" className="bg-amber-50/70 text-amber-700 border-amber-200 text-xs font-medium">{cat}</Badge>;
+    }
+    return <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200 text-xs font-medium">{cat}</Badge>;
   };
 
   if (loading) {
@@ -685,144 +686,275 @@ export function ServiceLineItemsManager() {
 
   return (
     <div className="flex flex-col gap-6 w-full max-w-7xl mx-auto pb-16">
-      {/* Top Header & Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-            <Package className="h-8 w-8 text-[#095c7b]" />
-            Service Line Items & Commission Catalog
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Manage standard services, ancillary extras, default pricing rates, and franchisee commission structures across Australia.
-          </p>
+      {/* Top Hero Banner Card */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-4">
+        {/* Clean 2-Page Module Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div className="inline-flex items-center rounded-xl bg-slate-100/90 p-1 gap-1">
+            <Link
+              href="/admin/financial-dashboard"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-all"
+            >
+              <DollarSign className="h-3.5 w-3.5 text-[#095c7b]" />
+              Accounting &amp; Bills
+            </Link>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-[#095c7b] shadow-xs">
+              <Package className="h-3.5 w-3.5" />
+              Service Commissions
+            </span>
+          </div>
+          <Link
+            href="/admin/customer-invoicing"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#095c7b] hover:underline"
+          >
+            Go to Customer Invoicing
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </Link>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => loadData(true)}
-            disabled={refreshing}
-            className="h-9 gap-1.5"
-          >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <div className="h-12 w-12 rounded-xl bg-[#095c7b]/10 border border-[#095c7b]/20 flex items-center justify-center shrink-0 mt-0.5">
+              <Package className="h-6 w-6 text-[#095c7b]" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+                  Service Line Items & Commission Catalog
+                </h1>
+                <Badge variant="outline" className="bg-[#095c7b]/5 text-[#095c7b] border-[#095c7b]/20 text-xs font-semibold">
+                  {metrics.totalActive} Active Items
+                </Badge>
+              </div>
+              <p className="text-sm text-slate-600 mt-1 max-w-3xl">
+                Manage standard MailPlus services, ancillary extras, NetSuite item mappings, and partner commission structures across Australia.
+              </p>
+            </div>
+          </div>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setIsBulkImportOpen(true)}
-            className="h-9 gap-1.5"
-          >
-            <Upload className="h-4 w-4 text-[#095c7b]" />
-            Bulk Import CSV
-          </Button>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => loadData(true)}
+              disabled={refreshing}
+              className="h-9 gap-1.5 bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+            >
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin text-[#095c7b]' : 'text-slate-500'}`} />
+              Refresh
+            </Button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportCSV}
-            className="h-9 gap-1.5"
-          >
-            <Download className="h-4 w-4 text-emerald-600" />
-            Export Catalog
-          </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsBulkImportOpen(true)}
+              className="h-9 gap-1.5 bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+            >
+              <Upload className="h-4 w-4 text-[#095c7b]" />
+              Bulk Import CSV
+            </Button>
 
-          <Button
-            size="sm"
-            onClick={handleOpenCreateModal}
-            className="h-9 gap-1.5 bg-[#095c7b] hover:bg-[#074760] text-white shadow-sm"
-          >
-            <Plus className="h-4 w-4" />
-            Create New Item
-          </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportCSV}
+              className="h-9 gap-1.5 bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="h-4 w-4 text-emerald-600" />
+              Export Catalog
+            </Button>
+
+            <Button
+              size="sm"
+              onClick={handleOpenCreateModal}
+              className="h-9 gap-1.5 bg-[#095c7b] hover:bg-[#074760] text-white shadow-sm font-semibold px-4"
+            >
+              <Plus className="h-4 w-4" />
+              Create New Item
+            </Button>
+          </div>
         </div>
       </div>
 
-      {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="border-slate-200/80 shadow-sm bg-gradient-to-br from-white to-slate-50/50 dark:from-slate-900 dark:to-slate-800/50">
-          <CardHeader className="p-4 pb-1">
-            <CardDescription className="text-xs font-semibold uppercase tracking-wider text-slate-500">Active Services</CardDescription>
-            <CardTitle className="text-2xl font-bold text-[#095c7b] mt-0.5">{metrics.servicesCount}</CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 text-xs text-muted-foreground">
-            Scheduled pickup & delivery lines
+      {/* Summary KPI Cards (Interactive Quick Filters) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card 
+          onClick={() => { setTypeFilter(typeFilter === 'service' ? 'all' : 'service'); setStatusFilter('active'); }}
+          className={`cursor-pointer transition-all rounded-xl border bg-white shadow-sm hover:shadow-md ${
+            typeFilter === 'service' ? 'ring-2 ring-[#095c7b] border-[#095c7b]' : 'border-slate-200/80 hover:border-slate-300'
+          }`}
+        >
+          <CardContent className="p-5 flex items-start justify-between">
+            <div className="space-y-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Core Services
+              </span>
+              <div className="text-3xl font-bold text-[#095c7b]">
+                {metrics.servicesCount}
+              </div>
+              <p className="text-xs text-slate-500 pt-0.5">
+                Standard pickup & delivery items
+              </p>
+            </div>
+            <div className="h-10 w-10 rounded-lg bg-[#095c7b]/10 flex items-center justify-center text-[#095c7b]">
+              <Briefcase className="h-5 w-5" />
+            </div>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200/80 shadow-sm bg-gradient-to-br from-white to-slate-50/50 dark:from-slate-900 dark:to-slate-800/50">
-          <CardHeader className="p-4 pb-1">
-            <CardDescription className="text-xs font-semibold uppercase tracking-wider text-slate-500">Extras & Ancillary</CardDescription>
-            <CardTitle className="text-2xl font-bold text-amber-600 mt-0.5">{metrics.extrasCount}</CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 text-xs text-muted-foreground">
-            Adhoc bags, admin fees, special runs ({metrics.fixedRateCount} fixed price)
+        <Card 
+          onClick={() => { setTypeFilter(typeFilter === 'extra' ? 'all' : 'extra'); setStatusFilter('active'); }}
+          className={`cursor-pointer transition-all rounded-xl border bg-white shadow-sm hover:shadow-md ${
+            typeFilter === 'extra' ? 'ring-2 ring-amber-500 border-amber-500' : 'border-slate-200/80 hover:border-slate-300'
+          }`}
+        >
+          <CardContent className="p-5 flex items-start justify-between">
+            <div className="space-y-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Extras & Ancillary
+              </span>
+              <div className="text-3xl font-bold text-amber-600">
+                {metrics.extrasCount}
+              </div>
+              <p className="text-xs text-slate-500 pt-0.5">
+                Adhoc bags, satchels & admin fees
+              </p>
+            </div>
+            <div className="h-10 w-10 rounded-lg bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600">
+              <Tag className="h-5 w-5" />
+            </div>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200/80 shadow-sm bg-gradient-to-br from-white to-slate-50/50 dark:from-slate-900 dark:to-slate-800/50">
-          <CardHeader className="p-4 pb-1">
-            <CardDescription className="text-xs font-semibold uppercase tracking-wider text-slate-500">Franchisee % Defined</CardDescription>
-            <CardTitle className="text-2xl font-bold text-indigo-600 mt-0.5">{metrics.franDefinedCount}</CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 text-xs text-muted-foreground">
-            Inherits standard franchisee rate split
+        <Card 
+          onClick={() => {
+            setCommissionModelFilter(
+              commissionModelFilter === 'Percentage of Sales - Franchisee Defined' 
+                ? 'all' 
+                : 'Percentage of Sales - Franchisee Defined'
+            );
+            setStatusFilter('active');
+          }}
+          className={`cursor-pointer transition-all rounded-xl border bg-white shadow-sm hover:shadow-md ${
+            commissionModelFilter === 'Percentage of Sales - Franchisee Defined' ? 'ring-2 ring-indigo-600 border-indigo-600' : 'border-slate-200/80 hover:border-slate-300'
+          }`}
+        >
+          <CardContent className="p-5 flex items-start justify-between">
+            <div className="space-y-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Franchisee % Defined
+              </span>
+              <div className="text-3xl font-bold text-indigo-600">
+                {metrics.franDefinedCount}
+              </div>
+              <p className="text-xs text-slate-500 pt-0.5">
+                Inherits standard franchisee rate split
+              </p>
+            </div>
+            <div className="h-10 w-10 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
+              <Percent className="h-5 w-5" />
+            </div>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200/80 shadow-sm bg-gradient-to-br from-white to-slate-50/50 dark:from-slate-900 dark:to-slate-800/50">
-          <CardHeader className="p-4 pb-1">
-            <CardDescription className="text-xs font-semibold uppercase tracking-wider text-slate-500">Custom & 100% Items</CardDescription>
-            <CardTitle className="text-2xl font-bold text-emerald-600 mt-0.5">{metrics.hundredPercentCount + metrics.itemDefinedCount}</CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 text-xs text-muted-foreground">
-            {metrics.hundredPercentCount} at 100%, {metrics.itemDefinedCount} item-fixed rates
+        <Card 
+          onClick={() => {
+            setCommissionModelFilter(
+              commissionModelFilter === '100% Franchisee Commission' 
+                ? 'all' 
+                : '100% Franchisee Commission'
+            );
+            setStatusFilter('active');
+          }}
+          className={`cursor-pointer transition-all rounded-xl border bg-white shadow-sm hover:shadow-md ${
+            commissionModelFilter === '100% Franchisee Commission' ? 'ring-2 ring-emerald-600 border-emerald-600' : 'border-slate-200/80 hover:border-slate-300'
+          }`}
+        >
+          <CardContent className="p-5 flex items-start justify-between">
+            <div className="space-y-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Custom & 100% Items
+              </span>
+              <div className="text-3xl font-bold text-emerald-600">
+                {metrics.hundredPercentCount + metrics.itemDefinedCount}
+              </div>
+              <p className="text-xs text-slate-500 pt-0.5">
+                {metrics.hundredPercentCount} at 100% payout • {metrics.itemDefinedCount} item-fixed
+              </p>
+            </div>
+            <div className="h-10 w-10 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
           </CardContent>
         </Card>
       </div>
 
       {/* Main Filter & Table Card */}
-      <Card className="border-slate-200/80 shadow-sm">
-        <CardHeader className="p-4 sm:p-6 border-b border-slate-100 bg-slate-50/40 dark:bg-slate-900/40">
+      <Card className="border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden">
+        <CardHeader className="p-4 sm:p-5 border-b border-slate-100 bg-white space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            {/* Search Input */}
-            <div className="relative flex-1 max-w-md">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search by Code, Item Name, Category, ID..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9 h-9 text-sm bg-white dark:bg-slate-950"
-              />
-              {searchQuery && (
-                <button 
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-slate-900"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
+            {/* Segmented Type Filter Pills */}
+            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100/80 border border-slate-200/60 w-fit">
+              <button
+                type="button"
+                onClick={() => setTypeFilter('all')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  typeFilter === 'all'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                All Items ({services.filter(s => statusFilter === 'all' ? true : statusFilter === 'active' ? s.isActive : !s.isActive).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTypeFilter('service')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                  typeFilter === 'service'
+                    ? 'bg-[#095c7b] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Services ({metrics.servicesCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTypeFilter('extra')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                  typeFilter === 'extra'
+                    ? 'bg-amber-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Extras ({metrics.extrasCount})
+              </button>
             </div>
 
-            {/* Filter Dropdowns */}
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Type Filter */}
-              <Select value={typeFilter} onValueChange={(val: any) => setTypeFilter(val)}>
-                <SelectTrigger className="h-9 w-[130px] text-xs bg-white dark:bg-slate-950">
-                  <SelectValue placeholder="All Types" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Types</SelectItem>
-                  <SelectItem value="service">Services Only</SelectItem>
-                  <SelectItem value="extra">Extras Only</SelectItem>
-                </SelectContent>
-              </Select>
+            {/* Search & Secondary Filter Controls */}
+            <div className="flex flex-wrap items-center gap-2.5 flex-1 lg:justify-end">
+              {/* Search Input */}
+              <div className="relative flex-1 min-w-[220px] max-w-md">
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <Input
+                  placeholder="Search by code, item name, category, NetSuite ID..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-9 pr-8 h-9 text-xs sm:text-sm bg-slate-50/60 border-slate-200 focus:bg-white transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700"
+                    aria-label="Clear search"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
 
               {/* Commission Model Filter */}
               <Select value={commissionModelFilter} onValueChange={setCommissionModelFilter}>
-                <SelectTrigger className="h-9 w-[180px] text-xs bg-white dark:bg-slate-950">
+                <SelectTrigger className="h-9 w-[185px] text-xs bg-white border-slate-200">
                   <SelectValue placeholder="Commission Model" />
                 </SelectTrigger>
                 <SelectContent>
@@ -837,7 +969,7 @@ export function ServiceLineItemsManager() {
 
               {/* Category Filter */}
               <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-                <SelectTrigger className="h-9 w-[140px] text-xs bg-white dark:bg-slate-950">
+                <SelectTrigger className="h-9 w-[145px] text-xs bg-white border-slate-200">
                   <SelectValue placeholder="All Categories" />
                 </SelectTrigger>
                 <SelectContent>
@@ -850,15 +982,27 @@ export function ServiceLineItemsManager() {
 
               {/* Status Filter */}
               <Select value={statusFilter} onValueChange={(val: any) => setStatusFilter(val)}>
-                <SelectTrigger className="h-9 w-[120px] text-xs bg-white dark:bg-slate-950">
+                <SelectTrigger className="h-9 w-[125px] text-xs bg-white border-slate-200">
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="active">Active Only</SelectItem>
-                  <SelectItem value="inactive">Inactive Only</SelectItem>
+                  <SelectItem value="inactive">Inactive ({metrics.inactiveCount})</SelectItem>
                   <SelectItem value="all">All Status</SelectItem>
                 </SelectContent>
               </Select>
+
+              {hasActiveFilters && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleResetFilters}
+                  className="h-9 px-2.5 text-xs text-slate-500 hover:text-slate-900 gap-1"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset
+                </Button>
+              )}
             </div>
           </div>
         </CardHeader>
@@ -866,52 +1010,51 @@ export function ServiceLineItemsManager() {
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <Table>
-              <TableHeader className="bg-slate-50/70 dark:bg-slate-900/70 border-b border-slate-200">
-                <TableRow>
-                  <TableHead className="w-[80px] font-semibold text-xs text-slate-700 dark:text-slate-300">Status</TableHead>
-                  <TableHead className="w-[100px] font-semibold text-xs text-slate-700 dark:text-slate-300">Type</TableHead>
-                  <TableHead className="min-w-[180px] font-semibold text-xs text-slate-700 dark:text-slate-300">Item Code & Name</TableHead>
-                  <TableHead className="min-w-[130px] font-semibold text-xs text-slate-700 dark:text-slate-300">Category</TableHead>
-                  <TableHead className="min-w-[140px] font-semibold text-xs text-slate-700 dark:text-slate-300">Default Rate ($)</TableHead>
-                  <TableHead className="min-w-[120px] font-semibold text-xs text-slate-700 dark:text-slate-300">Schedule</TableHead>
-                  <TableHead className="min-w-[210px] font-semibold text-xs text-slate-700 dark:text-slate-300">Commission Structure</TableHead>
-                  <TableHead className="min-w-[160px] font-semibold text-xs text-slate-700 dark:text-slate-300">Franchisee Overrides</TableHead>
-                  <TableHead className="text-right font-semibold text-xs text-slate-700 dark:text-slate-300 w-[140px]">Actions</TableHead>
+              <TableHeader className="bg-slate-50/80 border-b border-slate-200">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="w-[100px] pl-6 font-semibold text-xs uppercase tracking-wider text-slate-500">Status</TableHead>
+                  <TableHead className="w-[110px] font-semibold text-xs uppercase tracking-wider text-slate-500">Type</TableHead>
+                  <TableHead className="min-w-[260px] font-semibold text-xs uppercase tracking-wider text-slate-500">Item Code & NetSuite Description</TableHead>
+                  <TableHead className="min-w-[140px] font-semibold text-xs uppercase tracking-wider text-slate-500">Category</TableHead>
+                  <TableHead className="min-w-[240px] font-semibold text-xs uppercase tracking-wider text-slate-500">Commission Structure</TableHead>
+                  <TableHead className="min-w-[170px] font-semibold text-xs uppercase tracking-wider text-slate-500">Franchisee Rules</TableHead>
+                  <TableHead className="text-right pr-6 font-semibold text-xs uppercase tracking-wider text-slate-500 w-[130px]">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {loading ? (
+                {filteredServices.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={9} className="h-40 text-center text-muted-foreground">
-                      <div className="flex flex-col items-center justify-center gap-2">
-                        <RefreshCw className="h-6 w-6 animate-spin text-[#095c7b]" />
-                        <span>Loading service catalog and commission rules...</span>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ) : filteredServices.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={9} className="h-40 text-center text-muted-foreground">
-                      <div className="flex flex-col items-center justify-center gap-2">
-                        <Package className="h-8 w-8 text-slate-300" />
-                        <span className="font-medium text-slate-600">No service line items match your criteria.</span>
-                        <Button variant="outline" size="sm" onClick={() => { setSearchQuery(''); setTypeFilter('all'); setCategoryFilter('all'); setStatusFilter('all'); }}>
-                          Reset Filters
-                        </Button>
+                    <TableCell colSpan={7} className="h-48 text-center text-muted-foreground">
+                      <div className="flex flex-col items-center justify-center gap-2.5 max-w-sm mx-auto py-8">
+                        <div className="h-12 w-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+                          <Package className="h-6 w-6" />
+                        </div>
+                        <span className="font-semibold text-sm text-slate-700">No service line items match your filters</span>
+                        <p className="text-xs text-slate-500">
+                          Try adjusting your search query or resetting the active category and commission model filters.
+                        </p>
+                        {hasActiveFilters && (
+                          <Button variant="outline" size="sm" onClick={handleResetFilters} className="mt-1 h-8 text-xs">
+                            Reset All Filters
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
                 ) : (
                   filteredServices.map(service => {
                     const overrideCount = service.franchiseeCommissions ? Object.keys(service.franchiseeCommissions).length : 0;
+                    const isExtraWithRate = service.itemType === 'extra' && Number(service.basePrice || 0) > 0;
 
                     return (
                       <TableRow 
                         key={service.id}
-                        className={`hover:bg-slate-50/80 transition-colors ${!service.isActive ? 'opacity-60 bg-slate-50/40' : ''}`}
+                        className={`group hover:bg-slate-50/70 transition-colors border-b border-slate-100 last:border-0 ${
+                          !service.isActive ? 'opacity-60 bg-slate-50/40' : ''
+                        }`}
                       >
-                        {/* Status Toggle / Badge */}
-                        <TableCell>
+                        {/* Status Toggle */}
+                        <TableCell className="pl-6 py-3.5">
                           <div className="flex items-center gap-2">
                             <Switch
                               checked={service.isActive}
@@ -926,174 +1069,108 @@ export function ServiceLineItemsManager() {
                         </TableCell>
 
                         {/* Item Type */}
-                        <TableCell>
+                        <TableCell className="py-3.5">
                           {service.itemType === 'service' ? (
-                            <Badge variant="outline" className="border-blue-200 bg-blue-50 text-blue-700 text-[11px] font-semibold">
+                            <Badge variant="outline" className="border-[#095c7b]/25 bg-[#095c7b]/5 text-[#095c7b] text-[11px] font-semibold px-2 py-0.5">
                               Service
                             </Badge>
                           ) : (
-                            <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-700 text-[11px] font-semibold">
+                            <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800 text-[11px] font-semibold px-2 py-0.5">
                               Extra
                             </Badge>
                           )}
                         </TableCell>
 
                         {/* Code & NetSuite Item Name */}
-                        <TableCell>
-                          <div className="flex flex-col">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-sm text-slate-900 dark:text-white">{service.code}</span>
+                        <TableCell className="py-3.5">
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-sm text-slate-900 tracking-tight font-mono">
+                                {service.code}
+                              </span>
                               {service.netsuiteItemId && (
-                                <span className="text-[10px] font-mono text-slate-500 bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">
-                                  ID: {service.netsuiteItemId}
+                                <span className="text-[10px] font-mono font-medium text-slate-500 bg-slate-100 border border-slate-200/70 px-1.5 py-0.5 rounded">
+                                  NS #{service.netsuiteItemId}
                                 </span>
                               )}
+                              {service.gstApplicable === 'No' && (
+                                <Badge variant="outline" className="text-[10px] py-0 px-1.5 border-slate-200 text-slate-500">
+                                  GST Free
+                                </Badge>
+                              )}
+                              {isExtraWithRate && (
+                                <Badge variant="secondary" className="text-[10px] py-0 px-1.5 bg-amber-50 text-amber-800 border border-amber-200/80 font-mono gap-1">
+                                  ${Number(service.basePrice).toFixed(2)}
+                                  {service.isFixedRate && <Lock className="h-2.5 w-2.5 inline" />}
+                                </Badge>
+                              )}
                             </div>
-                            <span className="text-xs text-slate-600 dark:text-slate-400 line-clamp-1" title={service.netsuiteItemName}>
+                            <span className="text-xs text-slate-600 line-clamp-1 font-medium" title={service.netsuiteItemName}>
                               {service.netsuiteItemName}
                             </span>
+                            {service.description && (
+                              <span className="text-[11px] text-slate-400 line-clamp-1">
+                                {service.description}
+                              </span>
+                            )}
                           </div>
                         </TableCell>
 
                         {/* Category */}
-                        <TableCell>
-                          <span className="text-xs text-slate-700 dark:text-slate-300 font-medium">
-                            {service.category || 'General'}
-                          </span>
-                        </TableCell>
-
-                        {/* Default Rate with Quick Popover Edit */}
-                        <TableCell>
-                          <Popover
-                            open={editingRateId === service.id}
-                            onOpenChange={(open) => {
-                              if (open) {
-                                setEditingRateId(service.id);
-                                setTempRateValue(String(service.basePrice || 0));
-                                setTempIsFixedValue(Boolean(service.isFixedRate));
-                              } else {
-                                setEditingRateId(null);
-                              }
-                            }}
-                          >
-                            <PopoverTrigger asChild>
-                              <button 
-                                className="group flex items-center gap-1.5 px-2 py-1 -mx-2 rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-left"
-                                title="Click to quickly adjust default rate or fixity"
-                              >
-                                <span className="text-sm font-bold text-slate-900 dark:text-white">
-                                  ${Number(service.basePrice || 0).toFixed(2)}
-                                </span>
-                                {service.isFixedRate ? (
-                                  <Badge variant="secondary" className="text-[10px] py-0 px-1 bg-slate-200 text-slate-700 gap-0.5" title="Locked rate in quotation">
-                                    <Lock className="h-2.5 w-2.5" /> Fixed
-                                  </Badge>
-                                ) : (
-                                  <span className="text-[10px] text-slate-400 group-hover:text-slate-600 flex items-center">
-                                    <Edit3 className="h-3 w-3 ml-0.5 opacity-0 group-hover:opacity-100" />
-                                  </span>
-                                )}
-                              </button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-72 p-3 space-y-3" align="start">
-                              <div className="space-y-1">
-                                <h4 className="text-xs font-bold text-slate-900">Default Rate for {service.code}</h4>
-                                <p className="text-[11px] text-muted-foreground">Adjust base default price applied when selecting this item.</p>
-                              </div>
-                              <div className="space-y-1.5">
-                                <Label className="text-xs">Base Rate ($ AUD)</Label>
-                                <div className="relative">
-                                  <span className="absolute left-2.5 top-2 text-xs text-slate-400 font-semibold">$</span>
-                                  <Input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    value={tempRateValue}
-                                    onChange={(e) => setTempRateValue(e.target.value)}
-                                    className="pl-6 h-8 text-xs font-semibold"
-                                  />
-                                </div>
-                              </div>
-                              <div className="flex items-center space-x-2 pt-1">
-                                <Checkbox
-                                  id={`fix-${service.id}`}
-                                  checked={tempIsFixedValue}
-                                  onCheckedChange={(checked) => setTempIsFixedValue(Boolean(checked))}
-                                />
-                                <Label htmlFor={`fix-${service.id}`} className="text-xs cursor-pointer">
-                                  Fixed Rate (Lock price from sales edits)
-                                </Label>
-                              </div>
-                              <div className="flex justify-end gap-2 pt-2 border-t">
-                                <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setEditingRateId(null)}>
-                                  Cancel
-                                </Button>
-                                <Button size="sm" className="h-7 text-xs bg-[#095c7b] hover:bg-[#074760]" onClick={() => handleSaveInlineRate(service.id)}>
-                                  Save Rate
-                                </Button>
-                              </div>
-                            </PopoverContent>
-                          </Popover>
-                        </TableCell>
-
-                        {/* Frequency Schedule */}
-                        <TableCell>
-                          <span className="text-xs font-mono text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
-                            {service.defaultFrequency || 'Adhoc'}
-                          </span>
+                        <TableCell className="py-3.5">
+                          {renderCategoryBadge(service.category)}
                         </TableCell>
 
                         {/* Commission Structure */}
-                        <TableCell>
-                          <div className="flex flex-col gap-1">
-                            <div>
-                              {renderCommissionModelBadge(service.partnerCommissionModel, service.partnerCommissionRate)}
-                            </div>
+                        <TableCell className="py-3.5">
+                          <div className="flex flex-col gap-1 items-start">
+                            {renderCommissionModelBadge(service.partnerCommissionModel, service.partnerCommissionRate)}
                             {service.partnerCommissionAccount && (
-                              <span className="text-[10px] text-slate-400">
-                                Acct: {service.partnerCommissionAccount}
+                              <span className="text-[11px] text-slate-400 pl-0.5">
+                                Account: <span className="text-slate-500 font-medium">{service.partnerCommissionAccount}</span>
                               </span>
                             )}
                           </div>
                         </TableCell>
 
                         {/* Franchisee Overrides Matrix Button */}
-                        <TableCell>
+                        <TableCell className="py-3.5">
                           <Button
                             variant="outline"
                             size="sm"
                             onClick={() => handleOpenFranchiseeMatrix(service)}
-                            className={`h-7 px-2.5 text-xs gap-1.5 border-dashed ${
+                            className={`h-8 px-3 text-xs gap-1.5 rounded-lg transition-all ${
                               overrideCount > 0 
-                                ? 'border-amber-300 bg-amber-50/50 text-amber-800 font-semibold' 
-                                : 'text-slate-600'
+                                ? 'border-amber-300 bg-amber-50/80 text-amber-900 hover:bg-amber-100 font-semibold shadow-2xs' 
+                                : 'border-slate-200 bg-white text-slate-600 hover:text-[#095c7b] hover:border-[#095c7b]/30 hover:bg-[#095c7b]/5'
                             }`}
                           >
                             <Users className="h-3.5 w-3.5" />
                             {overrideCount > 0 ? (
-                              <span>{overrideCount} Custom Overrides</span>
+                              <span>{overrideCount} Custom {overrideCount === 1 ? 'Rule' : 'Rules'}</span>
                             ) : (
-                              <span>All Default</span>
+                              <span>Standard Rules</span>
                             )}
                           </Button>
                         </TableCell>
 
                         {/* Action Buttons */}
-                        <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-1.5">
+                        <TableCell className="text-right pr-6 py-3.5">
+                          <div className="flex items-center justify-end gap-1">
                             <TooltipProvider>
                               <Tooltip>
                                 <TooltipTrigger asChild>
                                   <Button
                                     variant="ghost"
-                                    size="icon"
+                                    size="sm"
                                     onClick={() => handleOpenEditModal(service)}
-                                    className="h-8 w-8 text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                                    className="h-8 px-2.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 gap-1"
                                   >
-                                    <Edit3 className="h-4 w-4" />
+                                    <Edit3 className="h-3.5 w-3.5" />
+                                    Edit
                                   </Button>
                                 </TooltipTrigger>
-                                <TooltipContent>Edit Service Details & Rates</TooltipContent>
+                                <TooltipContent>Edit Line Item & Commission Structure</TooltipContent>
                               </Tooltip>
                             </TooltipProvider>
 
@@ -1104,12 +1181,13 @@ export function ServiceLineItemsManager() {
                                     variant="ghost"
                                     size="icon"
                                     onClick={() => handleOpenFranchiseeMatrix(service)}
-                                    className="h-8 w-8 text-[#095c7b] hover:text-[#074760] hover:bg-blue-50"
+                                    className="h-8 w-8 text-[#095c7b] hover:text-[#074760] hover:bg-[#095c7b]/10"
+                                    aria-label="Configure Franchisee Commission Matrix"
                                   >
                                     <Percent className="h-4 w-4" />
                                   </Button>
                                 </TooltipTrigger>
-                                <TooltipContent>Edit Franchisee Commissions</TooltipContent>
+                                <TooltipContent>Franchisee Commission Matrix</TooltipContent>
                               </Tooltip>
                             </TooltipProvider>
                           </div>
@@ -1121,6 +1199,24 @@ export function ServiceLineItemsManager() {
               </TableBody>
             </Table>
           </div>
+
+          {/* Table Footer Summary */}
+          <div className="px-6 py-3.5 bg-slate-50/60 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
+            <div>
+              Showing <span className="font-semibold text-slate-800">{filteredServices.length}</span> of{' '}
+              <span className="font-semibold text-slate-800">{services.length}</span> catalog line items
+            </div>
+            <div className="flex items-center gap-4">
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-[#095c7b]" />
+                {metrics.servicesCount} Core Services
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-amber-500" />
+                {metrics.extrasCount} Ancillary Extras
+              </span>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
@@ -1128,29 +1224,31 @@ export function ServiceLineItemsManager() {
       {/* CREATE & EDIT SERVICE LINE ITEM DIALOG                                     */}
       {/* ========================================================================= */}
       <Dialog open={isServiceModalOpen} onOpenChange={setIsServiceModalOpen}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto p-0">
-          <DialogHeader className="p-6 pb-2 border-b bg-slate-50/70">
-            <DialogTitle className="text-xl font-bold flex items-center gap-2">
-              <Package className="h-5 w-5 text-[#095c7b]" />
-              {modalMode === 'create' ? 'Create New Service Line Item' : `Edit Service: ${selectedService.code}`}
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto p-0 bg-white rounded-2xl border-slate-200">
+          <DialogHeader className="p-6 pb-4 border-b border-slate-100 bg-slate-50/60">
+            <DialogTitle className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+              <div className="h-9 w-9 rounded-lg bg-[#095c7b]/10 flex items-center justify-center text-[#095c7b]">
+                <Package className="h-5 w-5" />
+              </div>
+              {modalMode === 'create' ? 'Create New Catalog Line Item' : `Edit Line Item: ${selectedService.code}`}
             </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              Configure line item specifications, default pricing, GST compliance, and partner commission models.
+            <DialogDescription className="text-xs text-slate-500 pt-1">
+              Configure NetSuite item identifiers, category classification, GST applicability, and partner commission structures.
             </DialogDescription>
           </DialogHeader>
 
-          <Tabs value={activeModalTab} onValueChange={setActiveModalTab} className="p-6 pt-4 space-y-4">
-            <TabsList className="grid grid-cols-2 w-full max-w-sm">
-              <TabsTrigger value="general" className="text-xs">General & Pricing</TabsTrigger>
-              <TabsTrigger value="commission" className="text-xs">Commission Structure</TabsTrigger>
+          <Tabs value={activeModalTab} onValueChange={setActiveModalTab} className="p-6 pt-4 space-y-5">
+            <TabsList className="grid grid-cols-2 w-full bg-slate-100 p-1 rounded-xl">
+              <TabsTrigger value="general" className="text-xs font-semibold rounded-lg">General Details</TabsTrigger>
+              <TabsTrigger value="commission" className="text-xs font-semibold rounded-lg">Commission Structure</TabsTrigger>
             </TabsList>
 
-            {/* TAB 1: General & Pricing */}
-            <TabsContent value="general" className="space-y-4 pt-2">
+            {/* TAB 1: General Details */}
+            <TabsContent value="general" className="space-y-4 pt-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Item Type */}
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">Line Item Type <span className="text-red-500">*</span></Label>
+                  <Label className="text-xs font-semibold text-slate-700">Line Item Type <span className="text-red-500">*</span></Label>
                   <Select
                     value={selectedService.itemType || 'service'}
                     onValueChange={(val: 'service' | 'extra') => {
@@ -1162,57 +1260,57 @@ export function ServiceLineItemsManager() {
                       }));
                     }}
                   >
-                    <SelectTrigger className="text-xs">
+                    <SelectTrigger className="text-xs h-9 bg-white">
                       <SelectValue placeholder="Select type" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="service">Core Service (Scheduled Pickup / Delivery / DX / Courier)</SelectItem>
-                      <SelectItem value="extra">Extra / Ancillary (Adhoc bags, satchels, admin fees)</SelectItem>
+                      <SelectItem value="service">Core Service (Pickup / Delivery / Courier)</SelectItem>
+                      <SelectItem value="extra">Extra / Ancillary (Adhoc bags, satchels, fees)</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
 
                 {/* Item Code */}
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">Item Code <span className="text-red-500">*</span></Label>
+                  <Label className="text-xs font-semibold text-slate-700">Item Code <span className="text-red-500">*</span></Label>
                   <Input
                     placeholder="e.g. AMPO, PMPO, 10910, H2H"
                     value={selectedService.code || ''}
                     onChange={(e) => setSelectedService(prev => ({ ...prev, code: e.target.value.toUpperCase() }))}
-                    className="text-xs font-mono font-bold"
+                    className="text-xs font-mono font-bold h-9 bg-white"
                   />
                 </div>
 
                 {/* NetSuite Item Name */}
                 <div className="space-y-1.5 sm:col-span-2">
-                  <Label className="text-xs font-semibold">NetSuite Item Description / Display Name <span className="text-red-500">*</span></Label>
+                  <Label className="text-xs font-semibold text-slate-700">NetSuite Item Description / Display Name <span className="text-red-500">*</span></Label>
                   <Input
                     placeholder="e.g. AM Mail Pickup from Post Office"
                     value={selectedService.netsuiteItemName || ''}
                     onChange={(e) => setSelectedService(prev => ({ ...prev, netsuiteItemName: e.target.value }))}
-                    className="text-xs"
+                    className="text-xs h-9 bg-white"
                   />
                 </div>
 
                 {/* NetSuite Item ID */}
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">NetSuite Item ID / Internal Code</Label>
+                  <Label className="text-xs font-semibold text-slate-700">NetSuite Internal Item ID</Label>
                   <Input
                     placeholder="e.g. 24, 501, 10911"
                     value={selectedService.netsuiteItemId || ''}
                     onChange={(e) => setSelectedService(prev => ({ ...prev, netsuiteItemId: e.target.value }))}
-                    className="text-xs font-mono"
+                    className="text-xs font-mono h-9 bg-white"
                   />
                 </div>
 
                 {/* Category */}
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">Service Category</Label>
+                  <Label className="text-xs font-semibold text-slate-700">Service Category</Label>
                   <Select
                     value={selectedService.category || 'Postal'}
                     onValueChange={(val) => setSelectedService(prev => ({ ...prev, category: val }))}
                   >
-                    <SelectTrigger className="text-xs">
+                    <SelectTrigger className="text-xs h-9 bg-white">
                       <SelectValue placeholder="Select category" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1223,67 +1321,14 @@ export function ServiceLineItemsManager() {
                   </Select>
                 </div>
 
-                {/* Default Rate / Base Price */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">Default Base Rate ($ AUD) <span className="text-red-500">*</span></Label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-xs text-slate-500 font-semibold">$</span>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      placeholder="0.00"
-                      value={selectedService.basePrice ?? ''}
-                      onChange={(e) => setSelectedService(prev => ({ ...prev, basePrice: parseFloat(e.target.value) || 0 }))}
-                      className="pl-7 text-xs font-bold"
-                    />
-                  </div>
-                </div>
-
-                {/* Default Frequency */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">Default Frequency / Run Schedule</Label>
-                  <Select
-                    value={selectedService.defaultFrequency || (selectedService.itemType === 'extra' ? 'Adhoc' : 'Mon,Tue,Wed,Thu,Fri')}
-                    onValueChange={(val) => setSelectedService(prev => ({ ...prev, defaultFrequency: val }))}
-                  >
-                    <SelectTrigger className="text-xs">
-                      <SelectValue placeholder="Select frequency" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {FREQUENCY_PRESETS.map(freq => (
-                        <SelectItem key={freq} value={freq}>{freq}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {/* Fixed Rate Checkbox */}
-                <div className="flex items-center space-x-2 sm:col-span-2 p-3 bg-slate-50 dark:bg-slate-900 rounded-lg border">
-                  <Checkbox
-                    id="modalIsFixedRate"
-                    checked={selectedService.isFixedRate || false}
-                    onCheckedChange={(checked) => setSelectedService(prev => ({ ...prev, isFixedRate: Boolean(checked) }))}
-                  />
-                  <div className="space-y-0.5">
-                    <Label htmlFor="modalIsFixedRate" className="text-xs font-semibold cursor-pointer flex items-center gap-1.5">
-                      <Lock className="h-3 w-3 text-slate-600" />
-                      Lock Default Rate (Fixed Rate Item)
-                    </Label>
-                    <p className="text-[11px] text-muted-foreground">
-                      When enabled, sales dialers and operators cannot alter this price during quote or invoice generation (e.g. $9.00 admin fee, $3.50 extra bags).
-                    </p>
-                  </div>
-                </div>
-
                 {/* GST Applicable */}
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold">GST Applicable</Label>
+                  <Label className="text-xs font-semibold text-slate-700">GST Applicable</Label>
                   <Select
                     value={selectedService.gstApplicable === 'No' ? 'No' : 'Yes'}
                     onValueChange={(val) => setSelectedService(prev => ({ ...prev, gstApplicable: val as any }))}
                   >
-                    <SelectTrigger className="text-xs">
+                    <SelectTrigger className="text-xs h-9 bg-white">
                       <SelectValue placeholder="GST Applicable" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1293,51 +1338,126 @@ export function ServiceLineItemsManager() {
                   </Select>
                 </div>
 
+                {/* Optional Default Rate (Primarily for Extras / Ancillary items) */}
+                {selectedService.itemType === 'extra' && (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">Optional Default Rate ($ AUD)</Label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-2.5 text-xs text-slate-500 font-semibold">$</span>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="0.00 (Optional)"
+                        value={selectedService.basePrice ?? ''}
+                        onChange={(e) => setSelectedService(prev => ({ ...prev, basePrice: parseFloat(e.target.value) || 0 }))}
+                        className="pl-7 text-xs font-bold h-9 bg-white"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {selectedService.itemType === 'extra' && (
+                  <div className="flex items-center space-x-2.5 sm:col-span-2 p-3 bg-amber-50/50 rounded-xl border border-amber-200/70">
+                    <Checkbox
+                      id="modalIsFixedRate"
+                      checked={selectedService.isFixedRate || false}
+                      onCheckedChange={(checked) => setSelectedService(prev => ({ ...prev, isFixedRate: Boolean(checked) }))}
+                    />
+                    <div className="space-y-0.5">
+                      <Label htmlFor="modalIsFixedRate" className="text-xs font-semibold text-amber-950 cursor-pointer flex items-center gap-1.5">
+                        <Lock className="h-3 w-3 text-amber-700" />
+                        Lock Extra Rate (Fixed Price Item)
+                      </Label>
+                      <p className="text-[11px] text-amber-800/80">
+                        Enable if this extra has a fixed standard fee that should not be altered during quote generation.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 {/* Description */}
                 <div className="space-y-1.5 sm:col-span-2">
-                  <Label className="text-xs font-semibold">Internal Notes / Description</Label>
+                  <Label className="text-xs font-semibold text-slate-700">Internal Notes / Description</Label>
                   <Textarea
                     placeholder="Optional description of service workflows or operational notes..."
                     value={selectedService.description || ''}
                     onChange={(e) => setSelectedService(prev => ({ ...prev, description: e.target.value }))}
-                    className="text-xs resize-none h-16"
+                    className="text-xs resize-none h-20 bg-white"
                   />
                 </div>
               </div>
             </TabsContent>
 
             {/* TAB 2: Commission Structure */}
-            <TabsContent value="commission" className="space-y-4 pt-2">
-              <div className="p-4 bg-blue-50/60 dark:bg-blue-950/40 border border-blue-100 rounded-lg space-y-1 text-xs">
+            <TabsContent value="commission" className="space-y-4 pt-1">
+              <div className="p-4 bg-[#095c7b]/5 border border-[#095c7b]/20 rounded-xl space-y-1 text-xs">
                 <div className="font-semibold text-[#095c7b] flex items-center gap-1.5">
                   <Info className="h-4 w-4" />
                   Service-Level Commission Model
                 </div>
-                <p className="text-slate-600 dark:text-slate-400">
-                  Select the default commission model applied to all franchisees for this service. You can also define custom overrides for specific franchisees in the Franchisee Matrix tab.
+                <p className="text-slate-600">
+                  Select the default commission structure applied to franchisees for this item. Individual franchisee overrides can be configured in the Franchisee Commission Matrix.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Partner Commission Account */}
                 <div className="space-y-1.5 sm:col-span-2">
-                  <Label className="text-xs font-semibold">Partner Commission Account</Label>
+                  <Label className="text-xs font-semibold text-slate-700">Partner Commission Account Name</Label>
                   <Input
                     placeholder="e.g. Franchise Commissions"
                     value={selectedService.partnerCommissionAccount || 'Franchise Commissions'}
                     onChange={(e) => setSelectedService(prev => ({ ...prev, partnerCommissionAccount: e.target.value }))}
-                    className="text-xs"
+                    className="text-xs h-9 bg-white"
                   />
                 </div>
 
-                {/* Commission Model Dropdown (Directly from User Screenshot) */}
+                {/* Accounting GL Numbers */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">Revenue GL Account Number</Label>
+                  <Select
+                    value={selectedService.revenueAccountCode || '4100'}
+                    onValueChange={(val) => setSelectedService(prev => ({ ...prev, revenueAccountCode: val }))}
+                  >
+                    <SelectTrigger className="text-xs h-9 bg-white font-mono">
+                      <SelectValue placeholder="Revenue GL Code" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="4100" className="text-xs font-mono">4100 - Postal Services Revenue</SelectItem>
+                      <SelectItem value="4200" className="text-xs font-mono">4200 - Banking Services Revenue</SelectItem>
+                      <SelectItem value="4300" className="text-xs font-mono">4300 - Parcels &amp; Delivery Revenue</SelectItem>
+                      <SelectItem value="4400" className="text-xs font-mono">4400 - Account Administration Fee Revenue</SelectItem>
+                      <SelectItem value="4500" className="text-xs font-mono">4500 - Fuel Surcharge Revenue</SelectItem>
+                      <SelectItem value="4900" className="text-xs font-mono">4900 - Ancillary &amp; Extra Services Revenue</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">Commission Expense GL Account Number</Label>
+                  <Select
+                    value={selectedService.commissionAccountCode || '5100'}
+                    onValueChange={(val) => setSelectedService(prev => ({ ...prev, commissionAccountCode: val }))}
+                  >
+                    <SelectTrigger className="text-xs h-9 bg-white font-mono">
+                      <SelectValue placeholder="Commission GL Code" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="5100" className="text-xs font-mono">5100 - Franchisee Service Commissions</SelectItem>
+                      <SelectItem value="5110" className="text-xs font-mono">5110 - Franchisee Fuel Surcharge Share</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {/* Commission Model Dropdown */}
                 <div className="space-y-1.5 sm:col-span-2">
-                  <Label className="text-xs font-semibold">Partner Commission Model <span className="text-red-500">*</span></Label>
+                  <Label className="text-xs font-semibold text-slate-700">Partner Commission Model <span className="text-red-500">*</span></Label>
                   <Select
                     value={selectedService.partnerCommissionModel || 'Percentage of Sales - Franchisee Defined'}
                     onValueChange={(val: CommissionModelType) => setSelectedService(prev => ({ ...prev, partnerCommissionModel: val }))}
                   >
-                    <SelectTrigger className="text-xs font-semibold">
+                    <SelectTrigger className="text-xs font-semibold h-10 bg-white">
                       <SelectValue placeholder="Select Commission Model" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1356,8 +1476,8 @@ export function ServiceLineItemsManager() {
                 {/* Partner Commission Rate (Conditional on model) */}
                 {(selectedService.partnerCommissionModel === 'Percentage of Sales - Item Defined' || 
                   selectedService.partnerCommissionModel === 'Unit Rate - Item Defined') && (
-                  <div className="space-y-1.5 sm:col-span-2 p-3 bg-amber-50/60 border border-amber-200 rounded-lg">
-                    <Label className="text-xs font-semibold text-amber-900">
+                  <div className="space-y-1.5 sm:col-span-2 p-4 bg-amber-50/70 border border-amber-200 rounded-xl">
+                    <Label className="text-xs font-semibold text-amber-950">
                       {selectedService.partnerCommissionModel === 'Percentage of Sales - Item Defined' 
                         ? 'Item Commission Percentage (%)' 
                         : 'Fixed Unit Rate ($ AUD per unit)'
@@ -1374,10 +1494,10 @@ export function ServiceLineItemsManager() {
                         placeholder={selectedService.partnerCommissionModel === 'Percentage of Sales - Item Defined' ? 'e.g. 70' : 'e.g. 5.00'}
                         value={selectedService.partnerCommissionRate ?? ''}
                         onChange={(e) => setSelectedService(prev => ({ ...prev, partnerCommissionRate: e.target.value }))}
-                        className="pl-7 h-8 text-xs font-bold border-amber-300"
+                        className="pl-7 h-9 text-xs font-bold border-amber-300 bg-white"
                       />
                     </div>
-                    <p className="text-[11px] text-amber-700 mt-1">
+                    <p className="text-[11px] text-amber-800 mt-1">
                       {selectedService.partnerCommissionModel === 'Percentage of Sales - Item Defined'
                         ? 'Every franchisee will receive this exact percentage of the invoice line amount.'
                         : 'Franchisee is paid this flat dollar amount for every unit or stop performed.'
@@ -1385,43 +1505,11 @@ export function ServiceLineItemsManager() {
                     </p>
                   </div>
                 )}
-
-                {/* Calculation Simulation Preview */}
-                <div className="sm:col-span-2 p-3 bg-slate-50 border rounded-lg space-y-2">
-                  <div className="text-xs font-semibold text-slate-800 flex items-center justify-between">
-                    <span>Commission Calculation Preview:</span>
-                    <span className="text-[11px] font-normal text-muted-foreground">Based on Base Price: ${Number(selectedService.basePrice || 0).toFixed(2)}</span>
-                  </div>
-                  {(() => {
-                    const est = calculateServiceCommissionEstimate(
-                      selectedService.partnerCommissionModel,
-                      Number(selectedService.basePrice || 0),
-                      selectedService.partnerCommissionRate,
-                      0.70 // sample 70% standard franchisee
-                    );
-                    return (
-                      <div className="grid grid-cols-3 gap-2 text-center pt-1">
-                        <div className="bg-white p-2 rounded border text-xs">
-                          <span className="text-[10px] text-muted-foreground block">Customer Price</span>
-                          <span className="font-bold text-slate-800">${Number(selectedService.basePrice || 0).toFixed(2)}</span>
-                        </div>
-                        <div className="bg-emerald-50 p-2 rounded border border-emerald-200 text-xs">
-                          <span className="text-[10px] text-emerald-700 block">Franchisee Payout</span>
-                          <span className="font-bold text-emerald-700">${est.commissionAmountPerUnit.toFixed(2)} ({est.commissionPercentage}%)</span>
-                        </div>
-                        <div className="bg-blue-50 p-2 rounded border border-blue-200 text-xs">
-                          <span className="text-[10px] text-blue-700 block">Franchisor Margin</span>
-                          <span className="font-bold text-blue-700">${est.franchisorAmountPerUnit.toFixed(2)}</span>
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
               </div>
             </TabsContent>
           </Tabs>
 
-          <DialogFooter className="p-4 border-t bg-slate-50 flex items-center justify-between">
+          <DialogFooter className="p-4 px-6 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between">
             <Button
               variant="ghost"
               size="sm"
@@ -1434,7 +1522,7 @@ export function ServiceLineItemsManager() {
               size="sm"
               onClick={handleSaveService}
               disabled={savingService}
-              className="bg-[#095c7b] hover:bg-[#074760] text-white"
+              className="bg-[#095c7b] hover:bg-[#074760] text-white px-4 font-semibold"
             >
               {savingService ? (
                 <>
@@ -1456,24 +1544,25 @@ export function ServiceLineItemsManager() {
       {/* FRANCHISEE COMMISSIONS MATRIX DIALOG                                      */}
       {/* ========================================================================= */}
       <Dialog open={isFranchiseeMatrixOpen} onOpenChange={setIsFranchiseeMatrixOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col p-0">
-          <DialogHeader className="p-6 pb-3 border-b bg-slate-50/70">
-            <div className="flex items-center justify-between">
+        <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col p-0 bg-white rounded-2xl border-slate-200">
+          <DialogHeader className="p-6 pb-4 border-b border-slate-100 bg-slate-50/60">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <DialogTitle className="text-xl font-bold flex items-center gap-2">
+                <DialogTitle className="text-xl font-bold text-slate-900 flex items-center gap-2">
                   <Users className="h-5 w-5 text-[#095c7b]" />
-                  Franchisee Commissions: {matrixTargetService?.code} ({matrixTargetService?.netsuiteItemName})
+                  Franchisee Commission Rules: {matrixTargetService?.code}
                 </DialogTitle>
-                <DialogDescription className="text-xs text-muted-foreground mt-0.5">
-                  Item Base Rate: <strong className="text-slate-900">${Number(matrixTargetService?.basePrice || 0).toFixed(2)}</strong> | Default Model: <strong className="text-[#095c7b]">{matrixTargetService?.partnerCommissionModel}</strong>
+                <DialogDescription className="text-xs text-slate-500 mt-1">
+                  {matrixTargetService?.netsuiteItemName} • Default Structure:{' '}
+                  <strong className="text-[#095c7b]">{matrixTargetService?.partnerCommissionModel}</strong>
                 </DialogDescription>
               </div>
 
               {/* Bulk Quick Model Application */}
               <Popover>
                 <PopoverTrigger asChild>
-                  <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 bg-white">
-                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 bg-white border-slate-200">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-[#095c7b]" />
                     Bulk Apply Structure
                   </Button>
                 </PopoverTrigger>
@@ -1486,7 +1575,7 @@ export function ServiceLineItemsManager() {
                     <Button 
                       variant="outline" 
                       size="sm" 
-                      className="justify-start text-xs h-7 text-emerald-700" 
+                      className="justify-start text-xs h-8 text-emerald-700" 
                       onClick={() => handleBulkApplyModel('100% Franchisee Commission')}
                     >
                       Set to 100% Franchisee Commission
@@ -1494,7 +1583,7 @@ export function ServiceLineItemsManager() {
                     <Button 
                       variant="outline" 
                       size="sm" 
-                      className="justify-start text-xs h-7 text-[#095c7b]" 
+                      className="justify-start text-xs h-8 text-[#095c7b]" 
                       onClick={() => handleBulkApplyModel('Percentage of Sales - Franchisee Defined')}
                     >
                       Set to Franchisee Defined (%)
@@ -1502,7 +1591,7 @@ export function ServiceLineItemsManager() {
                     <Button 
                       variant="outline" 
                       size="sm" 
-                      className="justify-start text-xs h-7 text-slate-700" 
+                      className="justify-start text-xs h-8 text-slate-700" 
                       onClick={() => handleBulkApplyModel('No Franchisee Commission')}
                     >
                       Set to No Commission (0%)
@@ -1510,7 +1599,7 @@ export function ServiceLineItemsManager() {
                     <Button 
                       variant="ghost" 
                       size="sm" 
-                      className="justify-start text-xs h-7 text-red-600 hover:text-red-700" 
+                      className="justify-start text-xs h-8 text-red-600 hover:text-red-700" 
                       onClick={() => {
                         setMatrixOverrides({});
                         toast({ title: 'Reset Overrides', description: 'All franchisees reset to item default.' });
@@ -1525,21 +1614,21 @@ export function ServiceLineItemsManager() {
           </DialogHeader>
 
           {/* Matrix Search & State Filters */}
-          <div className="p-4 border-b bg-white dark:bg-slate-950 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="p-4 px-6 border-b border-slate-100 bg-white flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="relative flex-1 w-full max-w-sm">
-              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
               <Input
                 placeholder="Search franchisee by name, ID, or territory..."
                 value={matrixSearchQuery}
                 onChange={(e) => setMatrixSearchQuery(e.target.value)}
-                className="pl-8 h-8 text-xs"
+                className="pl-8 h-8 text-xs bg-slate-50/60"
               />
             </div>
 
             <div className="flex items-center gap-2 w-full sm:w-auto">
-              <span className="text-xs text-muted-foreground whitespace-nowrap">State:</span>
+              <span className="text-xs text-slate-500 whitespace-nowrap">State:</span>
               <Select value={matrixStateFilter} onValueChange={setMatrixStateFilter}>
-                <SelectTrigger className="h-8 w-24 text-xs">
+                <SelectTrigger className="h-8 w-24 text-xs bg-white">
                   <SelectValue placeholder="All States" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1554,38 +1643,29 @@ export function ServiceLineItemsManager() {
                 </SelectContent>
               </Select>
 
-              <span className="text-xs font-semibold text-slate-500 ml-2">
+              <Badge variant="secondary" className="text-xs font-semibold bg-slate-100 text-slate-700 ml-1">
                 {filteredMatrixFranchisees.length} Franchisees
-              </span>
+              </Badge>
             </div>
           </div>
 
           {/* Matrix Table */}
-          <div className="flex-1 overflow-y-auto min-h-[300px]">
+          <div className="flex-1 overflow-y-auto min-h-[320px]">
             <Table>
-              <TableHeader className="bg-slate-50 sticky top-0 z-10 border-b">
+              <TableHeader className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200">
                 <TableRow>
-                  <TableHead className="w-[180px] font-semibold text-xs text-slate-700">Franchisee & Territory</TableHead>
-                  <TableHead className="w-[110px] font-semibold text-xs text-slate-700">Default %</TableHead>
-                  <TableHead className="min-w-[220px] font-semibold text-xs text-slate-700">Service Commission Structure</TableHead>
-                  <TableHead className="w-[130px] font-semibold text-xs text-slate-700">Custom Rate</TableHead>
-                  <TableHead className="w-[140px] font-semibold text-xs text-slate-700">Net Unit Payout</TableHead>
-                  <TableHead className="w-[80px] text-right font-semibold text-xs text-slate-700">Reset</TableHead>
+                  <TableHead className="w-[220px] pl-6 font-semibold text-xs text-slate-600">Franchisee & Territory</TableHead>
+                  <TableHead className="w-[120px] font-semibold text-xs text-slate-600">Standard Split</TableHead>
+                  <TableHead className="min-w-[240px] font-semibold text-xs text-slate-600">Service Commission Structure</TableHead>
+                  <TableHead className="w-[140px] font-semibold text-xs text-slate-600">Custom Rate</TableHead>
+                  <TableHead className="w-[80px] pr-6 text-right font-semibold text-xs text-slate-600">Reset</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredMatrixFranchisees.map(f => {
                   const override = matrixOverrides[f.internalId];
                   const isOverridden = Boolean(override && override.commissionModel);
-
                   const effectiveModel = override?.commissionModel || matrixTargetService?.partnerCommissionModel || 'Percentage of Sales - Franchisee Defined';
-                  const est = calculateServiceCommissionEstimate(
-                    matrixTargetService?.partnerCommissionModel,
-                    Number(matrixTargetService?.basePrice || 0),
-                    matrixTargetService?.partnerCommissionRate,
-                    f.commissionRate || 0.70,
-                    override
-                  );
 
                   return (
                     <TableRow 
@@ -1593,25 +1673,25 @@ export function ServiceLineItemsManager() {
                       className={`hover:bg-slate-50/80 transition-colors ${isOverridden ? 'bg-amber-50/30' : ''}`}
                     >
                       {/* Franchisee Name & Territory */}
-                      <TableCell>
+                      <TableCell className="pl-6">
                         <div className="flex flex-col">
-                          <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1">
+                          <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                             {f.name}
                             {isOverridden && (
-                              <Badge variant="outline" className="text-[9px] px-1 py-0 border-amber-300 bg-amber-50 text-amber-800 font-semibold">
+                              <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-amber-300 bg-amber-50 text-amber-800 font-semibold">
                                 Custom
                               </Badge>
                             )}
                           </span>
                           <span className="text-[11px] text-slate-500 line-clamp-1">
-                            {f.internalId} {f.state ? `• ${f.state}` : ''} {f.territory ? `(${f.territory})` : ''}
+                            ID: {f.internalId} {f.state ? `• ${f.state}` : ''} {f.territory ? `(${f.territory})` : ''}
                           </span>
                         </div>
                       </TableCell>
 
                       {/* Default Standard Commission Rate */}
                       <TableCell>
-                        <Badge variant="secondary" className="text-[11px] font-mono">
+                        <Badge variant="secondary" className="text-[11px] font-mono bg-slate-100 text-slate-700">
                           {Math.round((f.commissionRate || 0.70) * 100)}%
                         </Badge>
                       </TableCell>
@@ -1628,7 +1708,7 @@ export function ServiceLineItemsManager() {
                             }
                           }}
                         >
-                          <SelectTrigger className="h-8 text-xs">
+                          <SelectTrigger className="h-8 text-xs bg-white">
                             <SelectValue placeholder="Use Item Default" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1648,7 +1728,7 @@ export function ServiceLineItemsManager() {
                       <TableCell>
                         {effectiveModel === 'Percentage of Sales - Item Defined' || effectiveModel === 'Unit Rate - Item Defined' ? (
                           <div className="relative">
-                            <span className="absolute left-2 top-2 text-[10px] text-slate-400 font-bold">
+                            <span className="absolute left-2.5 top-2 text-[10px] text-slate-400 font-bold">
                               {effectiveModel === 'Percentage of Sales - Item Defined' ? '%' : '$'}
                             </span>
                             <Input
@@ -1657,28 +1737,16 @@ export function ServiceLineItemsManager() {
                               placeholder={effectiveModel === 'Percentage of Sales - Item Defined' ? 'e.g. 75' : 'e.g. 6.00'}
                               value={override?.commissionRate ?? ''}
                               onChange={(e) => handleUpdateFranchiseeOverride(f.internalId, f.name, 'commissionRate', parseFloat(e.target.value) || undefined)}
-                              className="h-8 pl-5 text-xs font-bold"
+                              className="h-8 pl-6 text-xs font-bold bg-white"
                             />
                           </div>
                         ) : (
-                          <span className="text-[11px] text-slate-400 italic">N/A</span>
+                          <span className="text-[11px] text-slate-400 italic">Standard</span>
                         )}
                       </TableCell>
 
-                      {/* Net Unit Payout calculation */}
-                      <TableCell>
-                        <div className="flex flex-col">
-                          <span className="text-xs font-bold text-emerald-700">
-                            ${est.commissionAmountPerUnit.toFixed(2)}
-                          </span>
-                          <span className="text-[10px] text-muted-foreground">
-                            {est.summaryText}
-                          </span>
-                        </div>
-                      </TableCell>
-
                       {/* Reset override button */}
-                      <TableCell className="text-right">
+                      <TableCell className="text-right pr-6">
                         {isOverridden && (
                           <Button
                             variant="ghost"
@@ -1698,9 +1766,9 @@ export function ServiceLineItemsManager() {
             </Table>
           </div>
 
-          <DialogFooter className="p-4 border-t bg-slate-50 flex items-center justify-between">
-            <div className="text-xs text-muted-foreground">
-              {Object.keys(matrixOverrides).length} custom franchisee overrides configured.
+          <DialogFooter className="p-4 px-6 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between">
+            <div className="text-xs text-slate-500">
+              <strong className="text-slate-800">{Object.keys(matrixOverrides).length}</strong> custom franchisee overrides configured.
             </div>
             <div className="flex items-center gap-2">
               <Button
@@ -1715,7 +1783,7 @@ export function ServiceLineItemsManager() {
                 size="sm"
                 onClick={handleSaveFranchiseeMatrix}
                 disabled={savingMatrix}
-                className="bg-[#095c7b] hover:bg-[#074760] text-white"
+                className="bg-[#095c7b] hover:bg-[#074760] text-white font-semibold"
               >
                 {savingMatrix ? (
                   <>
@@ -1725,7 +1793,7 @@ export function ServiceLineItemsManager() {
                 ) : (
                   <>
                     <Check className="h-4 w-4 mr-1.5" />
-                    Save Franchisee Commissions
+                    Save Franchisee Rules
                   </>
                 )}
               </Button>
@@ -1738,14 +1806,14 @@ export function ServiceLineItemsManager() {
       {/* BULK IMPORT SERVICES CSV MODAL                                             */}
       {/* ========================================================================= */}
       <Dialog open={isBulkImportOpen} onOpenChange={setIsBulkImportOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl bg-white rounded-2xl">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
               <Upload className="h-5 w-5 text-[#095c7b]" />
               Bulk Import Services & Line Items CSV
             </DialogTitle>
-            <DialogDescription className="text-xs">
-              Upload a CSV file of services with NetSuite internal IDs, commission models, base pricing, and categories.
+            <DialogDescription className="text-xs text-slate-500">
+              Upload a CSV file of services with NetSuite internal IDs, commission models, and categories.
             </DialogDescription>
           </DialogHeader>
 

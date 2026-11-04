@@ -16,6 +16,7 @@ import {
 } from '@/lib/invoice-services-catalog';
 import { calculateMonthlyValue } from '@/lib/mrr';
 import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
+import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -988,6 +989,23 @@ async function handleInvoiceUpdate(req: NextRequest) {
       ? { id: finalInvoiceSnap.id, ...finalInvoiceSnap.data() }
       : { id: String(netSuiteRes.invoiceId), ...existingInvoiceData, ...updatePayload };
 
+    // Automatically recalculate and update linked Franchisee Bill & GL Journal Entries
+    let linkedBillData: any = null;
+    try {
+      const syncResult = await syncFranchiseeBillAndLedgerForInvoice(db, {
+        invoiceId: String(netSuiteRes.invoiceId),
+        invoiceData: {
+          ...finalInvoiceData,
+          companyId: resolvedCompanyDocId || (finalInvoiceData as any).companyId,
+        },
+        companyDocRef,
+        firestoreServices,
+      });
+      linkedBillData = syncResult.bill;
+    } catch (billErr) {
+      console.warn('[API /api/invoices/update] Could not sync linked franchisee bill:', billErr);
+    }
+
     return NextResponse.json({
       success: true,
       invoiceUpdated: netSuiteRes.invoiceUpdated ?? true,
@@ -995,7 +1013,20 @@ async function handleInvoiceUpdate(req: NextRequest) {
       lpoInvoiceUpdated: netSuiteRes.lpoInvoiceUpdated,
       lpoInvoiceId: netSuiteRes.lpoInvoiceId,
       companyId: resolvedCompanyDocId,
-      invoice: finalInvoiceData,
+      invoice: {
+        ...finalInvoiceData,
+        ...(linkedBillData
+          ? {
+              linkedBillId: linkedBillData.id,
+              linkedBillNumber: linkedBillData.billNumber,
+              linkedBillSubtotalExGst: linkedBillData.billSubtotalExGst,
+              linkedBillTotalIncGst: linkedBillData.billTotalIncGst,
+              linkedBillStatus: linkedBillData.status,
+              franchisorRetainedExGst: linkedBillData.franchisorRetainedExGst,
+            }
+          : {}),
+      },
+      linkedBill: linkedBillData,
     });
   } catch (err: any) {
     console.error('[Invoice Update API Error]:', err);

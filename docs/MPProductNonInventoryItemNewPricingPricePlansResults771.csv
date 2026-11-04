@@ -1,0 +1,49 @@
+Internal ID,Internal ID,Name,Delivery Speeds,Price Plans,Carrier,Product Weight,Product Type,Display Name,Sales Price (inc GST),Sales Price (exc GST),Purchase Price (exc GST),Partner Commission Rate
+10190,10190,MailPlus Express - 1kg Business (MP),Express,Express Business,MP,1kg,Satchel,MailPlus Express - 1kg Business (MP),24.31,22.10,.00,12.57
+10090,10090,MailPlus Express - 1kg Business,Express,Express Business,TOLL,1kg,Satchel,MailPlus Express - 1kg Business,24.31,22.10,11.90,1.13
+10191,10191,MailPlus Express - 3kg Business (MP),Express,Express Business,MP,3kg,Satchel,MailPlus Express - 3kg Business (MP),29.95,27.23,.00,15.48
+10091,10091,MailPlus Express - 3kg Business,Express,Express Business,TOLL,3kg,Satchel,MailPlus Express - 3kg Business,29.95,27.23,16.14,1.9
+10089,10089,MailPlus Express - 500g Business,Express,Express Business,TOLL,500g,Satchel,MailPlus Express - 500g Business,18.45,16.77,11.02,.51
+10189,10189,MailPlus Express - 500g Business (MP),Express,Express Business,MP,500g,Satchel,MailPlus Express - 500g Business (MP),18.45,16.77,.00,9.54
+10092,10092,MailPlus Express - 5kg Business,Express,Express Business,TOLL,5kg,Satchel,MailPlus Express - 5kg Business,39.33,35.75,26.34,1.96
+10192,10192,MailPlus Express - 5kg Business (MP),Express,Express Business,MP,5kg,Satchel,MailPlus Express - 5kg Business (MP),39.33,35.75,.00,20.34
+10088,10088,MailPlus Express - B4 Business,Express,Express Business,TOLL,B4,Envelope,MailPlus Express - B4 Business,18.45,16.77,11.02,.51
+10188,10188,MailPlus Express - B4 Business (MP),Express,Express Business,MP,B4,Envelope,MailPlus Express - B4 Business (MP),18.45,16.77,.00,9.54
+10087,10087,MailPlus Express - C5 Business,Express,Express Business,TOLL,C5,Envelope,MailPlus Express - C5 Business,18.45,16.77,11.02,.51
+10187,10187,MailPlus Express - C5 Business (MP),Express,Express Business,MP,C5,Envelope,MailPlus Express - C5 Business (MP),18.45,16.77,.00,9.54
+10086,10086,MailPlus Express - DL Business,Express,Express Business,TOLL,DL,Envelope,MailPlus Express - DL Business,18.45,16.77,11.02,.51
+10186,10186,MailPlus Express - DL Business (MP),Express,Express Business,MP,DL,Envelope,MailPlus Express - DL Business (MP),18.45,16.77,.00,9.54
+10183,10183,MailPlus Express - 1kg Merchant (MP),Express,Express Merchant,MP,1kg,Satchel,MailPlus Express - 1kg Merchant (MP),19.7,17.91,.00,10.19
+10083,10083,MailPlus Express - 1kg Merchant,Express,Express Merchant,TOLL,1kg,Satchel,MailPlus Express - 1kg Merchant,19.7,17.91,11.90,1.03
+10084,10084,MailPlus Express - 3kg Merchant,Express,Express Merchant,TOLL,3kg,Satchel,MailPlus Express - 3kg Merchant,24.31,22.10,16.14,1.73
+10184,10184,MailPlus Express - 3kg Merchant (MP),Express,Express Merchant,MP,3kg,Satchel,MailPlus Express - 3kg Merchant (MP),24.31,22.10,.00,12.57
+10082,10082,MailPlus Express - 500g Merchant,Express,Express Merchant,TOLL,500g,Satchel,MailPlus Express - 500g Merchant,14.97,13.61,11.02,.46
+10182,10182,MailPlus Express - 500g Merchant (MP),Express,Express Merchant,MP,500g,Satchel,MailPlus Express - 500g Merchant (MP),14.97,13.61,.00,7.74
+10085,10085,MailPlus Express - 5kg Merchant,Express,Express Merchant,TOLL,5kg,Satchel,MailPlus Express - 5kg Merchant,35.24,32.04,26.34,1.78
+10185,10185,MailPlus Express - 5kg Merchant (MP),Express,Express Merchant,MP,5kg,Satchel,MailPlus Express - 5kg Merchant (MP),35.24,32.04,.00,18.22
+10081,10081,MailPlus Express - B4 Merchant,Express,Express Merchant,TOLL,B4,Envelope,MailPlus Express - B4 Merchant,14.97,13.61,11.02,.46
+10181,10181,MailPlus Express - B4 Merchant (MP),Express,Express Merchant,MP,B4,Envelope,MailPlus Express - B4 Merchant (MP),14.97,13.61,.00,7.74
+10080,10080,MailPlus Express - C5 Merchant,Express,Express Merchant,TOLL,C5,Envelope,MailPlus Express - C5 Merchant,14.97,13.61,11.02,.46
+10180,10180,MailPlus Express - C5 Merchant (MP),Express,Express Merchant,MP,C5,Envelope,MailPlus Express - C5 Merchant (MP),14.97,13.61,.00,7.74
+10179,10179,MailPlus Express - DL Merchant (MP),Express,Express Merchant,MP,DL,Envelope,MailPlus Express - DL Merchant (MP),14.97,13.61,.00,7.74
+10079,10079,MailPlus Express - DL Merchant,Express,Express Merchant,TOLL,DL,Envelope,MailPlus Express - DL Merchant,14.97,13.61,11.02,.46
+10811,10811,MailPlus Premium - XL Business 10kg (D: REM),Premium,Premium Business,StarTrack,10kg,Parcel,MailPlus Premium - XL Business 10kg (D: REM),69.82,63.47,45.46,3
+10810,10810,MailPlus Premium - XL Business 10kg,Premium,Premium Business,StarTrack,10kg,Parcel,MailPlus Premium - XL Business 10kg,53.36,48.51,32.59,3
+10807,10807,MailPlus Premium - Small Business 1kg (D: REM),Premium,Premium Business,StarTrack,1kg,Satchel,MailPlus Premium - Small Business 1kg (D: REM),14.89,13.54,8.90,1.13
+10806,10806,MailPlus Premium - Small Business 1kg,Premium,Premium Business,StarTrack,1kg,Satchel,MailPlus Premium - Small Business 1kg,14.89,13.54,8.90,1.13
+10815,10815,MailPlus Premium - XXL Business 20kg (D: REM),Premium,Premium Business,StarTrack,20kg,Parcel,MailPlus Premium - XXL Business 20kg (D: REM),117.14,106.49,80.39,3.92
+10814,10814,MailPlus Premium - XXL Business 20kg,Premium,Premium Business,StarTrack,20kg,Parcel,MailPlus Premium - XXL Business 20kg,110.32,100.29,71.95,3.92
+10802,10802,MailPlus Premium - Medium Business 3kg,Premium,Premium Business,StarTrack,3kg,Satchel,MailPlus Premium - Medium Business 3kg,18.98,17.25,10.38,1.9
+10803,10803,MailPlus Premium - Medium Business 3kg (D: REM),Premium,Premium Business,StarTrack,3kg,Satchel,MailPlus Premium - Medium Business 3kg (D: REM),18.98,17.25,10.38,1.9
+10799,10799,MailPlus Premium - Large Business 5kg (D: REM),Premium,Premium Business,StarTrack,5kg,Satchel,MailPlus Premium - Large Business 5kg (D: REM),25.54,23.22,15.64,1.96
+10798,10798,MailPlus Premium - Large Business 5kg,Premium,Premium Business,StarTrack,5kg,Satchel,MailPlus Premium - Large Business 5kg,25.54,23.22,15.64,1.96
+10809,10809,MailPlus Premium - XL Merchant 10kg (D: REM),Premium,Premium Merchant,StarTrack,10kg,Parcel,MailPlus Premium - XL Merchant 10kg (D: REM),60.71,55.19,45.46,2.73
+10808,10808,MailPlus Premium - XL Merchant 10kg,Premium,Premium Merchant,StarTrack,10kg,Parcel,MailPlus Premium - XL Merchant 10kg,46.4,42.18,32.59,2.73
+10804,10804,MailPlus Premium - Small Merchant 1kg,Premium,Premium Merchant,StarTrack,1kg,Satchel,MailPlus Premium - Small Merchant 1kg,12.95,11.77,8.90,1.03
+10805,10805,MailPlus Premium - Small Merchant 1kg (D: REM),Premium,Premium Merchant,StarTrack,1kg,Satchel,MailPlus Premium - Small Merchant 1kg (D: REM),12.95,11.77,8.90,1.03
+10813,10813,MailPlus Premium - XXL Merchant 20kg (D: REM),Premium,Premium Merchant,StarTrack,20kg,Parcel,MailPlus Premium - XXL Merchant 20kg (D: REM),101.87,92.61,80.39,3.56
+10812,10812,MailPlus Premium - XXL Merchant 20kg,Premium,Premium Merchant,StarTrack,20kg,Parcel,MailPlus Premium - XXL Merchant 20kg,95.93,87.21,71.95,3.56
+10800,10800,MailPlus Premium - Medium Merchant 3kg,Premium,Premium Merchant,StarTrack,3kg,Satchel,MailPlus Premium - Medium Merchant 3kg,16.5,15.00,10.38,1.73
+10801,10801,MailPlus Premium - Medium Merchant 3kg (D: REM),Premium,Premium Merchant,StarTrack,3kg,Satchel,MailPlus Premium - Medium Merchant 3kg (D: REM),16.5,15.00,10.38,1.73
+10797,10797,MailPlus Premium - Large Merchant 5kg (D: REM),Premium,Premium Merchant,StarTrack,5kg,Satchel,MailPlus Premium - Large Merchant 5kg (D: REM),22.2,20.18,15.64,1.78
+10796,10796,MailPlus Premium - Large Merchant 5kg,Premium,Premium Merchant,StarTrack,5kg,Satchel,MailPlus Premium - Large Merchant 5kg,22.2,20.18,15.64,1.78

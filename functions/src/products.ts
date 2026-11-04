@@ -10,6 +10,7 @@ const db = admin.firestore();
 interface ProductImportData {
   id: string; // Internal ID
   name?: string;
+  displayName?: string;
   deliverySpeed?: string;
   pricePlan?: string;
   carrier?: string;
@@ -68,7 +69,9 @@ export const bulkImportProducts = functions
 
         validProducts.push({
             id,
-            name: p.name?.trim() || '',
+            internalId: id,
+            name: p.name?.trim() || p.displayName?.trim() || '',
+            displayName: p.displayName?.trim() || p.name?.trim() || '',
             deliverySpeed: p.deliverySpeed?.trim() || null,
             pricePlan: p.pricePlan?.trim() || null,
             carrier: p.carrier?.trim() || null,

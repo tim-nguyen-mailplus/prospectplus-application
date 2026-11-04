@@ -215,7 +215,7 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
           targetUserEmail: values.email,
           targetUserName: `${values.firstName} ${values.lastName}`.trim(),
           requestedByUid: userProfile.uid,
-          requestedByName: userProfile.displayName || userProfile.email || 'Super Admin',
+          requestedByName: userProfile.displayName || userProfile.email || 'Admin',
         });
       }
 

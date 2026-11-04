@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { canDeleteCustomerInvoice } from '@/lib/lead-permissions';
+import {
+  syncFranchiseeBillAndLedgerForInvoice,
+  deleteLinkedBillAndLedgerForInvoice,
+} from '@/lib/accounting-server';
+import { getInvoiceLineItemSortPriority } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -125,24 +130,61 @@ async function handleUpdate(
     }
 
     if (Array.isArray(body.items)) {
-      updatePayload.items = body.items.map((item: any) => ({
-        service: item.service || item.description || item.name || '',
-        rate: Number(item.rate || 0),
-        qty: Number(item.qty || item.quantity || 1),
-        totalAmount: Number(item.totalAmount || item.amount || (Number(item.rate || 0) * Number(item.qty || item.quantity || 1)))
-      }));
+      updatePayload.items = body.items
+        .map((item: any) => ({
+          ...item,
+          service: item.service || item.itemName || item.description || item.name || '',
+          rate: Number(item.rate || 0),
+          qty: Number(item.qty || item.quantity || 1),
+          totalAmount: Number(
+            item.totalAmount ||
+              item.amount ||
+              Number(item.rate || 0) * Number(item.qty || item.quantity || 1)
+          ),
+        }))
+        .sort(
+          (a: any, b: any) =>
+            getInvoiceLineItemSortPriority(a) - getInvoiceLineItemSortPriority(b)
+        );
     }
 
     await invoicesRef.doc(targetInvoiceDocId).set(updatePayload, { merge: true });
 
     const finalDocSnap = await invoicesRef.doc(targetInvoiceDocId).get();
+    const finalInvData = { id: finalDocSnap.id, ...finalDocSnap.data() };
+
+    // Automatically cascade invoice status (e.g. Paid) or line updates to the linked Franchisee Bill & GL Ledger
+    let linkedBillData: any = null;
+    try {
+      const compData = companyDoc.exists ? companyDoc.data() || {} : {};
+      const syncRes = await syncFranchiseeBillAndLedgerForInvoice(db, {
+        invoiceId: targetInvoiceDocId,
+        invoiceData: {
+          ...finalInvData,
+          companyId: companyDocId,
+          customerName:
+            (finalInvData as any).companyName ||
+            (finalInvData as any).customerName ||
+            compData.companyName,
+          franchiseeId:
+            (finalInvData as any).franchiseeId || compData.franchisee_id || compData.franchiseeId,
+          franchiseeName:
+            (finalInvData as any).franchiseeName || compData.franchisee || compData.franchiseeName,
+        },
+        companyDocRef: db.collection('companies').doc(companyDocId),
+      });
+      linkedBillData = syncRes.bill;
+    } catch (syncErr) {
+      console.warn('[Invoice Update API] Could not sync linked franchisee bill:', syncErr);
+    }
 
     return NextResponse.json({
       success: true,
       message: 'Invoice updated successfully',
       companyId: companyDocId,
       invoiceId: targetInvoiceDocId,
-      invoice: { id: finalDocSnap.id, ...finalDocSnap.data() }
+      invoice: finalInvData,
+      linkedBill: linkedBillData,
     });
   } catch (error: any) {
     console.error('Invoice Update API Error:', error);
@@ -382,6 +424,13 @@ export async function DELETE(
         },
         { status: 404 }
       );
+    }
+
+    // Also delete linked Franchisee Bill and GL Journal Entries
+    try {
+      await deleteLinkedBillAndLedgerForInvoice(db, cleanTarget);
+    } catch (billDelErr) {
+      console.warn('[Invoice Delete] Could not delete linked franchisee bill:', billDelErr);
     }
 
     return NextResponse.json({

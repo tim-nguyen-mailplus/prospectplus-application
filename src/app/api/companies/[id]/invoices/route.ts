@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
+import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
+import { getInvoiceLineItemSortPriority } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -74,15 +76,25 @@ export async function POST(
       body.invoiceInternalID || body.internalid || body.invoiceDocumentID || body.invoiceNum || body.id || invoicesRef.doc().id
     );
 
-    // Format items if provided
+    // Format items if provided, ensuring Account Admin Fee and Fuel Surcharge are always the last 2 lines
     let items: any[] = [];
     if (Array.isArray(body.items)) {
-      items = body.items.map((item: any) => ({
-        service: item.service || item.description || item.name || '',
-        rate: Number(item.rate || 0),
-        qty: Number(item.qty || item.quantity || 1),
-        totalAmount: Number(item.totalAmount || item.amount || (Number(item.rate || 0) * Number(item.qty || item.quantity || 1)))
-      }));
+      items = body.items
+        .map((item: any) => ({
+          ...item,
+          service: item.service || item.itemName || item.description || item.name || '',
+          rate: Number(item.rate || 0),
+          qty: Number(item.qty || item.quantity || 1),
+          totalAmount: Number(
+            item.totalAmount ||
+              item.amount ||
+              Number(item.rate || 0) * Number(item.qty || item.quantity || 1)
+          ),
+        }))
+        .sort(
+          (a: any, b: any) =>
+            getInvoiceLineItemSortPriority(a) - getInvoiceLineItemSortPriority(b)
+        );
     }
 
     const existingDocSnap = await invoicesRef.doc(docId).get();
@@ -201,12 +213,12 @@ export async function POST(
       invoiceDate: body.invoiceDate || new Date().toISOString(),
       invoiceDocumentID: body.invoiceDocumentID || body.invoiceNum || docId,
       invoiceInternalID: body.invoiceInternalID || body.internalid || '',
-      invoiceStatus: body.invoiceStatus || body.status || 'Paid In Full',
+      invoiceStatus: body.invoiceStatus || body.status || 'Open',
       invoiceTotal: body.invoiceTotal != null ? String(body.invoiceTotal) : '0.00',
       invoiceType: resolvedInvoiceType,
       invoiceURL: body.invoiceURL || '',
       syncedWithNetSuite: body.syncedWithNetSuite !== undefined ? Boolean(body.syncedWithNetSuite) : true,
-      items: items,
+      items: items.length > 0 ? items : (Array.isArray(existingData.items) ? existingData.items : []),
       billingAddress: frozenBillingAddress,
       companyAddress: frozenBillingAddress,
       companyName: resolvedBillingName,
@@ -219,13 +231,54 @@ export async function POST(
 
     await invoicesRef.doc(docId).set(invoicePayload, { merge: true });
 
+    let linkedBillData: any = null;
+    const isAppCreatedInvoice = Boolean(
+      existingData.createdByUser ||
+        existingData.updatedByUser ||
+        existingData.billingMonth ||
+        existingData.periodStartDate ||
+        existingData.lpoInvoiceId ||
+        existingData.subtotalExGst !== undefined
+    );
+
+    if (isAppCreatedInvoice) {
+      try {
+        const syncRes = await syncFranchiseeBillAndLedgerForInvoice(db, {
+          invoiceId: docId,
+          invoiceData: {
+            ...existingData,
+            ...invoicePayload,
+            id: docId,
+            companyId: companyDocId,
+            franchiseeId:
+              body.franchiseeId ||
+              existingData.franchiseeId ||
+              companyData.franchisee_id ||
+              companyData.franchiseeId ||
+              '',
+            franchiseeName:
+              body.franchiseeName ||
+              existingData.franchiseeName ||
+              companyData.franchisee ||
+              companyData.franchiseeName ||
+              '',
+          },
+          companyDocRef: db.collection('companies').doc(companyDocId),
+        });
+        linkedBillData = syncRes.bill;
+      } catch (syncErr) {
+        console.warn('[Invoice Creation API] Could not sync linked franchisee bill:', syncErr);
+      }
+    }
+
     return NextResponse.json(
       {
         success: true,
         message: 'Invoice document created successfully',
         companyId: companyDocId,
         invoiceId: docId,
-        invoice: invoicePayload
+        invoice: invoicePayload,
+        linkedBill: linkedBillData
       },
       { status: 201 }
     );

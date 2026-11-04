@@ -10,7 +10,6 @@ const db = admin.firestore();
 // Superadmin UIDs matching src/lib/constants.ts
 const SUPER_ADMIN_UIDS = [
   'ncyhwLtOG1W7TZ43PkYCcObeCAf2', // Original Admin
-  'a543AEr3TcaHyj4c1Gh0fJoQ6UB2', // New Super Admin
   'xmvOICErk9WvpS8Psc9Geys2QQ62',
   'L3hjsZYldoVjVr8MAFRJt0bSGL12'
 ];
