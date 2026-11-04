@@ -973,12 +973,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease !important;
         }
         .sidebar-nav-theme [data-sidebar="menu-sub-button"] {
-          height: 1.95rem !important;
-          font-size: 0.775rem !important;
+          height: 2.05rem !important;
+          font-size: 0.785rem !important;
           font-weight: 500 !important;
-          color: rgba(255, 255, 255, 0.82) !important;
-          border-radius: 0.45rem !important;
-          transition: background-color 0.15s ease, color 0.15s ease !important;
+          color: rgba(255, 255, 255, 0.84) !important;
+          border-radius: 0.5rem !important;
+          transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease !important;
         }
         .sidebar-nav-theme [data-sidebar="menu-button"]:hover,
         .sidebar-nav-theme [data-sidebar="menu-sub-button"]:hover {
@@ -989,11 +989,28 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         .sidebar-nav-theme [data-sidebar="menu-sub-button"]:hover svg {
           color: #ffffff !important;
         }
-        .sidebar-nav-theme [data-active="true"] {
+        .sidebar-nav-theme [data-sidebar="menu-button"][data-active="true"] {
           background-color: rgba(255, 255, 255, 0.15) !important;
           color: #ffffff !important;
           font-weight: 600 !important;
           box-shadow: inset 3px 0 0 0 #eaf143, 0 1px 2px rgba(0, 0, 0, 0.12) !important;
+        }
+        .sidebar-nav-theme [data-sidebar="menu-sub-button"][data-active="true"] {
+          background: linear-gradient(90deg, rgba(234, 241, 67, 0.16) 0%, rgba(255, 255, 255, 0.10) 100%) !important;
+          color: #ffffff !important;
+          font-weight: 600 !important;
+          box-shadow: inset 0 0 0 1px rgba(234, 241, 67, 0.28), 0 1px 2px rgba(0, 0, 0, 0.12) !important;
+        }
+        .sidebar-nav-theme [data-sidebar="menu-sub-button"][data-active="true"]::before {
+          content: "";
+          position: absolute;
+          left: 0;
+          top: 5px;
+          bottom: 5px;
+          width: 3px;
+          border-radius: 0 3px 3px 0;
+          background-color: #eaf143;
+          box-shadow: 0 0 6px rgba(234, 241, 67, 0.5);
         }
         .sidebar-nav-theme [data-active="true"] span {
           color: #ffffff !important;
@@ -1606,6 +1623,18 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             <Link href="/admin/services">
                               <Package />
                               <span>Service Commissions</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton
+                            asChild
+                            isActive={isActive("/admin/customer-invoicing")}
+                            tooltip="Customer Invoicing & Templates"
+                          >
+                            <Link href="/admin/customer-invoicing">
+                              <FileText />
+                              <span>Customer Invoicing</span>
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -2737,12 +2766,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </>
           )}
         </SidebarContent>
-        <SidebarFooter className="p-2 border-t border-white/10 bg-black/10">
+        <SidebarFooter className="p-2 border-t border-white/10 bg-black/15">
           {(isSuperAdmin || (isRealAdmin && !isImpersonating) || userProfile?.activeRole === 'Sales Manager' || canAccessLoginReport || canAccessAccounting) && (
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton
-                  tooltip={isSuperAdmin ? 'Super Admin' : 'Admin Settings'}
+                  tooltip="Admin & System Config"
                   onClick={() => {
                     if (state === "collapsed" && !isMobile) {
                       setExpandedStates(prev => ({ ...prev, "admin-settings": true }));
@@ -2751,112 +2780,145 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       toggleExpand("admin-settings");
                     }
                   }}
+                  className={cn(
+                    "font-semibold transition-all",
+                    expandedStates["admin-settings"] ? "bg-white/10 text-white" : "text-white/90"
+                  )}
                 >
-                  <Settings className="h-4 w-4 text-white/90" />
-                  <span>{isSuperAdmin ? 'Super Admin' : 'Admin Settings'}</span>
-                  {expandedStates["admin-settings"] ? <ChevronDown className="ml-auto h-3.5 w-3.5 text-white/75" /> : <ChevronRight className="ml-auto h-3.5 w-3.5 text-white/75" />}
+                  <Settings className={cn("h-4 w-4 transition-colors", expandedStates["admin-settings"] ? "text-[#eaf143]" : "text-white/90")} aria-hidden="true" />
+                  <span className="font-bold tracking-tight">Admin &amp; System Config</span>
+                  <ChevronDown
+                    className={cn(
+                      "ml-auto h-3.5 w-3.5 text-white/75 transition-transform duration-200",
+                      expandedStates["admin-settings"] ? "rotate-0 text-[#eaf143]" : "-rotate-90"
+                    )}
+                    aria-hidden="true"
+                  />
                 </SidebarMenuButton>
                 {expandedStates["admin-settings"] && (
-                  <SidebarMenuSub className="border-white/15 mt-1">
-                    {canAccessLoginReport && (
-                      <SidebarMenuSubItem>
-                        <SidebarMenuSubButton asChild isActive={isActive('/admin/login-report')}>
-                          <Link href="/admin/login-report">
-                            <Clock className="h-3.5 w-3.5" />
-                            <span>Login Activity</span>
-                          </Link>
-                        </SidebarMenuSubButton>
-                      </SidebarMenuSubItem>
+                  <SidebarMenuSub className="ml-2.5 mr-0.5 pl-2.5 pr-0.5 py-1.5 mt-1.5 border-l border-white/20 space-y-1 max-h-[48vh] overflow-y-auto hide-scrollbar">
+                    {/* Group: Platform & Security */}
+                    {(canAccessLoginReport || isSuperAdmin || (isRealAdmin && !isImpersonating)) && (
+                      <div className="space-y-0.5">
+                        <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
+                          Platform &amp; Access
+                        </div>
+                        {canAccessLoginReport && (
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton asChild isActive={isActive('/admin/login-report')}>
+                              <Link href="/admin/login-report" title="Login Activity">
+                                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Login Activity</span>
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        )}
+                        {(isSuperAdmin || (isRealAdmin && !isImpersonating)) && (
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton asChild isActive={pathname === '/admin/settings'}>
+                              <Link href="/admin/settings" title="User & Role Settings">
+                                <User className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>User &amp; Role Settings</span>
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        )}
+                        {isSuperAdmin && (
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton asChild isActive={isActive('/admin/app-tickets')}>
+                              <Link href="/admin/app-tickets" title="App Tickets & Feedback">
+                                <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>App Tickets</span>
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        )}
+                      </div>
                     )}
-                    {isSuperAdmin && (
-                      <SidebarMenuSubItem>
-                        <SidebarMenuSubButton asChild isActive={isActive('/admin/app-tickets')}>
-                          <Link href="/admin/app-tickets">
-                            <Ticket className="h-3.5 w-3.5" />
-                            <span>App Tickets</span>
-                          </Link>
-                        </SidebarMenuSubButton>
-                      </SidebarMenuSubItem>
-                    )}
-                    {isSuperAdmin && (
-                    <SidebarMenuSubItem>
-                      <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/am-calendar')}>
-                        <Link href="/admin/settings/am-calendar">
-                          <Calendar className="h-3.5 w-3.5" />
-                          <span>AM Calendars</span>
-                        </Link>
-                      </SidebarMenuSubButton>
-                    </SidebarMenuSubItem>
-                    )}
+
+                    {/* Group: Sales & CS Config */}
                     {(isSuperAdmin || userProfile?.activeRole === 'Sales Manager') && (
-                      <>
+                      <div className="space-y-0.5 pt-1 border-t border-white/10">
+                        <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
+                          Sales &amp; CS Config
+                        </div>
+                        {isSuperAdmin && (
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/am-calendar')}>
+                              <Link href="/admin/settings/am-calendar" title="AM Calendars">
+                                <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>AM Calendars</span>
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        )}
                         <SidebarMenuSubItem>
                           <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/am-leave')}>
-                            <Link href="/admin/settings/am-leave">
-                              <CalendarOff className="h-3.5 w-3.5" />
+                            <Link href="/admin/settings/am-leave" title="AM Leave Settings">
+                              <CalendarOff className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>AM Leave Settings</span>
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
                         <SidebarMenuSubItem>
                           <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/cancellation-reasons')}>
-                            <Link href="/admin/settings/cancellation-reasons">
-                              <ListTree className="h-3.5 w-3.5" />
-                              <span>Cancellation Hierarchy</span>
+                            <Link href="/admin/settings/cancellation-reasons" title="Cancellation Hierarchy">
+                              <ListTree className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Cancellation Reasons</span>
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
-                      </>
+                      </div>
                     )}
+
+                    {/* Group: Finance & Billing */}
                     {canAccessAccounting && (
-                      <>
+                      <div className="space-y-0.5 pt-1 border-t border-white/10">
+                        <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
+                          Finance &amp; Catalog
+                        </div>
                         <SidebarMenuSubItem>
                           <SidebarMenuSubButton asChild isActive={isActive('/admin/financial-dashboard') || isActive('/admin/accounting')}>
-                            <Link href="/admin/financial-dashboard">
-                              <DollarSign className="h-3.5 w-3.5 text-[#eaf143]" />
+                            <Link href="/admin/financial-dashboard" title="Financial & Accounting">
+                              <DollarSign className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Financial &amp; Accounting</span>
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
                         <SidebarMenuSubItem>
                           <SidebarMenuSubButton asChild isActive={isActive('/admin/services')}>
-                            <Link href="/admin/services">
-                              <Package className="h-3.5 w-3.5" />
-                              <span>Service Line Items &amp; Commissions</span>
+                            <Link href="/admin/services" title="Service Line Items & Commissions">
+                              <Package className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Services &amp; Commissions</span>
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
-                      </>
+                      </div>
                     )}
-                    {(isSuperAdmin || (isRealAdmin && !isImpersonating)) && (
-                    <SidebarMenuSubItem>
-                      <SidebarMenuSubButton asChild isActive={pathname === '/admin/settings'}>
-                        <Link href="/admin/settings">
-                          <User className="h-3.5 w-3.5" />
-                          <span>User Settings</span>
-                        </Link>
-                      </SidebarMenuSubButton>
-                    </SidebarMenuSubItem>
-                    )}
+
+                    {/* Group: System & Data */}
                     {isSuperAdmin && (
-                    <>
-                    <SidebarMenuSubItem>
-                      <SidebarMenuSubButton asChild isActive={isActive('/admin/data')}>
-                        <Link href="/admin/data">
-                          <Database className="h-3.5 w-3.5" />
-                          <span>Data Management</span>
-                        </Link>
-                      </SidebarMenuSubButton>
-                    </SidebarMenuSubItem>
-                    <SidebarMenuSubItem>
-                      <SidebarMenuSubButton asChild isActive={isActive('/admin/locations/import')}>
-                        <Link href="/admin/locations/import">
-                          <MapPin className="h-3.5 w-3.5" />
-                          <span>Locations Import</span>
-                        </Link>
-                      </SidebarMenuSubButton>
-                    </SidebarMenuSubItem>
-                    </>
+                      <div className="space-y-0.5 pt-1 border-t border-white/10">
+                        <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
+                          Data &amp; Imports
+                        </div>
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton asChild isActive={isActive('/admin/data')}>
+                            <Link href="/admin/data" title="Data Management">
+                              <Database className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Data Management</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton asChild isActive={isActive('/admin/locations/import')}>
+                            <Link href="/admin/locations/import" title="Locations Import">
+                              <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Locations Import</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                      </div>
                     )}
                   </SidebarMenuSub>
                 )}
@@ -2970,9 +3032,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 <Button
                   id="step-settings-panel"
                   variant="ghost"
-                  className="flex items-center gap-2 h-10 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 hover:border-white/20 text-white focus-visible:ring-2 focus-visible:ring-[#eaf143] px-1.5 sm:px-2.5 transition-all"
+                  className="flex items-center gap-2 h-10 rounded-xl bg-white/5 hover:bg-white/15 data-[state=open]:bg-white/15 border border-white/10 hover:border-white/25 data-[state=open]:border-[#eaf143]/50 text-white focus-visible:ring-2 focus-visible:ring-[#eaf143] px-1.5 sm:px-2.5 transition-all"
                 >
-                  <div className="h-7 w-7 rounded-full bg-[#eaf143] text-[#095c7b] font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs">
+                  <div className="h-7 w-7 rounded-full bg-[#eaf143] text-[#095c7b] font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs ring-2 ring-white/15">
                     {getUserInitials(userProfile?.displayName || user?.displayName, userProfile?.email || user?.email)}
                   </div>
                   <div className="hidden md:flex flex-col items-start text-left max-w-[150px]">
@@ -2980,7 +3042,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       {userProfile?.displayName || user?.displayName || (userProfile?.email || user?.email)?.split("@")[0] || "Account"}
                     </span>
                     {(userProfile?.aircallPhoneNumber || userProfile?.phoneNumber) ? (
-                      <span className="text-[10px] leading-tight text-white/70 truncate w-full">
+                      <span className="text-[10px] leading-tight text-white/75 truncate w-full">
                         {formatAustralianPhoneNumber(userProfile.aircallPhoneNumber || userProfile.phoneNumber || '')}
                       </span>
                     ) : (
@@ -2992,75 +3054,127 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   <ChevronsUpDown className="h-3.5 w-3.5 text-white/70 hidden md:block shrink-0" aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-64">
-              <DropdownMenuLabel>{isImpersonating ? 'Impersonated Account' : 'My Account'}</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem disabled className="opacity-100 cursor-default">
-                  <div className="flex flex-col w-full gap-1.5 py-0.5">
-                      <span className="font-medium text-sm truncate text-foreground">{userProfile?.displayName || user?.displayName}</span>
-                      <span className="text-xs text-muted-foreground truncate">{userProfile?.email || user?.email}</span>
-                      <div className="mt-1 pt-1.5 border-t border-border/60 flex items-center justify-between">
-                          <span className="text-xs text-muted-foreground font-medium">Viewing as</span>
-                          <span className="text-xs font-semibold text-[#095c7b] bg-[#095c7b]/10 px-2 py-0.5 rounded-full capitalize">
-                              {userProfile?.activeRole || userProfile?.role || 'User'}
-                          </span>
-                      </div>
+            <DropdownMenuContent
+              align="end"
+              sideOffset={8}
+              className="w-72 rounded-2xl border border-slate-200/90 bg-white p-1.5 text-slate-900 shadow-xl"
+            >
+              {/* User Identity Card Header */}
+              <div className="rounded-xl bg-slate-50/90 border border-slate-200/70 p-3 mb-1">
+                <div className="flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-full bg-[#095c7b] text-[#eaf143] font-bold text-sm flex items-center justify-center shrink-0 shadow-xs ring-2 ring-[#095c7b]/15">
+                    {getUserInitials(userProfile?.displayName || user?.displayName, userProfile?.email || user?.email)}
                   </div>
-              </DropdownMenuItem>
+                  <div className="flex flex-col min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-bold text-sm text-slate-900 truncate">
+                        {userProfile?.displayName || user?.displayName || 'Account'}
+                      </span>
+                      {isImpersonating && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+                          Impersonating
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-xs text-slate-600 truncate">
+                      {userProfile?.email || user?.email}
+                    </span>
+                    {(userProfile?.aircallPhoneNumber || userProfile?.phoneNumber) && (
+                      <span className="text-[11px] font-medium text-slate-500 mt-0.5 flex items-center gap-1">
+                        <Phone className="h-3 w-3 text-[#095c7b]" aria-hidden="true" />
+                        {formatAustralianPhoneNumber(userProfile.aircallPhoneNumber || userProfile.phoneNumber || '')}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-2.5 pt-2 border-t border-slate-200/80 flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    Active Role
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#095c7b] bg-[#095c7b]/10 border border-[#095c7b]/20 px-2.5 py-0.5 rounded-full capitalize">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#095c7b]" aria-hidden="true" />
+                    {userProfile?.activeRole || userProfile?.role || 'User'}
+                  </span>
+                </div>
+              </div>
+
               {isImpersonating && (
-                <>
-                  <DropdownMenuSeparator />
+                <div className="mb-1">
                   <DropdownMenuItem
                     onClick={() => stopImpersonating()}
-                    className="cursor-pointer text-amber-700 dark:text-amber-400 font-semibold focus:text-amber-800"
+                    className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 focus:bg-amber-100 focus:text-amber-950 border border-amber-200/80 mb-1"
                   >
-                    <LogOut className="mr-2 h-4 w-4" />
+                    <LogOut className="mr-2 h-4 w-4 text-amber-700" aria-hidden="true" />
                     <span>Exit Franchisee View</span>
                   </DropdownMenuItem>
-                </>
+                </div>
               )}
+
+              {/* Section: Workspace & Preferences */}
+              <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 select-none">
+                Workspace &amp; Preferences
+              </div>
+
               {isFranchiseeRole && (
                 <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem asChild className="cursor-pointer">
-                    <Link href="/my-franchise" className="flex items-center gap-2">
-                      <Store className="h-4 w-4 text-[#095c7b]" />
-                      <span>My Franchise & Territory</span>
+                  <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                    <Link href="/my-franchise" className="flex items-center gap-2.5">
+                      <Store className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                      <span>My Franchise &amp; Territory</span>
                     </Link>
                   </DropdownMenuItem>
-                  <DropdownMenuItem asChild className="cursor-pointer">
-                    <Link href="/franchisee/update-details" className="flex items-center gap-2">
-                      <KeyRound className="h-4 w-4 text-[#095c7b]" />
-                      <span>Contact & 2FA Settings</span>
+                  <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                    <Link href="/franchisee/update-details" className="flex items-center gap-2.5">
+                      <KeyRound className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                      <span>Contact &amp; 2FA Settings</span>
                     </Link>
                   </DropdownMenuItem>
                 </>
               )}
+
               {userProfile?.assignedRoles && userProfile.assignedRoles.length > 1 && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger className="cursor-pointer">
-                      <ChevronsUpDown className="mr-2 h-4 w-4 text-muted-foreground" />
-                      <span>Switch Role</span>
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent alignOffset={-4}>
-                      <DropdownMenuLabel>Switch Role</DropdownMenuLabel>
-                      <DropdownMenuSeparator />
-                      {userProfile.assignedRoles.map((r) => (
-                        <DropdownMenuItem key={r} onClick={() => switchRole(r)} className="cursor-pointer flex items-center justify-between">
-                          <span>{r}</span>
-                          {r === userProfile.activeRole && <CheckCircle2 className="h-4 w-4 text-[#095c7b] ml-2 shrink-0" />}
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900 data-[state=open]:bg-slate-100 data-[state=open]:text-slate-900">
+                    <ChevronsUpDown className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                    <span>Switch Role</span>
+                    <span className="ml-auto mr-1 text-[10px] font-semibold text-slate-400">
+                      {userProfile.assignedRoles.length} available
+                    </span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent
+                    alignOffset={-4}
+                    sideOffset={6}
+                    className="w-52 rounded-xl border border-slate-200/90 bg-white p-1.5 shadow-xl"
+                  >
+                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 select-none">
+                      Assigned Roles
+                    </div>
+                    <DropdownMenuSeparator className="bg-slate-100 my-1" />
+                    {userProfile.assignedRoles.map((r) => {
+                      const isCurrentRole = r === userProfile.activeRole;
+                      return (
+                        <DropdownMenuItem
+                          key={r}
+                          onClick={() => switchRole(r)}
+                          className={cn(
+                            "cursor-pointer rounded-lg px-2.5 py-2 text-xs flex items-center justify-between focus:bg-slate-100 focus:text-slate-900",
+                            isCurrentRole ? "bg-[#095c7b]/8 font-bold text-[#095c7b]" : "font-medium text-slate-700"
+                          )}
+                        >
+                          <span className="capitalize">{r}</span>
+                          {isCurrentRole && <CheckCircle2 className="h-4 w-4 text-[#095c7b] ml-2 shrink-0" aria-hidden="true" />}
                         </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                </>
+                      );
+                    })}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
               )}
-              <DropdownMenuSeparator />
+
               <DropdownMenuItem
                 onSelect={(e) => e.preventDefault()}
-                className="cursor-pointer flex items-center justify-between gap-4"
+                role="menuitemcheckbox"
+                aria-checked={Boolean(userProfile?.sidebarAlwaysOpen)}
+                className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900 flex items-center justify-between gap-3"
                 onClick={async () => {
                   if (updateUserProfile) {
                     await updateUserProfile({
@@ -3069,57 +3183,78 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   }
                 }}
               >
-                <div className="flex items-center gap-2">
-                  <PanelLeft className="h-4 w-4 text-muted-foreground" />
+                <div className="flex items-center gap-2.5">
+                  <PanelLeft className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
                   <span>Keep Sidebar Open</span>
                 </div>
-                <div className={`w-8 h-4.5 rounded-full transition-colors relative flex items-center shrink-0 ${userProfile?.sidebarAlwaysOpen ? 'bg-[#095C7B]' : 'bg-gray-300'}`}>
-                  <div className={`w-3.5 h-3.5 rounded-full bg-white absolute transition-all ${userProfile?.sidebarAlwaysOpen ? 'right-0.5' : 'left-0.5'}`} />
+                <div
+                  className={cn(
+                    "w-9 h-5 rounded-full transition-colors p-0.5 flex items-center shrink-0",
+                    userProfile?.sidebarAlwaysOpen ? "bg-[#095c7b] justify-end" : "bg-slate-300 justify-start"
+                  )}
+                >
+                  <div className="w-4 h-4 rounded-full bg-white shadow-2xs transition-transform" />
                 </div>
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
+
               {canViewAccountManagerPipeline && (
-                <DropdownMenuItem asChild>
-                  <Link href="/account-manager/settings" className="w-full flex items-center cursor-pointer">
-                    <Calendar className="mr-2 h-4 w-4" />
-                    <span>AM Settings</span>
+                <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                  <Link href="/account-manager/settings" className="w-full flex items-center gap-2.5">
+                    <Calendar className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                    <span>AM Calendar &amp; Availability</span>
                   </Link>
                 </DropdownMenuItem>
               )}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem asChild>
-                <Link href="/app-tickets/create" className="w-full flex items-center cursor-pointer">
-                  <PlusCircle className="mr-2 h-4 w-4" />
-                  <span>Submit Feedback/Bug</span>
+
+              <DropdownMenuSeparator className="bg-slate-200/75 my-1.5" />
+
+              {/* Section: Support & Security */}
+              <div className="px-2.5 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 select-none">
+                Support &amp; Security
+              </div>
+
+              <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                <Link href="/app-tickets/create" className="w-full flex items-center gap-2.5">
+                  <PlusCircle className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                  <span>Submit Feedback or Bug</span>
                 </Link>
               </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link href="/app-tickets" className="w-full flex items-center cursor-pointer">
-                  <Ticket className="mr-2 h-4 w-4" />
-                  <span>View Feedback & Ideas</span>
+              <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                <Link href="/app-tickets" className="w-full flex items-center gap-2.5">
+                  <Ticket className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                  <span>View Feedback &amp; Ideas</span>
                 </Link>
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={handlePasswordReset} disabled={isResettingPassword} className="cursor-pointer">
-                <KeyRound className="mr-2 h-4 w-4 text-[#095c7b]" />
+              <DropdownMenuItem
+                onClick={handlePasswordReset}
+                disabled={isResettingPassword}
+                className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900 flex items-center gap-2.5"
+              >
+                <KeyRound className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
                 <span>{isResettingPassword ? "Sending Reset Email..." : "Reset Password"}</span>
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem asChild>
-                <Link href="/privacy-policy" className="w-full flex items-center cursor-pointer">
-                  <FileText className="mr-2 h-4 w-4 text-muted-foreground" />
-                  <span>Privacy Policy</span>
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link href="/terms" className="w-full flex items-center cursor-pointer">
-                  <FileText className="mr-2 h-4 w-4 text-muted-foreground" />
-                  <span>Terms &amp; Conditions</span>
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer">
-                <LogOut className="mr-2 h-4 w-4" />
-                <span>Log out</span>
+
+              <DropdownMenuSeparator className="bg-slate-200/75 my-1.5" />
+
+              {/* Compact Footer: Legal Links + Destructive Sign Out */}
+              <div className="flex items-center justify-between px-2.5 py-1 text-[11px] text-slate-500">
+                <div className="flex items-center gap-2">
+                  <Link href="/privacy-policy" className="hover:text-[#095c7b] hover:underline transition-colors">
+                    Privacy Policy
+                  </Link>
+                  <span className="text-slate-300" aria-hidden="true">&bull;</span>
+                  <Link href="/terms" className="hover:text-[#095c7b] hover:underline transition-colors">
+                    Terms
+                  </Link>
+                </div>
+              </div>
+
+              <DropdownMenuItem
+                onClick={handleSignOut}
+                className="cursor-pointer rounded-lg px-2.5 py-2 mt-0.5 text-xs font-semibold text-red-600 hover:bg-red-50 focus:bg-red-50 focus:text-red-700 flex items-center gap-2.5 transition-colors"
+              >
+                <LogOut className="h-4 w-4 text-red-600" aria-hidden="true" />
+                <span>Sign Out</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

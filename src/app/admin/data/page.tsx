@@ -19,6 +19,8 @@ import { BulkExportInvoices } from '@/components/admin/bulk-export-invoices';
 import { BulkImportProducts } from '@/components/admin/bulk-import-products';
 import { BulkImportServices } from '@/components/admin/bulk-import-services';
 import { BulkImportInvoices } from '@/components/admin/bulk-import-invoices';
+import { BulkImportInvoiceTemplates } from '@/components/admin/bulk-import-invoice-templates';
+import { canManageInvoiceTemplatesImport } from '@/lib/lead-permissions';
 import { LeadTagManager } from '@/components/admin/lead-tag-manager';
 import { LeadStatusUpdater } from '@/components/admin/lead-status-updater';
 import { BulkBucketUpdater } from '@/components/admin/bulk-bucket-updater';
@@ -66,10 +68,17 @@ function CollapsibleCard({ title, description, children }: CollapsibleCardProps)
 }
 
 export default function AdminDataPage() {
-  const { userProfile, loading: authLoading, isSuperAdmin } = useAuth();
+  const { user, userProfile, loading: authLoading, isSuperAdmin } = useAuth();
   const router = useRouter();
 
+  const canImportInvoiceTemplates = canManageInvoiceTemplatesImport(
+    userProfile,
+    isSuperAdmin,
+    user?.uid
+  );
+
   const hasAdminAccess = isSuperAdmin || 
+    canImportInvoiceTemplates ||
     userProfile?.role === 'admin' || 
     userProfile?.role === 'Data Admin' ||
     userProfile?.role === 'Outbound Admin' ||
@@ -165,6 +174,15 @@ export default function AdminDataPage() {
       >
         <BulkImportInvoices />
       </CollapsibleCard>
+
+      {canImportInvoiceTemplates && (
+        <CollapsibleCard
+          title="Bulk Import Customer Invoicing Templates (CSV)"
+          description="Upload a CSV file to create or update default customer invoicing templates (Service lines, Extras, Frequencies, Rates, Admin Fee & Fuel Surcharge flags). Restricted to Admins, SuperAdmins, and Finance Managers."
+        >
+          <BulkImportInvoiceTemplates />
+        </CollapsibleCard>
+      )}
       
       <CollapsibleCard
         title="Bulk Import Products"

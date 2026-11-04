@@ -993,6 +993,33 @@ export function canAccessAccountingAndFinance(
   return assignedRoles.some((r) => allowedAccountingRoles.includes(r));
 }
 
+/**
+ * Strictly checks whether a user is authorized to bulk import Customer Invoicing Templates via CSV.
+ * Restricted strictly to Admins, SuperAdmins, and Finance Managers.
+ * Franchisees and other roles are never permitted.
+ */
+export function canManageInvoiceTemplatesImport(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  if (!userProfile && !isSuperAdmin) return false;
+
+  const activeRoleLower = String(
+    userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  // Franchisees (including impersonated or switched franchisee roles) can never import templates
+  if (activeRoleLower === 'franchisee' || activeRoleLower.includes('franchisee')) {
+    return false;
+  }
+
+  return canAccessAccountingAndFinance(userProfile, isSuperAdmin, fallbackUid);
+}
+
+
 
 
 

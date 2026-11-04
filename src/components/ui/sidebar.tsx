@@ -780,7 +780,7 @@ const SidebarMenuSub = React.forwardRef<
     ref={ref}
     data-sidebar="menu-sub"
     className={cn(
-      "mx-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l border-sidebar-border px-2.5 py-0.5",
+      "ml-3.5 mr-1 flex min-w-0 translate-x-px flex-col gap-1 border-l border-white/15 pl-2.5 pr-1 py-1",
       "group-data-[collapsible=icon]:hidden",
       className
     )}
@@ -792,7 +792,9 @@ SidebarMenuSub.displayName = "SidebarMenuSub"
 const SidebarMenuSubItem = React.forwardRef<
   HTMLLIElement,
   React.ComponentProps<"li">
->(({ ...props }, ref) => <li ref={ref} {...props} />)
+>(({ className, ...props }, ref) => (
+  <li ref={ref} className={cn("relative", className)} {...props} />
+))
 SidebarMenuSubItem.displayName = "SidebarMenuSubItem"
 
 const SidebarMenuSubButton = React.forwardRef<
@@ -812,10 +814,10 @@ const SidebarMenuSubButton = React.forwardRef<
       data-size={size}
       data-active={isActive}
       className={cn(
-        "flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2.5 text-sidebar-foreground/85 outline-none ring-sidebar-ring hover:bg-white/10 hover:text-white focus-visible:ring-2 active:bg-white/15 active:text-white disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&>span:last-child]:truncate [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-current transition-colors",
-        "data-[active=true]:bg-white/15 data-[active=true]:text-white data-[active=true]:font-semibold",
+        "group/sub-btn relative flex h-8 min-w-0 items-center gap-2.5 overflow-hidden rounded-lg px-2.5 text-sidebar-foreground/85 outline-none ring-sidebar-ring hover:bg-white/10 hover:text-white focus-visible:ring-2 active:bg-white/15 active:text-white disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&>span:last-child]:truncate [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-white/75 hover:[&>svg]:text-white transition-all duration-150",
+        "data-[active=true]:bg-white/15 data-[active=true]:text-white data-[active=true]:font-semibold data-[active=true]:[&>svg]:text-[#eaf143]",
         size === "sm" && "text-xs",
-        size === "md" && "text-sm",
+        size === "md" && "text-[13px]",
         "group-data-[collapsible=icon]:hidden",
         className
       )}

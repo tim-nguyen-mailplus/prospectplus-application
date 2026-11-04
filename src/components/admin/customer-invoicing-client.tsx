@@ -78,6 +78,7 @@ import {
   isFranchiseeRole,
   canFranchiseeAccessLead,
   canDeleteCustomerInvoice,
+  canManageInvoiceTemplatesImport,
 } from '@/lib/lead-permissions';
 import { resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
 import { useAuth } from '@/hooks/use-auth';
@@ -87,6 +88,7 @@ import { useToast } from '@/hooks/use-toast';
 import { CreateInvoiceDialog } from '@/components/create-invoice-dialog';
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
 import { CompleteMonthlyInvoicingDialog } from '@/components/admin/complete-monthly-invoicing-dialog';
+import { ImportInvoiceTemplatesDialog } from '@/components/admin/bulk-import-invoice-templates';
 
 export interface FilterState {
   franchisee: string;
@@ -328,9 +330,14 @@ export function CustomerInvoicingClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { toast } = useToast();
-  const { userProfile, isSuperAdmin } = useAuth();
+  const { user, userProfile, isSuperAdmin } = useAuth();
   const isFranchisee = isFranchiseeRole(userProfile) && !isSuperAdmin;
   const canDeleteInvoice = canDeleteCustomerInvoice(userProfile, isSuperAdmin);
+  const canImportTemplates = canManageInvoiceTemplatesImport(
+    userProfile,
+    isSuperAdmin,
+    user?.uid
+  );
 
   // Billing month & filter state (restores from URL query params or sessionStorage)
   const defaultMonthInfo = useMemo(() => getDefaultBillingMonth(), []);
@@ -387,6 +394,7 @@ export function CustomerInvoicingClient() {
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [selectedInvoiceCompany, setSelectedInvoiceCompany] = useState<Lead | null>(null);
   const [deletingInvoiceKey, setDeletingInvoiceKey] = useState<string | null>(null);
+  const [isImportTemplatesDialogOpen, setIsImportTemplatesDialogOpen] = useState<boolean>(false);
 
   const removeInvoiceFromGroupedState = useCallback((companyId: string | undefined, deletedInvoiceId: string) => {
     const cleanTarget = String(deletedInvoiceId || '').trim().replace(/^#/, '');
@@ -2034,6 +2042,20 @@ export function CustomerInvoicingClient() {
               ? `Completed (${selectedMonthLabel})`
               : `Complete Invoicing for ${selectedMonthLabel}`}
           </Button>
+
+          {canImportTemplates && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsImportTemplatesDialogOpen(true)}
+              disabled={loading || loadingInvoices}
+              className="bg-white/15 hover:bg-white/25 text-white border-white/25 font-bold h-9"
+              title="Bulk import customer invoicing templates via CSV (Admin, SuperAdmin, Finance Manager only)"
+            >
+              <Bookmark className="h-4 w-4 mr-1.5 text-[#eaf143] fill-[#eaf143]" aria-hidden="true" />
+              Import Templates
+            </Button>
+          )}
 
           <Button
             variant="outline"
@@ -4006,6 +4028,25 @@ export function CustomerInvoicingClient() {
                 c.id === createInvoiceCompany.id ? { ...c, hasInvoiceTemplate: hasTemplate } : c
               )
             );
+          }}
+        />
+      )}
+
+      {/* Bulk Import Customer Invoicing Templates Dialog (Restricted to Admin, SuperAdmin, Finance Manager) */}
+      {canImportTemplates && (
+        <ImportInvoiceTemplatesDialog
+          open={isImportTemplatesDialogOpen}
+          onOpenChange={setIsImportTemplatesDialogOpen}
+          companies={filteredCompanies.length > 0 ? filteredCompanies : franchiseeScopedCompanies}
+          onImportSuccess={(importedIds) => {
+            if (importedIds.length > 0) {
+              const idSet = new Set(importedIds);
+              setCompanies((prev) =>
+                prev.map((c) => (idSet.has(c.id) ? { ...c, hasInvoiceTemplate: true } : c))
+              );
+            } else {
+              fetchCompanies();
+            }
           }}
         />
       )}
