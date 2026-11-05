@@ -340,10 +340,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                         // Restore active franchisee impersonation session if the real user is an Admin or SuperAdmin
                         if (typeof window !== 'undefined' && isProfileAdminOrSuperAdmin(fullProfile)) {
                             try {
-                                const storedImpersonation = sessionStorage.getItem(`impersonated_franchisee_${user.uid}`);
+                                const storedImpersonation =
+                                    localStorage.getItem(`impersonated_franchisee_${user.uid}`) ||
+                                    sessionStorage.getItem(`impersonated_franchisee_${user.uid}`);
                                 if (storedImpersonation) {
                                     const parsedImp = JSON.parse(storedImpersonation) as UserProfile;
                                     if (parsedImp && parsedImp.uid) {
+                                        localStorage.setItem(`impersonated_franchisee_${user.uid}`, storedImpersonation);
+                                        sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, storedImpersonation);
                                         setImpersonatedProfile(parsedImp);
                                     }
                                 } else {
@@ -402,17 +406,33 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
     }, [router]);
 
-    // Sync 2FA verification status across tabs in real-time
+    // Sync 2FA verification status and franchisee impersonation state across tabs in real-time
     useEffect(() => {
         if (typeof window === 'undefined') return;
         const handleStorageChange = (e: StorageEvent) => {
             if (e.key && e.key.startsWith('2fa_verified_') && user) {
                 setIs2FAVerified(check2FAVerified(user.uid));
             }
+            if (user && e.key === `impersonated_franchisee_${user.uid}`) {
+                if (e.newValue && isProfileAdminOrSuperAdmin(userProfile)) {
+                    try {
+                        const parsedImp = JSON.parse(e.newValue) as UserProfile;
+                        if (parsedImp && parsedImp.uid) {
+                            sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, e.newValue);
+                            setImpersonatedProfile(parsedImp);
+                        }
+                    } catch {
+                        // Ignore malformed JSON
+                    }
+                } else {
+                    sessionStorage.removeItem(`impersonated_franchisee_${user.uid}`);
+                    setImpersonatedProfile(null);
+                }
+            }
         };
         window.addEventListener('storage', handleStorageChange);
         return () => window.removeEventListener('storage', handleStorageChange);
-    }, [user]);
+    }, [user, userProfile]);
 
     useEffect(() => {
         const isSessionVerified = typeof window !== 'undefined' && user ? check2FAVerified(user.uid) : true;
@@ -444,7 +464,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             !pathname.startsWith('/franchisee/update-details') &&
             !pathname.startsWith('/franchisee/leave-register') &&
             !pathname.startsWith('/privacy-policy') &&
-            !pathname.startsWith('/terms')
+            !pathname.startsWith('/terms') &&
+            !pathname.startsWith('/accept-terms')
         ) {
             router.push('/signin');
         }
@@ -577,8 +598,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     
                     set2FAVerifiedStorage(loggedInUser.uid);
                     setIs2FAVerified(true);
+                    setImpersonatedProfile(null);
                     if (typeof window !== 'undefined') {
                         localStorage.removeItem(`activeRole_${loggedInUser.uid}`);
+                        localStorage.removeItem(`impersonated_franchisee_${loggedInUser.uid}`);
+                        sessionStorage.removeItem(`impersonated_franchisee_${loggedInUser.uid}`);
                         const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
                         localStorage.setItem('last_session_day', today);
                         localStorage.setItem('session_init_time', new Date().toISOString());
@@ -614,11 +638,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
         if (typeof window !== 'undefined') {
             set2FAVerifiedStorage(uid);
+            localStorage.removeItem(`impersonated_franchisee_${uid}`);
+            sessionStorage.removeItem(`impersonated_franchisee_${uid}`);
             const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
             localStorage.setItem('last_session_day', today);
             localStorage.setItem('session_init_time', new Date().toISOString());
             localStorage.setItem('last_activity_time', Date.now().toString());
         }
+        setImpersonatedProfile(null);
         setIs2FAVerified(true);
         if (auth?.currentUser) {
             const userDocRef = doc(firestore, "users", uid);
@@ -688,6 +715,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             }
             if (user?.uid) {
                 clear2FAVerifiedStorage(user.uid);
+                localStorage.removeItem(`impersonated_franchisee_${user.uid}`);
                 sessionStorage.removeItem(`impersonated_franchisee_${user.uid}`);
             }
             localStorage.removeItem('session_init_time');
@@ -890,7 +918,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             }
             const targetProfile = data.profile as UserProfile;
             if (typeof window !== 'undefined') {
-                sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, JSON.stringify(targetProfile));
+                const serialized = JSON.stringify(targetProfile);
+                localStorage.setItem(`impersonated_franchisee_${user.uid}`, serialized);
+                sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, serialized);
             }
             setImpersonatedProfile(targetProfile);
             router.push('/franchisee-home');
@@ -902,6 +932,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const stopImpersonating = useCallback(async () => {
         const previousTargetUid = impersonatedProfile?.uid;
         if (typeof window !== 'undefined' && user?.uid) {
+            localStorage.removeItem(`impersonated_franchisee_${user.uid}`);
             sessionStorage.removeItem(`impersonated_franchisee_${user.uid}`);
         }
         setImpersonatedProfile(null);
@@ -923,6 +954,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const switchRole = useCallback(async (newRole: UserRole) => {
         if (impersonatedProfile && user?.uid) {
             if (typeof window !== 'undefined') {
+                localStorage.removeItem(`impersonated_franchisee_${user.uid}`);
                 sessionStorage.removeItem(`impersonated_franchisee_${user.uid}`);
             }
             setImpersonatedProfile(null);
@@ -961,7 +993,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     const updatedImp = { ...impersonatedProfile, ...updates };
                     setImpersonatedProfile(updatedImp);
                     if (typeof window !== 'undefined' && user?.uid) {
-                        sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, JSON.stringify(updatedImp));
+                        const serialized = JSON.stringify(updatedImp);
+                        localStorage.setItem(`impersonated_franchisee_${user.uid}`, serialized);
+                        sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, serialized);
                     }
                     if (user) {
                         const token = await user.getIdToken();
@@ -1002,7 +1036,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             const updatedImp = { ...impersonatedProfile, userOnboardingStates: updatedStates };
             setImpersonatedProfile(updatedImp);
             if (typeof window !== 'undefined') {
-                sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, JSON.stringify(updatedImp));
+                const serialized = JSON.stringify(updatedImp);
+                localStorage.setItem(`impersonated_franchisee_${user.uid}`, serialized);
+                sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, serialized);
             }
             return;
         }
@@ -1019,7 +1055,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             const updatedImp = { ...impersonatedProfile, ...updates };
             setImpersonatedProfile(updatedImp);
             if (typeof window !== 'undefined') {
-                sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, JSON.stringify(updatedImp));
+                const serialized = JSON.stringify(updatedImp);
+                localStorage.setItem(`impersonated_franchisee_${user.uid}`, serialized);
+                sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, serialized);
             }
             const token = await user.getIdToken();
             await fetch('/api/admin/impersonate', {

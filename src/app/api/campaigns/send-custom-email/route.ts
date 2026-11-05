@@ -8,7 +8,24 @@ const db = getFirestore(adminApp);
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { to, subject, html, customFrom, cc, bcc, attachments, isTemplate, leadId, ticketId, notifyOnOpen, notifyUserId, notifyUserEmail, trackingCategory } = body;
+    const {
+      to,
+      subject,
+      html,
+      customFrom,
+      cc,
+      bcc,
+      attachments,
+      isTemplate,
+      leadId,
+      ticketId,
+      notifyOnOpen,
+      notifyUserId,
+      notifyUserEmail,
+      trackingCategory,
+      includedAcceptTermsButton,
+      authorName,
+    } = body;
 
     if (!to || !subject || !html) {
       return NextResponse.json(
@@ -166,8 +183,18 @@ export async function POST(request: Request) {
 </html>
     `;
 
-    const isAlreadyWrapped = html.trim().toLowerCase().startsWith('<!doctype') || html.trim().toLowerCase().startsWith('<html');
-    const formattedHtml = isAlreadyWrapped ? html : (isTemplate ? wrapEmailHtmlTemplate(html) : wrapEmailHtml(html));
+    const urlObj = new URL(request.url);
+    let baseUrl = `${urlObj.protocol}//${urlObj.host}`;
+    if (baseUrl.includes('0.0.0.0') || baseUrl.includes('127.0.0.1')) {
+      baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
+    }
+    const unsubscribeUrl = `${baseUrl}/api/campaigns/track/unsubscribe`;
+
+    const isAlreadyWrapped = html.trim().toLowerCase().startsWith('<!doctype') || html.trim().toLowerCase().startsWith('<html') || html.trim().toLowerCase().startsWith('<table');
+    let formattedHtml = isAlreadyWrapped ? html : (isTemplate ? wrapEmailHtmlTemplate(html) : wrapEmailHtml(html));
+    formattedHtml = formattedHtml
+      .replace(/\{\{unsubscribe_link\}\}/gi, unsubscribeUrl)
+      .replace(/\{\{unsubscribe_url\}\}/gi, unsubscribeUrl);
 
     const sendResult = await sendPhysicalEmail({
       to,
@@ -192,37 +219,63 @@ export async function POST(request: Request) {
       );
     }
 
-    // Locate the matching lead in Firestore to store the sent message details under leads/{leadId}/emails
+    // Locate the matching lead and/or company in Firestore to store the sent message details
     try {
-      let leadRef = null;
+      const nowStr = new Date().toISOString();
+      const targetRefs: FirebaseFirestore.DocumentReference[] = [];
+
       if (leadId) {
-        leadRef = db.collection('leads').doc(leadId);
+        const lRef = db.collection('leads').doc(leadId);
+        const cRef = db.collection('companies').doc(leadId);
+        const [lSnap, cSnap] = await Promise.all([lRef.get(), cRef.get()]);
+        if (lSnap.exists) targetRefs.push(lRef);
+        if (cSnap.exists) targetRefs.push(cRef);
+        if (targetRefs.length === 0) {
+          targetRefs.push(lRef);
+        }
       } else {
         const searchEmail = to.includes(',') ? to.split(',')[0].toLowerCase().trim() : to.toLowerCase().trim();
         const contactsSnap = await db.collectionGroup('contacts').where('email', '==', searchEmail).limit(1).get();
         if (!contactsSnap.empty) {
           const contactDoc = contactsSnap.docs[0];
-          leadRef = contactDoc.ref.parent.parent;
+          if (contactDoc.ref.parent.parent) {
+            targetRefs.push(contactDoc.ref.parent.parent);
+          }
         }
       }
 
-      if (leadRef) {
-        // Log to leads/{leadId}/emails subcollection
-        await leadRef.collection('emails').add({
+      const attachmentNote = Array.isArray(attachments) && attachments.length > 0
+        ? ` [Attachments: ${attachments.map((a: any) => a.name).join(', ')}]`
+        : '';
+      const tncNote = includedAcceptTermsButton ? ` [Included "Accept T&C's" button]` : '';
+
+      for (const ref of targetRefs) {
+        if (includedAcceptTermsButton) {
+          await ref.update({
+            tncSentAt: nowStr,
+            tncSentTo: to,
+            updatedAt: nowStr,
+          }).catch(() => {});
+        }
+
+        await ref.collection('emails').add({
           subject,
           bodyHtml: formattedHtml,
-          sentAt: new Date().toISOString(),
+          sentAt: nowStr,
           sender: customFrom || 'campaigns@mailplus.com.au',
           recipient: to,
+          cc: cc || null,
+          bcc: bcc || null,
+          attachments: attachments || [],
+          includedAcceptTermsButton: !!includedAcceptTermsButton,
           status: sendResult.simulated ? 'simulated' : 'sent'
         });
 
-        // Log an entry in the activity subcollection
-        await leadRef.collection('activity').add({
+        await ref.collection('activity').add({
           type: 'Email',
-          date: new Date().toISOString(),
-          notes: `Sent email: '${subject}' (Custom message from Mailbox page).`,
-          author: 'Mailbox Operator'
+          date: nowStr,
+          notes: `Sent email: '${subject}' to ${to}.${tncNote}${attachmentNote}`,
+          author: authorName || customFrom || 'Account Manager'
         });
       }
     } catch (dbErr) {

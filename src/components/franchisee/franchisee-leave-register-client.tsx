@@ -273,6 +273,9 @@ export default function FranchiseeLeaveRegisterClient() {
       'super user',
       'operations',
       'operations manager',
+      'marketing manager',
+      'marketing_manager',
+      'marketing',
       'customer service',
       'customer success',
       'sales manager',
@@ -281,7 +284,22 @@ export default function FranchiseeLeaveRegisterClient() {
       'finance',
       'finance manager',
     ];
-    return allowed.some((r) => roleLower === r || roleLower.includes('operations'));
+    if (
+      allowed.some(
+        (r) =>
+          roleLower === r ||
+          roleLower.includes('operations') ||
+          roleLower.includes('marketing')
+      )
+    ) {
+      return true;
+    }
+    const assignedRoles = (userProfile.assignedRoles || []).map((r) =>
+      String(r).toLowerCase().trim()
+    );
+    return assignedRoles.some((r) =>
+      allowed.includes(r) || r.includes('operations') || r.includes('marketing')
+    );
   }, [urlToken, tokenFranchiseeInfo, userProfile, isSuperAdmin]);
 
   const buildHeaders = useCallback(async () => {

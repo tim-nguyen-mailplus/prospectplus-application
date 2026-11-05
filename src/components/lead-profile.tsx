@@ -119,7 +119,8 @@ import { initiateOutboundCall, resolveUserTelephonyProvider } from '@/lib/teleph
 import { logActivity, updateLeadAvatar, updateLeadStatus, updateLeadDialerRep, getLeadFromFirebase, addTaskToLead, updateTaskInLead, updateTaskCompletion, deleteTaskFromLead, updateLeadDiscoveryData, logCallActivity, deleteLead, getLastNote, getLastActivity, updateLeadFieldSales, updateLeadDetails, updateLeadServices, updateContactInLead, updateLeadNextBestAction, deleteContactFromLead, getScfRecords, updateScfStatus, updateScfPdfUrl, logBucketChange, addCompanyInsight, getAllUsers, setupMultiFranchiseeArchitecture, getSiblingLeads, ensureLeadFranchiseeId, deleteAdditionalAddress, updateNoteActivity, mergeMultipleLeads, dismissDuplicateWarning, getOperatorsForFranchisee, getCompanyFromFirebase, getServices, isLostLeadStatus, getPendingItemsForLead, resolvePendingItemsForLead, getAllFranchisees } from '@/services/firebase'
 import { ResolvePendingItemsModal, type AppointmentResolution, type TaskResolution } from '@/components/resolve-pending-items-modal'
 import { evaluateDuplicateScore, extractCoreBrandName, normalizeCompanyName } from '@/lib/duplicate-detector'
-import { isMultiSiteBucket } from '@/lib/constants'
+import { isMultiSiteBucket, MULTISITE_ACCOUNT_MANAGER_UID } from '@/lib/constants'
+import { MultisiteEmailDialog } from './multisite-email-dialog'
 import { Button } from '@/components/ui/button'
 import { UnifiedIntelligenceHub, FindDecisionMakersDialog } from '@/components/leads/agent-reach-intelligence'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card'
@@ -1132,21 +1133,60 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     if (!lead.id) return;
     const loadSiblings = async () => {
       try {
-        if (lead.parentLeadId) {
-          const siblings = await getSiblingLeads(lead.parentLeadId);
+        const parentId = lead.parentLeadId || (lead as any).parentCompanyId;
+        if (parentId) {
+          const siblings = await getSiblingLeads(parentId);
           setSiblingLeads(siblings.filter(s => s.id !== lead.id));
-        } else if (lead.franchisee_id === '435' || (lead.potentialFranchisees && lead.potentialFranchisees.length > 0)) {
-          const children = await getSiblingLeads(lead.id);
-          setSiblingLeads(children);
         } else {
-          setSiblingLeads([]);
+          const children = await getSiblingLeads(lead.id);
+          setSiblingLeads(children.filter(c => c.id !== lead.id));
         }
       } catch (error) {
         console.error('Failed to load sibling leads:', error);
       }
     };
     loadSiblings();
-  }, [lead.id, lead.parentLeadId, lead.franchisee_id, lead.potentialFranchisees]);
+  }, [lead.id, lead.parentLeadId, (lead as any).parentCompanyId, lead.franchisee_id, lead.potentialFranchisees]);
+
+  const [isMultisiteEmailDialogOpen, setIsMultisiteEmailDialogOpen] = useState(false);
+
+  // Real-time listener to keep T&C acceptance fields in sync on the profile
+  useEffect(() => {
+    if (!lead?.id) return;
+    const targetCol = isCompanyProfile ? 'companies' : 'leads';
+    const docRef = doc(firestore, targetCol, lead.id);
+    const unsub = onSnapshot(
+      docRef,
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        if (
+          data.tncAcceptedAt !== lead.tncAcceptedAt ||
+          data.termsAcceptedAt !== lead.termsAcceptedAt ||
+          data.emailTermsAcceptedAt !== lead.emailTermsAcceptedAt ||
+          data.tncAcceptedByEmail !== lead.tncAcceptedByEmail ||
+          data.tncSentAt !== lead.tncSentAt ||
+          data.tncSentTo !== lead.tncSentTo ||
+          data.scfAcceptedAt !== lead.scfAcceptedAt
+        ) {
+          setLead((prev) => ({
+            ...prev,
+            tncAcceptedAt: data.tncAcceptedAt ?? prev.tncAcceptedAt,
+            termsAcceptedAt: data.termsAcceptedAt ?? prev.termsAcceptedAt,
+            emailTermsAcceptedAt: data.emailTermsAcceptedAt ?? prev.emailTermsAcceptedAt,
+            tncAcceptedByEmail: data.tncAcceptedByEmail ?? prev.tncAcceptedByEmail,
+            tncSentAt: data.tncSentAt ?? prev.tncSentAt,
+            tncSentTo: data.tncSentTo ?? prev.tncSentTo,
+            scfAcceptedAt: data.scfAcceptedAt ?? prev.scfAcceptedAt,
+          }));
+        }
+      },
+      (err) => {
+        console.warn('[LeadProfile] T&C snapshot listener warning:', err);
+      }
+    );
+    return () => unsub();
+  }, [lead?.id, isCompanyProfile]);
 
   useEffect(() => {
     if (!lead || !lead.companyName || lead.ignoreDuplicateWarning || isDismissed) {
@@ -2361,6 +2401,87 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [accountManagerEmail, setAccountManagerEmail] = useState<string>('');
   const [accountManagerMobile, setAccountManagerMobile] = useState<string>('');
   const [accountManagerCalendly, setAccountManagerCalendly] = useState<string>('');
+
+  const canUseMultisiteEmail = useMemo(() => {
+    if (isFranchiseeRole(userProfile)) return false;
+
+    const roleLower = String(userProfile?.activeRole || userProfile?.role || '').toLowerCase().trim();
+    const assignedRolesLower = (userProfile?.assignedRoles || []).map((r: string) => String(r).toLowerCase().trim());
+    const isCurrentUserAdminOrSuperAdmin = Boolean(
+      isSuperAdmin ||
+      (userProfile as any)?.superAdmin ||
+      (userProfile as any)?.isSuperAdmin ||
+      ['admin', 'superadmin', 'super user', 'account manager admin', 'sales manager'].includes(roleLower) ||
+      assignedRolesLower.some((r: string) => ['admin', 'superadmin', 'super user', 'account manager admin', 'sales manager'].includes(r))
+    );
+
+    const normalizeName = (val?: string | null) =>
+      String(val || '')
+        .toLowerCase()
+        .replace(/[\u2018\u2019'`]/g, "'")
+        .trim();
+
+    const isMichaelStr = (val?: string | null) => {
+      if (!val) return false;
+      if (val === MULTISITE_ACCOUNT_MANAGER_UID) return true;
+      const n = normalizeName(val);
+      return (
+        n === "michael o'halloran" ||
+        n === 'michael ohalloran' ||
+        n.includes("o'halloran") ||
+        n.includes('ohalloran') ||
+        n.includes('michael.ohalloran')
+      );
+    };
+
+    const isAssignedToMichael =
+      isMichaelStr(lead.accountManagerAssigned) ||
+      isMichaelStr(lead.salesRepAssigned) ||
+      isMichaelStr((lead as any).assignedTo) ||
+      isMichaelStr(accountManagerEmail);
+
+    const isCurrentUserMichael =
+      userProfile?.uid === MULTISITE_ACCOUNT_MANAGER_UID ||
+      user?.uid === MULTISITE_ACCOUNT_MANAGER_UID ||
+      isMichaelStr(userProfile?.displayName) ||
+      isMichaelStr(`${userProfile?.firstName || ''} ${userProfile?.lastName || ''}`) ||
+      isMichaelStr(userProfile?.email) ||
+      isMichaelStr(user?.email);
+
+    const hasLinkedChildOrParent = Boolean(
+      lead.parentLeadId ||
+      (lead as any).parentCompanyId ||
+      (lead as any).createdParentLeadId ||
+      lead.isParentLead ||
+      lead.isChildLead ||
+      siblingLeads.length > 0 ||
+      (Array.isArray(lead.multiSiteLocations) && lead.multiSiteLocations.length > 0)
+    );
+
+    const isMultisiteRecord = Boolean(
+      isMultiSiteBucket(lead) ||
+      hasLinkedChildOrParent ||
+      lead.accountType === 'Corporate / Multisite' ||
+      lead.selectedServiceOption === 'corporate' ||
+      siblingLeads.some((s) => isMultiSiteBucket(s))
+    );
+
+    return (
+      isCurrentUserAdminOrSuperAdmin ||
+      isAssignedToMichael ||
+      isCurrentUserMichael ||
+      (hasLinkedChildOrParent && isMultisiteRecord) ||
+      hasLinkedChildOrParent ||
+      isMultiSiteBucket(lead)
+    );
+  }, [
+    userProfile,
+    isSuperAdmin,
+    user,
+    lead,
+    accountManagerEmail,
+    siblingLeads,
+  ]);
 
   useEffect(() => {
     const resolveAmEmail = async () => {
@@ -5798,6 +5919,16 @@ const renderActionButtons = () => {
     const isQuoteAcceptedCompany = (lead.status as string) === 'Quote Accepted' || (lead.customerStatus as string) === 'Quote Accepted';
     return (
       <div className="flex flex-wrap items-center gap-2">
+        {canUseMultisiteEmail && !isFranchiseeRole(userProfile) && (
+          <Button
+            variant="default"
+            onClick={() => setIsMultisiteEmailDialogOpen(true)}
+            className="bg-[#095c7b] hover:bg-[#074860] text-white font-semibold shadow-sm"
+          >
+            <Mail className="mr-2 h-4 w-4" />
+            Send Email
+          </Button>
+        )}
         {isQuoteAcceptedCompany && !isFranchiseeRole(userProfile) && (
           <Button
             variant="default"
@@ -5840,12 +5971,25 @@ const renderActionButtons = () => {
     );
   }
 
-  if (!showSales) return null;
+  if (!showSales && !canUseMultisiteEmail) return null;
 
   const isLeadWonOrSigned = lead.status === 'Won' || lead.customerStatus === 'Won' || (lead.status as string) === 'Signed' || (lead.customerStatus as string) === 'Signed';
   const isQuoteAccepted = isScfAcceptedForLead(lead);
 
   const isFranchisee = isFranchiseeRole(userProfile);
+
+  const sendMultisiteEmailItem = (!isFranchisee && canUseMultisiteEmail) ? (
+    <DropdownMenuItem
+      key="multisite-send-email"
+      onSelect={(e) => {
+        e.preventDefault();
+        setIsSalesDropdownOpen(false);
+        setIsMultisiteEmailDialogOpen(true);
+      }}
+    >
+      <Mail className="mr-2 h-4 w-4 text-[#095c7b]" />Send Email
+    </DropdownMenuItem>
+  ) : null;
 
   const signupItem = isFranchisee ? null : (
     <DropdownMenuItem
@@ -5982,14 +6126,14 @@ const renderActionButtons = () => {
   ) : null;
 
   let salesItems: React.ReactNode[] = (isChildLpoLead)
-    ? []
+    ? [sendMultisiteEmailItem].filter(Boolean)
     : (isLeadWonOrSigned)
-      ? [reactivateLocalMileItem, grantLocalMileItem].filter(Boolean)
+      ? [sendMultisiteEmailItem, reactivateLocalMileItem, grantLocalMileItem].filter(Boolean)
       : (isMailPlusPtyLtd && !isLpoLeadProcess)
-        ? []
+        ? [sendMultisiteEmailItem].filter(Boolean)
         : (isMailPlusPtyLtd && isLpoLeadProcess)
-          ? [quoteItem, signupItem].filter(Boolean)
-          : [quoteItem, signupItem, freeTrialItem, stopLocalMileItem, stopShipMateItem].filter(Boolean);
+          ? [quoteItem, signupItem, sendMultisiteEmailItem].filter(Boolean)
+          : [quoteItem, signupItem, sendMultisiteEmailItem, freeTrialItem, stopLocalMileItem, stopShipMateItem].filter(Boolean);
 
   const hasSalesItems = salesItems.length > 0;
   const canShowLpoPlus = userProfile?.activeRole !== 'user' && !isLeadWonOrSigned && !isLpoNetworkBucket;
@@ -6003,6 +6147,16 @@ const renderActionButtons = () => {
 
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {isLeadWonOrSigned && canUseMultisiteEmail && !isFranchiseeRole(userProfile) && (
+        <Button
+          variant="default"
+          onClick={() => setIsMultisiteEmailDialogOpen(true)}
+          className="bg-[#095c7b] hover:bg-[#074860] text-white font-semibold shadow-sm"
+        >
+          <Mail className="mr-2 h-4 w-4" />
+          Send Email
+        </Button>
+      )}
       {canShowLpoPlus && (() => {
         const isAmOrSalesMgr = isAccountOrSalesManager(userProfile, isSuperAdmin);
         const isTrialingLocalMile = lead.status === 'Trialing LocalMile' || lead.customerStatus === 'Trialing LocalMile';
@@ -6077,7 +6231,7 @@ const renderActionButtons = () => {
           )}
         </>
       )}
-      {isSaleDealsVisible(userProfile) && hasSalesItems && isNumericLeadId && (
+      {(isSaleDealsVisible(userProfile) || canUseMultisiteEmail) && hasSalesItems && (isNumericLeadId || canUseMultisiteEmail) && (
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -6085,13 +6239,17 @@ const renderActionButtons = () => {
                 <DropdownMenu open={isSalesDropdownOpen} onOpenChange={(open) => {
                   if (open) {
                     refreshLead(true);
-                    requireLeadType(() => setIsSalesDropdownOpen(true));
+                    if (canUseMultisiteEmail) {
+                      setIsSalesDropdownOpen(true);
+                    } else {
+                      requireLeadType(() => setIsSalesDropdownOpen(true));
+                    }
                   } else {
                     setIsSalesDropdownOpen(false);
                   }
                 }}>
-                  <DropdownMenuTrigger asChild disabled={!isActionable}>
-                    <Button id="step-sale-deals" disabled={!isActionable} className="bg-amber-500 hover:bg-amber-600 text-white border-transparent disabled:opacity-50"><Briefcase className="mr-2 h-4 w-4" />Sale Deals</Button>
+                  <DropdownMenuTrigger asChild disabled={!isActionable && !canUseMultisiteEmail}>
+                    <Button id="step-sale-deals" disabled={!isActionable && !canUseMultisiteEmail} className="bg-amber-500 hover:bg-amber-600 text-white border-transparent disabled:opacity-50"><Briefcase className="mr-2 h-4 w-4" />Sale Deals</Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     {salesItems}
@@ -6099,7 +6257,7 @@ const renderActionButtons = () => {
                 </DropdownMenu>
               </span>
             </TooltipTrigger>
-            {!isActionable && (
+            {!isActionable && !canUseMultisiteEmail && (
               <TooltipContent side="bottom" className="max-w-xs text-xs bg-slate-900 text-white p-3 shadow-xl">
                 <p className="font-bold text-amber-400">Sale Deals Disabled</p>
                 <p className="mt-1">
@@ -9104,6 +9262,38 @@ return (
                         )}
                       </div>
                     </div>
+                    {(canUseMultisiteEmail || Boolean(lead.tncAcceptedAt || lead.termsAcceptedAt || lead.emailTermsAcceptedAt || lead.tncSentAt)) && (
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 bg-muted/50 rounded-lg border gap-4">
+                        <div>
+                          <p className="font-semibold text-sm">Terms &amp; Conditions (Email T&amp;C&apos;s)</p>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {lead.tncAcceptedAt || lead.termsAcceptedAt || lead.emailTermsAcceptedAt
+                              ? `Accepted on ${safeFormatDate(lead.tncAcceptedAt || lead.termsAcceptedAt || lead.emailTermsAcceptedAt, 'PPpp')}${lead.tncAcceptedByEmail ? ` (${lead.tncAcceptedByEmail})` : ''}`
+                              : lead.tncSentAt
+                                ? `Sent on ${safeFormatDate(lead.tncSentAt, 'PPpp')}${lead.tncSentTo ? ` to ${lead.tncSentTo}` : ''} • Pending acceptance`
+                                : "Pending acceptance via Email"}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge
+                            variant={lead.tncAcceptedAt || lead.termsAcceptedAt || lead.emailTermsAcceptedAt ? "outline" : "secondary"}
+                            className={lead.tncAcceptedAt || lead.termsAcceptedAt || lead.emailTermsAcceptedAt ? "bg-green-100 text-green-700 border-green-200" : ""}
+                          >
+                            {lead.tncAcceptedAt || lead.termsAcceptedAt || lead.emailTermsAcceptedAt ? "Accepted" : "Pending"}
+                          </Badge>
+                          {canUseMultisiteEmail && !isFranchiseeRole(userProfile) && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setIsMultisiteEmailDialogOpen(true)}
+                              className="h-7 text-xs border-[#095c7b] text-[#095c7b] hover:bg-slate-50"
+                            >
+                              <Mail className="h-3 w-3 mr-1" /> Send Email
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
                 {scfLinks.length > 0 && (
@@ -11343,6 +11533,15 @@ return (
                           <Briefcase className="mr-2 h-3.5 w-3.5" />Resell / Send New Quote
                         </Button>
                       )}
+                      {canUseMultisiteEmail && !isFranchiseeRole(userProfile) && (
+                        <Button
+                          className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs h-9 text-xs"
+                          variant="default"
+                          onClick={() => setIsMultisiteEmailDialogOpen(true)}
+                        >
+                          <Mail className="mr-2 h-3.5 w-3.5" />Send Email
+                        </Button>
+                      )}
                       {canNotifyAm && (
                         <Button
                           className="w-full justify-start bg-white hover:bg-emerald-50/60 font-medium text-emerald-700 border-emerald-200 h-9 text-xs"
@@ -11423,35 +11622,37 @@ return (
                 <ClipboardEdit className="mr-2 h-3.5 w-3.5 text-slate-500" />Log a Note
               </Button>
             )}
-            <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
-              <Button
-                className="w-full justify-start bg-white hover:bg-sky-50/60 text-[#095c7b] border-slate-200 h-9 text-xs font-semibold"
-                variant="outline"
-                onClick={() => { setAleynaRequestType('general'); setIsEmailAleynaOpen(true); }}
-              >
-                <Mail className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />Email Aleyna
-              </Button>
-              <div className="grid grid-cols-2 gap-1.5">
+            {isFranchiseeRole(userProfile) && (
+              <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
                 <Button
-                  className="w-full justify-start bg-white hover:bg-slate-50 text-slate-700 border-slate-200 h-8 text-[11px] font-medium px-2.5"
+                  className="w-full justify-start bg-white hover:bg-sky-50/60 text-[#095c7b] border-slate-200 h-9 text-xs font-semibold"
                   variant="outline"
-                  onClick={() => { setAleynaRequestType('edit_site'); setIsEmailAleynaOpen(true); }}
-                  title="Email Aleyna to request a site address edit"
+                  onClick={() => { setAleynaRequestType('general'); setIsEmailAleynaOpen(true); }}
                 >
-                  <MapPin className="mr-1.5 h-3 w-3 text-[#095c7b] shrink-0" />
-                  <span className="truncate">Edit Site Req.</span>
+                  <Mail className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />Email Aleyna
                 </Button>
-                <Button
-                  className="w-full justify-start bg-white hover:bg-rose-50 text-rose-700 border-rose-200 h-8 text-[11px] font-medium px-2.5"
-                  variant="outline"
-                  onClick={() => { setAleynaRequestType('delete_lead'); setIsEmailAleynaOpen(true); }}
-                  title="Email Aleyna to request lead deletion"
-                >
-                  <Trash2 className="mr-1.5 h-3 w-3 text-rose-600 shrink-0" />
-                  <span className="truncate">Delete Lead Req.</span>
-                </Button>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Button
+                    className="w-full justify-start bg-white hover:bg-slate-50 text-slate-700 border-slate-200 h-8 text-[11px] font-medium px-2.5"
+                    variant="outline"
+                    onClick={() => { setAleynaRequestType('edit_site'); setIsEmailAleynaOpen(true); }}
+                    title="Email Aleyna to request a site address edit"
+                  >
+                    <MapPin className="mr-1.5 h-3 w-3 text-[#095c7b] shrink-0" />
+                    <span className="truncate">Edit Site Req.</span>
+                  </Button>
+                  <Button
+                    className="w-full justify-start bg-white hover:bg-rose-50 text-rose-700 border-rose-200 h-8 text-[11px] font-medium px-2.5"
+                    variant="outline"
+                    onClick={() => { setAleynaRequestType('delete_lead'); setIsEmailAleynaOpen(true); }}
+                    title="Email Aleyna to request lead deletion"
+                  >
+                    <Trash2 className="mr-1.5 h-3 w-3 text-rose-600 shrink-0" />
+                    <span className="truncate">Delete Lead Req.</span>
+                  </Button>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Collapsible Secondary / Admin / LocalMile / Cancellation Controls */}
             {(() => {
@@ -12172,14 +12373,16 @@ return (
   {!isFranchiseeRole(userProfile) && (
     <EditAddressDialog lead={lead} isOpen={isAddressDialogOpen} onOpenChange={setIsAddressDialogOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
   )}
-  <EmailAleynaDialog
-    lead={lead}
-    isOpen={isEmailAleynaOpen}
-    onOpenChange={setIsEmailAleynaOpen}
-    initialRequestType={aleynaRequestType}
-    currentAddress={fullAddressStr}
-    isCompanyProfile={isCompanyProfile}
-  />
+  {isFranchiseeRole(userProfile) && (
+    <EmailAleynaDialog
+      lead={lead}
+      isOpen={isEmailAleynaOpen}
+      onOpenChange={setIsEmailAleynaOpen}
+      initialRequestType={aleynaRequestType}
+      currentAddress={fullAddressStr}
+      isCompanyProfile={isCompanyProfile}
+    />
+  )}
   <EditPostalAddressDialog lead={lead} isOpen={isPostalAddressDialogOpen} onOpenChange={setIsPostalAddressDialogOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
   <SofDialog lead={lead} isOpen={isSofDialogOpen} onOpenChange={setIsSofDialogOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
   <ManualSofUploadDialog lead={lead} isOpen={isManualSofUploadOpen} onOpenChange={setIsManualSofUploadOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
@@ -13533,6 +13736,19 @@ return (
             }}
           />
         )}
+
+        <MultisiteEmailDialog
+          isOpen={isMultisiteEmailDialogOpen}
+          onClose={() => setIsMultisiteEmailDialogOpen(false)}
+          lead={lead}
+          accountManagerEmail={accountManagerEmail}
+          onEmailSent={(updates) => {
+            if (updates) {
+              setLead((prev) => ({ ...prev, ...updates }));
+            }
+            refreshLeadData();
+          }}
+        />
     </>
   )
 }

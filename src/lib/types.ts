@@ -1087,6 +1087,12 @@ export interface Lead {
   quoteSentAt?: string;
   signedUpAt?: string;
   scfAcceptedAt?: string;
+  tncAcceptedAt?: string;
+  termsAcceptedAt?: string;
+  emailTermsAcceptedAt?: string;
+  tncAcceptedByEmail?: string;
+  tncSentAt?: string;
+  tncSentTo?: string;
   trialStartedAt?: string;
   isFromCompaniesCollection?: boolean;
   snoozedUntil?: string;

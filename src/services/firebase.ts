@@ -4268,16 +4268,24 @@ async function setupMultiFranchiseeArchitecture(leadId: string, selectedFranchis
 
 async function getSiblingLeads(parentLeadId: string): Promise<Lead[]> {
     if (!parentLeadId) return [];
-    const qLeads = query(collection(firestore, 'leads'), where('parentLeadId', '==', parentLeadId));
+    const qLeads1 = query(collection(firestore, 'leads'), where('parentLeadId', '==', parentLeadId));
+    const qLeads2 = query(collection(firestore, 'leads'), where('parentCompanyId', '==', parentLeadId));
     const qCompanies1 = query(collection(firestore, 'companies'), where('parentLeadId', '==', parentLeadId));
     const qCompanies2 = query(collection(firestore, 'companies'), where('parentCompanyId', '==', parentLeadId));
-    const [snapLeads, snapCompanies1, snapCompanies2] = await Promise.all([
-        getDocs(qLeads),
+    const [snapLeads1, snapLeads2, snapCompanies1, snapCompanies2] = await Promise.all([
+        getDocs(qLeads1),
+        getDocs(qLeads2),
         getDocs(qCompanies1),
         getDocs(qCompanies2)
     ]);
     
-    const leads = snapLeads.docs.map(doc => ({ id: doc.id, isFromCompaniesCollection: false, ...sanitizeData(doc.data()) } as any as Lead));
+    const seenLeadIds = new Set<string>();
+    const allLeadDocs = [...snapLeads1.docs, ...snapLeads2.docs].filter(d => {
+        if (seenLeadIds.has(d.id)) return false;
+        seenLeadIds.add(d.id);
+        return true;
+    });
+    const leads = allLeadDocs.map(doc => ({ id: doc.id, isFromCompaniesCollection: false, ...sanitizeData(doc.data()) } as any as Lead));
     const seenCompanyIds = new Set<string>();
     const allCompanyDocs = [...snapCompanies1.docs, ...snapCompanies2.docs].filter(d => {
         if (seenCompanyIds.has(d.id)) return false;

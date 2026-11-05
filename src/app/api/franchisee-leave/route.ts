@@ -253,6 +253,9 @@ function isInternalStaffOrAdmin(userProfile: UserProfile, isSuperAdmin: boolean)
     'super user',
     'operations',
     'operations manager',
+    'marketing manager',
+    'marketing_manager',
+    'marketing',
     'customer service',
     'customer_service',
     'customer success',
@@ -264,7 +267,14 @@ function isInternalStaffOrAdmin(userProfile: UserProfile, isSuperAdmin: boolean)
     'finance manager',
   ];
 
-  if (allowedInternalRoles.some((r) => roleLower === r || roleLower.includes('operations'))) {
+  if (
+    allowedInternalRoles.some(
+      (r) =>
+        roleLower === r ||
+        roleLower.includes('operations') ||
+        roleLower.includes('marketing')
+    )
+  ) {
     return true;
   }
 
@@ -272,7 +282,15 @@ function isInternalStaffOrAdmin(userProfile: UserProfile, isSuperAdmin: boolean)
     String(r).toLowerCase().trim()
   );
   return assignedRoles.some((r) =>
-    ['admin', 'superadmin', 'operations', 'operations manager'].includes(r)
+    [
+      'admin',
+      'superadmin',
+      'operations',
+      'operations manager',
+      'marketing manager',
+      'marketing_manager',
+      'marketing',
+    ].includes(r)
   );
 }
 

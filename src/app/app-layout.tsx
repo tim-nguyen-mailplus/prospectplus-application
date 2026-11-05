@@ -789,7 +789,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     pathname.startsWith('/franchisee/update-details') ||
     (pathname.startsWith('/franchisee/leave-register') && !user) ||
     pathname.startsWith('/privacy-policy') ||
-    pathname.startsWith('/terms')
+    pathname.startsWith('/terms') ||
+    pathname.startsWith('/accept-terms')
   ) {
     return <main className="flex min-h-svh flex-1 flex-col bg-[#d0dfcd]">{children}</main>;
   }
@@ -935,6 +936,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewFranchiseeLeaveRegister =
     isSuperAdmin ||
     isAdmin ||
+    isMarketingAdmin ||
     isOperationsRole ||
     isFranchiseeRole ||
     [
@@ -943,6 +945,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       'super user',
       'operations',
       'operations manager',
+      'marketing manager',
+      'marketing_manager',
+      'marketing',
       'customer service',
       'customer_service',
       'customer success',
@@ -960,6 +965,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         'super user',
         'operations',
         'operations manager',
+        'marketing manager',
+        'marketing_manager',
+        'marketing',
         'customer service',
         'customer success',
       ].includes(String(r).trim().toLowerCase())
@@ -2224,6 +2232,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                               <Link href="/admin/brand-bot">
                                 <Settings />
                                 <span>Brand Bot</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
+                        {canViewFranchiseeLeaveRegister && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton asChild isActive={isActive("/franchisee/leave-register")} tooltip="Franchisee Leave Register">
+                              <Link href="/franchisee/leave-register">
+                                <CalendarOff />
+                                <span>Franchisee Leave Register</span>
                               </Link>
                             </SidebarMenuButton>
                           </SidebarMenuItem>

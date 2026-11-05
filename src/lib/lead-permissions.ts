@@ -2,7 +2,9 @@ import { Lead, UserProfile } from '@/lib/types';
 import {
   ALLOWED_CUSTOMER_INVOICING_EMAILS,
   ALLOWED_CUSTOMER_INVOICING_FRANCHISEES,
+  MULTISITE_ACCOUNT_MANAGER_UID,
   SUPER_ADMIN_UIDS,
+  isMultiSiteBucket,
 } from '@/lib/constants';
 
 export function isLeadActionableForUser(
@@ -63,6 +65,19 @@ export function isLeadActionableForUser(
     const bucket = (lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound')).toLowerCase().trim();
     if (bucket === 'outbound') {
       return false;
+    }
+    const normalizedDisplayName = userDisplayName.replace(/['’`]/g, "'");
+    const isMichaelUser =
+      userUid === MULTISITE_ACCOUNT_MANAGER_UID.toLowerCase() ||
+      normalizedDisplayName === "michael o'halloran" ||
+      normalizedDisplayName === 'michael ohalloran' ||
+      normalizedDisplayName.includes("o'halloran");
+    if (
+      isMichaelUser &&
+      (isMultiSiteBucket(lead) ||
+        Boolean(lead.parentLeadId || (lead as any).parentCompanyId || lead.isParentLead || lead.isChildLead))
+    ) {
+      return true;
     }
     return (
       isAssignedToUser(lead.accountManagerAssigned) ||

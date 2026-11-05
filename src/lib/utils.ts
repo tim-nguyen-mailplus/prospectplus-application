@@ -642,6 +642,9 @@ export function isScfAcceptedForLead(lead: any): boolean {
   if (!lead) return false;
   return Boolean(
     lead.scfAcceptedAt ||
+    lead.tncAcceptedAt ||
+    lead.termsAcceptedAt ||
+    lead.emailTermsAcceptedAt ||
     lead.status === 'Quote Accepted' ||
     lead.customerStatus === 'Quote Accepted' ||
     lead.status === 'Accepted' ||
