@@ -124,7 +124,14 @@ function processDoc(
     scfAcceptedAt: data.scfAcceptedAt || null,
     trialStartedAt: data.trialStartedAt || null,
     leadType: data.leadType || 'Standard',
-    campaign: data.campaign || (data as any).customerCampaign || null,
+    campaign: (() => {
+      const rawCamp = data.campaign || (data as any).customerCampaign || null;
+      const rawSrc = data.customerSource || data.leadSource || data.source || '';
+      if (typeof rawSrc === 'string' && rawSrc.trim().toLowerCase().includes('website') && (!rawCamp || String(rawCamp).trim().toLowerCase() === 'outbound')) {
+        return 'Inbound';
+      }
+      return rawCamp;
+    })(),
     customerSource: data.customerSource || data.leadSource || data.source || null,
     inboundDetails: typeof data.inboundDetails === 'object' && data.inboundDetails !== null
       ? { utmSource: sanitizeString(data.inboundDetails.utmSource, 100) }

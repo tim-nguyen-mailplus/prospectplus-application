@@ -258,7 +258,12 @@ export async function POST(req: NextRequest) {
     // ---------------------------------------------------
 
     const rawSource = body.customerSource || body.source || body.leadSource || '';
-    const isWebsiteSource = typeof rawSource === 'string' && (rawSource === 'Website' || rawSource.toLowerCase() === 'website');
+    const isWebsiteSource = typeof rawSource === 'string' && rawSource.trim().toLowerCase().includes('website');
+    const resolvedCampaign = (body.campaign && String(body.campaign).trim().toLowerCase() !== 'outbound')
+      ? body.campaign
+      : (body.customerCampaign && String(body.customerCampaign).trim().toLowerCase() !== 'outbound')
+        ? body.customerCampaign
+        : 'Inbound';
 
     const isLpoLeadDetected = body.bucket === 'lpo_network' || body.bucket === 'LPO Network' || lpoLeadId || lpo_lead_id || body.isLpoLead || /(\bLPO\b|Post Office)/i.test(companyName || '');
 
@@ -266,6 +271,8 @@ export async function POST(req: NextRequest) {
     const prospectPlusId = await generateUniqueProspectPlusId(db);
     const leadData: any = {
       ...body,
+      campaign: resolvedCampaign,
+      customerCampaign: resolvedCampaign,
       prospectPlusId,
       companyName: companyName || null,
       customerPhone: customerPhone || null,
@@ -457,7 +464,10 @@ export async function POST(req: NextRequest) {
           if (netSuiteLeadData.internalid) internalid = netSuiteLeadData.internalid;
           if (netSuiteLeadData.customerEntityId) customerEntityId = netSuiteLeadData.customerEntityId;
           
-          const updates: any = {};
+          const updates: any = {
+            campaign: resolvedCampaign,
+            customerCampaign: resolvedCampaign,
+          };
           
           // Ensure Kerry O'Neill is assigned as Account Manager post-NetSuite sync for LPO Network leads
           const targetBucket = netSuiteLeadData.bucket || leadData.bucket;

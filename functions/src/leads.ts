@@ -14,6 +14,22 @@ export const onLeadUpdated = functions
     const db = admin.firestore();
 
     try {
+      // Normalize Website source campaign if it was defaulted to Outbound
+      const rawUpdatedSource = afterData.customerSource || afterData.source || afterData.leadSource || '';
+      if (typeof rawUpdatedSource === 'string' && rawUpdatedSource.trim().toLowerCase().includes('website')) {
+        const campUpdates: any = {};
+        if (!afterData.campaign || String(afterData.campaign).trim().toLowerCase() === 'outbound') {
+          campUpdates.campaign = 'Inbound';
+        }
+        if (!afterData.customerCampaign || String(afterData.customerCampaign).trim().toLowerCase() === 'outbound') {
+          campUpdates.customerCampaign = 'Inbound';
+        }
+        if (Object.keys(campUpdates).length > 0) {
+          await change.after.ref.update(campUpdates);
+          Object.assign(afterData, campUpdates);
+        }
+      }
+
       // Generate generalBookingUrlId if missing and AM/Sales Rep is assigned
       if (!afterData.generalBookingUrlId) {
         const amName = afterData.accountManagerAssigned || afterData.salesRepAssigned;
@@ -355,6 +371,16 @@ export const onLeadCreated = functions
       functions.logger.info(`Assigned Prospect+ ID ${uniqueId} to lead ${context.params.leadId}`);
     }
 
+    const rawCreatedSource = data.customerSource || data.source || data.leadSource || '';
+    if (typeof rawCreatedSource === 'string' && rawCreatedSource.trim().toLowerCase().includes('website')) {
+      if (!data.campaign || String(data.campaign).trim().toLowerCase() === 'outbound') {
+        updates.campaign = 'Inbound';
+      }
+      if (!data.customerCampaign || String(data.customerCampaign).trim().toLowerCase() === 'outbound') {
+        updates.customerCampaign = 'Inbound';
+      }
+    }
+
     const isLpoLead = data.bucket === 'lpo_network' || data.bucket === 'LPO Network' || data.isLpoLead || data.lpoLeadId || data.linkedLpoLeadId || /(\bLPO\b|Post Office)/i.test(data.companyName || '');
     if (isLpoLead) {
       updates.accountManagerAssigned = "Kerry O'Neill";
@@ -480,6 +506,16 @@ export const onCompanyCreated = functions
     if (!data.localMileRegistrationLink) {
       const token = encryptLeadId(context.params.companyId);
       updates.localMileRegistrationLink = `https://prospectplus.com.au/localmile-registration/${token}`;
+    }
+
+    const rawCompanySource = data.customerSource || data.source || data.leadSource || '';
+    if (typeof rawCompanySource === 'string' && rawCompanySource.trim().toLowerCase().includes('website')) {
+      if (!data.campaign || String(data.campaign).trim().toLowerCase() === 'outbound') {
+        updates.campaign = 'Inbound';
+      }
+      if (!data.customerCampaign || String(data.customerCampaign).trim().toLowerCase() === 'outbound') {
+        updates.customerCampaign = 'Inbound';
+      }
     }
 
     if (!data.sofLink && checkHasAmpo(data) && checkHasPostalAddress(data)) {

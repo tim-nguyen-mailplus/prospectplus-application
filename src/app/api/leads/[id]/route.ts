@@ -119,9 +119,17 @@ export async function PATCH(
     }
 
     const effectiveSource = updateData.customerSource || updateData.source || updateData.leadSource || existingData.customerSource || existingData.source || existingData.leadSource || '';
-    const isWebsiteSourceLead = typeof effectiveSource === 'string' && (effectiveSource === 'Website' || effectiveSource.toLowerCase() === 'website');
+    const isWebsiteSourceLead = typeof effectiveSource === 'string' && effectiveSource.trim().toLowerCase().includes('website');
 
     if (isWebsiteSourceLead) {
+      const incomingOrExistingCamp = updateData.campaign || existingData.campaign;
+      const incomingOrExistingCustCamp = updateData.customerCampaign || existingData.customerCampaign;
+      if (!incomingOrExistingCamp || String(incomingOrExistingCamp).trim().toLowerCase() === 'outbound') {
+        updateData.campaign = 'Inbound';
+      }
+      if (!incomingOrExistingCustCamp || String(incomingOrExistingCustCamp).trim().toLowerCase() === 'outbound') {
+        updateData.customerCampaign = 'Inbound';
+      }
       if (!existingData.originalBucket) {
         updateData.originalBucket = 'inbound';
       }

@@ -253,6 +253,16 @@ async function getUserPhoneNumber(displayName: string): Promise<string | null> {
     }
 }
 
+function resolveLeadCampaign(data: any): string | undefined {
+    const rawCampaign = data?.campaign || data?.customerCampaign;
+    const rawSource = data?.customerSource || data?.source || data?.leadSource || '';
+    const isWebsite = typeof rawSource === 'string' && rawSource.trim().toLowerCase().includes('website');
+    if (isWebsite && (!rawCampaign || String(rawCampaign).trim().toLowerCase() === 'outbound')) {
+        return 'Inbound';
+    }
+    return rawCampaign;
+}
+
 async function getLeadFromFirebase(leadId: string, includeSubCollections = true): Promise<Lead | null> {
     if (!leadId) return null;
     try {
@@ -310,7 +320,7 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
           accountManagerAssigned: data.accountManagerAssigned,
           customerSuccessAssigned: data.customerSuccessAssigned,
           fieldRepAssigned: data.fieldRepAssigned,
-          campaign: data.campaign || data.customerCampaign,
+          campaign: resolveLeadCampaign(data),
           customerEmail: data.customerEmail,
           customerServiceEmail: data.customerServiceEmail,
           customerPhone: data.customerPhone,
@@ -554,7 +564,7 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
           accountManagerAssigned: data.accountManagerAssigned,
           customerSuccessAssigned: data.customerSuccessAssigned,
           fieldRepAssigned: data.fieldRepAssigned,
-          campaign: data.campaign || data.customerCampaign,
+          campaign: resolveLeadCampaign(data),
           customerEmail: data.customerEmail,
           customerServiceEmail: data.customerServiceEmail,
           customerPhone: data.customerPhone,
@@ -791,7 +801,7 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
           accountManagerAssigned: data.accountManagerAssigned,
           customerSuccessAssigned: data.customerSuccessAssigned,
           fieldRepAssigned: data.fieldRepAssigned,
-          campaign: data.campaign || data.customerCampaign,
+          campaign: resolveLeadCampaign(data),
           customerEmail: data.customerEmail,
           customerServiceEmail: data.customerServiceEmail,
           customerPhone: data.customerPhone,
@@ -990,7 +1000,7 @@ function subscribeLeadsFromFirebase(
           accountManagerAssigned: data.accountManagerAssigned,
           customerSuccessAssigned: data.customerSuccessAssigned,
           fieldRepAssigned: data.fieldRepAssigned,
-          campaign: data.campaign || data.customerCampaign,
+          campaign: resolveLeadCampaign(data),
           customerEmail: data.customerEmail,
           customerServiceEmail: data.customerServiceEmail,
           customerPhone: data.customerPhone,
@@ -1169,6 +1179,7 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                     accountManagerAssigned: rawData.accountManagerAssigned,
                     customerSuccessAssigned: rawData.customerSuccessAssigned,
                     fieldRepAssigned: rawData.fieldRepAssigned,
+                    campaign: resolveLeadCampaign(rawData),
                     fieldSales: rawData.fieldSales,
                     services: sanitizeData(rawData.services) || [],
                     runSchedule: sanitizeData(rawData.runSchedule),
@@ -1341,7 +1352,7 @@ async function getAllLeadsForReport(franchisee?: string): Promise<Lead[]> {
                 sofLink: data.sofLink,
                 sofDetails: data.sofDetails,
                 abn: data.abn,
-                campaign: data.campaign || data.customerCampaign,
+                campaign: resolveLeadCampaign(data),
                 leadType: data.leadType,
                 demoCompleted: data.demoCompleted,
                 franchisee: data.franchisee,

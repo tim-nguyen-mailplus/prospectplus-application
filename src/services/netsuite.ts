@@ -1055,6 +1055,10 @@ export async function sendNewLeadToNetSuite(payload: NewLeadData): Promise<{ suc
     }
     params.append('source', leadSourceText);
     params.append('customer_source', leadSourceText);
+    if (campaign) {
+        params.append('campaign', campaign);
+        params.append('customer_campaign', campaign);
+    }
     if (bucket) {
         params.append('bucket', bucket);
     }

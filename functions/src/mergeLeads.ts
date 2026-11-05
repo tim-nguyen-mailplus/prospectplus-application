@@ -35,6 +35,16 @@ export const syncLeadToCompany = functions
                 mergedData[key] = afterData[key];
             }
         }
+
+        const rawMergedSource = mergedData.customerSource || mergedData.source || mergedData.leadSource || '';
+        if (typeof rawMergedSource === 'string' && rawMergedSource.trim().toLowerCase().includes('website')) {
+            if (!mergedData.campaign || String(mergedData.campaign).trim().toLowerCase() === 'outbound') {
+                mergedData.campaign = 'Inbound';
+            }
+            if (!mergedData.customerCampaign || String(mergedData.customerCampaign).trim().toLowerCase() === 'outbound') {
+                mergedData.customerCampaign = 'Inbound';
+            }
+        }
         
         await companyRef.set(mergedData, { merge: true });
 
