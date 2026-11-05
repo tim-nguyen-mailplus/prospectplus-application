@@ -10,6 +10,7 @@ import { canManageInvoiceTemplatesImport } from '@/lib/lead-permissions';
 import {
   STANDARD_NETSUITE_SERVICES,
   resolveServiceCatalogItem,
+  areSameServiceItem,
   ServiceCatalogItem,
 } from '@/lib/invoice-services-catalog';
 import { normalizeFrequencyDays } from '@/lib/australian-state-holidays';
@@ -67,6 +68,7 @@ export interface ParsedTemplateLinePreview {
   isFixedRate: boolean;
   frequency: string;
   isAutoCalculated: boolean;
+  preservedExistingDays?: boolean;
   rate: number;
   qty: number;
   itemDetails: string;
@@ -131,11 +133,11 @@ function parseYesNoFlag(val: string, fallback: boolean): boolean {
 function normalizePreviewFrequency(
   rawFreq: string,
   itemType: 'service' | 'extra'
-): { frequency: string; isAutoCalculated: boolean } {
+): { frequency: string; isAutoCalculated: boolean; isNumericWeeklyPreset: boolean } {
   if (!rawFreq.trim()) {
     return itemType === 'extra'
-      ? { frequency: 'Adhoc', isAutoCalculated: false }
-      : { frequency: 'Mon,Tue,Wed,Thu,Fri', isAutoCalculated: true };
+      ? { frequency: 'Adhoc', isAutoCalculated: false, isNumericWeeklyPreset: false }
+      : { frequency: 'Mon,Tue,Wed,Thu,Fri', isAutoCalculated: true, isNumericWeeklyPreset: false };
   }
   const lower = rawFreq.trim().toLowerCase();
   if (
@@ -145,20 +147,32 @@ function normalizePreviewFrequency(
     lower === 'fixed' ||
     lower === 'one-off' ||
     lower === 'monthly' ||
-    lower === 'manual'
+    lower === 'manual' ||
+    lower === '0'
   ) {
-    return { frequency: 'Adhoc', isAutoCalculated: false };
+    return { frequency: 'Adhoc', isAutoCalculated: false, isNumericWeeklyPreset: false };
   }
+  const hasExplicitDayName =
+    (lower.includes('mon') && !lower.includes('month')) ||
+    lower.includes('tue') ||
+    lower.includes('wed') ||
+    lower.includes('thu') ||
+    lower.includes('fri');
+
   const norm = normalizeFrequencyDays(rawFreq);
   if (norm === 'Adhoc') {
-    return { frequency: 'Adhoc', isAutoCalculated: false };
+    return { frequency: 'Adhoc', isAutoCalculated: false, isNumericWeeklyPreset: false };
   }
   if (Array.isArray(norm) && norm.length > 0) {
-    return { frequency: norm.join(','), isAutoCalculated: true };
+    return {
+      frequency: norm.join(','),
+      isAutoCalculated: true,
+      isNumericWeeklyPreset: !hasExplicitDayName,
+    };
   }
   return itemType === 'extra'
-    ? { frequency: 'Adhoc', isAutoCalculated: false }
-    : { frequency: 'Mon,Tue,Wed,Thu,Fri', isAutoCalculated: true };
+    ? { frequency: 'Adhoc', isAutoCalculated: false, isNumericWeeklyPreset: false }
+    : { frequency: 'Mon,Tue,Wed,Thu,Fri', isAutoCalculated: true, isNumericWeeklyPreset: false };
 }
 
 function escapeCsvField(val: unknown): string {
@@ -306,10 +320,10 @@ export function BulkImportInvoiceTemplates({
         name1,
         'AMPO',
         'service',
-        'Mon,Tue,Wed,Thu,Fri',
+        '5',
         '14.50',
         '',
-        'AM Mail Pickup from Post Office',
+        'AM Mail Pickup (5x/week -> Mon-Fri)',
         'Yes',
         'Yes',
         'Yes',
@@ -320,10 +334,10 @@ export function BulkImportInvoiceTemplates({
         name1,
         'PMPO',
         'service',
-        'Mon,Wed,Fri',
+        '3',
         '9.00',
         '',
-        'PM Mail Lodgement at Post Office',
+        'PM Mail Lodgement (3x/week -> Mon,Wed,Fri)',
         'Yes',
         'Yes',
         'Yes',
@@ -647,6 +661,10 @@ export function BulkImportInvoiceTemplates({
             ]);
             const rawFreq = getColumnValue(row, [
               'Frequency',
+              'Frequency Per Week',
+              'Days Per Week',
+              'Times Per Week',
+              'Weekly Frequency',
               'Schedule',
               'Service Frequency',
               'Days',
@@ -748,7 +766,39 @@ export function BulkImportInvoiceTemplates({
               resolvedRate = Number(matchedCat.defaultRate);
             }
 
-            const { frequency, isAutoCalculated } = normalizePreviewFrequency(rawFreq, itemType);
+            let { frequency, isAutoCalculated } = normalizePreviewFrequency(rawFreq, itemType);
+            let preservedExistingDays = false;
+
+            // If the customer already has specific weekdays selected on their profile for this service,
+            // do NOT overwrite their selected days with the CSV frequency.
+            if (
+              itemType === 'service' &&
+              matchedCompany &&
+              Array.isArray(matchedCompany.services)
+            ) {
+              for (const srv of matchedCompany.services as any[]) {
+                if (!srv) continue;
+                const isMatch = areSameServiceItem(
+                  srv,
+                  {
+                    itemCode: resolvedItemCode,
+                    itemName: resolvedItemName,
+                    itemId: resolvedItemId,
+                  },
+                  catalogItems
+                );
+                if (isMatch && srv.frequency) {
+                  const existingNorm = normalizeFrequencyDays(srv.frequency);
+                  if (Array.isArray(existingNorm) && existingNorm.length > 0) {
+                    frequency = existingNorm.join(',');
+                    isAutoCalculated = true;
+                    preservedExistingDays = true;
+                    break;
+                  }
+                }
+              }
+            }
+
             const parsedQtyNum = parseFloat(rawQty.replace(/[^0-9.-]/g, ''));
             const resolvedQty =
               !isNaN(parsedQtyNum) && parsedQtyNum > 0
@@ -779,6 +829,7 @@ export function BulkImportInvoiceTemplates({
               isFixedRate,
               frequency,
               isAutoCalculated,
+              preservedExistingDays,
               rate: resolvedRate,
               qty: resolvedQty,
               itemDetails: rawDetails,
@@ -1015,13 +1066,19 @@ export function BulkImportInvoiceTemplates({
             </p>
           </div>
           <div className="rounded-lg bg-slate-50 p-2.5 border border-slate-100">
-            <p className="font-bold text-slate-800 mb-1">3. Frequency &amp; Rates</p>
+            <p className="font-bold text-slate-800 mb-1">
+              3. Frequency (Exact Days or Weekly Count)
+            </p>
             <p className="leading-relaxed">
-              Use <code className="font-mono bg-white px-1 rounded border">Mon,Tue,Wed,Thu,Fri</code>
-              , <code className="font-mono bg-white px-1 rounded border">Mon,Wed,Fri</code>, or{' '}
-              <code className="font-mono bg-white px-1 rounded border">Adhoc</code>. Leave{' '}
-              <code className="font-mono bg-white px-1 rounded border">Rate</code> blank to inherit
-              company/catalog rate.
+              Enter exact days (<code className="font-mono bg-white px-1 rounded border">Mon,Wed,Fri</code>)
+              {' '}<strong>OR</strong> weekly count:{' '}
+              <code className="font-mono bg-white px-1 rounded border text-[#095c7b]">1</code>..
+              <code className="font-mono bg-white px-1 rounded border text-[#095c7b]">5</code>,{' '}
+              <code className="font-mono bg-white px-1 rounded border">Daily</code>, or{' '}
+              <code className="font-mono bg-white px-1 rounded border">Adhoc</code>.{' '}
+              <span className="text-emerald-800 font-semibold">
+                If a customer already has days selected, their existing days are preserved.
+              </span>
             </p>
           </div>
         </div>
@@ -1257,6 +1314,15 @@ export function BulkImportInvoiceTemplates({
                             <span className="text-[10px] text-slate-500">
                               ({line.isAutoCalculated ? line.frequency : `Qty ${line.qty} • Adhoc`})
                             </span>
+                            {line.preservedExistingDays && (
+                              <Badge
+                                variant="outline"
+                                className="text-[9px] px-1 py-0 border-emerald-300 bg-emerald-50 text-emerald-800"
+                                title="Customer already had days selected; existing days preserved"
+                              >
+                                Existing Days Kept
+                              </Badge>
+                            )}
                             {line.gstApplicable === 'No' && (
                               <Badge
                                 variant="outline"

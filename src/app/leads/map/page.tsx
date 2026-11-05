@@ -10,8 +10,9 @@ export default function TerritoryMapPage() {
   const { userProfile, isSuperAdmin, loading } = useAuth();
   const router = useRouter();
 
-  const allowedRoles = ['admin', 'super user', 'superadmin', 'Franchisee', 'franchisee', 'Lead Gen', 'Lead Gen Admin', 'Dashback'];
-  const hasAccess = isSuperAdmin || (userProfile?.activeRole && allowedRoles.includes(userProfile.activeRole));
+  const isFranchisee = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role === 'Franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
+  const allowedRoles = ['admin', 'super user', 'superadmin', 'Lead Gen', 'Lead Gen Admin', 'Dashback'];
+  const hasAccess = !isFranchisee && (isSuperAdmin || (userProfile?.activeRole && allowedRoles.includes(userProfile.activeRole)));
   if (loading) {
     return <FullScreenLoader />;
   }

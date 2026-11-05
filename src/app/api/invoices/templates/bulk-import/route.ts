@@ -6,6 +6,7 @@ import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import {
   STANDARD_NETSUITE_SERVICES,
   resolveServiceCatalogItem,
+  areSameServiceItem,
   ServiceCatalogItem,
 } from '@/lib/invoice-services-catalog';
 import { normalizeFrequencyDays } from '@/lib/australian-state-holidays';
@@ -393,8 +394,7 @@ export async function POST(req: NextRequest) {
         if (!targetLower) return null;
         for (const s of companyServices) {
           if (!s || typeof s !== 'object') continue;
-          const sName = String(s.name || s.service || s.code || '').trim().toLowerCase();
-          if (sName === targetLower) {
+          if (areSameServiceItem(s, codeOrName, combinedCatalog)) {
             const r = Number(s.rate ?? s.price);
             if (!isNaN(r) && r > 0) return r;
           }
@@ -412,6 +412,40 @@ export async function POST(req: NextRequest) {
       const existingTemplate = existingSnap.exists
         ? (existingSnap.data() as CustomerInvoiceTemplate)
         : null;
+
+      /**
+       * Checks if the customer already has specific days (e.g. Mon,Wed,Fri) selected
+       * for this service on either their existing saved template or their company.services profile.
+       */
+      const getExistingCustomerServiceDays = (
+        itemRef: { itemCode: string; itemName: string; itemId: string }
+      ): string | null => {
+        // 1. Check existing saved template lines first
+        if (existingTemplate && Array.isArray(existingTemplate.lines)) {
+          const matchedTmplLine = existingTemplate.lines.find((ex) =>
+            areSameServiceItem(ex, itemRef, combinedCatalog)
+          );
+          if (matchedTmplLine && matchedTmplLine.frequency) {
+            const norm = normalizeFrequencyDays(matchedTmplLine.frequency);
+            if (Array.isArray(norm) && norm.length > 0) {
+              return norm.join(',');
+            }
+          }
+        }
+
+        // 2. Check customer's company.services array
+        for (const s of companyServices) {
+          if (!s || typeof s !== 'object') continue;
+          if (areSameServiceItem(s, itemRef, combinedCatalog) && s.frequency) {
+            const norm = normalizeFrequencyDays(s.frequency);
+            if (Array.isArray(norm) && norm.length > 0) {
+              return norm.join(',');
+            }
+          }
+        }
+
+        return null;
+      };
 
       // Build resolved template lines
       const builtLines: InvoiceTemplateLine[] = [];
@@ -496,8 +530,21 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        const { frequency: resolvedFrequency, isAutoCalculated } =
+        // If the customer already has days selected for this service, preserve their existing days!
+        const existingSelectedDays =
+          resolvedItemType === 'service'
+            ? getExistingCustomerServiceDays({
+                itemCode: resolvedItemCode,
+                itemName: resolvedItemName,
+                itemId: resolvedItemId,
+              })
+            : null;
+
+        const { frequency: csvFrequency, isAutoCalculated: csvIsAutoCalc } =
           formatNormalizedFrequencyString(rawLine.frequency, resolvedItemType);
+
+        const resolvedFrequency = existingSelectedDays || csvFrequency;
+        const isAutoCalculated = existingSelectedDays ? true : csvIsAutoCalc;
 
         const parsedQtyInput = parseFloat(
           String(rawLine.qty ?? '').replace(/[^0-9.-]/g, '')

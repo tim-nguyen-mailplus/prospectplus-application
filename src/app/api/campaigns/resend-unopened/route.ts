@@ -423,6 +423,7 @@ export async function POST(request: Request) {
       const sofPublicLink = targetDocData.sofLink || targetDocData.standingOrderFormLink || (targetDocId ? `https://prospectplus.com.au/sof/${encryptLeadId(targetDocId)}` : '');
 
       let franchiseeContactUpdateLink = '';
+      let franchiseeLeaveRegisterLink = `${baseUrl}/franchisee/leave-register`;
       if (targetAudience === 'franchisees' && targetDocId) {
         const token = generateFranchiseeProfileToken({
           uid: targetDocId,
@@ -430,6 +431,7 @@ export async function POST(request: Request) {
           franchiseeId: targetDocData.internalId ? String(targetDocData.internalId) : undefined,
         });
         franchiseeContactUpdateLink = `${baseUrl}/franchisee/update-details?token=${encodeURIComponent(token)}`;
+        franchiseeLeaveRegisterLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}`;
       }
 
       const placeholderCtx = {
@@ -451,7 +453,8 @@ export async function POST(request: Request) {
           mainContact: parentDel.leadName,
           email: parentDel.leadEmail,
           mobile: targetDocData.mobile || '',
-          contactUpdateLink: franchiseeContactUpdateLink
+          contactUpdateLink: franchiseeContactUpdateLink,
+          leaveRegisterLink: franchiseeLeaveRegisterLink
         },
         senderEmail: leadSenderEmail,
         scheduledServiceDate: targetDocData.scheduledServiceDate || '',
@@ -461,16 +464,19 @@ export async function POST(request: Request) {
           localMileSecurityCode,
           sofLink: sofPublicLink,
           franchiseeContactUpdateLink,
-          contactUpdateLink: franchiseeContactUpdateLink
+          contactUpdateLink: franchiseeContactUpdateLink,
+          franchiseeLeaveRegisterLink,
+          leaveRegisterLink: franchiseeLeaveRegisterLink
         }
       };
 
       let compiledBody = replaceTemplatePlaceholders(templateBody, placeholderCtx);
       let compiledSubject = replaceTemplatePlaceholders(finalSubjectTemplate, placeholderCtx);
 
-      if (targetAudience === 'franchisees' && franchiseeContactUpdateLink) {
+      if (targetAudience === 'franchisees' && (franchiseeContactUpdateLink || franchiseeLeaveRegisterLink)) {
         compiledBody = compiledBody
           .replace(/\{\{\s*(?:franchisee_contact_update_link|Franchisee\.ContactUpdateLink|contact_update_link|contact_update_url|update_link)\s*\}\}/gi, franchiseeContactUpdateLink)
+          .replace(/\{\{\s*(?:franchisee_leave_register_link|Franchisee\.LeaveRegisterLink|leave_register_link|leave_register_url)\s*\}\}/gi, franchiseeLeaveRegisterLink)
           .replace(/\{\{\s*(?:Franchisee\.Name|franchisee_name|franchise_name)\s*\}\}/gi, targetDocData.name || 'MailPlus Franchise')
           .replace(/\{\{\s*(?:Franchisee\.MainContact|Contact\.Name|first_name|name)\s*\}\}/gi, parentDel.leadName)
           .replace(/\{\{\s*(?:Franchisee\.Email|email)\s*\}\}/gi, parentDel.leadEmail);

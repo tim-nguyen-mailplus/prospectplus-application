@@ -232,6 +232,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (path.startsWith('/sales-snapshot') || path.startsWith('/reports') || path.startsWith('/revenue-analysis') || path.startsWith('/appointment-reporting') || path.startsWith('/outbound-dialer-performance') || path.startsWith('/inbound-reporting') || path.startsWith('/multisite-reporting') || path.startsWith('/admin/lifecycle-dashboard') || path.startsWith('/admin/franchisee-invoicing') || path.startsWith('/account-manager/reports') || path.startsWith('/customer-success/reporting') || path.startsWith('/customer-success/cancellation-reporting') || path.startsWith('/field-activity-report') || path.startsWith('/admin/deployments')) {
       return 'analytics-reports';
     }
+    if (path.startsWith('/franchisee/leave-register')) {
+      const isFran = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee';
+      return isFran ? 'my-franchise-group' : 'ops-history';
+    }
     if (path.startsWith('/my-franchise') || path.startsWith('/franchisee-home') || path.startsWith('/franchisee/update-details')) {
       return 'my-franchise-group';
     }
@@ -344,6 +348,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/franchisee-leads': { label: 'All Leads', category: 'Sales & CRM', icon: Briefcase, href: '/franchisee-leads' },
     '/franchisee-home': { label: 'Franchisee Home', category: 'My Franchise', icon: Home, href: '/franchisee-home' },
     '/my-franchise': { label: 'My Franchise Profile', category: 'My Franchise', icon: Store, href: '/my-franchise' },
+    '/franchisee/leave-register': { label: 'Franchisee Leave Register', category: 'My Franchise', icon: CalendarOff, href: '/franchisee/leave-register' },
     '/operations/run-schedules': { label: 'Customer Run Schedules', category: 'Operations & History', icon: Clock, href: '/operations/run-schedules' },
     '/franchisee/update-details': { label: 'Contact & 2FA Settings', category: 'My Franchise', icon: KeyRound, href: '/franchisee/update-details' },
     '/admin/marketing/import-leads': { label: 'Import Leads', category: 'Sales & CRM', icon: PlusCircle, href: '/admin/marketing/import-leads' },
@@ -782,6 +787,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     pathname.startsWith('/eoi') ||
     pathname.startsWith('/franchisee-im') ||
     pathname.startsWith('/franchisee/update-details') ||
+    (pathname.startsWith('/franchisee/leave-register') && !user) ||
     pathname.startsWith('/privacy-policy') ||
     pathname.startsWith('/terms')
   ) {
@@ -812,16 +818,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewMultiSiteReporting = canView('multisiteReporting');
 
 
+  const isFranchiseeRole = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee';
   const canViewMarketingGroup = (canView('marketingGroup') || userProfile?.activeRole === 'Customer Service') && userProfile?.activeRole !== 'user';
   const canViewFieldSalesD2D = canView('fieldSalesD2D');
-  const allowedRoutePlannerRoles = ['admin', 'super user', 'superadmin', 'Franchisee', 'franchisee', 'Lead Gen', 'Lead Gen Admin', 'Dashback'];
-  const canViewFieldSalesMap = (isSuperAdmin || (userProfile?.activeRole && allowedRoutePlannerRoles.includes(userProfile.activeRole))) && userProfile?.activeRole !== 'user';
-  const canViewFieldSalesGroup = canViewFieldSalesD2D || canViewVisits || canViewFieldSalesMap || canViewD2D;
+  const allowedRoutePlannerRoles = ['admin', 'super user', 'superadmin', 'Lead Gen', 'Lead Gen Admin', 'Dashback'];
+  const canViewFieldSalesMap = !isFranchiseeRole && (isSuperAdmin || (userProfile?.activeRole && allowedRoutePlannerRoles.includes(userProfile.activeRole))) && userProfile?.activeRole !== 'user';
+  const canViewFieldSalesGroup = !isFranchiseeRole && (canViewFieldSalesD2D || canViewVisits || canViewFieldSalesMap || canViewD2D);
   const canViewLeadManagementOutbound = canView('outboundLeads');
   const canViewLeadManagementArchive = canView('archivedLeads');
   const isUserRole = userProfile?.activeRole === 'user' || userProfile?.activeRole?.toLowerCase() === 'user' || userProfile?.role === 'user';
   const canImportLeads = Boolean(isSuperAdmin);
-  const isFranchiseeRole = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee';
   const canViewFranchiseeVerification = (isSuperAdmin || userProfile?.activeRole === 'admin' || canView('franchiseeVerification')) && !isUserRole;
   const canViewHistoryAppointments = canView('historyAppointments');
   const canViewHistoryCallsTranscripts = canView('historyCallsTranscripts');
@@ -926,6 +932,38 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewCustomerInvoicing = canAccessCustomerInvoicing(userProfile, isSuperAdmin) || canView('customerInvoicing');
   const canAccessAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
   const canViewRunSchedules = canManageRunSchedules(userProfile, isSuperAdmin) || canView('runSchedules');
+  const canViewFranchiseeLeaveRegister =
+    isSuperAdmin ||
+    isAdmin ||
+    isOperationsRole ||
+    isFranchiseeRole ||
+    [
+      'admin',
+      'superadmin',
+      'super user',
+      'operations',
+      'operations manager',
+      'customer service',
+      'customer_service',
+      'customer success',
+      'customer_success',
+      'sales manager',
+      'account manager',
+      'account managers',
+      'finance',
+      'finance manager',
+    ].includes(activeRoleLower) ||
+    (userProfile?.assignedRoles || []).some((r: any) =>
+      [
+        'admin',
+        'superadmin',
+        'super user',
+        'operations',
+        'operations manager',
+        'customer service',
+        'customer success',
+      ].includes(String(r).trim().toLowerCase())
+    );
   const canViewAnalyticsReportsGroup = canViewReporting || 
                                         isFranchiseeRole || 
                                         canViewAppointmentReporting ||
@@ -1094,7 +1132,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   {Object.values(PINNABLE_ITEMS)
                     .filter((item) => {
                       if (isBlockedForUserRole(item.href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid)) return false;
-                      if (isFranchiseeRole && (item.category === "Network" || item.href.startsWith("/admin/franchisees"))) return false;
+                      if (isFranchiseeRole && (item.category === "Network" || item.category === "Field & Logistics" || item.href.startsWith("/admin/franchisees") || item.href === "/scans/top-users/contact-report")) return false;
                       const q = navFilter.toLowerCase().trim();
                       return item.label.toLowerCase().includes(q) || item.category.toLowerCase().includes(q);
                     })
@@ -1342,7 +1380,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               )}
 
               {/* Group 10: OPERATIONS & HISTORY */}
-              {(canViewHistory || canViewRunSchedules || canViewAleynaTraining) && (
+              {(canViewHistory || canViewRunSchedules || canViewAleynaTraining || canViewFranchiseeLeaveRegister) && (
                 <SidebarMenuItem>
                   <SidebarMenuButton 
                     tooltip="Operations & History" 
@@ -1442,6 +1480,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           </SidebarMenuButton>
                         </SidebarMenuItem>
                         <SidebarMenuItem>
+                          <SidebarMenuButton asChild isActive={isActive("/franchisee/leave-register")} tooltip="Franchisee Leave Register" className="font-semibold text-white">
+                            <Link href="/franchisee/leave-register">
+                              <CalendarOff className="text-[#eaf143]" />
+                              <span className="font-bold">Leave Register</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
                           <SidebarMenuButton asChild isActive={isActive("/franchisee/update-details")} tooltip="Contact & 2FA Settings" className="font-semibold text-white">
                             <Link href="/franchisee/update-details">
                               <KeyRound className="text-[#eaf143]" />
@@ -1499,7 +1545,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         </div>
                       ) : (
                         pinnedPaths
-                          .filter(href => !isBlockedForUserRole(href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid))
+                          .filter(href => (!isFranchiseeRole || href !== '/scans/top-users/contact-report') && !isBlockedForUserRole(href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid))
                           .map(href => {
                           const item = PINNABLE_ITEMS[href];
                           if (!item) return null;
@@ -2276,14 +2322,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                                 </Link>
                               </SidebarMenuButton>
                             </SidebarMenuItem>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/scans/top-users/contact-report")} tooltip="Top Users Contact Report">
-                                <Link href="/scans/top-users/contact-report">
-                                  <Phone />
-                                  <span>Top Users Contact Report</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
+                            {!isFranchiseeRole && (
+                              <SidebarMenuItem>
+                                <SidebarMenuButton asChild isActive={isActive("/scans/top-users/contact-report")} tooltip="Top Users Contact Report">
+                                  <Link href="/scans/top-users/contact-report">
+                                    <Phone />
+                                    <span>Top Users Contact Report</span>
+                                  </Link>
+                                </SidebarMenuButton>
+                              </SidebarMenuItem>
+                            )}
                           </>
                         )}
                       </SidebarMenu>
@@ -2359,7 +2407,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               )}
 
               {/* Group 10: OPERATIONS & HISTORY */}
-              {(canViewHistory || canViewRunSchedules || canViewAleynaTraining) && (
+              {(canViewHistory || canViewRunSchedules || canViewAleynaTraining || canViewFranchiseeLeaveRegister) && (
                 <SidebarGroup>
                   <SidebarGroupLabel 
                     onClick={() => toggleGroup('ops-history')} 
@@ -2384,6 +2432,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                               <Link href="/operations/run-schedules">
                                 <Clock />
                                 <span>Customer Run Schedules</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
+                        {canViewFranchiseeLeaveRegister && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton asChild isActive={isActive("/franchisee/leave-register")} tooltip="Franchisee Leave Register">
+                              <Link href="/franchisee/leave-register">
+                                <CalendarOff />
+                                <span>Franchisee Leave Register</span>
                               </Link>
                             </SidebarMenuButton>
                           </SidebarMenuItem>
@@ -2737,6 +2795,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             <Link href="/admin/franchisees/operators">
                               <Users />
                               <span>Operators Directory</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton asChild isActive={isActive("/franchisee/leave-register")} tooltip="Franchisee Leave Register">
+                            <Link href="/franchisee/leave-register">
+                              <CalendarOff />
+                              <span>Franchisee Leave Register</span>
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -3115,12 +3181,18 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 Workspace &amp; Preferences
               </div>
 
-              {isFranchiseeRole && (
+              {isFranchiseeRole ? (
                 <>
                   <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
                     <Link href="/my-franchise" className="flex items-center gap-2.5">
                       <Store className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
                       <span>My Franchise &amp; Territory</span>
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                    <Link href="/franchisee/leave-register" className="flex items-center gap-2.5">
+                      <CalendarOff className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                      <span>Leave Register</span>
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
@@ -3130,6 +3202,15 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     </Link>
                   </DropdownMenuItem>
                 </>
+              ) : (
+                canViewFranchiseeLeaveRegister && (
+                  <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                    <Link href="/franchisee/leave-register" className="flex items-center gap-2.5">
+                      <CalendarOff className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                      <span>Franchisee Leave Register</span>
+                    </Link>
+                  </DropdownMenuItem>
+                )
               )}
 
               {userProfile?.assignedRoles && userProfile.assignedRoles.length > 1 && (
@@ -3423,7 +3504,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </p>
             <div className="flex-1 overflow-y-auto space-y-4 pr-1">
               {Array.from(new Set(Object.values(PINNABLE_ITEMS).map(i => i.category)))
-                .filter(category => !isFranchiseeRole || category !== 'Network')
+                .filter(category => !isFranchiseeRole || (category !== 'Network' && category !== 'Field & Logistics'))
                 .map(category => (
                 <div key={category} className="space-y-2">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b pb-1">
@@ -3431,7 +3512,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   </h4>
                   <div className="grid grid-cols-1 gap-1.5 pl-1">
                     {Object.values(PINNABLE_ITEMS)
-                      .filter(i => i.category === category && (!isFranchiseeRole || !i.href.startsWith('/admin/franchisees')) && !isBlockedForUserRole(i.href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid))
+                      .filter(i => i.category === category && (!isFranchiseeRole || (!i.href.startsWith('/admin/franchisees') && i.href !== '/scans/top-users/contact-report')) && !isBlockedForUserRole(i.href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid))
                       .map(item => {
                         const isPinned = pinnedPaths.includes(item.href);
                         const ItemIcon = item.icon;
@@ -3470,6 +3551,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 }
 
 const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: boolean, userProfileObj?: any, userUid?: string | null) => {
+  // Strictly lock Login Activity Report to authorized UIDs only (blocks excluded SuperAdmins)
+  if (path === '/admin/login-report' || path.startsWith('/admin/login-report/')) {
+    return !canAccessLoginActivity(userProfileObj?.uid || userUid, Boolean(isSuperAdminFlag));
+  }
+
   // Strictly lock Accounting, Financial Dashboard, and Service Line Items & Commissions to Admins, SuperAdmins, and Finance Managers
   if (
     path === '/admin/financial-dashboard' ||
@@ -3496,6 +3582,10 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
       '/field-sales',
       '/visit-notes',
       '/capture-visit',
+      '/leads/map',
+      '/saved-routes',
+      '/prospecting-areas',
+      '/completed-routes',
       '/admin/franchisees',
       '/operations/franchise-prospects'
     ];

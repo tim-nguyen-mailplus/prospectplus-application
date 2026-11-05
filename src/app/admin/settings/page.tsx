@@ -32,6 +32,7 @@ import { UserManagementTable, type UserManagementQuickFilter } from '@/component
 import { CreateUserDialog } from '@/components/admin/create-user-dialog';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import { canAccessLoginActivity } from '@/lib/constants';
 
 export default function AdminSettingsPage() {
   const [isCreateUserOpen, setIsCreateUserOpen] = useState(false);
@@ -169,6 +170,8 @@ export default function AdminSettingsPage() {
   const totalFranCount = stats.totalFranchisees || 0;
   const confirmedPct = totalFranCount > 0 ? Math.round((confirmedCount / totalFranCount) * 100) : 0;
 
+  const canViewLoginReport = canAccessLoginActivity(userProfile?.uid || user?.uid, isSuperAdmin);
+
   const adminConfigModules = [
     {
       title: 'Role Permissions',
@@ -205,13 +208,13 @@ export default function AdminSettingsPage() {
       icon: ListTree,
       accent: 'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-950/50 dark:text-rose-300',
     },
-    {
+    ...(canViewLoginReport ? [{
       title: 'Login Activity',
       description: 'Audit platform sign-in events and active sessions',
       href: '/admin/login-report',
       icon: Clock,
       accent: 'bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-sky-950/50 dark:text-sky-300',
-    },
+    }] : []),
   ];
 
   return (

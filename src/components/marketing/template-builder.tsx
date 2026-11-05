@@ -9,7 +9,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { useToast } from '@/hooks/use-toast';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, addDoc, doc, updateDoc, deleteDoc, getDoc } from 'firebase/firestore';
-import { Loader2, Plus, Save, Trash2, FileText, Code, Type, Copy, ChevronDown, AlignLeft, HelpCircle, Image as ImageIcon, Sparkles, ChevronRight, TestTube, Send, Users, ShieldCheck, CheckCircle2, AlertTriangle, Smartphone, MousePointerClick, Monitor, Search, X, Folder } from 'lucide-react';
+import { Loader2, Plus, Save, Trash2, FileText, Code, Type, Copy, ChevronDown, AlignLeft, HelpCircle, Image as ImageIcon, Sparkles, ChevronRight, TestTube, Send, Users, ShieldCheck, CheckCircle2, AlertTriangle, Smartphone, MousePointerClick, Monitor, Search, X, Folder, CalendarRange } from 'lucide-react';
 import { BrandProfile } from '@/lib/types';
 import { Snippet } from '@/components/marketing/snippet-builder';
 import { VisualIframeEditor } from '@/components/ui/visual-iframe-editor';
@@ -150,9 +150,12 @@ export function TemplateBuilder() {
 
     setSendingTest(true);
     try {
-      const previewLink = `${typeof window !== 'undefined' ? window.location.origin : 'https://prospectplus.com.au'}/franchisee/update-details`;
+      const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://prospectplus.com.au';
+      const previewLink = `${originUrl}/franchisee/update-details`;
+      const leaveRegisterPreviewLink = `${originUrl}/franchisee/leave-register`;
       const processedHtml = body
         .replace(/\{\{\s*(?:franchisee_contact_update_link|Franchisee\.ContactUpdateLink|contact_update_link|contact_update_url|update_link)\s*\}\}/gi, previewLink)
+        .replace(/\{\{\s*(?:franchisee_leave_register_link|Franchisee\.LeaveRegisterLink|leave_register_link|leave_register_url)\s*\}\}/gi, leaveRegisterPreviewLink)
         .replace(/\{\{\s*(?:Franchisee\.Name|franchisee_name|franchise_name)\s*\}\}/gi, 'Sample MailPlus Franchise')
         .replace(/\{\{\s*(?:Franchisee\.MainContact|Contact\.Name|first_name|name)\s*\}\}/gi, userProfile?.displayName || user?.displayName || 'Franchise Owner')
         .replace(/\{\{\s*(?:Franchisee\.Email|email)\s*\}\}/gi, testRecipientEmail)
@@ -422,6 +425,64 @@ export function TemplateBuilder() {
   // Insert Franchisee Contact Update Button (CTA)
   const handleInsertFranchiseeButton = () => {
     handleInsertCustomButton('Review & Confirm Your Details', '{{franchisee_contact_update_link}}', '#095c7b');
+  };
+
+  // Insert Franchisee Leave Register Button (CTA)
+  const handleInsertLeaveRegisterButton = () => {
+    handleInsertCustomButton('Register Your Planned Time Off', '{{franchisee_leave_register_link}}', '#095c7b');
+  };
+
+  // Load official Franchisee Leave & Holiday Coverage Notice template
+  const handleLoadFranchiseeLeaveTemplate = () => {
+    setSelectedTemplate(null);
+    setName('Franchisee Leave & Relief Coverage Register');
+    setSubject('Action Required: Register Your Planned Leave & Relief Driver Coverage | MailPlus');
+    setBody(
+`<h2 style="color: #095c7b; margin-top: 0; font-size: 22px;">Register Your Planned Time Off &amp; Territory Coverage</h2>
+
+<p style="font-size: 15px;">Hello <strong>{{Franchisee.MainContact}}</strong>,</p>
+
+<p style="font-size: 14px; line-height: 1.6;">To ensure uninterrupted pickup and delivery operations across <strong>{{Franchisee.Name}}</strong>, please register any upcoming holidays or planned time off in the <strong>MailPlus Franchisee Leave Register</strong>.</p>
+
+<p style="font-size: 14px; line-height: 1.6;">Click your personalized button below to open the form directly for your franchise and confirm your dates, covering operator/driver details, and customer notification status:</p>
+
+<table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 24px 0;">
+  <tr>
+    <td align="center">
+      <a href="{{franchisee_leave_register_link}}" target="_blank" data-btn-label="Register Your Planned Time Off" style="display: inline-block; background-color: #095c7b; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 700; padding: 14px 32px; border-radius: 6px; box-shadow: 0 4px 6px -1px rgba(9, 92, 123, 0.25); font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+        Register Your Planned Time Off
+      </a>
+    </td>
+  </tr>
+</table>
+
+<table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 20px 0 24px; background-color: #f8fafc; border-radius: 8px; padding: 16px; border: 1px solid #e2e8f0;">
+  <tr>
+    <td width="32" valign="top" style="font-size: 14px; line-height: 1.5; color: #095c7b; font-weight: bold;">&#9656;</td>
+    <td style="font-size: 13px; color: #4a5568; line-height: 1.5;">Your link is uniquely linked to <strong>{{Franchisee.Name}}</strong> so your territory and registered operators load automatically.</td>
+  </tr>
+  <tr>
+    <td width="32" valign="top" style="font-size: 14px; line-height: 1.5; color: #095c7b; font-weight: bold; padding-top: 8px;">&#9656;</td>
+    <td style="font-size: 13px; color: #4a5568; line-height: 1.5; padding-top: 8px;">Please provide your <strong>Start Date &amp; End Date</strong>, whether an <strong>operator/driver is covering</strong> your run (with their contact details), and whether <strong>your customers have been informed</strong>.</td>
+  </tr>
+  <tr>
+    <td width="32" valign="top" style="font-size: 14px; line-height: 1.5; color: #095c7b; font-weight: bold; padding-top: 8px;">&#9656;</td>
+    <td style="font-size: 13px; color: #4a5568; line-height: 1.5; padding-top: 8px;">Once submitted, Operations, Dispatch, and Customer Service are notified automatically.</td>
+  </tr>
+</table>
+
+<div style="border-top: 1px solid #edf2f7; padding-top: 20px; margin-top: 24px; font-size: 13px; color: #718096;">
+  <p style="margin: 0;">Kind regards,</p>
+  <p style="margin: 4px 0 0 0; font-weight: 700; color: #2d3748;">MailPlus Operations &amp; Customer Service</p>
+  <p style="margin: 2px 0 0 0; color: #718096;">operations@mailplus.com.au</p>
+</div>`
+    );
+    setAllowedEditRoles(['everyone']);
+    setPermissionType('everyone');
+    toast({
+      title: 'Template Loaded',
+      description: 'Loaded Franchisee Leave & Relief Coverage Register email template.',
+    });
   };
 
   // Load official Franchisee 2FA and Contact Update notice template
@@ -735,6 +796,9 @@ export function TemplateBuilder() {
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={handleLoadFranchisee2FATemplate} className="text-xs cursor-pointer">
                   <ShieldCheck className="h-3.5 w-3.5 mr-2 text-[#095c7b]" aria-hidden="true" /> Franchisee 2FA &amp; Contact Notice
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleLoadFranchiseeLeaveTemplate} className="text-xs cursor-pointer">
+                  <CalendarRange className="h-3.5 w-3.5 mr-2 text-[#095c7b]" aria-hidden="true" /> Franchisee Leave Register Notice
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1226,6 +1290,19 @@ export function TemplateBuilder() {
             </div>
             
             <div className="flex gap-2 flex-wrap">
+              {/* Insert Franchisee Leave Register Button Quick Action */}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleInsertLeaveRegisterButton}
+                className="h-8 text-xs px-3 border-[#095c7b]/30 text-[#095c7b] bg-white hover:bg-[#095c7b]/5 gap-1.5 font-semibold cursor-pointer shadow-2xs"
+                disabled={!isEditable}
+                title="Insert personalized button linking to Franchisee Leave Register Page"
+              >
+                <CalendarRange className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                + Leave Register Button
+              </Button>
+
               {/* Insert Franchisee Button Quick Action */}
               <Button
                 size="sm"
@@ -1260,7 +1337,13 @@ export function TemplateBuilder() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="max-h-96 overflow-y-auto w-64">
-                  <DropdownMenuLabel className="text-[10px] text-[#095c7b] uppercase font-bold tracking-wider">Franchisee 2FA &amp; Security</DropdownMenuLabel>
+                  <DropdownMenuLabel className="text-[10px] text-[#095c7b] uppercase font-bold tracking-wider">Franchisee Links &amp; Portal</DropdownMenuLabel>
+                  <DropdownMenuItem onClick={handleInsertLeaveRegisterButton}>
+                    <CalendarRange className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" /> + Leave Register Button (CTA)
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => insertContent('{{franchisee_leave_register_link}}')}>
+                    + Franchisee Leave Register Link URL
+                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={handleInsertFranchiseeButton}>
                     <ShieldCheck className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" /> + Franchisee Update Button (CTA)
                   </DropdownMenuItem>
@@ -1480,6 +1563,11 @@ export function TemplateBuilder() {
               <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Quick Presets</label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {[
+                  {
+                    name: 'Register Your Planned Time Off',
+                    url: '{{franchisee_leave_register_link}}',
+                    desc: 'Unique franchisee leave & coverage form'
+                  },
                   {
                     name: 'Review & Confirm Your Details',
                     url: '{{franchisee_contact_update_link}}',

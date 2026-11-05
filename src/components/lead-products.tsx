@@ -20,6 +20,7 @@ import { ProductQuoteDialog } from './product-quote-dialog';
 import { Lead } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
+import { isFranchiseeRole } from '@/lib/lead-permissions';
 
 interface LeadProductsProps {
   lead?: Lead;
@@ -205,7 +206,7 @@ export function LeadProducts({ lead, onSendQuote }: LeadProductsProps) {
             <Clipboard className="h-4 w-4" />
             Copy Table
           </Button>
-          {lead && (
+          {lead && !isFranchiseeRole(userProfile) && (
             <Button
               variant="outline"
               size="sm"

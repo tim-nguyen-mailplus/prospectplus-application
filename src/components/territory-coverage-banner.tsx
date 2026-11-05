@@ -9,6 +9,7 @@ import {
 import { getAllFranchisees, saveLeadTerritoryAudit } from '@/services/firebase';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
+import { isFranchiseeRole } from '@/lib/lead-permissions';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { 
@@ -48,9 +49,11 @@ export function TerritoryCoverageBanner({
   const [isAnalyzing, setIsAnalyzing] = useState(false);
 
   const audit = lead.territoryAudit;
+  const isFranchisee = isFranchiseeRole(userProfile);
 
   // Analysis executor: calculates and persists to Firestore leads collection
   const handleRunAnalysis = useCallback(async () => {
+    if (isFranchisee) return;
     setIsAnalyzing(true);
     try {
       if (!cachedFranchisees) {
@@ -113,7 +116,7 @@ export function TerritoryCoverageBanner({
     } finally {
       setIsAnalyzing(false);
     }
-  }, [lead, onLeadUpdated, userProfile, toast]);
+  }, [lead, onLeadUpdated, userProfile, toast, isFranchisee]);
 
   // Format date helper
   const formattedAnalyzedDate = audit?.analyzedAt
@@ -160,24 +163,26 @@ export function TerritoryCoverageBanner({
             </div>
           </div>
 
-          <Button
-            size="sm"
-            onClick={handleRunAnalysis}
-            disabled={isAnalyzing}
-            className="w-full sm:w-auto shrink-0 bg-[#095c7b] hover:bg-[#074b64] text-white text-xs h-8 px-3 shadow-sm"
-          >
-            {isAnalyzing ? (
-              <>
-                <RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                Analyzing...
-              </>
-            ) : (
-              <>
-                <Play className="h-3.5 w-3.5 mr-1.5 fill-current" />
-                Analyze Territory
-              </>
-            )}
-          </Button>
+          {!isFranchisee && (
+            <Button
+              size="sm"
+              onClick={handleRunAnalysis}
+              disabled={isAnalyzing}
+              className="w-full sm:w-auto shrink-0 bg-[#095c7b] hover:bg-[#074b64] text-white text-xs h-8 px-3 shadow-sm"
+            >
+              {isAnalyzing ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                  Analyzing...
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5 mr-1.5 fill-current" />
+                  Analyze Territory
+                </>
+              )}
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -286,17 +291,19 @@ export function TerritoryCoverageBanner({
         </div>
 
         {/* Re-evaluate button */}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={handleRunAnalysis}
-          disabled={isAnalyzing}
-          className="h-7 px-2.5 text-xs bg-white/90 hover:bg-white text-slate-700 border-slate-300 shadow-2xs shrink-0"
-          title="Re-run territory evaluation"
-        >
-          <RefreshCw className={cn('h-3 w-3 mr-1.5', isAnalyzing && 'animate-spin')} />
-          Re-evaluate
-        </Button>
+        {!isFranchisee && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleRunAnalysis}
+            disabled={isAnalyzing}
+            className="h-7 px-2.5 text-xs bg-white/90 hover:bg-white text-slate-700 border-slate-300 shadow-2xs shrink-0"
+            title="Re-run territory evaluation"
+          >
+            <RefreshCw className={cn('h-3 w-3 mr-1.5', isAnalyzing && 'animate-spin')} />
+            Re-evaluate
+          </Button>
+        )}
       </div>
 
       {/* Details Grid */}

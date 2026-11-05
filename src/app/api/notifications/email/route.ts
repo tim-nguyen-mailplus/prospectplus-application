@@ -667,6 +667,179 @@ export async function POST(request: Request) {
       return NextResponse.json({ ...res });
     }
 
+    if (type === 'email_aleyna_request') {
+      const {
+        leadId,
+        companyName,
+        leadUrl: providedLeadUrl,
+        requestType = 'general',
+        currentAddress,
+        requestedAddress,
+        message,
+        requesterName,
+        requesterEmail,
+        franchiseeName,
+        isCompanyProfile,
+      } = payload || body.data || {};
+
+      const leadPath = isCompanyProfile ? `/companies/${leadId}` : `/leads/${leadId}`;
+      const leadUrl = providedLeadUrl || `${baseUrl}${leadPath}`;
+
+      const requestTypeLabels: Record<string, string> = {
+        general: 'General Enquiry / Lead Support',
+        edit_site: 'Site Address Edit Request',
+        delete_lead: 'Lead Deletion Request',
+      };
+      const label = requestTypeLabels[requestType] || 'Lead Enquiry / Action Request';
+
+      const subjectPrefix =
+        requestType === 'delete_lead'
+          ? '[Delete Lead Request]'
+          : requestType === 'edit_site'
+          ? '[Edit Site Address Request]'
+          : '[Lead Enquiry]';
+
+      const subject = `${subjectPrefix} ${companyName || 'Lead'} - from ${requesterName || 'User'}`;
+
+      const badgeBg =
+        requestType === 'delete_lead'
+          ? '#fef2f2'
+          : requestType === 'edit_site'
+          ? '#fffbeb'
+          : '#f0f9ff';
+      const badgeColor =
+        requestType === 'delete_lead'
+          ? '#991b1b'
+          : requestType === 'edit_site'
+          ? '#92400e'
+          : '#095c7b';
+      const badgeBorder =
+        requestType === 'delete_lead'
+          ? '#fecaca'
+          : requestType === 'edit_site'
+          ? '#fde68a'
+          : '#bae6fd';
+
+      const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+</head>
+<body style="margin: 0; padding: 0; background-color: #f4f7f8; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+  <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f4f7f8; padding: 20px 0;">
+    <tr>
+      <td align="center">
+        <table align="center" width="600" border="0" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden;">
+          <tr>
+            <td align="center" style="background-color: #095c7b; padding: 25px 20px; text-align: center;">
+              <img src="https://lh3.googleusercontent.com/d/1hhLMkl8NmyhkhDT9jDg9AYIhbIRsjQQD" alt="MailPlus Logo" width="135" style="display: inline-block; vertical-align: middle; border: 0; outline: none; text-decoration: none; max-height: 42px; width: auto;" />
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 32px 30px; font-family: 'Inter', system-ui, -apple-system, sans-serif; color: #2d3748; font-size: 15px; line-height: 1.6;">
+              <table border="0" cellpadding="0" cellspacing="0" style="margin-bottom: 16px;">
+                <tr>
+                  <td style="background-color: ${badgeBg}; color: ${badgeColor}; border: 1px solid ${badgeBorder}; border-radius: 6px; padding: 4px 10px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">
+                    ${label}
+                  </td>
+                </tr>
+              </table>
+
+              <h2 style="margin: 0 0 16px; color: #095c7b; font-size: 20px; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                Hi Aleyna,
+              </h2>
+              <p style="margin: 0 0 20px; font-size: 15px; color: #2d3748;">
+                <strong>${requesterName || 'A user'}</strong>${requesterEmail ? ` (${requesterEmail})` : ''} has submitted a <strong>${label.toLowerCase()}</strong> for <strong>${companyName || 'a lead'}</strong> in ProspectPlus.
+              </p>
+
+              <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 24px;">
+                <tr style="border-bottom: 1px solid #edf2f7;">
+                  <td width="160" style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Request Type:</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c; font-weight: 600;">${label}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #edf2f7;">
+                  <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Lead / Company:</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c; font-weight: 600;">${companyName || 'Unknown'}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #edf2f7;">
+                  <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Lead ID:</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c; font-family: monospace;">${leadId || 'N/A'}</td>
+                </tr>
+                ${franchiseeName ? `
+                <tr style="border-bottom: 1px solid #edf2f7;">
+                  <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Franchisee:</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c;">${franchiseeName}</td>
+                </tr>` : ''}
+                ${currentAddress ? `
+                <tr style="border-bottom: 1px solid #edf2f7;">
+                  <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Current Site Address:</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c;">${currentAddress}</td>
+                </tr>` : ''}
+                ${requestType === 'edit_site' && requestedAddress ? `
+                <tr style="border-bottom: 1px solid #edf2f7;">
+                  <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #095c7b; vertical-align: top;">Requested New Address:</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #095c7b; font-weight: 700;">${requestedAddress}</td>
+                </tr>` : ''}
+                <tr style="border-bottom: 1px solid #edf2f7;">
+                  <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Requested By:</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c;">${requesterName || 'Unknown'}${requesterEmail ? ` (${requesterEmail})` : ''}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #edf2f7;">
+                  <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Lead Link:</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #095c7b; word-break: break-all;">
+                    <a href="${leadUrl}" target="_blank" style="color: #095c7b; text-decoration: underline;">${leadUrl}</a>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Details / Notes:</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c; white-space: pre-wrap;">${message || 'No additional notes provided.'}</td>
+                </tr>
+              </table>
+
+              <table border="0" cellpadding="0" cellspacing="0" style="margin: 28px 0 20px;">
+                <tr>
+                  <td align="center" style="border-radius: 8px; background-color: #095c7b;">
+                    <a href="${leadUrl}" target="_blank" style="font-size: 14px; font-family: 'Inter', system-ui, -apple-system, sans-serif; color: #ffffff; text-decoration: none; border-radius: 8px; padding: 12px 24px; border: 1px solid #095c7b; display: inline-block; font-weight: 600;">
+                      Open Lead in ProspectPlus &rarr;
+                    </a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="background-color: #f8fafb; padding: 30px 20px; text-align: center; border-top: 1px solid #edf2f7; font-size: 12px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+              <p style="margin: 0 0 6px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                <strong style="font-weight: 700; color: #4a5568;">MailPlus</strong> | Business logistics, made simple.
+              </p>
+              <p style="margin: 0 0 15px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                Powered by MailPlus Australia
+              </p>
+              <p style="margin: 0; font-size: 11px; color: #a0aec0; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                &copy; 2026 MailPlus. All rights reserved. <br />
+                If you no longer wish to receive marketing communications, you can&nbsp;
+                <a href="{{unsubscribe_link}}" style="color: #095c7b; text-decoration: underline;">Unsubscribe here</a>
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+      const res = await sendPhysicalEmail({
+        to: 'aleyna.harnett@mailplus.com.au',
+        cc: requesterEmail || undefined,
+        subject,
+        html,
+        leadId,
+      });
+      return NextResponse.json({ ...res });
+    }
+
     return NextResponse.json({ success: false, message: 'Invalid notification type.' }, { status: 400 });
   } catch (error: any) {
     console.error('Error sending notification email:', error);

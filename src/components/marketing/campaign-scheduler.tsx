@@ -351,9 +351,12 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setSendingTest(true);
     try {
       let htmlToSend = testEmailBody;
-      const previewLink = `${typeof window !== 'undefined' ? window.location.origin : 'https://prospectplus.com.au'}/franchisee/update-details`;
+      const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://prospectplus.com.au';
+      const previewLink = `${originUrl}/franchisee/update-details`;
+      const leaveRegisterPreviewLink = `${originUrl}/franchisee/leave-register`;
       htmlToSend = htmlToSend
-        .replace(/\{\{\s*(?:franchisee_contact_update_link|Franchisee\.ContactUpdateLink|contact_update_link|contact_update_url|update_link)\s*\}\}/gi, previewLink);
+        .replace(/\{\{\s*(?:franchisee_contact_update_link|Franchisee\.ContactUpdateLink|contact_update_link|contact_update_url|update_link)\s*\}\}/gi, previewLink)
+        .replace(/\{\{\s*(?:franchisee_leave_register_link|Franchisee\.LeaveRegisterLink|leave_register_link|leave_register_url)\s*\}\}/gi, leaveRegisterPreviewLink);
 
       const res = await fetch('/api/campaigns/send-custom-email', {
         method: 'POST',

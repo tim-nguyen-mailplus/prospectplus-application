@@ -31,7 +31,8 @@ import {
   Truck,
   KeyRound,
   ShieldCheck,
-  CalendarClock
+  CalendarClock,
+  CalendarOff
 } from 'lucide-react';
 
 import { AccessDenied } from '@/components/access-denied';
@@ -228,6 +229,17 @@ export default function MyFranchiseClient() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <Button
+            asChild
+            size="sm"
+            variant="outline"
+            className="bg-white/10 hover:bg-white/20 text-white border-white/25 font-bold text-xs h-9 shadow-sm"
+          >
+            <Link href="/franchisee/leave-register">
+              <CalendarOff className="h-4 w-4 mr-1.5 text-[#eaf143]" />
+              Leave Register
+            </Link>
+          </Button>
           <Button
             asChild
             size="sm"

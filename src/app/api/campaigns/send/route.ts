@@ -361,6 +361,7 @@ export async function executeCampaignSend(
         franchiseeName?: string;
         franchiseeMobile?: string;
         contactUpdateLink?: string;
+        leaveRegisterLink?: string;
       };
       compiledSubject: string;
       finalHtml: string;
@@ -435,6 +436,7 @@ export async function executeCampaignSend(
           });
 
           const updateLink = `${baseUrl}/franchisee/update-details?token=${encodeURIComponent(token)}`;
+          const leaveRegisterLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}`;
 
           recipients.push({ 
             email: recipientEmail, 
@@ -443,7 +445,8 @@ export async function executeCampaignSend(
             franchiseeId: String(fInternalId),
             franchiseeName: fName || 'MailPlus Franchise',
             franchiseeMobile: recipientMobile,
-            contactUpdateLink: updateLink
+            contactUpdateLink: updateLink,
+            leaveRegisterLink
           });
         }
       } else {
@@ -544,7 +547,8 @@ export async function executeCampaignSend(
             mainContact: rec.name,
             email: rec.email,
             mobile: rec.franchiseeMobile || '',
-            contactUpdateLink: rec.contactUpdateLink || ''
+            contactUpdateLink: rec.contactUpdateLink || '',
+            leaveRegisterLink: rec.leaveRegisterLink || `${baseUrl}/franchisee/leave-register`
           },
           senderEmail: leadSenderEmail,
           scheduledServiceDate,
@@ -554,16 +558,19 @@ export async function executeCampaignSend(
             localMileSecurityCode,
             sofLink: sofPublicLink,
             franchiseeContactUpdateLink: rec.contactUpdateLink || '',
-            contactUpdateLink: rec.contactUpdateLink || ''
+            contactUpdateLink: rec.contactUpdateLink || '',
+            franchiseeLeaveRegisterLink: rec.leaveRegisterLink || `${baseUrl}/franchisee/leave-register`,
+            leaveRegisterLink: rec.leaveRegisterLink || `${baseUrl}/franchisee/leave-register`
           }
         };
 
         compiledBody = replaceTemplatePlaceholders(compiledBody, placeholderCtx);
         let compiledSubject = replaceTemplatePlaceholders(campaignData.subjectLine || '', placeholderCtx);
 
-        if (targetAudience === 'franchisees' && rec.contactUpdateLink) {
+        if (targetAudience === 'franchisees' && (rec.contactUpdateLink || rec.leaveRegisterLink)) {
           compiledBody = compiledBody
-            .replace(/\{\{\s*(?:franchisee_contact_update_link|Franchisee\.ContactUpdateLink|contact_update_link|contact_update_url|update_link)\s*\}\}/gi, rec.contactUpdateLink)
+            .replace(/\{\{\s*(?:franchisee_contact_update_link|Franchisee\.ContactUpdateLink|contact_update_link|contact_update_url|update_link)\s*\}\}/gi, rec.contactUpdateLink || '')
+            .replace(/\{\{\s*(?:franchisee_leave_register_link|Franchisee\.LeaveRegisterLink|leave_register_link|leave_register_url)\s*\}\}/gi, rec.leaveRegisterLink || `${baseUrl}/franchisee/leave-register`)
             .replace(/\{\{\s*(?:Franchisee\.Name|franchisee_name|franchise_name)\s*\}\}/gi, rec.franchiseeName || 'MailPlus Franchise')
             .replace(/\{\{\s*(?:Franchisee\.MainContact|Contact\.Name|first_name|name)\s*\}\}/gi, rec.name)
             .replace(/\{\{\s*(?:Franchisee\.Email|email)\s*\}\}/gi, rec.email)

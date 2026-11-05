@@ -226,6 +226,7 @@ import type { LocalMileCompanyStatusResponse } from '@/services/localmile-compan
 import { ShipMateAccessDialog } from './shipmate-access-dialog'
 import { EditPostalAddressDialog } from './edit-postal-address-dialog'
 import { EditAddressDialog } from './edit-address-dialog'
+import { EmailAleynaDialog, type AleynaRequestType } from './email-aleyna-dialog'
 import { SofDialog } from './standing-order-form'
 import { ManualSofUploadDialog } from './manual-sof-upload-dialog'
 import { ManageAdditionalAddressesDialog } from './manage-additional-addresses-dialog'
@@ -1755,6 +1756,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   };
 
   const handleGrantShipmateAccess = async (contact: Contact) => {
+    if (isFranchiseeRole(userProfile)) return;
     if (!contact.email) {
       toast({
         variant: 'destructive',
@@ -2236,6 +2238,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [stopTrialReason, setStopTrialReason] = useState('');
   const [isStoppingTrial, setIsStoppingTrial] = useState(false);
   const [isAddressDialogOpen, setIsAddressDialogOpen] = useState(false);
+  const [isEmailAleynaOpen, setIsEmailAleynaOpen] = useState(false);
+  const [aleynaRequestType, setAleynaRequestType] = useState<AleynaRequestType>('general');
   const [isSyncingLocalMileAddress, setIsSyncingLocalMileAddress] = useState(false);
   const [isPostalAddressDialogOpen, setIsPostalAddressDialogOpen] = useState(false);
   const [isSofDialogOpen, setIsSofDialogOpen] = useState(false);
@@ -2594,6 +2598,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   }, [isEmailDialogOpen, isDialerUser, selectedTemplateId, groupedTemplates]);
 
   const handleSendSingleEmail = async () => {
+    if (isFranchiseeRole(userProfile)) {
+      toast({ variant: 'destructive', title: 'Permission Denied', description: 'Franchisee users are not permitted to send emails from the lead profile.' });
+      return;
+    }
     if (!targetEmailAddress || !selectedTemplateId) {
       toast({ variant: 'destructive', title: 'Selection Error', description: 'Please enter a recipient email and select a template.' });
       return;
@@ -2712,6 +2720,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   };
 
   const handleForwardEmail = async () => {
+    if (isFranchiseeRole(userProfile)) {
+      toast({ variant: 'destructive', title: 'Permission Denied', description: 'Franchisee users are not permitted to forward emails.' });
+      return;
+    }
     if (!forwardEmailTarget || !forwardEmailTarget.includes('@')) {
       toast({ variant: 'destructive', title: 'Invalid Email', description: 'Please enter a valid email address.' });
       return;
@@ -2744,7 +2756,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   };
 
   const handleEmailClick = (email: string) => {
-    if (!email) return;
+    if (!email || isFranchiseeRole(userProfile)) return;
     setTargetEmailAddress(email);
     setIsEmailDialogOpen(true);
   };
@@ -4020,37 +4032,41 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   Account created in <code>lpoconnect</code> DB (Doc ID: <strong>{lead.id}</strong>).
                 </p>
                 <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleSyncLpoSuburbs}
-                    disabled={isSyncingLpoSuburbs || loadingLpoSuburbs}
-                    className="border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 font-medium text-xs h-8"
-                  >
-                    {isSyncingLpoSuburbs ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                        Resyncing LPO Details...
-                      </>
-                    ) : (
-                      <>
-                        <RefreshCw className="w-3.5 h-3.5 mr-1.5 text-[#095c7b]" />
-                        Resync LPO Details ({lpoSuburbs.length} Suburbs)
-                      </>
-                    )}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setResetPasswordInput(displayPassword);
-                      setIsResetPasswordDialogOpen(true);
-                    }}
-                    className="border-amber-300 text-amber-800 hover:bg-amber-50 font-medium text-xs h-8"
-                  >
-                    <Key className="w-3.5 h-3.5 mr-1.5 text-amber-600" />
-                    Reset Password
-                  </Button>
+                  {!isFranchiseeRole(userProfile) && (
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleSyncLpoSuburbs}
+                        disabled={isSyncingLpoSuburbs || loadingLpoSuburbs}
+                        className="border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 font-medium text-xs h-8"
+                      >
+                        {isSyncingLpoSuburbs ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                            Resyncing LPO Details...
+                          </>
+                        ) : (
+                          <>
+                            <RefreshCw className="w-3.5 h-3.5 mr-1.5 text-[#095c7b]" />
+                            Resync LPO Details ({lpoSuburbs.length} Suburbs)
+                          </>
+                        )}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setResetPasswordInput(displayPassword);
+                          setIsResetPasswordDialogOpen(true);
+                        }}
+                        className="border-amber-300 text-amber-800 hover:bg-amber-50 font-medium text-xs h-8"
+                      >
+                        <Key className="w-3.5 h-3.5 mr-1.5 text-amber-600" />
+                        Reset Password
+                      </Button>
+                    </>
+                  )}
                   <CopyButton
                     textToCopy={`Portal: https://lpo.plus/signin\nUsername: ${displayEmail !== 'N/A' ? displayEmail : ''}\nPassword: ${displayPassword}`}
                     label="Copy Sign-in Details"
@@ -4101,23 +4117,25 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       Document ID in <code>lpoconnect</code> database will match Parent Lead ID: <strong>{lead.id}</strong>.
                     </p>
                   </div>
-                  <Button
-                    onClick={handleProvisionLpoPlus}
-                    disabled={isProvisioningLpoPlus}
-                    className="bg-[#095c7b] hover:bg-[#053647] text-white font-bold text-sm shadow-sm shrink-0"
-                  >
-                    {isProvisioningLpoPlus ? (
-                      <>
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                        Creating LPO.Plus Account...
-                      </>
-                    ) : (
-                      <>
-                        <Key className="w-4 h-4 mr-2 text-[#EAF044]" />
-                        Create LPO.Plus Account
-                      </>
-                    )}
-                  </Button>
+                  {!isFranchiseeRole(userProfile) && (
+                    <Button
+                      onClick={handleProvisionLpoPlus}
+                      disabled={isProvisioningLpoPlus}
+                      className="bg-[#095c7b] hover:bg-[#053647] text-white font-bold text-sm shadow-sm shrink-0"
+                    >
+                      {isProvisioningLpoPlus ? (
+                        <>
+                          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                          Creating LPO.Plus Account...
+                        </>
+                      ) : (
+                        <>
+                          <Key className="w-4 h-4 mr-2 text-[#EAF044]" />
+                          Create LPO.Plus Account
+                        </>
+                      )}
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
@@ -4717,6 +4735,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   };
 
   const handleMyPostBusinessChange = async (value: string) => {
+    if (isFranchiseeRole(userProfile)) return;
     try {
       const updatedHasAccount = value as 'Yes' | 'No';
       const currentParcelVol = lead.parcelVolumeGreaterThan20 || 'No';
@@ -4764,6 +4783,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   };
 
   const handleParcelVolumeChange = async (value: string) => {
+    if (isFranchiseeRole(userProfile)) return;
     try {
       const updatedParcelVol = value as 'Yes' | 'No';
       const currentHasAccount = lead.hasMyPostBusinessAccount || 'No';
@@ -4832,6 +4852,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   };
 
   const handleCurrentCarrierChange = async (selectedValues: string[]) => {
+    if (isFranchiseeRole(userProfile)) return;
     let finalValues = selectedValues;
     const prevValues = parseCarriers(lead.currentCarrier);
     if (selectedValues.includes('None') && !prevValues.includes('None') && selectedValues.length > 1) {
@@ -4899,8 +4920,14 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   };
 
   const handleInitiateSms = (phoneNumber: string, recipientName: string = '') => {
-    if (isUserRole) {
-      toast({ variant: 'destructive', title: 'Permission Denied', description: 'Users with the "user" role are not allowed to send SMS.' });
+    if (isUserRole || isFranchiseeRole(userProfile)) {
+      toast({
+        variant: 'destructive',
+        title: 'Permission Denied',
+        description: isFranchiseeRole(userProfile)
+          ? 'Franchisee users are not allowed to send SMS from the lead profile.'
+          : 'Users with the "user" role are not allowed to send SMS.'
+      });
       return;
     }
     setSmsTargetPhone(phoneNumber);
@@ -5404,7 +5431,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 <Button id="step-aircall-link" variant="ghost" size="icon" className="h-6 w-6 rounded-md text-[#095c7b] hover:text-[#095c7b] hover:bg-[#095c7b]/10" onClick={() => handleInitiateCall(leadId, value)} title="Call">
                   <PhoneCall className="h-3 w-3" />
                 </Button>
-                {!isUserRole && (
+                {!isUserRole && !isFranchiseeRole(userProfile) && (
                   <Button variant="ghost" size="icon" className="h-6 w-6 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100" onClick={() => handleInitiateSms(value, lead.companyName || 'Lead')} title="Send SMS">
                     <MessageSquare className="h-3 w-3" />
                   </Button>
@@ -5443,13 +5470,22 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             ) : <span className="font-sans text-xs text-slate-400 italic">Not provided</span>
           ) : emailClickable && value && !isEmpty ? (
             <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-              <button
-                onClick={() => handleEmailClick(value)}
-                title={value}
-                className="font-sans text-sm font-semibold text-[#095c7b] hover:underline text-left cursor-pointer break-all sm:break-words max-w-full leading-snug"
-              >
-                {value}
-              </button>
+              {isFranchiseeRole(userProfile) ? (
+                <span
+                  title={value}
+                  className="font-sans text-sm font-semibold text-slate-900 dark:text-slate-100 text-left break-all sm:break-words max-w-full leading-snug"
+                >
+                  {value}
+                </span>
+              ) : (
+                <button
+                  onClick={() => handleEmailClick(value)}
+                  title={value}
+                  className="font-sans text-sm font-semibold text-[#095c7b] hover:underline text-left cursor-pointer break-all sm:break-words max-w-full leading-snug"
+                >
+                  {value}
+                </button>
+              )}
               {(() => {
                 const norm = value.toLowerCase().trim();
                 const matchingContact = (lead.contacts || []).find(c => c.email && c.email.toLowerCase().trim() === norm);
@@ -5762,7 +5798,7 @@ const renderActionButtons = () => {
     const isQuoteAcceptedCompany = (lead.status as string) === 'Quote Accepted' || (lead.customerStatus as string) === 'Quote Accepted';
     return (
       <div className="flex flex-wrap items-center gap-2">
-        {isQuoteAcceptedCompany && (
+        {isQuoteAcceptedCompany && !isFranchiseeRole(userProfile) && (
           <Button
             variant="default"
             onClick={handleCompleteReSignAsSigned}
@@ -5809,7 +5845,9 @@ const renderActionButtons = () => {
   const isLeadWonOrSigned = lead.status === 'Won' || lead.customerStatus === 'Won' || (lead.status as string) === 'Signed' || (lead.customerStatus as string) === 'Signed';
   const isQuoteAccepted = isScfAcceptedForLead(lead);
 
-  const signupItem = (
+  const isFranchisee = isFranchiseeRole(userProfile);
+
+  const signupItem = isFranchisee ? null : (
     <DropdownMenuItem
       key="signup"
       disabled={userProfile?.activeRole === 'user'}
@@ -5826,7 +5864,7 @@ const renderActionButtons = () => {
     </DropdownMenuItem>
   );
 
-  const quoteItem = (
+  const quoteItem = isFranchisee ? null : (
     <DropdownMenuItem
       key="quote"
       disabled={userProfile?.activeRole === 'user'}
@@ -6555,27 +6593,29 @@ return (
               </Badge>
 
               {/* Health Score */}
-              <Popover>
-                <PopoverTrigger asChild>
-                  <button type="button" className="inline-flex items-center gap-1.5 bg-slate-100/80 hover:bg-slate-200/70 dark:bg-slate-800 px-2.5 py-0.5 rounded-full border border-slate-200/80 cursor-pointer transition-colors text-xs font-semibold text-slate-700 dark:text-slate-200" title="Click to see how this score is calculated">
-                    <ActivityIcon className={cn("w-3.5 h-3.5", engagementScore > 75 ? "text-emerald-600" : engagementScore > 40 ? "text-amber-500" : "text-rose-500")} />
-                    <span>Health: {engagementScore}/100</span>
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent className="w-80 p-4">
-                  <div className="space-y-3">
-                    <h4 className="font-semibold text-sm">Health Score Calculation</h4>
-                    <p className="text-xs text-muted-foreground">
-                      The health score ({engagementScore}/100) is automatically calculated based on several factors:
-                    </p>
-                    <ul className="text-xs space-y-1.5 list-disc pl-4 text-muted-foreground">
-                      <li><strong>Activity:</strong> Frequency and recency of calls, emails, and meetings.</li>
-                      <li><strong>Discovery:</strong> Completeness of gathered information (e.g., shipping volume, pain points).</li>
-                      <li><strong>AI Fit:</strong> How well the lead matches the ideal customer profile.</li>
-                    </ul>
-                  </div>
-                </PopoverContent>
-              </Popover>
+              {!isFranchiseeRole(userProfile) && (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button type="button" className="inline-flex items-center gap-1.5 bg-slate-100/80 hover:bg-slate-200/70 dark:bg-slate-800 px-2.5 py-0.5 rounded-full border border-slate-200/80 cursor-pointer transition-colors text-xs font-semibold text-slate-700 dark:text-slate-200" title="Click to see how this score is calculated">
+                      <ActivityIcon className={cn("w-3.5 h-3.5", engagementScore > 75 ? "text-emerald-600" : engagementScore > 40 ? "text-amber-500" : "text-rose-500")} />
+                      <span>Health: {engagementScore}/100</span>
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-80 p-4">
+                    <div className="space-y-3">
+                      <h4 className="font-semibold text-sm">Health Score Calculation</h4>
+                      <p className="text-xs text-muted-foreground">
+                        The health score ({engagementScore}/100) is automatically calculated based on several factors:
+                      </p>
+                      <ul className="text-xs space-y-1.5 list-disc pl-4 text-muted-foreground">
+                        <li><strong>Activity:</strong> Frequency and recency of calls, emails, and meetings.</li>
+                        <li><strong>Discovery:</strong> Completeness of gathered information (e.g., shipping volume, pain points).</li>
+                        <li><strong>AI Fit:</strong> How well the lead matches the ideal customer profile.</li>
+                      </ul>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              )}
             </div>
           </div>
         </div>
@@ -6761,7 +6801,7 @@ return (
 }
 
 {
-  duplicateLeads.length > 0 && !isDismissed && lead.bucket !== 'lpo_network' && !(isOutboundLead(lead) && isDialerRole(userProfile, isSuperAdmin)) && (
+  duplicateLeads.length > 0 && !isDismissed && lead.bucket !== 'lpo_network' && !isFranchiseeRole(userProfile) && !(isOutboundLead(lead) && isDialerRole(userProfile, isSuperAdmin)) && (
     <Alert className="bg-amber-50 border-amber-200 text-amber-900 shadow-sm">
       <AlertCircle className="h-4 w-4 !text-amber-800" />
       <AlertTitle className="font-bold">Duplicate Leads Detected</AlertTitle>
@@ -7443,7 +7483,7 @@ return (
           </Button>
         </>
       )}
-      {(!isCompanyProfile) && userProfile?.activeRole?.toLowerCase() !== 'user' && !lead.parentLeadId && lead.franchisee_id !== '435' && lead.franchisee?.toLowerCase() !== 'mailplus pty ltd' && (isAdmin || isLeadGenAdmin || userProfile?.activeRole === 'super user') && (
+      {(!isCompanyProfile) && !isFranchiseeRole(userProfile) && userProfile?.activeRole?.toLowerCase() !== 'user' && !lead.parentLeadId && lead.franchisee_id !== '435' && lead.franchisee?.toLowerCase() !== 'mailplus pty ltd' && (isAdmin || isLeadGenAdmin || userProfile?.activeRole === 'super user') && (
         <Button
           size="sm"
           variant="outline"
@@ -7572,10 +7612,17 @@ return (
     <div className="flex items-center gap-2">
       {!isCompanyProfile && (
         <>
-          <Button variant="outline" size="sm" className="h-7 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsAddressDialogOpen(true)}>
-            <Edit className="mr-1.5 h-3 w-3 text-[#095c7b]" />
-            Edit Site
-          </Button>
+          {!isFranchiseeRole(userProfile) ? (
+            <Button variant="outline" size="sm" className="h-7 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsAddressDialogOpen(true)}>
+              <Edit className="mr-1.5 h-3 w-3 text-[#095c7b]" />
+              Edit Site
+            </Button>
+          ) : (
+            <Button variant="outline" size="sm" className="h-7 text-xs font-semibold bg-white shadow-2xs" onClick={() => { setAleynaRequestType('edit_site'); setIsEmailAleynaOpen(true); }}>
+              <Mail className="mr-1.5 h-3 w-3 text-[#095c7b]" />
+              Request Site Edit
+            </Button>
+          )}
           <Button variant="outline" size="sm" className="h-7 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsPostalAddressDialogOpen(true)}>
             <Inbox className="mr-1.5 h-3 w-3 text-[#095c7b]" />
             {lead.postalAddress?.street ? 'Edit Postal' : 'Add Postal'}
@@ -7957,15 +8004,21 @@ return (
                             {lead.hasMyPostBusinessAccount || 'Unknown'}
                           </Badge>
                         </div>
-                        <Select value={lead.hasMyPostBusinessAccount || ""} onValueChange={handleMyPostBusinessChange}>
-                          <SelectTrigger className="w-full h-8 text-xs bg-white">
-                            <SelectValue placeholder="Select status..." />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="Yes">Yes</SelectItem>
-                            <SelectItem value="No">No</SelectItem>
-                          </SelectContent>
-                        </Select>
+                        {isFranchiseeRole(userProfile) ? (
+                          <div className="w-full h-8 px-3 rounded-md border border-slate-200 bg-white/70 flex items-center text-xs font-medium text-slate-700">
+                            {lead.hasMyPostBusinessAccount || 'Not Specified'}
+                          </div>
+                        ) : (
+                          <Select value={lead.hasMyPostBusinessAccount || ""} onValueChange={handleMyPostBusinessChange}>
+                            <SelectTrigger className="w-full h-8 text-xs bg-white">
+                              <SelectValue placeholder="Select status..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Yes">Yes</SelectItem>
+                              <SelectItem value="No">No</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        )}
                       </div>
                       <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 flex flex-col justify-between gap-2.5">
                         <div className="flex items-center justify-between gap-2">
@@ -7976,15 +8029,21 @@ return (
                             {lead.parcelVolumeGreaterThan20 || 'Unknown'}
                           </Badge>
                         </div>
-                        <Select value={lead.parcelVolumeGreaterThan20 || ""} onValueChange={handleParcelVolumeChange}>
-                          <SelectTrigger className="w-full h-8 text-xs bg-white">
-                            <SelectValue placeholder="Select volume..." />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="Yes">Yes</SelectItem>
-                            <SelectItem value="No">No</SelectItem>
-                          </SelectContent>
-                        </Select>
+                        {isFranchiseeRole(userProfile) ? (
+                          <div className="w-full h-8 px-3 rounded-md border border-slate-200 bg-white/70 flex items-center text-xs font-medium text-slate-700">
+                            {lead.parcelVolumeGreaterThan20 || 'Not Specified'}
+                          </div>
+                        ) : (
+                          <Select value={lead.parcelVolumeGreaterThan20 || ""} onValueChange={handleParcelVolumeChange}>
+                            <SelectTrigger className="w-full h-8 text-xs bg-white">
+                              <SelectValue placeholder="Select volume..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Yes">Yes</SelectItem>
+                              <SelectItem value="No">No</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        )}
                       </div>
                       <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 flex flex-col justify-between gap-2.5">
                         <div className="flex items-center justify-between gap-2">
@@ -7996,12 +8055,18 @@ return (
                           </span>
                         </div>
                         <div className="w-full">
-                          <MultiSelectCombobox
-                            options={COURIER_OPTIONS}
-                            selected={parseCarriers(lead.currentCarrier)}
-                            onSelectedChange={handleCurrentCarrierChange}
-                            placeholder="Select Courier(s)..."
-                          />
+                          {isFranchiseeRole(userProfile) ? (
+                            <div className="w-full min-h-8 px-3 py-1.5 rounded-md border border-slate-200 bg-white/70 flex items-center text-xs font-medium text-slate-700">
+                              {lead.currentCarrier || 'None'}
+                            </div>
+                          ) : (
+                            <MultiSelectCombobox
+                              options={COURIER_OPTIONS}
+                              selected={parseCarriers(lead.currentCarrier)}
+                              onSelectedChange={handleCurrentCarrierChange}
+                              placeholder="Select Courier(s)..."
+                            />
+                          )}
                         </div>
                       </div>
                     </div>
@@ -8639,12 +8704,14 @@ return (
                     )}
                     Verify Emails
                   </Button>
-                  <FindDecisionMakersDialog
-                    lead={lead}
-                    onContactAdded={(newContact) =>
-                      setLead((prev) => ({ ...prev, contacts: [...(prev.contacts || []), newContact] }))
-                    }
-                  />
+                  {!isFranchiseeRole(userProfile) && (
+                    <FindDecisionMakersDialog
+                      lead={lead}
+                      onContactAdded={(newContact) =>
+                        setLead((prev) => ({ ...prev, contacts: [...(prev.contacts || []), newContact] }))
+                      }
+                    />
+                  )}
                   <Button variant="outline" size="sm" className="h-8 text-xs font-medium" onClick={() => setIsAddingContact(true)}>
                     <PlusCircle className="mr-1.5 h-3.5 w-3.5" /> Add Contact
                   </Button>
@@ -8738,13 +8805,22 @@ return (
                                   <Mail className="w-3.5 h-3.5 text-[#095c7b]/80 shrink-0" />
                                   {contact.email ? (
                                     <div className="inline-flex items-center gap-1 min-w-0">
-                                      <button
-                                        onClick={() => handleEmailClick(contact.email)}
-                                        className="text-primary hover:underline font-semibold text-left break-all sm:break-words cursor-pointer"
-                                        title={contact.email}
-                                      >
-                                        {contact.email}
-                                      </button>
+                                      {isFranchiseeRole(userProfile) ? (
+                                        <span
+                                          className="text-slate-800 font-semibold text-left break-all sm:break-words"
+                                          title={contact.email}
+                                        >
+                                          {contact.email}
+                                        </span>
+                                      ) : (
+                                        <button
+                                          onClick={() => handleEmailClick(contact.email)}
+                                          className="text-primary hover:underline font-semibold text-left break-all sm:break-words cursor-pointer"
+                                          title={contact.email}
+                                        >
+                                          {contact.email}
+                                        </button>
+                                      )}
                                       <CopyButton
                                         textToCopy={contact.email}
                                         className="h-5 w-5 text-slate-400 hover:text-slate-700 shrink-0"
@@ -8795,7 +8871,7 @@ return (
                                     >
                                       <PhoneCall className="h-3.5 w-3.5" />
                                     </Button>
-                                    {!isUserRole && (
+                                    {!isUserRole && !isFranchiseeRole(userProfile) && (
                                       <Button
                                         variant="ghost"
                                         size="icon"
@@ -8833,7 +8909,7 @@ return (
                                     >
                                       <PhoneCall className="h-3.5 w-3.5" />
                                     </Button>
-                                    {!isUserRole && (
+                                    {!isUserRole && !isFranchiseeRole(userProfile) && (
                                       <Button
                                         variant="ghost"
                                         size="icon"
@@ -8860,21 +8936,23 @@ return (
 
                                 {/* ShipMate Actions */}
                                 {contact.shipmateStatus !== 'Activated' ? (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-6 text-[11px] px-2 text-emerald-700 border-emerald-200 hover:bg-emerald-50 flex items-center gap-1 font-medium"
-                                    disabled={grantingShipmateId === contact.id || checkingShipmateId === contact.id}
-                                    onClick={() => handleGrantShipmateAccess(contact)}
-                                    title="Grant ShipMate Access"
-                                  >
-                                    {grantingShipmateId === contact.id ? (
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                    ) : (
-                                      <UserCheck className="h-3 w-3 text-emerald-600" />
-                                    )}
-                                    Grant ShipMate
-                                  </Button>
+                                  !isFranchiseeRole(userProfile) ? (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-6 text-[11px] px-2 text-emerald-700 border-emerald-200 hover:bg-emerald-50 flex items-center gap-1 font-medium"
+                                      disabled={grantingShipmateId === contact.id || checkingShipmateId === contact.id}
+                                      onClick={() => handleGrantShipmateAccess(contact)}
+                                      title="Grant ShipMate Access"
+                                    >
+                                      {grantingShipmateId === contact.id ? (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      ) : (
+                                        <UserCheck className="h-3 w-3 text-emerald-600" />
+                                      )}
+                                      Grant ShipMate
+                                    </Button>
+                                  ) : null
                                 ) : (
                                   <Badge variant="outline" className="h-6 text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200 px-2 py-0 flex items-center gap-1 font-semibold">
                                     <UserCheck className="w-3 h-3 text-emerald-600" /> ShipMate Active
@@ -8899,19 +8977,21 @@ return (
 
                                 {/* LocalMile Action */}
                                 {(!contact.localMilePlusAuthLink || !contact.securityCode) && !isCancelledInLocalMile ? (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-6 text-[11px] px-2 text-sky-700 border-sky-200 hover:bg-sky-50 flex items-center gap-1 font-medium"
-                                    onClick={() => {
-                                      setPreselectedLocalMileContactId(contact.id);
-                                      setIsLocalMileDialogOpen(true);
-                                    }}
-                                    title="Grant LocalMile Access"
-                                  >
-                                    <Star className="h-3 w-3 text-sky-600" />
-                                    Grant LocalMile
-                                  </Button>
+                                  !isFranchiseeRole(userProfile) ? (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-6 text-[11px] px-2 text-sky-700 border-sky-200 hover:bg-sky-50 flex items-center gap-1 font-medium"
+                                      onClick={() => {
+                                        setPreselectedLocalMileContactId(contact.id);
+                                        setIsLocalMileDialogOpen(true);
+                                      }}
+                                      title="Grant LocalMile Access"
+                                    >
+                                      <Star className="h-3 w-3 text-sky-600" />
+                                      Grant LocalMile
+                                    </Button>
+                                  ) : null
                                 ) : (contact.localMilePlusAuthLink && contact.securityCode) ? (
                                   <Badge variant="outline" className="h-6 text-[10px] bg-sky-50 text-sky-700 border-sky-200 px-2 py-0 flex items-center gap-1 font-semibold">
                                     <Star className="w-3 h-3 text-sky-600" /> LocalMile Granted
@@ -8936,15 +9016,17 @@ return (
                                   <CopyButton textToCopy={contact.localMilePlusAuthLink} size="icon" variant="ghost" className="h-5 w-5 shrink-0" iconClassName="h-3 w-3" toastTitle="Copied" toastDescription="Auth link copied to clipboard." />
                                 </div>
                                 <div className="flex items-center gap-2 pt-1">
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="flex-1 h-7 text-[11px]"
-                                    onClick={() => handleResendLocalMileEmail(contact)}
-                                  >
-                                    <Mail className="w-3 h-3 mr-1.5" />
-                                    Resend Auth Email
-                                  </Button>
+                                  {!isFranchiseeRole(userProfile) && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="flex-1 h-7 text-[11px]"
+                                      onClick={() => handleResendLocalMileEmail(contact)}
+                                    >
+                                      <Mail className="w-3 h-3 mr-1.5" />
+                                      Resend Auth Email
+                                    </Button>
+                                  )}
                                   {userProfile?.activeRole === 'admin' && (
                                     <Button
                                       variant="outline"
@@ -9007,7 +9089,7 @@ return (
                         <Badge variant={lead.scfAcceptedAt || scfLinks.some(s => s.status === 'Accepted') ? "outline" : "secondary"} className={lead.scfAcceptedAt || scfLinks.some(s => s.status === 'Accepted') ? "bg-green-100 text-green-700 border-green-200" : ""}>
                           {lead.scfAcceptedAt || scfLinks.some(s => s.status === 'Accepted') ? "Accepted" : "Pending"}
                         </Badge>
-                        {!isScfAcceptedForLead(lead) && (
+                        {!isScfAcceptedForLead(lead) && !isFranchiseeRole(userProfile) && (
                           <Button
                             variant="outline"
                             size="sm"
@@ -9031,17 +9113,19 @@ return (
                         <Briefcase className="w-5 h-5 text-muted-foreground" />
                         Service Commencement Forms
                       </CardTitle>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setManualScfTargetId(undefined);
-                          setIsManualScfUploadOpen(true);
-                        }}
-                        className="h-8 text-xs border-[#095c7b] text-[#095c7b] hover:bg-slate-50"
-                      >
-                        <Upload className="h-3.5 w-3.5 mr-1.5" /> Upload Manual SCF
-                      </Button>
+                      {!isFranchiseeRole(userProfile) && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setManualScfTargetId(undefined);
+                            setIsManualScfUploadOpen(true);
+                          }}
+                          className="h-8 text-xs border-[#095c7b] text-[#095c7b] hover:bg-slate-50"
+                        >
+                          <Upload className="h-3.5 w-3.5 mr-1.5" /> Upload Manual SCF
+                        </Button>
+                      )}
                     </CardHeader>
                     <CardContent className="pt-6">
                       <div className="space-y-4">
@@ -9096,7 +9180,7 @@ return (
                               <Button variant="outline" size="sm" onClick={() => handleCopy(`${window.location.origin}/scf/${scf.id}`, 'SCF Link')} className="flex-1">
                                 <Clipboard className="h-4 w-4 mr-2 shrink-0" /> <span className="truncate">Copy Link</span>
                               </Button>
-                              {scf.status !== 'Cancelled' && (
+                              {scf.status !== 'Cancelled' && !isFranchiseeRole(userProfile) && (
                                 <Button variant="outline" size="sm" onClick={() => { setResendScfId(scf.id); setServiceSelectionMode('Resend SCF'); setIsServiceSelectionOpen(true); }} className="flex-1">
                                   <Mail className="h-4 w-4 mr-2 shrink-0" /> <span className="truncate">Resend Email</span>
                                 </Button>
@@ -9128,7 +9212,7 @@ return (
                                   </Button>
                                 </div>
                               )}
-                              {scf.status === 'Pending' && (
+                              {scf.status === 'Pending' && !isFranchiseeRole(userProfile) && (
                                 <>
                                   <Button
                                     variant="outline"
@@ -9447,7 +9531,7 @@ return (
                             <Clock className="w-4 h-4 text-amber-600 shrink-0" />
                             <span>These services have been <strong>accepted by the customer</strong> and are scheduled to commence on <strong>{safeFormatDate(effectiveDate, 'MMM d, yyyy')}</strong>.</span>
                           </div>
-                          {!isCompanyProfile && (
+                          {!isCompanyProfile && !isFranchiseeRole(userProfile) && (
                             <span className="font-semibold text-amber-800 bg-amber-200/70 px-2 py-0.5 rounded text-[11px] shrink-0">
                               Proceed via Sale Deals &gt; Signup
                             </span>
@@ -9460,7 +9544,7 @@ return (
                             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                             <span>These quote services were <strong>accepted online by the customer</strong>{acceptedScf?.acceptedAt ? ` on ${safeFormatDate(acceptedScf.acceptedAt, 'MMM d, yyyy')}` : ''}.</span>
                           </div>
-                          {!isCompanyProfile && (
+                          {!isCompanyProfile && !isFranchiseeRole(userProfile) && (
                             <span className="font-semibold text-emerald-800 bg-emerald-200/70 px-2 py-0.5 rounded text-[11px] shrink-0">
                               Ready for Sale Deals &gt; Signup
                             </span>
@@ -10536,7 +10620,9 @@ return (
                         </div>
                         <div className="flex gap-2 shrink-0">
                           <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setPreviewEmail(email)}>Preview</Button>
-                          <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setForwardEmail(email)}>Forward</Button>
+                          {!isFranchiseeRole(userProfile) && (
+                            <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setForwardEmail(email)}>Forward</Button>
+                          )}
                         </div>
                       </div>
                     );
@@ -11224,7 +11310,7 @@ return (
           <CardContent className="pt-3.5 space-y-2">
             {(isCompanyProfile || isSignedCustomer(lead)) && (
               <>
-                {(isCompanyProfile && ((lead.status as string) === 'Quote Accepted' || (lead.customerStatus as string) === 'Quote Accepted')) && (
+                {(isCompanyProfile && !isFranchiseeRole(userProfile) && ((lead.status as string) === 'Quote Accepted' || (lead.customerStatus as string) === 'Quote Accepted')) && (
                   <Button
                     className="w-full justify-start font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs h-9 text-xs"
                     variant="default"
@@ -11248,7 +11334,7 @@ return (
 
                   return (
                     <>
-                      {!isCustomerServiceOrUser && (
+                      {!isCustomerServiceOrUser && !isFranchiseeRole(userProfile) && (
                         <Button
                           className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs h-9 text-xs"
                           variant="default"
@@ -11337,6 +11423,35 @@ return (
                 <ClipboardEdit className="mr-2 h-3.5 w-3.5 text-slate-500" />Log a Note
               </Button>
             )}
+            <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
+              <Button
+                className="w-full justify-start bg-white hover:bg-sky-50/60 text-[#095c7b] border-slate-200 h-9 text-xs font-semibold"
+                variant="outline"
+                onClick={() => { setAleynaRequestType('general'); setIsEmailAleynaOpen(true); }}
+              >
+                <Mail className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />Email Aleyna
+              </Button>
+              <div className="grid grid-cols-2 gap-1.5">
+                <Button
+                  className="w-full justify-start bg-white hover:bg-slate-50 text-slate-700 border-slate-200 h-8 text-[11px] font-medium px-2.5"
+                  variant="outline"
+                  onClick={() => { setAleynaRequestType('edit_site'); setIsEmailAleynaOpen(true); }}
+                  title="Email Aleyna to request a site address edit"
+                >
+                  <MapPin className="mr-1.5 h-3 w-3 text-[#095c7b] shrink-0" />
+                  <span className="truncate">Edit Site Req.</span>
+                </Button>
+                <Button
+                  className="w-full justify-start bg-white hover:bg-rose-50 text-rose-700 border-rose-200 h-8 text-[11px] font-medium px-2.5"
+                  variant="outline"
+                  onClick={() => { setAleynaRequestType('delete_lead'); setIsEmailAleynaOpen(true); }}
+                  title="Email Aleyna to request lead deletion"
+                >
+                  <Trash2 className="mr-1.5 h-3 w-3 text-rose-600 shrink-0" />
+                  <span className="truncate">Delete Lead Req.</span>
+                </Button>
+              </div>
+            </div>
 
             {/* Collapsible Secondary / Admin / LocalMile / Cancellation Controls */}
             {(() => {
@@ -11369,7 +11484,7 @@ return (
                     </Button>
                   </CollapsibleTrigger>
                   <CollapsibleContent className="pt-2 space-y-2">
-                    {(isCompanyProfile || isSignedCustomer(lead)) && (
+                    {(isCompanyProfile || isSignedCustomer(lead)) && !isFranchiseeRole(userProfile) && (
                       <Button className="w-full justify-start font-medium bg-white hover:bg-slate-50 text-slate-700 border-slate-200 h-8 text-xs" variant="outline" onClick={() => { setResendScfId(undefined); setIsServiceSelectionOpen(true); setServiceSelectionMode('Confirm Signup'); }}>
                         <Mail className="mr-2 h-3.5 w-3.5 text-slate-500" />Resend Signup Confirmation
                       </Button>
@@ -11457,6 +11572,7 @@ return (
         </Card>
 
         {/* 2. Consolidated Client & Booking Links Card (Compact 1-Click Copy + Progressive Disclosure) */}
+        {!isFranchiseeRole(userProfile) && (
         <Card className="bg-white dark:bg-card border-slate-200/80 shadow-xs">
           <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between space-y-0">
             <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
@@ -11633,6 +11749,7 @@ return (
             })()}
           </CardContent>
         </Card>
+        )}
 
         {/* 3. Bucket Allocation Card (Collapsible) */}
         {userProfile?.activeRole?.toLowerCase() !== 'user' && (
@@ -11744,6 +11861,7 @@ return (
         )}
 
         {/* 4. Marketing & Nurture Card (Collapsible to prevent vertical crowding) */}
+        {!isFranchiseeRole(userProfile) && (
         <Collapsible open={isMarketingCardOpen} onOpenChange={setIsMarketingCardOpen}>
           <Card className="bg-white dark:bg-card border-slate-200/80 shadow-xs overflow-hidden">
             <CollapsibleTrigger asChild>
@@ -11781,6 +11899,7 @@ return (
             </CollapsibleContent>
           </Card>
         </Collapsible>
+        )}
 
       </div>
 
@@ -12050,7 +12169,17 @@ return (
       </DialogFooter>
     </DialogContent>
   </Dialog>
-  <EditAddressDialog lead={lead} isOpen={isAddressDialogOpen} onOpenChange={setIsAddressDialogOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
+  {!isFranchiseeRole(userProfile) && (
+    <EditAddressDialog lead={lead} isOpen={isAddressDialogOpen} onOpenChange={setIsAddressDialogOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
+  )}
+  <EmailAleynaDialog
+    lead={lead}
+    isOpen={isEmailAleynaOpen}
+    onOpenChange={setIsEmailAleynaOpen}
+    initialRequestType={aleynaRequestType}
+    currentAddress={fullAddressStr}
+    isCompanyProfile={isCompanyProfile}
+  />
   <EditPostalAddressDialog lead={lead} isOpen={isPostalAddressDialogOpen} onOpenChange={setIsPostalAddressDialogOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
   <SofDialog lead={lead} isOpen={isSofDialogOpen} onOpenChange={setIsSofDialogOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
   <ManualSofUploadDialog lead={lead} isOpen={isManualSofUploadOpen} onOpenChange={setIsManualSofUploadOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />

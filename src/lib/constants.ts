@@ -85,11 +85,13 @@ export const salesReps = [
 
 export const SUPER_ADMIN_UIDS = [
   'ncyhwLtOG1W7TZ43PkYCcObeCAf2', // Original Admin
+  'a543AEr3TcaHyj4c1Gh0fJoQ6UB2',
   'xmvOICErk9WvpS8Psc9Geys2QQ62',
   'L3hjsZYldoVjVr8MAFRJt0bSGL12'
 ];
 
 export const EXCLUDED_LOGIN_ACTIVITY_UIDS = [
+  'a543AEr3TcaHyj4c1Gh0fJoQ6UB2',
   'xmvOICErk9WvpS8Psc9Geys2QQ62',
   'L3hjsZYldoVjVr8MAFRJt0bSGL12'
 ];
@@ -100,8 +102,9 @@ export const ALLOWED_LOGIN_ACTIVITY_UIDS = [
 
 export function canAccessLoginActivity(uid?: string | null, isSuperAdmin: boolean = false): boolean {
   if (!uid) return false;
+  if (EXCLUDED_LOGIN_ACTIVITY_UIDS.includes(uid)) return false;
   if (ALLOWED_LOGIN_ACTIVITY_UIDS.includes(uid)) return true;
-  return isSuperAdmin && !EXCLUDED_LOGIN_ACTIVITY_UIDS.includes(uid);
+  return isSuperAdmin || SUPER_ADMIN_UIDS.includes(uid);
 }
 
 export const ALLOWED_CUSTOMER_INVOICING_EMAILS = [

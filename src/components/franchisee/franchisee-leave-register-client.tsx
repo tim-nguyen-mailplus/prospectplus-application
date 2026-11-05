@@ -1,0 +1,3423 @@
+'use client';
+
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { auth } from '@/lib/firebase';
+import { useAuth } from '@/hooks/use-auth';
+import { useToast } from '@/hooks/use-toast';
+import { getAllFranchisees } from '@/services/firebase';
+import { Franchisee, Operator } from '@/lib/types';
+import {
+  calculateLeaveDuration,
+  CoverageShiftScope,
+  CoveringOperatorDetail,
+  CustomerNotificationMethod,
+  formatAusDateDisplay,
+  FranchiseeLeaveEntry,
+  getSydneyTodayString,
+} from '@/lib/franchisee-leave-types';
+import { FranchiseeSwitcher } from '@/components/franchisee-switcher';
+import { AccessDenied } from '@/components/access-denied';
+import { FullScreenLoader } from '@/components/ui/loader';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  CalendarOff,
+  CalendarRange,
+  CalendarCheck,
+  Clock,
+  Truck,
+  UserCheck,
+  UserX,
+  Users,
+  Phone,
+  Mail,
+  BellRing,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+  Plus,
+  Trash2,
+  Edit3,
+  Eye,
+  Search,
+  Store,
+  ShieldAlert,
+  Sparkles,
+  RefreshCw,
+  FileText,
+  ArrowRight,
+  Check,
+  FilterX,
+  Copy,
+  Send,
+  Link2,
+  ShieldCheck,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+const LEAVE_TYPE_OPTIONS = [
+  'Annual / Holiday Leave',
+  'Personal / Carer Leave',
+  'Medical Leave',
+  'Public Holiday / Shut Down',
+  'Other Time Off',
+] as const;
+
+const SHIFT_SCOPE_OPTIONS: CoverageShiftScope[] = [
+  'Full Coverage (AM & PM)',
+  'AM Shift Only',
+  'PM Shift Only',
+  'Specific Runs / Suburbs',
+];
+
+const NOTIFICATION_METHOD_OPTIONS: CustomerNotificationMethod[] = [
+  'Email',
+  'Phone / SMS',
+  'In-Person on Run',
+  'Multiple Channels (Email, SMS & In-Person)',
+  'Other',
+];
+
+function createBlankOperatorDetail(index = 0): CoveringOperatorDetail {
+  return {
+    id: `cov_${Date.now()}_${index}`,
+    sourceType: 'relief_driver',
+    name: '',
+    phone: '',
+    email: '',
+    roleOrRelationship: 'Relief / Covering Driver',
+    shiftScope: 'Full Coverage (AM & PM)',
+    coverageNotes: '',
+  };
+}
+
+interface ValidationErrors {
+  startDate?: string;
+  endDate?: string;
+  franchiseeId?: string;
+  coveringOperators?: string;
+  operatorFields?: Record<string, { name?: string; phone?: string }>;
+  noCoveragePlan?: string;
+  customerNotificationMethod?: string;
+}
+
+export default function FranchiseeLeaveRegisterClient() {
+  const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth();
+  const searchParams = useSearchParams();
+  const urlToken = (searchParams?.get('token') || '').trim();
+  const { toast } = useToast();
+
+  // Token-based franchisee session states (when franchisee clicks unique button in email)
+  const [tokenFranchiseeInfo, setTokenFranchiseeInfo] = useState<{
+    franchiseeId: string;
+    franchiseeName: string;
+    contactName?: string;
+    email?: string;
+    mobile?: string;
+    isTokenAuthenticated?: boolean;
+  } | null>(null);
+  const [tokenError, setTokenError] = useState<string | null>(null);
+  const [requestLinkEmail, setRequestLinkEmail] = useState<string>('');
+  const [isRequestingLink, setIsRequestingLink] = useState<boolean>(false);
+  const [requestLinkSent, setRequestLinkSent] = useState<boolean>(false);
+
+  // Admin / Operations modal to generate or email unique franchisee leave link
+  const [isLinkDialogOpen, setIsLinkDialogOpen] = useState<boolean>(false);
+  const [linkTargetFranId, setLinkTargetFranId] = useState<string>('');
+  const [linkRecipientEmail, setLinkRecipientEmail] = useState<string>('');
+  const [generatedLeaveLink, setGeneratedLeaveLink] = useState<string>('');
+  const [isGeneratingOrSendingLink, setIsGeneratingOrSendingLink] =
+    useState<boolean>(false);
+
+  // Data states
+  const [entries, setEntries] = useState<FranchiseeLeaveEntry[]>([]);
+  const [territoryOperators, setTerritoryOperators] = useState<Operator[]>([]);
+  const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
+  const [isInternalStaff, setIsInternalStaff] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Filter states for the register table
+  const [selectedFranchiseeFilter, setSelectedFranchiseeFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [coverageFilter, setCoverageFilter] = useState<string>('ALL');
+  const [customerNoticeFilter, setCustomerNoticeFilter] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Form states
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [formFranchiseeId, setFormFranchiseeId] = useState<string>('');
+  const [formFranchiseeName, setFormFranchiseeName] = useState<string>('');
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
+  const [leaveType, setLeaveType] = useState<string>('Annual / Holiday Leave');
+  const [hasOperatorCovering, setHasOperatorCovering] = useState<boolean>(true);
+  const [coveringOperators, setCoveringOperators] = useState<CoveringOperatorDetail[]>([
+    createBlankOperatorDetail(0),
+  ]);
+  const [noCoveragePlan, setNoCoveragePlan] = useState<string>('');
+  const [customersInformed, setCustomersInformed] = useState<boolean>(true);
+  const [customerNotificationMethod, setCustomerNotificationMethod] =
+    useState<string>('Email');
+  const [plannedNotificationDate, setPlannedNotificationDate] = useState<string>('');
+  const [needsHeadOfficeAssistance, setNeedsHeadOfficeAssistance] =
+    useState<boolean>(false);
+  const [customerNotificationNotes, setCustomerNotificationNotes] = useState<string>('');
+  const [emergencyContactPhone, setEmergencyContactPhone] = useState<string>('');
+  const [handoverNotes, setHandoverNotes] = useState<string>('');
+
+  // Validation & accessibility refs
+  const [errors, setErrors] = useState<ValidationErrors>({});
+  const [showErrorSummary, setShowErrorSummary] = useState(false);
+  const errorSummaryRef = useRef<HTMLDivElement>(null);
+  const formCardRef = useRef<HTMLDivElement>(null);
+
+  // Detail modal state
+  const [selectedDetailEntry, setSelectedDetailEntry] =
+    useState<FranchiseeLeaveEntry | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [markingInformedId, setMarkingInformedId] = useState<string | null>(null);
+
+  // Active franchisee resolution from token or userProfile
+  const currentFranId = useMemo(() => {
+    if (tokenFranchiseeInfo?.franchiseeId) {
+      return tokenFranchiseeInfo.franchiseeId;
+    }
+    if (!userProfile) return '';
+    const linked = Array.isArray(userProfile.linkedFranchisees)
+      ? userProfile.linkedFranchisees
+      : [];
+    return String(
+      userProfile.activeFranchiseeId ||
+        userProfile.franchiseeId ||
+        userProfile.franchiseeInternalId ||
+        linked[0]?.franchiseeId ||
+        ''
+    ).trim();
+  }, [tokenFranchiseeInfo, userProfile]);
+
+  const isFranchiseeUser = useMemo(() => {
+    if (urlToken || tokenFranchiseeInfo?.isTokenAuthenticated) return true;
+    const roleLower = String(
+      userProfile?.activeRole || userProfile?.role || ''
+    )
+      .toLowerCase()
+      .trim();
+    return roleLower === 'franchisee';
+  }, [urlToken, tokenFranchiseeInfo, userProfile]);
+
+  const activeFranName = useMemo(() => {
+    if (tokenFranchiseeInfo?.franchiseeName) {
+      return tokenFranchiseeInfo.franchiseeName;
+    }
+    if (!userProfile) return isFranchiseeUser ? 'My Franchise' : '';
+    const linked = Array.isArray(userProfile.linkedFranchisees)
+      ? userProfile.linkedFranchisees
+      : [];
+    const active = linked.find((f) => String(f.franchiseeId) === currentFranId);
+    if (active?.franchiseeName) return active.franchiseeName;
+    if (userProfile.franchisee) return userProfile.franchisee;
+    return isFranchiseeUser ? 'My Franchise' : '';
+  }, [tokenFranchiseeInfo, userProfile, currentFranId, isFranchiseeUser]);
+
+  const hasPageAccess = useMemo(() => {
+    if (urlToken || tokenFranchiseeInfo?.isTokenAuthenticated) return true;
+    if (isSuperAdmin) return true;
+    if (!userProfile) return false;
+    const roleLower = String(
+      userProfile.activeRole || userProfile.role || ''
+    )
+      .toLowerCase()
+      .trim();
+    const allowed = [
+      'franchisee',
+      'admin',
+      'superadmin',
+      'super user',
+      'operations',
+      'operations manager',
+      'customer service',
+      'customer success',
+      'sales manager',
+      'account manager',
+      'account managers',
+      'finance',
+      'finance manager',
+    ];
+    return allowed.some((r) => roleLower === r || roleLower.includes('operations'));
+  }, [urlToken, tokenFranchiseeInfo, userProfile, isSuperAdmin]);
+
+  const buildHeaders = useCallback(async () => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (urlToken) {
+      headers['x-franchisee-token'] = urlToken;
+    }
+    const currentUser = auth.currentUser;
+    if (currentUser) {
+      headers['x-user-uid'] = currentUser.uid;
+      try {
+        const token = await currentUser.getIdToken();
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+      } catch {
+        // Fallback to x-user-uid
+      }
+    } else if (user?.uid || userProfile?.uid) {
+      headers['x-user-uid'] = String(user?.uid || userProfile?.uid);
+    }
+    return headers;
+  }, [urlToken, user, userProfile]);
+
+  const loadLeaveData = useCallback(
+    async (isSilentRefresh = false) => {
+      if (!userProfile && !urlToken) return;
+      if (isSilentRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setTokenError(null);
+
+      try {
+        const headers = await buildHeaders();
+        const params = new URLSearchParams();
+        if (urlToken) {
+          params.set('token', urlToken);
+        } else if (isFranchiseeUser) {
+          if (currentFranId) params.set('franchiseeId', currentFranId);
+          if (activeFranName) params.set('franchiseeName', activeFranName);
+        } else if (selectedFranchiseeFilter && selectedFranchiseeFilter !== 'ALL') {
+          params.set('franchiseeId', selectedFranchiseeFilter);
+        }
+
+        const res = await fetch(`/api/franchisee-leave?${params.toString()}`, {
+          method: 'GET',
+          headers,
+          cache: 'no-store',
+        });
+        const data = await res.json();
+
+        if (res.ok && data.success) {
+          setEntries(Array.isArray(data.entries) ? data.entries : []);
+          setTerritoryOperators(Array.isArray(data.operators) ? data.operators : []);
+          setIsInternalStaff(Boolean(data.isInternalStaff));
+
+          if (data.resolvedFranchisee) {
+            setTokenFranchiseeInfo(data.resolvedFranchisee);
+            if (data.resolvedFranchisee.mobile) {
+              setEmergencyContactPhone(
+                (prev) => prev || String(data.resolvedFranchisee.mobile || '')
+              );
+            }
+          }
+
+          if (isFranchiseeUser || urlToken) {
+            if (!formFranchiseeId || urlToken) {
+              setFormFranchiseeId(
+                data.resolvedFranchisee?.franchiseeId || currentFranId || ''
+              );
+              setFormFranchiseeName(
+                data.resolvedFranchisee?.franchiseeName || activeFranName || ''
+              );
+            }
+          } else if (
+            !editingEntryId &&
+            selectedFranchiseeFilter &&
+            selectedFranchiseeFilter !== 'ALL' &&
+            !formFranchiseeId
+          ) {
+            setFormFranchiseeId(selectedFranchiseeFilter);
+            const matched = allFranchisees.find(
+              (f) => String(f.internalId || f.id) === String(selectedFranchiseeFilter)
+            );
+            if (matched?.name) {
+              setFormFranchiseeName(matched.name);
+            }
+          }
+        } else if (urlToken && !res.ok) {
+          setTokenError(
+            data.message ||
+              'This unique franchisee leave register link is invalid or has expired.'
+          );
+        }
+      } catch (err) {
+        console.error('Failed to load franchisee leave register:', err);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [
+      userProfile,
+      urlToken,
+      buildHeaders,
+      isFranchiseeUser,
+      currentFranId,
+      activeFranName,
+      selectedFranchiseeFilter,
+      formFranchiseeId,
+      editingEntryId,
+      allFranchisees,
+    ]
+  );
+
+  useEffect(() => {
+    if ((userProfile && hasPageAccess) || urlToken) {
+      loadLeaveData();
+    } else if (!authLoading && !userProfile && !urlToken) {
+      setLoading(false);
+    }
+  }, [
+    authLoading,
+    userProfile,
+    hasPageAccess,
+    urlToken,
+    currentFranId,
+    selectedFranchiseeFilter,
+    loadLeaveData,
+  ]);
+
+  // Load franchisee directory for internal staff so they can filter or select any franchisee
+  useEffect(() => {
+    if (!userProfile || isFranchiseeUser) return;
+    getAllFranchisees()
+      .then((list) => {
+        const sorted = [...list].sort((a, b) =>
+          (a.name || '').localeCompare(b.name || '')
+        );
+        setAllFranchisees(sorted);
+      })
+      .catch((err) => console.error('Error loading franchisees list:', err));
+  }, [userProfile, isFranchiseeUser]);
+
+  // Keep form franchisee synced when FranchiseeSwitcher changes
+  useEffect(() => {
+    if (isFranchiseeUser && !editingEntryId) {
+      setFormFranchiseeId(currentFranId);
+      setFormFranchiseeName(activeFranName);
+      if (userProfile?.mobileNumber || userProfile?.phoneNumber) {
+        setEmergencyContactPhone((prev) =>
+          prev || String(userProfile.mobileNumber || userProfile.phoneNumber || '')
+        );
+      }
+    }
+  }, [isFranchiseeUser, currentFranId, activeFranName, editingEntryId, userProfile]);
+
+  // Helper to fetch registered operators for a specific franchisee territory
+  const fetchOperatorsForFranchisee = useCallback(
+    async (franId: string, franName: string) => {
+      if (!franId && !franName) return;
+      try {
+        const headers = await buildHeaders();
+        const params = new URLSearchParams();
+        if (franId) params.set('franchiseeId', franId);
+        if (franName) params.set('franchiseeName', franName);
+        const res = await fetch(`/api/franchisee-leave?${params.toString()}`, {
+          method: 'GET',
+          headers,
+        });
+        const data = await res.json();
+        if (res.ok && Array.isArray(data.operators)) {
+          setTerritoryOperators(data.operators);
+        }
+      } catch {
+        // Non-fatal
+      }
+    },
+    [buildHeaders]
+  );
+
+  // When an internal user picks a different franchisee in the form, load that franchisee's operators
+  const handleFormFranchiseeChange = async (newFranId: string) => {
+    const matched = allFranchisees.find(
+      (f) => String(f.internalId || f.id) === String(newFranId)
+    );
+    const newName = matched?.name || newFranId;
+    setFormFranchiseeId(newFranId);
+    setFormFranchiseeName(newName);
+    setErrors((prev) => ({ ...prev, franchiseeId: undefined }));
+
+    await fetchOperatorsForFranchisee(newFranId, newName);
+  };
+
+  // Duration calculation for current form dates
+  const liveDuration = useMemo(() => {
+    return calculateLeaveDuration(startDate, endDate);
+  }, [startDate, endDate]);
+
+  // Reset form to default state
+  const resetForm = useCallback(() => {
+    setEditingEntryId(null);
+    setStartDate('');
+    setEndDate('');
+    setLeaveType('Annual / Holiday Leave');
+    setHasOperatorCovering(true);
+    setCoveringOperators([createBlankOperatorDetail(0)]);
+    setNoCoveragePlan('');
+    setCustomersInformed(true);
+    setCustomerNotificationMethod('Email');
+    setPlannedNotificationDate('');
+    setNeedsHeadOfficeAssistance(false);
+    setCustomerNotificationNotes('');
+    setEmergencyContactPhone(
+      String(userProfile?.mobileNumber || userProfile?.phoneNumber || '')
+    );
+    setHandoverNotes('');
+    setErrors({});
+    setShowErrorSummary(false);
+    if (isFranchiseeUser) {
+      setFormFranchiseeId(currentFranId);
+      setFormFranchiseeName(activeFranName);
+    } else if (selectedFranchiseeFilter && selectedFranchiseeFilter !== 'ALL') {
+      const matched = allFranchisees.find(
+        (f) => String(f.internalId || f.id) === String(selectedFranchiseeFilter)
+      );
+      setFormFranchiseeId(selectedFranchiseeFilter);
+      setFormFranchiseeName(matched?.name || '');
+    } else {
+      setFormFranchiseeId('');
+      setFormFranchiseeName('');
+    }
+  }, [
+    userProfile,
+    isFranchiseeUser,
+    currentFranId,
+    activeFranName,
+    selectedFranchiseeFilter,
+    allFranchisees,
+  ]);
+
+  // Populate form for editing an existing entry
+  const handleStartEdit = (entry: FranchiseeLeaveEntry) => {
+    setEditingEntryId(entry.id);
+    const matched = allFranchisees.find(
+      (f) =>
+        String(f.internalId || f.id) === String(entry.franchiseeId) ||
+        (entry.franchiseeName &&
+          (f.name || '').toLowerCase() === entry.franchiseeName.toLowerCase())
+    );
+    const resolvedFranId = matched
+      ? String(matched.internalId || matched.id)
+      : entry.franchiseeId || entry.franchiseeName || '';
+    const resolvedFranName = matched?.name || entry.franchiseeName || resolvedFranId;
+
+    setFormFranchiseeId(resolvedFranId);
+    setFormFranchiseeName(resolvedFranName);
+    setStartDate(entry.startDate);
+    setEndDate(entry.endDate);
+    setLeaveType(entry.leaveType || 'Annual / Holiday Leave');
+    setHasOperatorCovering(entry.hasOperatorCovering);
+    setCoveringOperators(
+      entry.coveringOperators && entry.coveringOperators.length > 0
+        ? entry.coveringOperators.map((op) => ({ ...op }))
+        : [createBlankOperatorDetail(0)]
+    );
+    setNoCoveragePlan(entry.noCoveragePlan || '');
+    setCustomersInformed(entry.customersInformed);
+    setCustomerNotificationMethod(entry.customerNotificationMethod || 'Email');
+    setPlannedNotificationDate(entry.plannedNotificationDate || '');
+    setNeedsHeadOfficeAssistance(Boolean(entry.needsHeadOfficeAssistance));
+    setCustomerNotificationNotes(entry.customerNotificationNotes || '');
+    setEmergencyContactPhone(entry.emergencyContactPhone || '');
+    setHandoverNotes(entry.handoverNotes || '');
+    setErrors({});
+    setShowErrorSummary(false);
+
+    if (!isFranchiseeUser) {
+      fetchOperatorsForFranchisee(resolvedFranId, resolvedFranName);
+    }
+
+    if (formCardRef.current) {
+      formCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  // Quick-fill from an existing territory operator
+  const handleApplyTerritoryOperator = (op: Operator) => {
+    const fullName = `${op.title ? `${op.title} ` : ''}${op.givenNames || ''} ${
+      op.surname || ''
+    }`.trim();
+    const phone = op.contactPhone || '';
+    const email = op.contactEmail || '';
+
+    setHasOperatorCovering(true);
+    setCoveringOperators((prev) => {
+      // Check if already added
+      if (prev.some((item) => item.operatorInternalId === op.internalId)) {
+        return prev;
+      }
+      // If first slot is empty, replace it
+      if (
+        prev.length === 1 &&
+        !prev[0].name.trim() &&
+        !prev[0].phone.trim()
+      ) {
+        return [
+          {
+            id: prev[0].id,
+            sourceType: 'existing_operator',
+            operatorInternalId: op.internalId,
+            name: fullName,
+            phone,
+            email,
+            roleOrRelationship: op.employment
+              ? `Registered Operator (${op.employment})`
+              : 'Registered Territory Operator',
+            shiftScope: 'Full Coverage (AM & PM)',
+            coverageNotes: '',
+          },
+        ];
+      }
+      // Otherwise append as an additional covering operator
+      return [
+        ...prev,
+        {
+          id: `cov_${Date.now()}_${prev.length}`,
+          sourceType: 'existing_operator',
+          operatorInternalId: op.internalId,
+          name: fullName,
+          phone,
+          email,
+          roleOrRelationship: op.employment
+            ? `Registered Operator (${op.employment})`
+            : 'Registered Territory Operator',
+          shiftScope: 'Full Coverage (AM & PM)',
+          coverageNotes: '',
+        },
+      ];
+    });
+
+    // Clear operator validation errors
+    setErrors((prev) => ({
+      ...prev,
+      coveringOperators: undefined,
+      operatorFields: undefined,
+    }));
+
+    toast({
+      title: 'Operator Selected',
+      description: `${fullName}'s contact details have been filled in.`,
+    });
+  };
+
+  const handleUpdateOperatorField = (
+    id: string,
+    field: keyof CoveringOperatorDetail,
+    value: string
+  ) => {
+    setCoveringOperators((prev) =>
+      prev.map((op) => (op.id === id ? { ...op, [field]: value } : op))
+    );
+    if (field === 'name' || field === 'phone') {
+      setErrors((prev) => {
+        if (!prev.operatorFields?.[id]) return prev;
+        const nextOpFields = { ...prev.operatorFields };
+        nextOpFields[id] = { ...nextOpFields[id], [field]: undefined };
+        return {
+          ...prev,
+          coveringOperators: undefined,
+          operatorFields: nextOpFields,
+        };
+      });
+    }
+  };
+
+  const handleAddOperatorSlot = () => {
+    setCoveringOperators((prev) => [
+      ...prev,
+      createBlankOperatorDetail(prev.length),
+    ]);
+  };
+
+  const handleRemoveOperatorSlot = (id: string) => {
+    setCoveringOperators((prev) => {
+      const filtered = prev.filter((op) => op.id !== id);
+      return filtered.length > 0 ? filtered : [createBlankOperatorDetail(0)];
+    });
+  };
+
+  // Validate form fields (used on blur and on submit)
+  const validateForm = useCallback((): ValidationErrors => {
+    const newErrors: ValidationErrors = {};
+
+    if (!isFranchiseeUser && !formFranchiseeId.trim()) {
+      newErrors.franchiseeId = 'Please select the franchise territory taking leave.';
+    }
+
+    if (!startDate) {
+      newErrors.startDate = 'Please select your leave start date.';
+    }
+
+    if (!endDate) {
+      newErrors.endDate = 'Please select your leave end date.';
+    } else if (startDate && endDate < startDate) {
+      newErrors.endDate = 'End date must be on or after the start date.';
+    }
+
+    if (hasOperatorCovering) {
+      const opFieldErrors: Record<string, { name?: string; phone?: string }> = {};
+      let hasAnyOpError = false;
+
+      coveringOperators.forEach((op) => {
+        const nameErr = !op.name.trim()
+          ? 'Please enter the covering operator/driver full name.'
+          : undefined;
+        const phoneErr = !op.phone.trim()
+          ? 'Please enter the covering operator/driver contact phone number.'
+          : undefined;
+        if (nameErr || phoneErr) {
+          hasAnyOpError = true;
+          opFieldErrors[op.id] = { name: nameErr, phone: phoneErr };
+        }
+      });
+
+      if (hasAnyOpError) {
+        newErrors.coveringOperators =
+          'Please complete the name and contact phone number for your covering operator/driver.';
+        newErrors.operatorFields = opFieldErrors;
+      }
+    }
+
+    return newErrors;
+  }, [
+    isFranchiseeUser,
+    formFranchiseeId,
+    formFranchiseeName,
+    startDate,
+    endDate,
+    hasOperatorCovering,
+    coveringOperators,
+  ]);
+
+  const errorListForSummary = useMemo(() => {
+    const list: Array<{ id: string; message: string }> = [];
+    if (errors.franchiseeId) {
+      list.push({ id: 'leave-franchisee-select', message: errors.franchiseeId });
+    }
+    if (errors.startDate) {
+      list.push({ id: 'leave-start-date', message: errors.startDate });
+    }
+    if (errors.endDate) {
+      list.push({ id: 'leave-end-date', message: errors.endDate });
+    }
+    if (errors.operatorFields) {
+      Object.entries(errors.operatorFields).forEach(([opId, fieldErrs]) => {
+        if (fieldErrs.name) {
+          list.push({
+            id: `operator-name-${opId}`,
+            message: fieldErrs.name,
+          });
+        }
+        if (fieldErrs.phone) {
+          list.push({
+            id: `operator-phone-${opId}`,
+            message: fieldErrs.phone,
+          });
+        }
+      });
+    } else if (errors.coveringOperators) {
+      list.push({
+        id: 'coverage-section-heading',
+        message: errors.coveringOperators,
+      });
+    }
+    return list;
+  }, [errors]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const validation = validateForm();
+    setErrors(validation);
+
+    if (
+      validation.franchiseeId ||
+      validation.startDate ||
+      validation.endDate ||
+      validation.coveringOperators ||
+      validation.operatorFields
+    ) {
+      setShowErrorSummary(true);
+      setTimeout(() => {
+        errorSummaryRef.current?.focus();
+      }, 50);
+      return;
+    }
+
+    setShowErrorSummary(false);
+    setSubmitting(true);
+
+    try {
+      const headers = await buildHeaders();
+      const payload = {
+        id: editingEntryId || undefined,
+        token: urlToken || undefined,
+        franchiseeId: formFranchiseeId || currentFranId,
+        franchiseeName: formFranchiseeName || activeFranName,
+        startDate,
+        endDate,
+        leaveType,
+        hasOperatorCovering,
+        coveringOperators: hasOperatorCovering ? coveringOperators : [],
+        noCoveragePlan: !hasOperatorCovering ? noCoveragePlan : '',
+        customersInformed,
+        customerNotificationMethod: customersInformed
+          ? customerNotificationMethod
+          : '',
+        plannedNotificationDate: !customersInformed
+          ? plannedNotificationDate
+          : '',
+        needsHeadOfficeAssistance: !customersInformed
+          ? needsHeadOfficeAssistance
+          : false,
+        customerNotificationNotes,
+        emergencyContactPhone,
+        handoverNotes,
+      };
+
+      const res = await fetch('/api/franchisee-leave', {
+        method: editingEntryId ? 'PUT' : 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to save leave entry.');
+      }
+
+      toast({
+        title: editingEntryId
+          ? 'Leave Registration Updated'
+          : 'Time Off Registered & Teams Notified',
+        description: `${formatAusDateDisplay(startDate)} – ${formatAusDateDisplay(
+          endDate
+        )} has been saved and emailed to Operations, Dispatch & Customer Service.`,
+      });
+
+      resetForm();
+      await loadLeaveData(true);
+    } catch (err: any) {
+      toast({
+        title: 'Unable to Save Leave Registration',
+        description: err?.message || 'An unexpected error occurred.',
+        variant: 'destructive',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCancelLeaveEntry = async (entry: FranchiseeLeaveEntry) => {
+    setCancellingId(entry.id);
+    try {
+      const headers = await buildHeaders();
+      const res = await fetch('/api/franchisee-leave', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          id: entry.id,
+          token: urlToken || undefined,
+          action: 'cancel',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to cancel leave entry.');
+      }
+      toast({
+        title: 'Leave Cancelled',
+        description: `Leave period (${formatAusDateDisplay(
+          entry.startDate
+        )} – ${formatAusDateDisplay(entry.endDate)}) has been marked as cancelled.`,
+      });
+      await loadLeaveData(true);
+      if (selectedDetailEntry?.id === entry.id && data.entry) {
+        setSelectedDetailEntry(data.entry);
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Action Failed',
+        description: err?.message || 'Could not cancel leave entry.',
+        variant: 'destructive',
+      });
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
+  const handleQuickMarkCustomersInformed = async (entry: FranchiseeLeaveEntry) => {
+    setMarkingInformedId(entry.id);
+    try {
+      const headers = await buildHeaders();
+      const res = await fetch('/api/franchisee-leave', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          id: entry.id,
+          token: urlToken || undefined,
+          startDate: entry.startDate,
+          endDate: entry.endDate,
+          hasOperatorCovering: entry.hasOperatorCovering,
+          coveringOperators: entry.coveringOperators,
+          customersInformed: true,
+          customerNotificationMethod:
+            entry.customerNotificationMethod || 'Multiple Channels (Email, SMS & In-Person)',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to update customer status.');
+      }
+      toast({
+        title: 'Customers Marked as Informed',
+        description: 'Customer awareness status has been updated to Informed.',
+      });
+      await loadLeaveData(true);
+      if (selectedDetailEntry?.id === entry.id && data.entry) {
+        setSelectedDetailEntry(data.entry);
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Update Failed',
+        description: err?.message || 'Could not update entry.',
+        variant: 'destructive',
+      });
+    } finally {
+      setMarkingInformedId(null);
+    }
+  };
+
+  // Filtered entries for the register table
+  const filteredEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return entries.filter((entry) => {
+      if (statusFilter !== 'ALL' && entry.status !== statusFilter) {
+        return false;
+      }
+      if (coverageFilter === 'COVERED' && !entry.hasOperatorCovering) {
+        return false;
+      }
+      if (coverageFilter === 'UNCOVERED' && entry.hasOperatorCovering) {
+        return false;
+      }
+      if (customerNoticeFilter === 'INFORMED' && !entry.customersInformed) {
+        return false;
+      }
+      if (customerNoticeFilter === 'NOT_INFORMED' && entry.customersInformed) {
+        return false;
+      }
+      if (q) {
+        const opsText = (entry.coveringOperators || [])
+          .map((o) => `${o.name} ${o.phone} ${o.email || ''}`)
+          .join(' ')
+          .toLowerCase();
+        const hay = `${entry.franchiseeName} ${entry.leaveType || ''} ${
+          entry.submittedByName
+        } ${opsText} ${entry.customerNotificationNotes || ''} ${
+          entry.handoverNotes || ''
+        }`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [entries, statusFilter, coverageFilter, customerNoticeFilter, searchQuery]);
+
+  // KPI metrics calculated from non-cancelled entries
+  const kpiMetrics = useMemo(() => {
+    const activeAndUpcoming = entries.filter(
+      (e) => e.status === 'Active' || e.status === 'Upcoming'
+    );
+    const activeNow = entries.find((e) => e.status === 'Active');
+    const nextUpcoming = entries.find((e) => e.status === 'Upcoming');
+    const featuredLeave = activeNow || nextUpcoming || null;
+
+    const coveredCount = activeAndUpcoming.filter(
+      (e) => e.hasOperatorCovering && e.coveringOperators.length > 0
+    ).length;
+    const informedCount = activeAndUpcoming.filter((e) => e.customersInformed).length;
+
+    return {
+      totalActiveUpcoming: activeAndUpcoming.length,
+      featuredLeave,
+      coveredCount,
+      uncoveredCount: activeAndUpcoming.length - coveredCount,
+      informedCount,
+      uninformedCount: activeAndUpcoming.length - informedCount,
+    };
+  }, [entries]);
+
+  const hasActiveTableFilters =
+    statusFilter !== 'ALL' ||
+    coverageFilter !== 'ALL' ||
+    customerNoticeFilter !== 'ALL' ||
+    searchQuery.trim().length > 0 ||
+    (!isFranchiseeUser && selectedFranchiseeFilter !== 'ALL');
+
+  const clearTableFilters = () => {
+    setStatusFilter('ALL');
+    setCoverageFilter('ALL');
+    setCustomerNoticeFilter('ALL');
+    setSearchQuery('');
+    if (!isFranchiseeUser) {
+      setSelectedFranchiseeFilter('ALL');
+    }
+  };
+
+  // Self-service request for a unique franchisee leave link
+  const handleRequestSelfServiceLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!requestLinkEmail.trim() || !requestLinkEmail.includes('@')) {
+      toast({
+        variant: 'destructive',
+        title: 'Valid Email Required',
+        description: 'Please enter your registered MailPlus email address.',
+      });
+      return;
+    }
+
+    setIsRequestingLink(true);
+    try {
+      const res = await fetch('/api/franchisee-leave', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'request_link',
+          email: requestLinkEmail.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Could not dispatch leave register link.');
+      }
+      setRequestLinkSent(true);
+      toast({
+        title: 'Personalized Link Sent',
+        description: data.message,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Request Failed',
+        description: err?.message || 'Unable to send leave register link.',
+      });
+    } finally {
+      setIsRequestingLink(false);
+    }
+  };
+
+  // Admin / Operations: Generate or send unique franchisee leave link
+  const handleGenerateOrSendFranchiseeLink = async (sendEmail: boolean) => {
+    if (!linkTargetFranId) {
+      toast({
+        variant: 'destructive',
+        title: 'Select a Franchisee',
+        description: 'Please choose a franchisee territory first.',
+      });
+      return;
+    }
+
+    setIsGeneratingOrSendingLink(true);
+    try {
+      const headers = await buildHeaders();
+      const matchedFran = allFranchisees.find(
+        (f) => String(f.internalId) === String(linkTargetFranId)
+      );
+      const res = await fetch('/api/franchisee-leave', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'generate_or_send_link',
+          franchiseeId: linkTargetFranId,
+          franchiseeName: matchedFran?.name || '',
+          recipientEmail: linkRecipientEmail.trim() || matchedFran?.email || '',
+          sendEmail,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        if (data.link) setGeneratedLeaveLink(data.link);
+        throw new Error(data.message || 'Failed to generate franchisee link.');
+      }
+
+      if (data.link) {
+        setGeneratedLeaveLink(data.link);
+        if (!sendEmail && typeof navigator !== 'undefined' && navigator.clipboard) {
+          await navigator.clipboard.writeText(data.link);
+        }
+      }
+
+      toast({
+        title: sendEmail
+          ? 'Email Sent to Franchisee'
+          : 'Unique Franchisee Link Copied',
+        description: sendEmail
+          ? data.message
+          : `Copied unique Leave Register link for ${
+              data.franchiseeName || matchedFran?.name || 'Franchisee'
+            } to clipboard.`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Action Failed',
+        description: err?.message || 'Could not generate or send link.',
+      });
+    } finally {
+      setIsGeneratingOrSendingLink(false);
+    }
+  };
+
+  if (authLoading || loading) {
+    return (
+      <FullScreenLoader message="Loading Franchisee Leave Register & Operator Coverage..." />
+    );
+  }
+
+  // Unauthenticated without a valid token: show self-service email link request card on #d0dfcd
+  if (!userProfile && (!urlToken || tokenError)) {
+    return (
+      <div className="min-h-screen bg-[#d0dfcd] flex items-center justify-center p-4 sm:p-6">
+        <Card className="w-full max-w-lg bg-white border-slate-200 shadow-lg overflow-hidden">
+          <div className="bg-gradient-to-r from-[#095c7b] to-[#042f40] text-white px-6 py-5 flex items-center gap-3">
+            <div className="p-2.5 rounded-lg bg-white/10 border border-white/15">
+              <CalendarOff className="h-5 w-5 text-[#eaf143]" aria-hidden="true" />
+            </div>
+            <div>
+              <h1 className="text-lg font-extrabold tracking-tight">
+                MailPlus Franchisee Leave Register
+              </h1>
+              <p className="text-xs text-slate-200">
+                Personalized Franchisee Time Off &amp; Relief Driver Portal
+              </p>
+            </div>
+          </div>
+
+          <CardContent className="p-6 space-y-5">
+            {tokenError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 flex items-start gap-2.5"
+              >
+                <AlertTriangle
+                  className="h-4 w-4 text-amber-600 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <span>{tokenError}</span>
+              </div>
+            )}
+
+            {requestLinkSent ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-5 text-center space-y-2">
+                <CheckCircle2
+                  className="h-8 w-8 text-emerald-600 mx-auto"
+                  aria-hidden="true"
+                />
+                <h2 className="text-sm font-bold text-emerald-950">
+                  Check Your MailPlus Inbox
+                </h2>
+                <p className="text-xs text-emerald-800 leading-relaxed">
+                  We have emailed a personalized{' '}
+                  <strong>&ldquo;Register Your Planned Time Off&rdquo;</strong> button to{' '}
+                  <strong>{requestLinkEmail}</strong>. Click the button in that email to
+                  open your franchise&apos;s Leave Register directly.
+                </p>
+              </div>
+            ) : (
+              <form onSubmit={handleRequestSelfServiceLink} className="space-y-4">
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Enter your registered MailPlus franchisee email address below and we
+                  will send you an email with a personalized button linked directly to
+                  your franchise territory.
+                </p>
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="self-service-leave-email"
+                    className="text-xs font-semibold text-slate-800"
+                  >
+                    Registered MailPlus Email Address
+                  </Label>
+                  <Input
+                    id="self-service-leave-email"
+                    type="email"
+                    required
+                    placeholder="e.g. yourfranchise@mailplus.com.au"
+                    value={requestLinkEmail}
+                    onChange={(e) => setRequestLinkEmail(e.target.value)}
+                    className="bg-white h-10 text-sm"
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  disabled={isRequestingLink}
+                  className="w-full bg-[#095c7b] hover:bg-[#074760] text-white font-bold text-xs h-10 cursor-pointer"
+                >
+                  {isRequestingLink ? (
+                    <>
+                      <RefreshCw
+                        className="h-4 w-4 mr-2 animate-spin"
+                        aria-hidden="true"
+                      />
+                      Sending Personalized Email Link...
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4 mr-2" aria-hidden="true" />
+                      Email Me My Personalized Leave Register Link
+                    </>
+                  )}
+                </Button>
+              </form>
+            )}
+
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+              <span>Already have a ProspectPlus login?</span>
+              <Link
+                href="/signin"
+                className="font-bold text-[#095c7b] hover:underline"
+              >
+                Sign In to Portal &rarr;
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (userProfile && !hasPageAccess) {
+    return <AccessDenied customPageName="Franchisee Leave Register" />;
+  }
+
+  return (
+    <div className="min-h-screen bg-[#d0dfcd]">
+      <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
+        {/* Top Brand Header Banner */}
+        <div className="bg-gradient-to-r from-[#095c7b] via-[#074760] to-[#042f40] text-white rounded-xl p-6 shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="p-2 rounded-lg bg-white/10 border border-white/15">
+                <CalendarOff className="h-5 w-5 text-[#eaf143]" aria-hidden="true" />
+              </div>
+              <h1 className="text-2xl font-extrabold tracking-tight">
+                Franchisee Leave Register
+              </h1>
+              <Badge className="bg-[#eaf143] text-[#095c7b] hover:bg-[#eaf143] font-bold text-xs">
+                {isFranchiseeUser ? activeFranName : 'NETWORK OPERATIONS & FRANCHISEES'}
+              </Badge>
+            </div>
+            <p className="text-slate-200 text-xs sm:text-sm max-w-2xl leading-relaxed">
+              Register planned time off, confirm whether an operator or relief driver is
+              covering your runs, record covering driver contact details, and confirm
+              customer notifications.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {isInternalStaff && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const defaultFran =
+                    formFranchiseeId ||
+                    (selectedFranchiseeFilter !== 'ALL' ? selectedFranchiseeFilter : '') ||
+                    (allFranchisees[0]?.internalId ? String(allFranchisees[0].internalId) : '');
+                  setLinkTargetFranId(defaultFran);
+                  const matched = allFranchisees.find(
+                    (f) => String(f.internalId) === String(defaultFran)
+                  );
+                  setLinkRecipientEmail(matched?.email || '');
+                  setGeneratedLeaveLink('');
+                  setIsLinkDialogOpen(true);
+                }}
+                className="bg-white/10 hover:bg-white/20 text-white border-white/25 text-xs font-semibold h-9 cursor-pointer"
+              >
+                <Link2 className="h-4 w-4 mr-1.5 text-[#eaf143]" aria-hidden="true" />
+                Email / Copy Franchisee Link
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                resetForm();
+                formCardRef.current?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'start',
+                });
+              }}
+              className="bg-[#eaf143] hover:bg-[#dce336] text-[#095c7b] font-bold text-xs h-9 shadow-xs cursor-pointer"
+            >
+              <Plus className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Register New Time Off
+            </Button>
+            {userProfile && (
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="bg-white/10 hover:bg-white/20 text-white border-white/20 text-xs font-semibold h-9"
+              >
+                <Link href="/operations/run-schedules">
+                  <Clock className="h-4 w-4 mr-1.5 text-[#eaf143]" aria-hidden="true" />
+                  Customer Run Schedules
+                </Link>
+              </Button>
+            )}
+            {userProfile && <FranchiseeSwitcher />}
+          </div>
+        </div>
+
+        {/* Personalized Franchisee Email Link Verification Banner */}
+        {(urlToken || tokenFranchiseeInfo?.isTokenAuthenticated) && (
+          <div className="bg-white border-2 border-[#095c7b]/25 rounded-xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-lg bg-[#095c7b]/10 text-[#095c7b] shrink-0">
+                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Personalized Franchisee Leave Link Active — {activeFranName}
+                  </h2>
+                  <Badge className="bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-semibold">
+                    Verified Unique Franchise Link
+                  </Badge>
+                </div>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  This page is uniquely linked to{' '}
+                  <strong>{activeFranName}</strong>
+                  {tokenFranchiseeInfo?.contactName
+                    ? ` (${tokenFranchiseeInfo.contactName})`
+                    : ''}
+                  . Any time off or operator coverage submitted below automatically updates
+                  your franchise record and notifies Operations, Dispatch &amp; Customer
+                  Service.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* KPI Summary Cards on Crisp White */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Card 1: Current / Next Leave Status */}
+          <Card className="bg-white border-slate-200 shadow-xs">
+            <CardContent className="p-4 flex items-start gap-3.5">
+              <div className="p-2.5 bg-[#095c7b]/10 rounded-lg text-[#095c7b] shrink-0">
+                <CalendarRange className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-slate-500 font-medium">
+                  {kpiMetrics.featuredLeave?.status === 'Active'
+                    ? 'Currently On Leave'
+                    : 'Next Scheduled Leave'}
+                </p>
+                {kpiMetrics.featuredLeave ? (
+                  <>
+                    <p className="text-sm font-bold text-slate-900 truncate mt-0.5">
+                      {formatAusDateDisplay(kpiMetrics.featuredLeave.startDate)} –{' '}
+                      {formatAusDateDisplay(kpiMetrics.featuredLeave.endDate)}
+                    </p>
+                    <p className="text-[11px] text-slate-600 mt-0.5 font-medium">
+                      {kpiMetrics.featuredLeave.totalCalendarDays} calendar day
+                      {kpiMetrics.featuredLeave.totalCalendarDays === 1 ? '' : 's'} (
+                      {kpiMetrics.featuredLeave.totalBusinessDays} business day
+                      {kpiMetrics.featuredLeave.totalBusinessDays === 1 ? '' : 's'})
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-sm font-bold text-slate-700 mt-0.5">
+                    No Upcoming Leave
+                  </p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Card 2: Active & Upcoming Count */}
+          <Card className="bg-white border-slate-200 shadow-xs">
+            <CardContent className="p-4 flex items-start gap-3.5">
+              <div className="p-2.5 bg-sky-50 rounded-lg text-sky-700 shrink-0">
+                <CalendarCheck className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <p className="text-xs text-slate-500 font-medium">
+                  Active &amp; Upcoming Leaves
+                </p>
+                <p className="text-xl font-bold text-slate-900 mt-0.5">
+                  {kpiMetrics.totalActiveUpcoming}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {entries.length} total record{entries.length === 1 ? '' : 's'} in
+                  register
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Card 3: Operator / Driver Coverage */}
+          <Card className="bg-white border-slate-200 shadow-xs">
+            <CardContent className="p-4 flex items-start gap-3.5">
+              <div
+                className={cn(
+                  'p-2.5 rounded-lg shrink-0',
+                  kpiMetrics.uncoveredCount > 0
+                    ? 'bg-amber-50 text-amber-700'
+                    : 'bg-emerald-50 text-emerald-700'
+                )}
+              >
+                <Truck className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <p className="text-xs text-slate-500 font-medium">
+                  Operator / Driver Coverage
+                </p>
+                <p className="text-xl font-bold text-slate-900 mt-0.5">
+                  {kpiMetrics.coveredCount} / {kpiMetrics.totalActiveUpcoming} Covered
+                </p>
+                <p
+                  className={cn(
+                    'text-[11px] font-medium',
+                    kpiMetrics.uncoveredCount > 0
+                      ? 'text-amber-700'
+                      : 'text-emerald-700'
+                  )}
+                >
+                  {kpiMetrics.uncoveredCount > 0
+                    ? `${kpiMetrics.uncoveredCount} leave period(s) without driver cover`
+                    : 'All upcoming leave periods covered'}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Card 4: Customer Notification Readiness */}
+          <Card className="bg-white border-slate-200 shadow-xs">
+            <CardContent className="p-4 flex items-start gap-3.5">
+              <div
+                className={cn(
+                  'p-2.5 rounded-lg shrink-0',
+                  kpiMetrics.uninformedCount > 0
+                    ? 'bg-amber-50 text-amber-700'
+                    : 'bg-emerald-50 text-emerald-700'
+                )}
+              >
+                <BellRing className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <p className="text-xs text-slate-500 font-medium">
+                  Customer Notifications
+                </p>
+                <p className="text-xl font-bold text-slate-900 mt-0.5">
+                  {kpiMetrics.informedCount} / {kpiMetrics.totalActiveUpcoming} Informed
+                </p>
+                <p
+                  className={cn(
+                    'text-[11px] font-medium',
+                    kpiMetrics.uninformedCount > 0
+                      ? 'text-amber-700'
+                      : 'text-emerald-700'
+                  )}
+                >
+                  {kpiMetrics.uninformedCount > 0
+                    ? `${kpiMetrics.uninformedCount} leave period(s) pending customer notice`
+                    : 'Customers informed for all upcoming leaves'}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Main Workbench Grid: Registration Form + Leave Register Table */}
+        <div ref={formCardRef} className="space-y-6">
+          {/* REGISTRATION / EDIT FORM CARD */}
+          <Card className="bg-white border-slate-200 shadow-sm overflow-hidden">
+            <CardHeader className="bg-slate-50/80 border-b border-slate-200/80 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <CardTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <CalendarOff
+                      className="h-5 w-5 text-[#095c7b]"
+                      aria-hidden="true"
+                    />
+                    {editingEntryId
+                      ? 'Update Registered Leave & Coverage Details'
+                      : 'Register Franchisee Time Off & Coverage'}
+                  </CardTitle>
+                  {editingEntryId && (
+                    <Badge className="bg-amber-100 text-amber-900 border border-amber-300 font-semibold text-xs">
+                      Editing Existing Record
+                    </Badge>
+                  )}
+                </div>
+                <CardDescription className="text-xs text-slate-600 mt-1">
+                  Complete the details below so Operations and Customer Service know your
+                  leave dates, covering operator/driver details, and whether your
+                  customers have been notified.
+                </CardDescription>
+              </div>
+
+              {editingEntryId && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={resetForm}
+                  className="text-xs font-semibold h-8 cursor-pointer"
+                >
+                  Cancel Editing
+                </Button>
+              )}
+            </CardHeader>
+
+            <CardContent className="p-6">
+              {/* Focusable Error Summary for Accessibility (ui-ux-pro-max) */}
+              {showErrorSummary && errorListForSummary.length > 0 && (
+                <div
+                  ref={errorSummaryRef}
+                  role="alert"
+                  tabIndex={-1}
+                  aria-labelledby="leave-form-error-summary-title"
+                  className="mb-6 rounded-xl border-2 border-red-300 bg-red-50/90 p-4 text-red-900 focus:outline-none focus:ring-2 focus:ring-red-500"
+                >
+                  <div className="flex items-start gap-3">
+                    <AlertTriangle
+                      className="h-5 w-5 text-red-600 shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <div className="space-y-1.5">
+                      <h2
+                        id="leave-form-error-summary-title"
+                        className="text-sm font-bold text-red-900"
+                      >
+                        Please fix the following before submitting your leave register:
+                      </h2>
+                      <ul className="list-disc pl-5 text-xs space-y-1 font-medium text-red-800">
+                        {errorListForSummary.map((errItem) => (
+                          <li key={errItem.id}>
+                            <a
+                              href={`#${errItem.id}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                const el = document.getElementById(errItem.id);
+                                el?.focus();
+                                el?.scrollIntoView({
+                                  behavior: 'smooth',
+                                  block: 'center',
+                                });
+                              }}
+                              className="underline hover:text-red-950 font-semibold"
+                            >
+                              {errItem.message}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} noValidate className="space-y-8">
+                {/* Internal Staff Franchisee Selector (if Admin/Operations) */}
+                {!isFranchiseeUser && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+                      <div>
+                        <Label
+                          htmlFor="leave-franchisee-select"
+                          className="text-xs font-bold uppercase tracking-wider text-slate-700"
+                        >
+                          Franchise Territory <span className="text-red-600">*</span>
+                        </Label>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Select the franchisee territory you are logging leave for.
+                        </p>
+                      </div>
+                      <div>
+                        <Select
+                          value={formFranchiseeId}
+                          onValueChange={handleFormFranchiseeChange}
+                        >
+                          <SelectTrigger
+                            id="leave-franchisee-select"
+                            aria-invalid={Boolean(errors.franchiseeId)}
+                            aria-describedby={
+                              errors.franchiseeId
+                                ? 'leave-franchisee-error'
+                                : undefined
+                            }
+                            className="bg-white h-10 text-sm"
+                          >
+                            <SelectValue placeholder="Choose Franchisee Territory..." />
+                          </SelectTrigger>
+                          <SelectContent className="max-h-72">
+                            {formFranchiseeId &&
+                              !allFranchisees.some(
+                                (f) =>
+                                  String(f.internalId || f.id) ===
+                                  String(formFranchiseeId)
+                              ) && (
+                                <SelectItem value={String(formFranchiseeId)}>
+                                  {formFranchiseeName || formFranchiseeId}
+                                </SelectItem>
+                              )}
+                            {allFranchisees.map((fran) => {
+                              const franVal = String(fran.internalId || fran.id);
+                              return (
+                                <SelectItem key={franVal} value={franVal}>
+                                  {fran.name} (#{franVal})
+                                </SelectItem>
+                              );
+                            })}
+                          </SelectContent>
+                        </Select>
+                        {errors.franchiseeId && (
+                          <p
+                            id="leave-franchisee-error"
+                            className="text-xs font-medium text-red-600 mt-1"
+                          >
+                            {errors.franchiseeId}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* SECTION 1: START DATE TO END DATE & LEAVE TYPE */}
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#095c7b] text-white text-xs font-bold">
+                        1
+                      </span>
+                      <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">
+                        Time Off Dates (Start Date to End Date)
+                      </h3>
+                    </div>
+
+                    {liveDuration.calendarDays > 0 && (
+                      <div className="inline-flex items-center gap-2 rounded-full bg-[#095c7b]/10 border border-[#095c7b]/25 px-3 py-1 text-xs font-bold text-[#095c7b]">
+                        <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {liveDuration.calendarDays} Calendar Day
+                          {liveDuration.calendarDays === 1 ? '' : 's'} (
+                          {liveDuration.businessDays} Business Day
+                          {liveDuration.businessDays === 1 ? '' : 's'})
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {/* Start Date */}
+                    <div className="space-y-1.5">
+                      <Label
+                        htmlFor="leave-start-date"
+                        className="text-xs font-semibold text-slate-800"
+                      >
+                        Leave Start Date <span className="text-red-600">*</span>
+                      </Label>
+                      <Input
+                        id="leave-start-date"
+                        type="date"
+                        value={startDate}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setStartDate(val);
+                          if (val && (!endDate || endDate < val)) {
+                            setEndDate(val);
+                          }
+                          setErrors((prev) => ({
+                            ...prev,
+                            startDate: undefined,
+                            endDate: undefined,
+                          }));
+                        }}
+                        onBlur={() => {
+                          if (!startDate) {
+                            setErrors((prev) => ({
+                              ...prev,
+                              startDate: 'Please select your leave start date.',
+                            }));
+                          }
+                        }}
+                        aria-invalid={Boolean(errors.startDate)}
+                        aria-describedby={
+                          errors.startDate ? 'leave-start-date-error' : undefined
+                        }
+                        className="h-10 bg-white text-sm"
+                      />
+                      {errors.startDate && (
+                        <p
+                          id="leave-start-date-error"
+                          className="text-xs font-medium text-red-600"
+                        >
+                          {errors.startDate}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* End Date */}
+                    <div className="space-y-1.5">
+                      <Label
+                        htmlFor="leave-end-date"
+                        className="text-xs font-semibold text-slate-800"
+                      >
+                        Leave End Date (Inclusive) <span className="text-red-600">*</span>
+                      </Label>
+                      <Input
+                        id="leave-end-date"
+                        type="date"
+                        min={startDate || undefined}
+                        value={endDate}
+                        onChange={(e) => {
+                          setEndDate(e.target.value);
+                          setErrors((prev) => ({ ...prev, endDate: undefined }));
+                        }}
+                        onBlur={() => {
+                          if (!endDate) {
+                            setErrors((prev) => ({
+                              ...prev,
+                              endDate: 'Please select your leave end date.',
+                            }));
+                          } else if (startDate && endDate < startDate) {
+                            setErrors((prev) => ({
+                              ...prev,
+                              endDate: 'End date must be on or after the start date.',
+                            }));
+                          }
+                        }}
+                        aria-invalid={Boolean(errors.endDate)}
+                        aria-describedby={
+                          errors.endDate ? 'leave-end-date-error' : undefined
+                        }
+                        className="h-10 bg-white text-sm"
+                      />
+                      {errors.endDate && (
+                        <p
+                          id="leave-end-date-error"
+                          className="text-xs font-medium text-red-600"
+                        >
+                          {errors.endDate}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Leave Type */}
+                    <div className="space-y-1.5">
+                      <Label
+                        htmlFor="leave-type-select"
+                        className="text-xs font-semibold text-slate-800"
+                      >
+                        Leave Category
+                      </Label>
+                      <Select value={leaveType} onValueChange={setLeaveType}>
+                        <SelectTrigger
+                          id="leave-type-select"
+                          className="h-10 bg-white text-sm"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {LEAVE_TYPE_OPTIONS.map((opt) => (
+                            <SelectItem key={opt} value={opt}>
+                              {opt}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {/* Emergency Contact While Away */}
+                    <div className="space-y-1.5">
+                      <Label
+                        htmlFor="leave-emergency-phone"
+                        className="text-xs font-semibold text-slate-800"
+                      >
+                        Your Emergency Contact Mobile
+                      </Label>
+                      <Input
+                        id="leave-emergency-phone"
+                        type="tel"
+                        placeholder="e.g. 0400 000 000"
+                        value={emergencyContactPhone}
+                        onChange={(e) => setEmergencyContactPhone(e.target.value)}
+                        className="h-10 bg-white text-sm"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* SECTION 2: OPERATOR / DRIVER COVERAGE & DETAILS */}
+                <div className="space-y-4">
+                  <div className="border-b border-slate-200 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#095c7b] text-white text-xs font-bold">
+                        2
+                      </span>
+                      <h3
+                        id="coverage-section-heading"
+                        tabIndex={-1}
+                        className="text-sm font-bold uppercase tracking-wider text-slate-800"
+                      >
+                        Operator / Driver Coverage During Your Time Off
+                      </h3>
+                    </div>
+                  </div>
+
+                  <fieldset className="space-y-3">
+                    <legend className="text-xs font-semibold text-slate-700 mb-2">
+                      Do you have an operator or relief driver covering your runs during
+                      your time off? <span className="text-red-600">*</span>
+                    </legend>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      {/* Option YES */}
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={hasOperatorCovering}
+                        onClick={() => {
+                          setHasOperatorCovering(true);
+                          if (coveringOperators.length === 0) {
+                            setCoveringOperators([createBlankOperatorDetail(0)]);
+                          }
+                        }}
+                        className={cn(
+                          'flex items-start gap-3.5 p-4 rounded-xl border-2 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+                          hasOperatorCovering
+                            ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-xs'
+                            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                        )}
+                      >
+                        <div
+                          className={cn(
+                            'p-2 rounded-lg shrink-0 mt-0.5',
+                            hasOperatorCovering
+                              ? 'bg-[#095c7b] text-[#eaf143]'
+                              : 'bg-slate-100 text-slate-500'
+                          )}
+                        >
+                          <UserCheck className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-bold text-slate-900">
+                              Yes, an operator / driver is covering me
+                            </span>
+                            {hasOperatorCovering && (
+                              <CheckCircle2
+                                className="h-4 w-4 text-[#095c7b] shrink-0"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-600 mt-1">
+                            Provide the covering operator or relief driver&apos;s name,
+                            phone number, email, and run coverage details below.
+                          </p>
+                        </div>
+                      </button>
+
+                      {/* Option NO */}
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={!hasOperatorCovering}
+                        onClick={() => {
+                          setHasOperatorCovering(false);
+                          setErrors((prev) => ({
+                            ...prev,
+                            coveringOperators: undefined,
+                            operatorFields: undefined,
+                          }));
+                        }}
+                        className={cn(
+                          'flex items-start gap-3.5 p-4 rounded-xl border-2 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+                          !hasOperatorCovering
+                            ? 'border-amber-600 bg-amber-50/70 shadow-xs'
+                            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                        )}
+                      >
+                        <div
+                          className={cn(
+                            'p-2 rounded-lg shrink-0 mt-0.5',
+                            !hasOperatorCovering
+                              ? 'bg-amber-600 text-white'
+                              : 'bg-slate-100 text-slate-500'
+                          )}
+                        >
+                          <UserX className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-bold text-slate-900">
+                              No operator / driver covering
+                            </span>
+                            {!hasOperatorCovering && (
+                              <AlertTriangle
+                                className="h-4 w-4 text-amber-600 shrink-0"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-600 mt-1">
+                            No relief driver is assigned yet, or all customer runs are
+                            paused during this period.
+                          </p>
+                        </div>
+                      </button>
+                    </div>
+                  </fieldset>
+
+                  {/* CONDITIONAL PANEL WHEN YES: COVERING OPERATOR / DRIVER DETAILS */}
+                  {hasOperatorCovering ? (
+                    <div className="rounded-xl border border-[#095c7b]/25 bg-slate-50/80 p-4 sm:p-5 space-y-5">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                            <Truck
+                              className="h-4 w-4 text-[#095c7b]"
+                              aria-hidden="true"
+                            />
+                            Covering Operator / Driver Details
+                          </h4>
+                          <p className="text-xs text-slate-600 mt-0.5">
+                            Select from your registered territory operators below or type
+                            in the covering driver&apos;s contact information.
+                          </p>
+                        </div>
+
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleAddOperatorSlot}
+                          className="border-[#095c7b] text-[#095c7b] hover:bg-[#095c7b]/10 text-xs font-semibold h-8 bg-white shrink-0 cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                          Add Another Covering Driver
+                        </Button>
+                      </div>
+
+                      {/* Quick-Pick Bar from Linked Territory Operators */}
+                      {territoryOperators.length > 0 && (
+                        <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-2">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-[#095c7b]">
+                            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>
+                              Quick-Fill from Your Registered Territory Operators (
+                              {territoryOperators.length}):
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {territoryOperators.map((op) => {
+                              const fullName = `${op.givenNames || ''} ${
+                                op.surname || ''
+                              }`.trim();
+                              const isSelected = coveringOperators.some(
+                                (c) => c.operatorInternalId === op.internalId
+                              );
+                              return (
+                                <button
+                                  key={op.internalId}
+                                  type="button"
+                                  onClick={() => handleApplyTerritoryOperator(op)}
+                                  className={cn(
+                                    'inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                                    isSelected
+                                      ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                                      : 'border-slate-200 bg-slate-50 hover:bg-[#095c7b]/10 hover:border-[#095c7b]/40 text-slate-800'
+                                  )}
+                                >
+                                  {isSelected ? (
+                                    <Check
+                                      className="h-3.5 w-3.5 text-emerald-600"
+                                      aria-hidden="true"
+                                    />
+                                  ) : (
+                                    <Plus
+                                      className="h-3.5 w-3.5 text-[#095c7b]"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <span>{fullName || op.internalId}</span>
+                                  {op.contactPhone && (
+                                    <span className="text-[11px] text-slate-500 font-normal">
+                                      ({op.contactPhone})
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Operator Detail Cards */}
+                      <div className="space-y-4">
+                        {coveringOperators.map((op, index) => {
+                          const fieldErr = errors.operatorFields?.[op.id];
+                          return (
+                            <div
+                              key={op.id}
+                              className="rounded-xl bg-white border border-slate-200 p-4 shadow-2xs space-y-4"
+                            >
+                              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                                <div className="flex items-center gap-2">
+                                  <Badge className="bg-[#095c7b] text-white text-[11px]">
+                                    Covering Driver #{index + 1}
+                                  </Badge>
+                                  {op.operatorInternalId && (
+                                    <Badge
+                                      variant="outline"
+                                      className="border-emerald-300 bg-emerald-50 text-emerald-800 text-[11px]"
+                                    >
+                                      Operator ID: {op.operatorInternalId}
+                                    </Badge>
+                                  )}
+                                </div>
+
+                                {coveringOperators.length > 1 && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => handleRemoveOperatorSlot(op.id)}
+                                    className="h-7 px-2 text-xs text-red-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                                  >
+                                    <Trash2
+                                      className="h-3.5 w-3.5 mr-1"
+                                      aria-hidden="true"
+                                    />
+                                    Remove
+                                  </Button>
+                                )}
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                                {/* Full Name */}
+                                <div className="space-y-1.5">
+                                  <Label
+                                    htmlFor={`operator-name-${op.id}`}
+                                    className="text-xs font-semibold text-slate-800"
+                                  >
+                                    Operator / Driver Full Name{' '}
+                                    <span className="text-red-600">*</span>
+                                  </Label>
+                                  <Input
+                                    id={`operator-name-${op.id}`}
+                                    type="text"
+                                    placeholder="e.g. John Citizen"
+                                    value={op.name}
+                                    onChange={(e) =>
+                                      handleUpdateOperatorField(
+                                        op.id,
+                                        'name',
+                                        e.target.value
+                                      )
+                                    }
+                                    onBlur={() => {
+                                      if (!op.name.trim()) {
+                                        setErrors((prev) => ({
+                                          ...prev,
+                                          operatorFields: {
+                                            ...prev.operatorFields,
+                                            [op.id]: {
+                                              ...prev.operatorFields?.[op.id],
+                                              name: 'Please enter the covering operator/driver full name.',
+                                            },
+                                          },
+                                        }));
+                                      }
+                                    }}
+                                    aria-invalid={Boolean(fieldErr?.name)}
+                                    aria-describedby={
+                                      fieldErr?.name
+                                        ? `operator-name-err-${op.id}`
+                                        : undefined
+                                    }
+                                    className="h-9 text-sm bg-white"
+                                  />
+                                  {fieldErr?.name && (
+                                    <p
+                                      id={`operator-name-err-${op.id}`}
+                                      className="text-xs font-medium text-red-600"
+                                    >
+                                      {fieldErr.name}
+                                    </p>
+                                  )}
+                                </div>
+
+                                {/* Phone Number */}
+                                <div className="space-y-1.5">
+                                  <Label
+                                    htmlFor={`operator-phone-${op.id}`}
+                                    className="text-xs font-semibold text-slate-800"
+                                  >
+                                    Mobile / Contact Number{' '}
+                                    <span className="text-red-600">*</span>
+                                  </Label>
+                                  <Input
+                                    id={`operator-phone-${op.id}`}
+                                    type="tel"
+                                    placeholder="e.g. 0412 345 678"
+                                    value={op.phone}
+                                    onChange={(e) =>
+                                      handleUpdateOperatorField(
+                                        op.id,
+                                        'phone',
+                                        e.target.value
+                                      )
+                                    }
+                                    onBlur={() => {
+                                      if (!op.phone.trim()) {
+                                        setErrors((prev) => ({
+                                          ...prev,
+                                          operatorFields: {
+                                            ...prev.operatorFields,
+                                            [op.id]: {
+                                              ...prev.operatorFields?.[op.id],
+                                              phone:
+                                                'Please enter the covering operator/driver contact phone number.',
+                                            },
+                                          },
+                                        }));
+                                      }
+                                    }}
+                                    aria-invalid={Boolean(fieldErr?.phone)}
+                                    aria-describedby={
+                                      fieldErr?.phone
+                                        ? `operator-phone-err-${op.id}`
+                                        : undefined
+                                    }
+                                    className="h-9 text-sm bg-white"
+                                  />
+                                  {fieldErr?.phone && (
+                                    <p
+                                      id={`operator-phone-err-${op.id}`}
+                                      className="text-xs font-medium text-red-600"
+                                    >
+                                      {fieldErr.phone}
+                                    </p>
+                                  )}
+                                </div>
+
+                                {/* Email Address */}
+                                <div className="space-y-1.5">
+                                  <Label
+                                    htmlFor={`operator-email-${op.id}`}
+                                    className="text-xs font-semibold text-slate-800"
+                                  >
+                                    Email Address (Optional)
+                                  </Label>
+                                  <Input
+                                    id={`operator-email-${op.id}`}
+                                    type="email"
+                                    placeholder="driver@example.com"
+                                    value={op.email || ''}
+                                    onChange={(e) =>
+                                      handleUpdateOperatorField(
+                                        op.id,
+                                        'email',
+                                        e.target.value
+                                      )
+                                    }
+                                    className="h-9 text-sm bg-white"
+                                  />
+                                </div>
+
+                                {/* Shift / Run Scope */}
+                                <div className="space-y-1.5">
+                                  <Label
+                                    htmlFor={`operator-scope-${op.id}`}
+                                    className="text-xs font-semibold text-slate-800"
+                                  >
+                                    Coverage Shift / Run Scope
+                                  </Label>
+                                  <Select
+                                    value={op.shiftScope}
+                                    onValueChange={(val) =>
+                                      handleUpdateOperatorField(
+                                        op.id,
+                                        'shiftScope',
+                                        val
+                                      )
+                                    }
+                                  >
+                                    <SelectTrigger
+                                      id={`operator-scope-${op.id}`}
+                                      className="h-9 text-sm bg-white"
+                                    >
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {SHIFT_SCOPE_OPTIONS.map((scopeOpt) => (
+                                        <SelectItem key={scopeOpt} value={scopeOpt}>
+                                          {scopeOpt}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+
+                                {/* Relationship / Arrangement */}
+                                <div className="space-y-1.5">
+                                  <Label
+                                    htmlFor={`operator-role-${op.id}`}
+                                    className="text-xs font-semibold text-slate-800"
+                                  >
+                                    Driver Type / Relationship
+                                  </Label>
+                                  <Input
+                                    id={`operator-role-${op.id}`}
+                                    type="text"
+                                    placeholder="e.g. Relief Driver, Secondary Operator, Neighbouring Zee"
+                                    value={op.roleOrRelationship || ''}
+                                    onChange={(e) =>
+                                      handleUpdateOperatorField(
+                                        op.id,
+                                        'roleOrRelationship',
+                                        e.target.value
+                                      )
+                                    }
+                                    className="h-9 text-sm bg-white"
+                                  />
+                                </div>
+
+                                {/* Specific Run / Coverage Notes */}
+                                <div className="space-y-1.5">
+                                  <Label
+                                    htmlFor={`operator-notes-${op.id}`}
+                                    className="text-xs font-semibold text-slate-800"
+                                  >
+                                    Coverage Notes / Specific Runs
+                                  </Label>
+                                  <Input
+                                    id={`operator-notes-${op.id}`}
+                                    type="text"
+                                    placeholder="e.g. Covering all AM clearances & StarTrack drop-offs"
+                                    value={op.coverageNotes || ''}
+                                    onChange={(e) =>
+                                      handleUpdateOperatorField(
+                                        op.id,
+                                        'coverageNotes',
+                                        e.target.value
+                                      )
+                                    }
+                                    className="h-9 text-sm bg-white"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    /* CONDITIONAL PANEL WHEN NO OPERATOR COVERING */
+                    <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-4 sm:p-5 space-y-3">
+                      <div className="flex items-start gap-3">
+                        <AlertTriangle
+                          className="h-5 w-5 text-amber-600 shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                        <div className="space-y-1">
+                          <h4 className="text-sm font-bold text-amber-950">
+                            No Operator / Relief Driver Assigned
+                          </h4>
+                          <p className="text-xs text-amber-900">
+                            Please let Operations know how your customer runs are being
+                            handled during this period (for example, if your customers are
+                            closed, or if you need Head Office support finding relief
+                            cover).
+                          </p>
+                        </div>
+                      </div>
+                      <div className="space-y-1.5 pt-1">
+                        <Label
+                          htmlFor="no-coverage-plan"
+                          className="text-xs font-semibold text-amber-950"
+                        >
+                          Run Management / Coverage Plan Notes
+                        </Label>
+                        <Textarea
+                          id="no-coverage-plan"
+                          rows={2}
+                          placeholder="e.g. Still arranging a relief driver, or customers have paused collections for this period..."
+                          value={noCoveragePlan}
+                          onChange={(e) => setNoCoveragePlan(e.target.value)}
+                          className="bg-white text-sm"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* SECTION 3: DO YOUR CUSTOMERS KNOW ABOUT YOUR TIME OFF? */}
+                <div className="space-y-4">
+                  <div className="border-b border-slate-200 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#095c7b] text-white text-xs font-bold">
+                        3
+                      </span>
+                      <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">
+                        Customer Awareness &amp; Communication
+                      </h3>
+                    </div>
+                  </div>
+
+                  <fieldset className="space-y-3">
+                    <legend className="text-xs font-semibold text-slate-700 mb-2">
+                      Do your customers know about your time off?{' '}
+                      <span className="text-red-600">*</span>
+                    </legend>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      {/* Customers Informed = YES */}
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={customersInformed}
+                        onClick={() => setCustomersInformed(true)}
+                        className={cn(
+                          'flex items-start gap-3.5 p-4 rounded-xl border-2 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+                          customersInformed
+                            ? 'border-emerald-600 bg-emerald-50/60 shadow-xs'
+                            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                        )}
+                      >
+                        <div
+                          className={cn(
+                            'p-2 rounded-lg shrink-0 mt-0.5',
+                            customersInformed
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-100 text-slate-500'
+                          )}
+                        >
+                          <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-bold text-slate-900">
+                              Yes, my customers know about my time off
+                            </span>
+                            {customersInformed && (
+                              <CheckCircle2
+                                className="h-4 w-4 text-emerald-600 shrink-0"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-600 mt-1">
+                            Customers have been notified of the leave dates and any
+                            covering driver or schedule arrangements.
+                          </p>
+                        </div>
+                      </button>
+
+                      {/* Customers Informed = NO */}
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={!customersInformed}
+                        onClick={() => setCustomersInformed(false)}
+                        className={cn(
+                          'flex items-start gap-3.5 p-4 rounded-xl border-2 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+                          !customersInformed
+                            ? 'border-amber-600 bg-amber-50/70 shadow-xs'
+                            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                        )}
+                      >
+                        <div
+                          className={cn(
+                            'p-2 rounded-lg shrink-0 mt-0.5',
+                            !customersInformed
+                              ? 'bg-amber-600 text-white'
+                              : 'bg-slate-100 text-slate-500'
+                          )}
+                        >
+                          <BellRing className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-bold text-slate-900">
+                              No, my customers have not been notified yet
+                            </span>
+                            {!customersInformed && (
+                              <AlertTriangle
+                                className="h-4 w-4 text-amber-600 shrink-0"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-600 mt-1">
+                            Customers still need to be informed before the leave starts,
+                            or you would like Customer Service help.
+                          </p>
+                        </div>
+                      </button>
+                    </div>
+                  </fieldset>
+
+                  {/* Conditional Follow-up Fields for Customer Notification */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
+                    {customersInformed ? (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div className="space-y-1.5">
+                          <Label
+                            htmlFor="customer-notification-method"
+                            className="text-xs font-semibold text-slate-800"
+                          >
+                            How were customers notified?
+                          </Label>
+                          <Select
+                            value={customerNotificationMethod}
+                            onValueChange={setCustomerNotificationMethod}
+                          >
+                            <SelectTrigger
+                              id="customer-notification-method"
+                              className="h-9 bg-white text-sm"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {NOTIFICATION_METHOD_OPTIONS.map((method) => (
+                                <SelectItem key={method} value={method}>
+                                  {method}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="md:col-span-2 space-y-1.5">
+                          <Label
+                            htmlFor="customer-notification-notes"
+                            className="text-xs font-semibold text-slate-800"
+                          >
+                            Customer Communication / Special Run Notes (Optional)
+                          </Label>
+                          <Input
+                            id="customer-notification-notes"
+                            type="text"
+                            placeholder="e.g. All daily pickup customers introduced to relief driver; key/alarm codes handed over"
+                            value={customerNotificationNotes}
+                            onChange={(e) =>
+                              setCustomerNotificationNotes(e.target.value)
+                            }
+                            className="h-9 bg-white text-sm"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          <div className="space-y-1.5">
+                            <Label
+                              htmlFor="planned-notification-date"
+                              className="text-xs font-semibold text-slate-800"
+                            >
+                              Planned Date to Notify Customers
+                            </Label>
+                            <Input
+                              id="planned-notification-date"
+                              type="date"
+                              max={startDate || undefined}
+                              value={plannedNotificationDate}
+                              onChange={(e) =>
+                                setPlannedNotificationDate(e.target.value)
+                              }
+                              className="h-9 bg-white text-sm"
+                            />
+                          </div>
+
+                          <div className="md:col-span-2 space-y-1.5">
+                            <Label
+                              htmlFor="customer-uninformed-notes"
+                              className="text-xs font-semibold text-slate-800"
+                            >
+                              Customer Communication Notes / Special Instructions
+                            </Label>
+                            <Input
+                              id="customer-uninformed-notes"
+                              type="text"
+                              placeholder="e.g. Will notify customers on Monday run, or seamless relief cover so run times are unchanged"
+                              value={customerNotificationNotes}
+                              onChange={(e) =>
+                                setCustomerNotificationNotes(e.target.value)
+                              }
+                              className="h-9 bg-white text-sm"
+                            />
+                          </div>
+                        </div>
+
+                        <label
+                          htmlFor="needs-ho-assistance"
+                          className="flex items-center gap-2.5 p-3 rounded-lg bg-white border border-amber-200 cursor-pointer hover:bg-amber-50/40 transition-colors"
+                        >
+                          <Checkbox
+                            id="needs-ho-assistance"
+                            checked={needsHeadOfficeAssistance}
+                            onCheckedChange={(checked) =>
+                              setNeedsHeadOfficeAssistance(Boolean(checked))
+                            }
+                          />
+                          <span className="text-xs font-semibold text-slate-800">
+                            I would like Head Office / Customer Service assistance to
+                            notify my customers about this time off
+                          </span>
+                        </label>
+                      </div>
+                    )}
+
+                    {/* General Handover / Access Notes */}
+                    <div className="space-y-1.5 pt-2 border-t border-slate-200/80">
+                      <Label
+                        htmlFor="leave-handover-notes"
+                        className="text-xs font-semibold text-slate-800"
+                      >
+                        General Handover Notes (Keys, PO Box Access, Scanner, or Depot
+                        Arrangements)
+                      </Label>
+                      <Textarea
+                        id="leave-handover-notes"
+                        rows={2}
+                        placeholder="Optional: Note any key handovers, PO Box keys, scanner login details, or special customer requirements while you are away..."
+                        value={handoverNotes}
+                        onChange={(e) => setHandoverNotes(e.target.value)}
+                        className="bg-white text-sm"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Form Submit Footer */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-slate-200">
+                  <div className="flex items-center gap-2 text-xs text-slate-600">
+                    <Mail className="h-4 w-4 text-[#095c7b] shrink-0" aria-hidden="true" />
+                    <span>
+                      Submitting automatically emails{' '}
+                      <strong className="text-slate-800">operations@mailplus.com.au</strong>,{' '}
+                      <strong className="text-slate-800">dispatcher@mailplus.com.au</strong> &amp;{' '}
+                      <strong className="text-slate-800">customerservice@mailplus.com.au</strong>.
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-3 shrink-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={resetForm}
+                      disabled={submitting}
+                      className="h-10 px-4 text-xs font-semibold cursor-pointer"
+                    >
+                      {editingEntryId ? 'Discard Changes' : 'Reset Form'}
+                    </Button>
+                    <Button
+                      type="submit"
+                      disabled={submitting}
+                      className="h-10 px-6 bg-[#095c7b] hover:bg-[#074760] text-white font-bold text-xs shadow-sm cursor-pointer"
+                    >
+                      {submitting ? (
+                        <>
+                          <RefreshCw
+                            className="h-4 w-4 mr-2 animate-spin"
+                            aria-hidden="true"
+                          />
+                          Saving &amp; Notifying Teams...
+                        </>
+                      ) : editingEntryId ? (
+                        <>
+                          <CheckCircle2 className="h-4 w-4 mr-2" aria-hidden="true" />
+                          Save Updated Leave Details
+                        </>
+                      ) : (
+                        <>
+                          <CalendarCheck className="h-4 w-4 mr-2" aria-hidden="true" />
+                          Submit Leave Registration
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+
+          {/* LEAVE REGISTER HISTORY & DIRECTORY TABLE */}
+          <Card className="bg-white border-slate-200 shadow-sm overflow-hidden">
+            <CardHeader className="bg-slate-50/80 border-b border-slate-200/80 px-6 py-4 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <FileText
+                      className="h-5 w-5 text-[#095c7b]"
+                      aria-hidden="true"
+                    />
+                    Registered Time Off &amp; Coverage Log ({filteredEntries.length})
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-600 mt-0.5">
+                    View, update, or manage all submitted franchisee leave periods,
+                    covering operator details, and customer notification statuses.
+                  </CardDescription>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => loadLeaveData(true)}
+                  disabled={refreshing}
+                  className="h-8 text-xs font-semibold bg-white shrink-0 cursor-pointer"
+                >
+                  <RefreshCw
+                    className={cn(
+                      'h-3.5 w-3.5 mr-1.5',
+                      refreshing && 'animate-spin'
+                    )}
+                    aria-hidden="true"
+                  />
+                  Refresh Register
+                </Button>
+              </div>
+
+              {/* Filter Bar */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1">
+                {/* Search */}
+                <div className="relative">
+                  <Search
+                    className="h-4 w-4 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    type="text"
+                    placeholder="Search driver, notes, territory..."
+                    aria-label="Search leave register"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="pl-8 h-9 text-xs bg-white"
+                  />
+                </div>
+
+                {/* Franchisee Filter for Internal Staff */}
+                {!isFranchiseeUser && (
+                  <Select
+                    value={selectedFranchiseeFilter}
+                    onValueChange={setSelectedFranchiseeFilter}
+                  >
+                    <SelectTrigger
+                      aria-label="Filter by franchisee territory"
+                      className="h-9 text-xs bg-white"
+                    >
+                      <SelectValue placeholder="All Franchisees" />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-72">
+                      <SelectItem value="ALL">All Franchisees (Network)</SelectItem>
+                      {allFranchisees.map((f) => (
+                        <SelectItem
+                          key={f.internalId}
+                          value={String(f.internalId)}
+                        >
+                          {f.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+
+                {/* Status Filter */}
+                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                  <SelectTrigger
+                    aria-label="Filter by leave status"
+                    className="h-9 text-xs bg-white"
+                  >
+                    <SelectValue placeholder="All Statuses" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Leave Statuses</SelectItem>
+                    <SelectItem value="Active">Active (On Leave Now)</SelectItem>
+                    <SelectItem value="Upcoming">Upcoming Leave</SelectItem>
+                    <SelectItem value="Completed">Completed Leave</SelectItem>
+                    <SelectItem value="Cancelled">Cancelled</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                {/* Operator Coverage Filter */}
+                <Select value={coverageFilter} onValueChange={setCoverageFilter}>
+                  <SelectTrigger
+                    aria-label="Filter by operator coverage"
+                    className="h-9 text-xs bg-white"
+                  >
+                    <SelectValue placeholder="All Coverage" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Operator Coverage</SelectItem>
+                    <SelectItem value="COVERED">
+                      Has Operator / Driver Covering
+                    </SelectItem>
+                    <SelectItem value="UNCOVERED">
+                      No Operator Covering
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+
+                {/* Customer Notification Filter */}
+                <div className="flex items-center gap-2">
+                  <Select
+                    value={customerNoticeFilter}
+                    onValueChange={setCustomerNoticeFilter}
+                  >
+                    <SelectTrigger
+                      aria-label="Filter by customer notification status"
+                      className="h-9 text-xs bg-white flex-1"
+                    >
+                      <SelectValue placeholder="Customer Status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">All Customer Statuses</SelectItem>
+                      <SelectItem value="INFORMED">Customers Informed</SelectItem>
+                      <SelectItem value="NOT_INFORMED">
+                        Customers Not Yet Informed
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+
+                  {hasActiveTableFilters && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={clearTableFilters}
+                      title="Clear all filters"
+                      aria-label="Clear all filters"
+                      className="h-9 w-9 shrink-0 text-slate-500 hover:text-slate-900 cursor-pointer"
+                    >
+                      <FilterX className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </CardHeader>
+
+            <CardContent className="p-0">
+              {filteredEntries.length === 0 ? (
+                <div className="p-12 text-center space-y-3">
+                  <div className="mx-auto w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+                    <CalendarOff className="h-6 w-6" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-bold text-slate-800">
+                      No Leave Registrations Found
+                    </p>
+                    <p className="text-xs text-slate-500 max-w-md mx-auto">
+                      {hasActiveTableFilters
+                        ? 'No leave entries match your current filter selection. Try clearing your filters.'
+                        : 'You have not registered any upcoming or past time off yet. Use the form above to log your leave dates and covering operator details.'}
+                    </p>
+                  </div>
+                  {hasActiveTableFilters && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={clearTableFilters}
+                      className="text-xs font-semibold cursor-pointer"
+                    >
+                      Reset Filters
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader className="bg-slate-50/90">
+                      <TableRow>
+                        {!isFranchiseeUser && (
+                          <TableHead className="text-xs font-bold text-slate-700">
+                            Franchisee
+                          </TableHead>
+                        )}
+                        <TableHead className="text-xs font-bold text-slate-700">
+                          Start Date – End Date
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700">
+                          Status
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700">
+                          Operator / Driver Covering?
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700">
+                          Covering Driver Details
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700">
+                          Customers Know?
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700 text-right">
+                          Actions
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredEntries.map((entry) => {
+                        const isCancelled = entry.status === 'Cancelled';
+                        return (
+                          <TableRow
+                            key={entry.id}
+                            className={cn(
+                              'hover:bg-slate-50/80 transition-colors',
+                              isCancelled && 'opacity-60 bg-slate-50/40'
+                            )}
+                          >
+                            {!isFranchiseeUser && (
+                              <TableCell className="align-top py-3.5">
+                                <div className="font-bold text-xs text-[#095c7b]">
+                                  {entry.franchiseeName || entry.franchiseeId}
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  By {entry.submittedByName}
+                                </div>
+                              </TableCell>
+                            )}
+
+                            {/* Dates & Duration */}
+                            <TableCell className="align-top py-3.5">
+                              <div className="font-bold text-xs text-slate-900">
+                                {formatAusDateDisplay(entry.startDate)} –{' '}
+                                {formatAusDateDisplay(entry.endDate)}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] font-semibold bg-slate-50 text-slate-700 border-slate-200"
+                                >
+                                  {entry.totalCalendarDays} cal day
+                                  {entry.totalCalendarDays === 1 ? '' : 's'} (
+                                  {entry.totalBusinessDays} bus)
+                                </Badge>
+                                {entry.leaveType && (
+                                  <span className="text-[11px] text-slate-500">
+                                    {entry.leaveType}
+                                  </span>
+                                )}
+                              </div>
+                            </TableCell>
+
+                            {/* Status Badge */}
+                            <TableCell className="align-top py-3.5">
+                              {entry.status === 'Active' && (
+                                <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[11px] font-bold">
+                                  Active Now
+                                </Badge>
+                              )}
+                              {entry.status === 'Upcoming' && (
+                                <Badge className="bg-[#095c7b] hover:bg-[#095c7b] text-white text-[11px] font-bold">
+                                  Upcoming
+                                </Badge>
+                              )}
+                              {entry.status === 'Completed' && (
+                                <Badge
+                                  variant="outline"
+                                  className="bg-slate-100 text-slate-700 border-slate-300 text-[11px] font-semibold"
+                                >
+                                  Completed
+                                </Badge>
+                              )}
+                              {entry.status === 'Cancelled' && (
+                                <Badge
+                                  variant="outline"
+                                  className="bg-rose-50 text-rose-700 border-rose-200 text-[11px] font-semibold"
+                                >
+                                  Cancelled
+                                </Badge>
+                              )}
+                            </TableCell>
+
+                            {/* Has Operator Covering? */}
+                            <TableCell className="align-top py-3.5">
+                              {entry.hasOperatorCovering ? (
+                                <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-semibold gap-1">
+                                  <CheckCircle2
+                                    className="h-3 w-3 text-emerald-600"
+                                    aria-hidden="true"
+                                  />
+                                  Yes ({entry.coveringOperators.length})
+                                </Badge>
+                              ) : (
+                                <Badge className="bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-50 text-[11px] font-semibold gap-1">
+                                  <AlertTriangle
+                                    className="h-3 w-3 text-amber-600"
+                                    aria-hidden="true"
+                                  />
+                                  No Cover
+                                </Badge>
+                              )}
+                            </TableCell>
+
+                            {/* Covering Operator Details */}
+                            <TableCell className="align-top py-3.5 max-w-[280px]">
+                              {entry.hasOperatorCovering &&
+                              entry.coveringOperators.length > 0 ? (
+                                <div className="space-y-2">
+                                  {entry.coveringOperators.map((op) => (
+                                    <div
+                                      key={op.id}
+                                      className="rounded-lg border border-slate-200/90 bg-slate-50/70 p-2 text-xs space-y-0.5"
+                                    >
+                                      <div className="font-bold text-slate-900 flex items-center justify-between gap-1">
+                                        <span>{op.name}</span>
+                                        <span className="text-[10px] font-semibold text-[#095c7b] bg-[#095c7b]/10 px-1.5 py-0.5 rounded">
+                                          {op.shiftScope}
+                                        </span>
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+                                        {op.phone && (
+                                          <span className="inline-flex items-center gap-1 font-medium">
+                                            <Phone
+                                              className="h-3 w-3 text-slate-400"
+                                              aria-hidden="true"
+                                            />
+                                            {op.phone}
+                                          </span>
+                                        )}
+                                        {op.email && (
+                                          <span className="inline-flex items-center gap-1 truncate max-w-[180px]">
+                                            <Mail
+                                              className="h-3 w-3 text-slate-400"
+                                              aria-hidden="true"
+                                            />
+                                            {op.email}
+                                          </span>
+                                        )}
+                                      </div>
+                                      {op.coverageNotes && (
+                                        <p className="text-[11px] text-slate-500 italic pt-0.5">
+                                          &ldquo;{op.coverageNotes}&rdquo;
+                                        </p>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-xs text-slate-500 italic">
+                                  {entry.noCoveragePlan || 'No covering driver listed'}
+                                </span>
+                              )}
+                            </TableCell>
+
+                            {/* Do Customers Know? */}
+                            <TableCell className="align-top py-3.5">
+                              <div className="space-y-1.5">
+                                {entry.customersInformed ? (
+                                  <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-semibold gap-1">
+                                    <CheckCircle2
+                                      className="h-3 w-3 text-emerald-600"
+                                      aria-hidden="true"
+                                    />
+                                    Yes — Informed
+                                  </Badge>
+                                ) : (
+                                  <Badge className="bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-50 text-[11px] font-semibold gap-1">
+                                    <BellRing
+                                      className="h-3 w-3 text-amber-600"
+                                      aria-hidden="true"
+                                    />
+                                    Not Yet Informed
+                                  </Badge>
+                                )}
+
+                                {entry.customersInformed &&
+                                  entry.customerNotificationMethod && (
+                                    <div className="text-[11px] text-slate-500">
+                                      Via {entry.customerNotificationMethod}
+                                    </div>
+                                  )}
+
+                                {!entry.customersInformed &&
+                                  entry.needsHeadOfficeAssistance && (
+                                    <div className="text-[10px] font-bold text-amber-800 bg-amber-100/80 px-1.5 py-0.5 rounded inline-block">
+                                      Requested HO Help
+                                    </div>
+                                  )}
+
+                                {!entry.customersInformed && !isCancelled && (
+                                  <div>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={markingInformedId === entry.id}
+                                      onClick={() =>
+                                        handleQuickMarkCustomersInformed(entry)
+                                      }
+                                      className="h-6 px-2 text-[10px] font-semibold border-emerald-300 text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                                    >
+                                      <Check
+                                        className="h-3 w-3 mr-1"
+                                        aria-hidden="true"
+                                      />
+                                      {markingInformedId === entry.id
+                                        ? 'Updating...'
+                                        : 'Mark Informed'}
+                                    </Button>
+                                  </div>
+                                )}
+                              </div>
+                            </TableCell>
+
+                            {/* Actions */}
+                            <TableCell className="align-top py-3.5 text-right">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setSelectedDetailEntry(entry)}
+                                  title="View full leave details"
+                                  className="h-8 px-2.5 text-xs font-semibold text-slate-700 hover:text-[#095c7b] cursor-pointer"
+                                >
+                                  <Eye className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                                  View
+                                </Button>
+
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleStartEdit(entry)}
+                                  title="Edit leave entry"
+                                  className="h-8 px-2.5 text-xs font-semibold border-slate-200 text-slate-700 hover:text-[#095c7b] cursor-pointer"
+                                >
+                                  <Edit3
+                                    className="h-3.5 w-3.5 mr-1"
+                                    aria-hidden="true"
+                                  />
+                                  Edit
+                                </Button>
+
+                                {(entry.status === 'Upcoming' ||
+                                  entry.status === 'Active') && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={cancellingId === entry.id}
+                                    onClick={() => handleCancelLeaveEntry(entry)}
+                                    title="Cancel leave period"
+                                    className="h-8 px-2.5 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                  >
+                                    <XCircle
+                                      className="h-3.5 w-3.5 mr-1"
+                                      aria-hidden="true"
+                                    />
+                                    {cancellingId === entry.id
+                                      ? 'Cancelling...'
+                                      : 'Cancel'}
+                                  </Button>
+                                )}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      {/* LEAVE ENTRY DETAIL DIALOG */}
+      <Dialog
+        open={Boolean(selectedDetailEntry)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedDetailEntry(null);
+        }}
+      >
+        <DialogContent className="max-w-2xl bg-white max-h-[88vh] overflow-y-auto">
+          {selectedDetailEntry && (
+            <>
+              <DialogHeader>
+                <div className="flex flex-wrap items-center gap-2">
+                  <DialogTitle className="text-lg font-bold text-slate-900">
+                    Leave Registration Details
+                  </DialogTitle>
+                  <Badge className="bg-[#095c7b] text-white text-xs">
+                    {selectedDetailEntry.status}
+                  </Badge>
+                </div>
+                <DialogDescription className="text-xs text-slate-600">
+                  {selectedDetailEntry.franchiseeName} • Submitted by{' '}
+                  {selectedDetailEntry.submittedByName}
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-4 py-2 text-sm">
+                {/* Dates Summary Box */}
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                      Leave Period
+                    </span>
+                    <span className="font-bold text-slate-900 text-xs">
+                      {formatAusDateDisplay(selectedDetailEntry.startDate)} –{' '}
+                      {formatAusDateDisplay(selectedDetailEntry.endDate)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                      Total Duration
+                    </span>
+                    <span className="font-bold text-[#095c7b] text-xs">
+                      {selectedDetailEntry.totalCalendarDays} Calendar Days (
+                      {selectedDetailEntry.totalBusinessDays} Business Days)
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                      Emergency Phone
+                    </span>
+                    <span className="font-medium text-slate-800 text-xs">
+                      {selectedDetailEntry.emergencyContactPhone || 'Not provided'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Operator Coverage Section */}
+                <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                      <Truck className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                      Operator / Driver Coverage
+                    </h4>
+                    {selectedDetailEntry.hasOperatorCovering ? (
+                      <Badge className="bg-emerald-600 text-white text-xs">
+                        Covered ({selectedDetailEntry.coveringOperators.length} Driver
+                        {selectedDetailEntry.coveringOperators.length === 1 ? '' : 's'})
+                      </Badge>
+                    ) : (
+                      <Badge className="bg-amber-600 text-white text-xs">
+                        No Operator Covering
+                      </Badge>
+                    )}
+                  </div>
+
+                  {selectedDetailEntry.hasOperatorCovering &&
+                  selectedDetailEntry.coveringOperators.length > 0 ? (
+                    <div className="space-y-2.5">
+                      {selectedDetailEntry.coveringOperators.map((op) => (
+                        <div
+                          key={op.id}
+                          className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900 text-sm">
+                              {op.name}
+                            </span>
+                            <Badge
+                              variant="outline"
+                              className="border-[#095c7b]/30 text-[#095c7b] bg-white text-[11px]"
+                            >
+                              {op.shiftScope}
+                            </Badge>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-700 pt-1">
+                            <div>
+                              <strong>Phone:</strong> {op.phone || 'N/A'}
+                            </div>
+                            <div>
+                              <strong>Email:</strong> {op.email || 'N/A'}
+                            </div>
+                            {op.roleOrRelationship && (
+                              <div className="sm:col-span-2">
+                                <strong>Role / Arrangement:</strong>{' '}
+                                {op.roleOrRelationship}
+                              </div>
+                            )}
+                            {op.coverageNotes && (
+                              <div className="sm:col-span-2">
+                                <strong>Coverage Notes:</strong> {op.coverageNotes}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-600">
+                      {selectedDetailEntry.noCoveragePlan ||
+                        'No covering operator/driver details were provided.'}
+                    </p>
+                  )}
+                </div>
+
+                {/* Customer Awareness Section */}
+                <div className="rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                      <BellRing className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                      Do Customers Know About This Time Off?
+                    </h4>
+                    {selectedDetailEntry.customersInformed ? (
+                      <Badge className="bg-emerald-600 text-white text-xs">
+                        Yes — Customers Informed
+                      </Badge>
+                    ) : (
+                      <Badge className="bg-amber-600 text-white text-xs">
+                        No — Not Yet Informed
+                      </Badge>
+                    )}
+                  </div>
+
+                  {selectedDetailEntry.customersInformed &&
+                    selectedDetailEntry.customerNotificationMethod && (
+                      <p className="text-slate-700">
+                        <strong>Notification Method:</strong>{' '}
+                        {selectedDetailEntry.customerNotificationMethod}
+                      </p>
+                    )}
+
+                  {!selectedDetailEntry.customersInformed &&
+                    selectedDetailEntry.plannedNotificationDate && (
+                      <p className="text-slate-700">
+                        <strong>Planned Notification Date:</strong>{' '}
+                        {formatAusDateDisplay(
+                          selectedDetailEntry.plannedNotificationDate
+                        )}
+                      </p>
+                    )}
+
+                  {!selectedDetailEntry.customersInformed &&
+                    selectedDetailEntry.needsHeadOfficeAssistance && (
+                      <p className="font-semibold text-amber-800">
+                        • Requested Head Office / Customer Service assistance to notify
+                        customers.
+                      </p>
+                    )}
+
+                  {selectedDetailEntry.customerNotificationNotes && (
+                    <p className="text-slate-700">
+                      <strong>Customer Notes:</strong>{' '}
+                      {selectedDetailEntry.customerNotificationNotes}
+                    </p>
+                  )}
+                </div>
+
+                {/* Handover Notes */}
+                {selectedDetailEntry.handoverNotes && (
+                  <div className="rounded-xl border border-slate-200 p-4 space-y-1 text-xs">
+                    <h4 className="font-bold uppercase tracking-wider text-slate-700">
+                      General Handover &amp; Access Notes
+                    </h4>
+                    <p className="text-slate-700 whitespace-pre-wrap">
+                      {selectedDetailEntry.handoverNotes}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <DialogFooter className="gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    const target = selectedDetailEntry;
+                    setSelectedDetailEntry(null);
+                    handleStartEdit(target);
+                  }}
+                  className="text-xs font-semibold cursor-pointer"
+                >
+                  <Edit3 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                  Edit This Leave Record
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => setSelectedDetailEntry(null)}
+                  className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold cursor-pointer"
+                >
+                  Close
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Admin / Operations Modal: Generate or Email Personalized Franchisee Leave Link */}
+      <Dialog open={isLinkDialogOpen} onOpenChange={setIsLinkDialogOpen}>
+        <DialogContent className="max-w-lg bg-white">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <Link2 className="h-5 w-5 text-[#095c7b]" aria-hidden="true" />
+              Send or Copy Unique Franchisee Leave Link
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600">
+              Generate an encrypted link uniquely tied to a specific franchisee territory,
+              or email them a branded notice with the{' '}
+              <strong>&ldquo;Register Your Planned Time Off&rdquo;</strong> button.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="modal-link-franchisee"
+                className="text-xs font-semibold text-slate-800"
+              >
+                Select Franchisee Territory <span className="text-red-600">*</span>
+              </Label>
+              <Select
+                value={linkTargetFranId}
+                onValueChange={(val) => {
+                  setLinkTargetFranId(val);
+                  setGeneratedLeaveLink('');
+                  const matched = allFranchisees.find(
+                    (f) => String(f.internalId) === String(val)
+                  );
+                  if (matched?.email) {
+                    setLinkRecipientEmail(matched.email);
+                  }
+                }}
+              >
+                <SelectTrigger id="modal-link-franchisee" className="bg-white h-10 text-sm">
+                  <SelectValue placeholder="Choose Franchisee Territory..." />
+                </SelectTrigger>
+                <SelectContent className="max-h-72">
+                  {allFranchisees.map((fran) => (
+                    <SelectItem
+                      key={fran.internalId}
+                      value={String(fran.internalId)}
+                    >
+                      {fran.name} (#{fran.internalId})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="modal-link-email"
+                className="text-xs font-semibold text-slate-800"
+              >
+                Franchisee Recipient Email Address
+              </Label>
+              <Input
+                id="modal-link-email"
+                type="email"
+                placeholder="e.g. franchisee@mailplus.com.au"
+                value={linkRecipientEmail}
+                onChange={(e) => setLinkRecipientEmail(e.target.value)}
+                className="bg-white h-10 text-sm"
+              />
+              <p className="text-[11px] text-slate-500">
+                When the franchisee clicks the button in their email, their territory and
+                registered operators will load automatically.
+              </p>
+            </div>
+
+            {generatedLeaveLink && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-900">
+                    Unique Franchisee Leave Link
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                        await navigator.clipboard.writeText(generatedLeaveLink);
+                        toast({
+                          title: 'Copied to Clipboard',
+                          description: 'Unique franchisee leave link copied.',
+                        });
+                      }
+                    }}
+                    className="h-7 text-xs bg-white border-emerald-300 text-emerald-900 cursor-pointer"
+                  >
+                    <Copy className="h-3 w-3 mr-1" aria-hidden="true" />
+                    Copy URL
+                  </Button>
+                </div>
+                <Input
+                  readOnly
+                  value={generatedLeaveLink}
+                  className="bg-white text-xs font-mono h-8"
+                />
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="flex flex-col sm:flex-row gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isGeneratingOrSendingLink || !linkTargetFranId}
+              onClick={() => handleGenerateOrSendFranchiseeLink(false)}
+              className="text-xs font-semibold cursor-pointer"
+            >
+              <Copy className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              Generate &amp; Copy Unique Link
+            </Button>
+            <Button
+              type="button"
+              disabled={
+                isGeneratingOrSendingLink ||
+                !linkTargetFranId ||
+                !linkRecipientEmail.trim()
+              }
+              onClick={() => handleGenerateOrSendFranchiseeLink(true)}
+              className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold cursor-pointer"
+            >
+              <Send className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              Send Email with Leave Button
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

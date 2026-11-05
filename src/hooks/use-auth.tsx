@@ -442,6 +442,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             !pathname.startsWith('/eoi') &&
             !pathname.startsWith('/franchisee-im') &&
             !pathname.startsWith('/franchisee/update-details') &&
+            !pathname.startsWith('/franchisee/leave-register') &&
             !pathname.startsWith('/privacy-policy') &&
             !pathname.startsWith('/terms')
         ) {

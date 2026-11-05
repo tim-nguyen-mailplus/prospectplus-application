@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Address, Contact, Lead } from "@/lib/types";
-import { canChangeFranchisee } from "@/lib/lead-permissions";
+import { canChangeFranchisee, isFranchiseeRole } from "@/lib/lead-permissions";
 import { createChildSiteLead, updateLeadDetails, getSiblingLeads, getLeadFromFirebase, getCompanyFromFirebase, getLastInvoicesForCompanies, getAllFranchisees } from "@/services/firebase";
 import { PlusCircle, MapPin, Building, Loader2, Users, ArrowRight, Link2, Link2Off, Search, Receipt, FileText, Store, Sparkles } from "lucide-react";
 import { DiscoverMultiSitesDialog } from "@/components/discover-multisites-dialog";
@@ -39,8 +39,9 @@ interface MultiSiteManagerProps {
 export function MultiSiteManager({ lead, contacts, onLocationsUpdated }: MultiSiteManagerProps) {
     const { toast } = useToast();
     const { userProfile, isSuperAdmin } = useAuth();
+    const isFranchisee = isFranchiseeRole(userProfile);
     const roleStr = (userProfile?.activeRole || userProfile?.role || '').toLowerCase().trim();
-    const canManageMultiSite = isSuperAdmin || [
+    const canManageMultiSite = !isFranchisee && (isSuperAdmin || [
         'admin',
         'superadmin',
         'super user',
@@ -52,7 +53,7 @@ export function MultiSiteManager({ lead, contacts, onLocationsUpdated }: MultiSi
         'sales management',
         'outbound admin',
         'lead gen admin'
-    ].some(r => roleStr.includes(r) || roleStr === r);
+    ].some(r => roleStr.includes(r) || roleStr === r));
 
     const [isOpen, setIsOpen] = useState(false);
     const [isDiscoverOpen, setIsDiscoverOpen] = useState(false);
@@ -246,6 +247,7 @@ export function MultiSiteManager({ lead, contacts, onLocationsUpdated }: MultiSi
     }, [parentSearchQuery, lead.id]);
 
     const handleLinkParent = async (parentId: string, parentName: string) => {
+        if (isFranchisee) return;
         setIsSavingParent(true);
         try {
             await updateLeadDetails(lead.id, lead, { parentLeadId: parentId });
@@ -317,6 +319,7 @@ export function MultiSiteManager({ lead, contacts, onLocationsUpdated }: MultiSi
     }, [childSearchQuery, lead.id]);
 
     const handleLinkChild = async (childId: string, childName: string) => {
+        if (isFranchisee) return;
         setIsSavingChild(true);
         try {
             // Fetch child details
@@ -364,7 +367,7 @@ export function MultiSiteManager({ lead, contacts, onLocationsUpdated }: MultiSi
     };
 
     const handleLinkMultipleChildren = async () => {
-        if (selectedChildIds.length === 0) return;
+        if (isFranchisee || selectedChildIds.length === 0) return;
         setIsSavingChild(true);
         try {
             const currentLocations = [...(lead.multiSiteLocations || [])];
@@ -480,6 +483,7 @@ export function MultiSiteManager({ lead, contacts, onLocationsUpdated }: MultiSi
     };
 
     const handleAddLocation = async () => {
+        if (isFranchisee) return;
         if (!street || !city || !state || !zip) {
             toast({ title: "Validation Error", description: "Please fill in all address fields.", variant: "destructive" });
             return;
