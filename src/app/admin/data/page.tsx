@@ -1,66 +1,266 @@
-
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
-import { Loader, FullScreenLoader } from '@/components/ui/loader';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
+import { FullScreenLoader } from '@/components/ui/loader';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { ChevronDown, ChevronUp } from 'lucide-react';
-import { DataDeletionTable } from '@/components/admin/data-deletion-table';
-import { GranularDeletion } from '@/components/admin/granular-deletion';
-import { ActivitySearchDeletion } from '@/components/admin/activity-search-deletion';
-import { CampaignDeletion } from '@/components/admin/campaign-deletion';
-import { TicketDeletion } from '@/components/admin/ticket-deletion';
-import { LpoLeadDeletion } from '@/components/admin/lpo-lead-deletion';
-import { BulkExportLeads } from '@/components/admin/bulk-export-leads';
-import { BulkExportInvoices } from '@/components/admin/bulk-export-invoices';
-import { BulkImportProducts } from '@/components/admin/bulk-import-products';
-import { BulkImportServices } from '@/components/admin/bulk-import-services';
-import { BulkImportInvoices } from '@/components/admin/bulk-import-invoices';
-import { BulkImportInvoiceTemplates } from '@/components/admin/bulk-import-invoice-templates';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Building2,
+  CalendarClock,
+  ChevronDown,
+  Database,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  FolderKanban,
+  Layers,
+  Mail,
+  MapPin,
+  Megaphone,
+  Package,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Store,
+  Tag,
+  Ticket,
+  Trash2,
+  Upload,
+  UserX,
+  Users,
+  Wrench,
+  X,
+  Activity,
+  ChevronsUpDown,
+} from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { cn } from '@/lib/utils';
 import { canManageInvoiceTemplatesImport } from '@/lib/lead-permissions';
-import { LeadTagManager } from '@/components/admin/lead-tag-manager';
-import { LeadStatusUpdater } from '@/components/admin/lead-status-updater';
-import { BulkBucketUpdater } from '@/components/admin/bulk-bucket-updater';
-import { BulkAccountManagerUpdater } from '@/components/admin/bulk-account-manager-updater';
-import { DialerAssignmentDateUpdater } from '@/components/admin/dialer-assignment-date-updater';
-import { DailyReportRecipients } from '@/components/admin/daily-report-recipients';
-import { MailPlusTerritoryAuditor } from '@/components/admin/mailplus-territory-auditor';
 
-interface CollapsibleCardProps {
+const DataDeletionTable = dynamic(() => import('@/components/admin/data-deletion-table').then(m => m.DataDeletionTable));
+const GranularDeletion = dynamic(() => import('@/components/admin/granular-deletion').then(m => m.GranularDeletion));
+const ActivitySearchDeletion = dynamic(() => import('@/components/admin/activity-search-deletion').then(m => m.ActivitySearchDeletion));
+const CampaignDeletion = dynamic(() => import('@/components/admin/campaign-deletion').then(m => m.CampaignDeletion));
+const TicketDeletion = dynamic(() => import('@/components/admin/ticket-deletion').then(m => m.TicketDeletion));
+const LpoLeadDeletion = dynamic(() => import('@/components/admin/lpo-lead-deletion').then(m => m.LpoLeadDeletion));
+const BulkExportLeads = dynamic(() => import('@/components/admin/bulk-export-leads').then(m => m.BulkExportLeads));
+const BulkExportInvoices = dynamic(() => import('@/components/admin/bulk-export-invoices').then(m => m.BulkExportInvoices));
+const BulkImportProducts = dynamic(() => import('@/components/admin/bulk-import-products').then(m => m.BulkImportProducts));
+const BulkImportServices = dynamic(() => import('@/components/admin/bulk-import-services').then(m => m.BulkImportServices));
+const BulkImportInvoices = dynamic(() => import('@/components/admin/bulk-import-invoices').then(m => m.BulkImportInvoices));
+const BulkImportInvoiceTemplates = dynamic(() => import('@/components/admin/bulk-import-invoice-templates').then(m => m.BulkImportInvoiceTemplates));
+const LeadTagManager = dynamic(() => import('@/components/admin/lead-tag-manager').then(m => m.LeadTagManager));
+const LeadStatusUpdater = dynamic(() => import('@/components/admin/lead-status-updater').then(m => m.LeadStatusUpdater));
+const BulkBucketUpdater = dynamic(() => import('@/components/admin/bulk-bucket-updater').then(m => m.BulkBucketUpdater));
+const BulkAccountManagerUpdater = dynamic(() => import('@/components/admin/bulk-account-manager-updater').then(m => m.BulkAccountManagerUpdater));
+const DialerAssignmentDateUpdater = dynamic(() => import('@/components/admin/dialer-assignment-date-updater').then(m => m.DialerAssignmentDateUpdater));
+const DailyReportRecipients = dynamic(() => import('@/components/admin/daily-report-recipients').then(m => m.DailyReportRecipients));
+const MailPlusTerritoryAuditor = dynamic(() => import('@/components/admin/mailplus-territory-auditor').then(m => m.MailPlusTerritoryAuditor));
+
+type ToolCategory = 'lead-ops' | 'automation-audit' | 'import-export' | 'danger-zone';
+
+interface DataToolConfig {
+  id: string;
   title: string;
   description: string;
-  children: React.ReactNode;
+  category: ToolCategory;
+  badge: string;
+  keywords: string[];
+  icon: React.ComponentType<{ className?: string }>;
+  isDestructive?: boolean;
+  render: () => React.ReactNode;
 }
 
-function CollapsibleCard({ title, description, children }: CollapsibleCardProps) {
-  const [isOpen, setIsOpen] = useState(false);
+const CATEGORY_META: Record<
+  ToolCategory,
+  {
+    label: string;
+    shortLabel: string;
+    description: string;
+    icon: React.ComponentType<{ className?: string }>;
+    accentText: string;
+    accentBg: string;
+    accentBorder: string;
+    badgeClass: string;
+  }
+> = {
+  'lead-ops': {
+    label: 'Lead & CRM Bulk Operations',
+    shortLabel: 'Lead & Bulk Ops',
+    description: 'Classify tags, update pipeline statuses, reassign buckets or account managers, and manage dialer queue dates in bulk.',
+    icon: FolderKanban,
+    accentText: 'text-[#095c7b]',
+    accentBg: 'bg-[#095c7b]/10',
+    accentBorder: 'border-[#095c7b]/20',
+    badgeClass: 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20',
+  },
+  'automation-audit': {
+    label: 'Automation & Territory Auditing',
+    shortLabel: 'Automation & Audit',
+    description: 'Manage scheduled daily email reports and audit MailPlus Pty Ltd corporate holding leads against franchisee territory boundaries.',
+    icon: Sparkles,
+    accentText: 'text-amber-700',
+    accentBg: 'bg-amber-500/10',
+    accentBorder: 'border-amber-500/25',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
+  'import-export': {
+    label: 'CSV Import & Export Center',
+    shortLabel: 'Import & Export',
+    description: 'Export filtered CRM leads or invoices to CSV, and bulk sync NetSuite products, service line items, invoices, and billing templates.',
+    icon: FileSpreadsheet,
+    accentText: 'text-emerald-700',
+    accentBg: 'bg-emerald-500/10',
+    accentBorder: 'border-emerald-500/25',
+    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  },
+  'danger-zone': {
+    label: 'Danger Zone — Permanent Data Deletion',
+    shortLabel: 'Danger Zone',
+    description: 'Irreversible tools for purging campaigns, sub-collection activities, leads, signed companies, support tickets, and LPO records.',
+    icon: ShieldAlert,
+    accentText: 'text-rose-700',
+    accentBg: 'bg-rose-500/10',
+    accentBorder: 'border-rose-500/25',
+    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+  },
+};
+
+interface ToolAccordionCardProps {
+  tool: DataToolConfig;
+  isOpen: boolean;
+  onToggle: () => void;
+}
+
+function ToolAccordionCard({ tool, isOpen, onToggle }: ToolAccordionCardProps) {
+  const Icon = tool.icon;
+  const meta = CATEGORY_META[tool.category];
+  const contentId = `tool-panel-${tool.id}`;
+  const triggerId = `tool-trigger-${tool.id}`;
 
   return (
-    <Card>
-      <CardHeader 
-        className="cursor-pointer select-none hover:bg-muted/50 transition-colors rounded-t-lg"
-        onClick={() => setIsOpen(!isOpen)}
+    <Card
+      id={`tool-card-${tool.id}`}
+      className={cn(
+        'bg-white transition-all duration-150 overflow-hidden shadow-sm',
+        tool.isDestructive
+          ? isOpen
+            ? 'border-rose-300 ring-1 ring-rose-200/70'
+            : 'border-rose-200/80 hover:border-rose-300'
+          : isOpen
+            ? 'border-[#095c7b]/40 ring-1 ring-[#095c7b]/15'
+            : 'border-slate-200/90 hover:border-slate-300'
+      )}
+    >
+      <button
+        id={triggerId}
+        type="button"
+        aria-expanded={isOpen}
+        aria-controls={contentId}
+        onClick={onToggle}
+        className={cn(
+          'w-full text-left px-5 py-4 flex items-start sm:items-center justify-between gap-4 cursor-pointer select-none transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-inset',
+          tool.isDestructive
+            ? isOpen
+              ? 'bg-rose-50/50 hover:bg-rose-50/70'
+              : 'hover:bg-rose-50/30'
+            : isOpen
+              ? 'bg-slate-50/80 hover:bg-slate-100/70'
+              : 'hover:bg-slate-50/60'
+        )}
       >
-        <div className="flex items-center justify-between">
-          <div className="space-y-1">
-            <CardTitle>{title}</CardTitle>
-            <CardDescription>{description}</CardDescription>
-          </div>
-          <div className="p-1 rounded-md hover:bg-muted">
-            {isOpen ? (
-              <ChevronUp className="h-5 w-5 text-muted-foreground" />
-            ) : (
-              <ChevronDown className="h-5 w-5 text-muted-foreground" />
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+          <div
+            aria-hidden="true"
+            className={cn(
+              'p-2.5 rounded-xl border shrink-0 transition-colors mt-0.5 sm:mt-0',
+              meta.accentBg,
+              meta.accentBorder,
+              meta.accentText
             )}
+          >
+            <Icon className="h-5 w-5" />
+          </div>
+
+          <div className="space-y-1 min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base font-semibold text-slate-900 tracking-tight leading-snug">
+                {tool.title}
+              </h3>
+              <Badge
+                variant="outline"
+                className={cn(
+                  'text-[11px] font-medium px-2 py-0 h-5 rounded-md border whitespace-nowrap',
+                  meta.badgeClass
+                )}
+              >
+                {tool.badge}
+              </Badge>
+              {tool.isDestructive && (
+                <Badge
+                  variant="outline"
+                  className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0 h-5 rounded-md bg-rose-600 text-white border-rose-600 whitespace-nowrap"
+                >
+                  Irreversible
+                </Badge>
+              )}
+            </div>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed line-clamp-2">
+              {tool.description}
+            </p>
           </div>
         </div>
-      </CardHeader>
+
+        <div className="flex items-center gap-2 shrink-0 self-center">
+          <span
+            className={cn(
+              'hidden md:inline-flex text-xs font-medium px-2.5 py-1 rounded-md border transition-colors',
+              isOpen
+                ? tool.isDestructive
+                  ? 'bg-rose-100/80 text-rose-800 border-rose-200'
+                  : 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20'
+                : 'bg-white text-slate-600 border-slate-200'
+            )}
+          >
+            {isOpen ? 'Hide Workspace' : 'Open Tool'}
+          </span>
+          <div
+            aria-hidden="true"
+            className={cn(
+              'p-1.5 rounded-lg border transition-all duration-200',
+              isOpen
+                ? tool.isDestructive
+                  ? 'bg-rose-100 text-rose-700 border-rose-200 rotate-180'
+                  : 'bg-[#095c7b] text-white border-[#095c7b] rotate-180'
+                : 'bg-white text-slate-500 border-slate-200'
+            )}
+          >
+            <ChevronDown className="h-4 w-4" />
+          </div>
+        </div>
+      </button>
+
       {isOpen && (
-        <CardContent className="pt-6 border-t">
-          {children}
+        <CardContent
+          id={contentId}
+          role="region"
+          aria-labelledby={triggerId}
+          className={cn(
+            'pt-6 pb-6 px-5 sm:px-6 border-t bg-white',
+            tool.isDestructive ? 'border-rose-200/80' : 'border-slate-200/80'
+          )}
+        >
+          {tool.render()}
         </CardContent>
       )}
     </Card>
@@ -71,22 +271,26 @@ export default function AdminDataPage() {
   const { user, userProfile, loading: authLoading, isSuperAdmin } = useAuth();
   const router = useRouter();
 
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeCategory, setActiveCategory] = useState<'all' | ToolCategory>('all');
+  const [openToolIds, setOpenToolIds] = useState<Record<string, boolean>>({});
+
   const canImportInvoiceTemplates = canManageInvoiceTemplatesImport(
     userProfile,
     isSuperAdmin,
     user?.uid
   );
 
-  const hasAdminAccess = isSuperAdmin || 
+  const hasAdminAccess =
+    isSuperAdmin ||
     canImportInvoiceTemplates ||
-    userProfile?.role === 'admin' || 
+    userProfile?.role === 'admin' ||
     userProfile?.role === 'Data Admin' ||
     userProfile?.role === 'Outbound Admin' ||
-    (Array.isArray(userProfile?.assignedRoles) && (
-      userProfile.assignedRoles.includes('admin') || 
-      userProfile.assignedRoles.includes('Data Admin') ||
-      userProfile.assignedRoles.includes('Outbound Admin')
-    ));
+    (Array.isArray(userProfile?.assignedRoles) &&
+      (userProfile.assignedRoles.includes('admin') ||
+        userProfile.assignedRoles.includes('Data Admin') ||
+        userProfile.assignedRoles.includes('Outbound Admin')));
 
   useEffect(() => {
     if (!authLoading && !hasAdminAccess) {
@@ -94,174 +298,708 @@ export default function AdminDataPage() {
     }
   }, [userProfile, authLoading, router, hasAdminAccess]);
 
+  const tools: DataToolConfig[] = useMemo(() => {
+    const list: DataToolConfig[] = [
+      // 1. Lead & CRM Bulk Operations
+      {
+        id: 'lead-tag-manager',
+        title: 'Lead Classification & Tag Management',
+        description:
+          'Add, edit, or customize account tags (BAU, J2, Corporate / Multisite, and custom tags), and filter/bulk update tags on leads across the CRM.',
+        category: 'lead-ops',
+        badge: 'Tags & Classification',
+        keywords: ['tag', 'classification', 'bau', 'j2', 'multisite', 'corporate', 'labels'],
+        icon: Tag,
+        render: () => <LeadTagManager />,
+      },
+      {
+        id: 'lead-status-updater',
+        title: 'Lead Status Updater',
+        description:
+          'Filter leads by source, bucket, status, assignees, and date entered to update their pipeline status individually or in bulk.',
+        category: 'lead-ops',
+        badge: 'Bulk Status',
+        keywords: ['status', 'lead', 'pipeline', 'qualified', 'won', 'lost', 'bulk update'],
+        icon: RefreshCw,
+        render: () => <LeadStatusUpdater />,
+      },
+      {
+        id: 'bulk-bucket-updater',
+        title: 'Bulk Bucket Updater',
+        description:
+          'Filter leads by status, current bucket, account manager, dialer, franchisee, and date created to move leads across buckets in bulk.',
+        category: 'lead-ops',
+        badge: 'Bucket Routing',
+        keywords: ['bucket', 'outbound', 'field sales', 'inbound', 'routing', 'move'],
+        icon: Layers,
+        render: () => <BulkBucketUpdater />,
+      },
+      {
+        id: 'bulk-account-manager-updater',
+        title: 'Bulk Account Manager Reassigner',
+        description:
+          'Filter leads by bucket, dialer assigned, customer status, franchisee, and date entered to randomly and equally reassign account managers across selected staff.',
+        category: 'lead-ops',
+        badge: 'Round-Robin Reassign',
+        keywords: ['account manager', 'am', 'reassign', 'round robin', 'staff', 'owner'],
+        icon: Users,
+        render: () => <BulkAccountManagerUpdater />,
+      },
+      {
+        id: 'dialer-assignment-date-updater',
+        title: 'Dialer Assignment Date Updater',
+        description:
+          'Filter leads by bucket, franchisee, and assigned dialer to bulk update their Dialer Assignment Date.',
+        category: 'lead-ops',
+        badge: 'Dialer Queue',
+        keywords: ['dialer', 'assignment date', 'outbound', 'queue', 'sdr'],
+        icon: CalendarClock,
+        render: () => <DialerAssignmentDateUpdater />,
+      },
+
+      // 2. Automation & Territory Auditing
+      {
+        id: 'daily-report-recipients',
+        title: 'Daily Report Email Management',
+        description:
+          'Configure automated email recipient lists, Sydney dispatch schedules, and trigger manual test dispatches for daily operational & AI audit reports.',
+        category: 'automation-audit',
+        badge: 'Scheduled Dispatches',
+        keywords: ['email', 'daily report', 'recipients', 'schedule', 'barcodes', 'call audit', 'sla'],
+        icon: Mail,
+        render: () => <DailyReportRecipients />,
+      },
+      {
+        id: 'mailplus-territory-auditor',
+        title: 'MailPlus Pty Ltd Leads & Territory Coverage Auditor',
+        description:
+          'Audit bulk leads linked to MailPlus Pty Ltd (corporate holding pen) to check multi-franchisee coverage, single-match reassignments, or out-of-territory distances in km.',
+        category: 'automation-audit',
+        badge: 'Territory Geo-Audit',
+        keywords: ['territory', 'mailplus pty ltd', 'holding pen', 'franchisee', 'coverage', 'distance', 'km', 'suburb'],
+        icon: MapPin,
+        render: () => <MailPlusTerritoryAuditor />,
+      },
+
+      // 3. CSV Import & Export Center
+      {
+        id: 'bulk-export-leads',
+        title: 'Bulk Export Leads (CSV)',
+        description:
+          'Export leads to CSV based on status, lead bucket, assigned dialer, sales rep, account manager, campaign, and visit note outcome.',
+        category: 'import-export',
+        badge: 'CSV Export',
+        keywords: ['export', 'leads', 'csv', 'download', 'visit notes', 'contacts'],
+        icon: Download,
+        render: () => <BulkExportLeads />,
+      },
+      {
+        id: 'bulk-export-invoices',
+        title: 'Bulk Export Invoices (CSV)',
+        description:
+          'Export customer invoices to CSV with date & minimum total filters, mapped to Customer Firebase ID, Entity ID, NetSuite Internal ID, and company details.',
+        category: 'import-export',
+        badge: 'CSV Export',
+        keywords: ['export', 'invoices', 'csv', 'download', 'billing', 'netsuite'],
+        icon: FileSpreadsheet,
+        render: () => <BulkExportInvoices />,
+      },
+      {
+        id: 'bulk-import-invoices',
+        title: 'Bulk Import Invoices (CSV)',
+        description:
+          'Upload a NetSuite or standard CSV file to bulk import or update records in the customer invoices database.',
+        category: 'import-export',
+        badge: 'CSV Import',
+        keywords: ['import', 'upload', 'invoices', 'csv', 'billing'],
+        icon: Upload,
+        render: () => <BulkImportInvoices />,
+      },
+    ];
+
+    if (canImportInvoiceTemplates) {
+      list.push({
+        id: 'bulk-import-invoice-templates',
+        title: 'Bulk Import Customer Invoicing Templates (CSV)',
+        description:
+          'Upload a CSV file to create or update default customer invoicing templates (Service lines, Extras, Frequencies, Rates, Admin Fee & Fuel Surcharge flags). Restricted to Admins, SuperAdmins, and Finance Managers.',
+        category: 'import-export',
+        badge: 'Finance Restricted',
+        keywords: ['import', 'invoice templates', 'csv', 'recurring', 'service lines', 'fuel surcharge', 'admin fee'],
+        icon: FileText,
+        render: () => <BulkImportInvoiceTemplates />,
+      });
+    }
+
+    list.push(
+      {
+        id: 'bulk-import-products',
+        title: 'Bulk Import Products & Price Plans (CSV)',
+        description:
+          'Upload a CSV file to bulk import or update the products database (Internal ID, Name, Delivery Speeds, Price Plans, Carrier, Weight, Type, Sales/Purchase Prices, Partner Commission Rate).',
+        category: 'import-export',
+        badge: 'Catalog Sync',
+        keywords: ['import', 'products', 'price plans', 'carrier', 'satchel', 'commission', 'catalog'],
+        icon: Package,
+        render: () => (
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-[#095c7b]/5 rounded-xl border border-[#095c7b]/20 text-xs">
+              <span className="text-slate-700 font-medium">
+                Looking to view or edit products, price plans, or franchisee partner commission rates directly?
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="text-xs h-8 bg-white text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b] hover:text-white shrink-0 gap-1.5"
+                onClick={() => router.push('/admin/services?tab=products')}
+              >
+                Open Products & Price Plans Catalog
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+            <BulkImportProducts />
+          </div>
+        ),
+      },
+      {
+        id: 'bulk-import-services',
+        title: 'Bulk Import Services & Line Items (CSV)',
+        description:
+          'Upload a CSV file to bulk import or update the services database. Required columns: Internal ID, Name, NetSuite Item.',
+        category: 'import-export',
+        badge: 'Catalog Sync',
+        keywords: ['import', 'services', 'line items', 'ampo', 'netsuite item', 'commission'],
+        icon: Wrench,
+        render: () => (
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-[#095c7b]/5 rounded-xl border border-[#095c7b]/20 text-xs">
+              <span className="text-slate-700 font-medium">
+                Looking to edit existing services, default rates, or franchisee commission structures directly?
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="text-xs h-8 bg-white text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b] hover:text-white shrink-0 gap-1.5"
+                onClick={() => router.push('/admin/services')}
+              >
+                Open Service Line Items Catalog
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+            <BulkImportServices />
+          </div>
+        ),
+      },
+
+      // 4. Danger Zone — Permanent Data Deletion
+      {
+        id: 'delete-by-campaign',
+        title: 'Bulk Delete by Campaign',
+        description:
+          'Enter a campaign name to find and permanently delete all associated leads. This action is irreversible.',
+        category: 'danger-zone',
+        badge: 'Campaign Purge',
+        keywords: ['delete', 'campaign', 'leads', 'purge', 'remove'],
+        icon: Megaphone,
+        isDestructive: true,
+        render: () => <CampaignDeletion />,
+      },
+      {
+        id: 'delete-activities',
+        title: 'Search and Delete Activities',
+        description:
+          'Search for specific activities across all leads (e.g., by note content) and delete matching activity records in bulk.',
+        category: 'danger-zone',
+        badge: 'Sub-collection Purge',
+        keywords: ['delete', 'activities', 'notes', 'calls', 'history'],
+        icon: Activity,
+        isDestructive: true,
+        render: () => <ActivitySearchDeletion />,
+      },
+      {
+        id: 'granular-deletion',
+        title: 'Granular Record Deletion',
+        description:
+          'Search for a specific lead to inspect and delete individual sub-collection items such as notes, activities, or contacts.',
+        category: 'danger-zone',
+        badge: 'Sub-collection Inspector',
+        keywords: ['delete', 'granular', 'subcollection', 'contacts', 'notes', 'single lead'],
+        icon: SlidersHorizontal,
+        isDestructive: true,
+        render: () => <GranularDeletion />,
+      },
+      {
+        id: 'bulk-delete-leads',
+        title: 'Bulk Delete Leads',
+        description:
+          'Search for and permanently delete entire lead records and all associated sub-collections.',
+        category: 'danger-zone',
+        badge: 'Collection: leads',
+        keywords: ['delete', 'leads', 'bulk', 'prospects', 'collection'],
+        icon: UserX,
+        isDestructive: true,
+        render: () => <DataDeletionTable collectionName="leads" />,
+      },
+      {
+        id: 'bulk-delete-companies',
+        title: 'Bulk Delete Signed Customers',
+        description:
+          'Search for and permanently delete entire signed customer (company) records from the CRM.',
+        category: 'danger-zone',
+        badge: 'Collection: companies',
+        keywords: ['delete', 'signed customers', 'companies', 'accounts'],
+        icon: Building2,
+        isDestructive: true,
+        render: () => <DataDeletionTable collectionName="companies" />,
+      },
+      {
+        id: 'delete-tickets',
+        title: 'Delete Support Tickets',
+        description:
+          'Search for support tickets by ticket number or document ID to permanently delete them along with all communications, actions, staff notes, and escalations.',
+        category: 'danger-zone',
+        badge: 'Collection: tickets',
+        keywords: ['delete', 'tickets', 'service desk', 'support', 'escalations'],
+        icon: Ticket,
+        isDestructive: true,
+        render: () => <TicketDeletion />,
+      },
+      {
+        id: 'delete-lpo-leads',
+        title: 'Delete LPO Leads',
+        description:
+          'Search for LPO leads by LPO Name and/or Lead ID to permanently delete them and all associated activity records.',
+        category: 'danger-zone',
+        badge: 'Collection: lpo_leads',
+        keywords: ['delete', 'lpo', 'post office', 'partner leads'],
+        icon: Store,
+        isDestructive: true,
+        render: () => <LpoLeadDeletion />,
+      }
+    );
+
+    return list;
+  }, [canImportInvoiceTemplates, router]);
+
+  const filteredTools = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return tools.filter((tool) => {
+      if (activeCategory !== 'all' && tool.category !== activeCategory) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        tool.title.toLowerCase().includes(q) ||
+        tool.description.toLowerCase().includes(q) ||
+        tool.badge.toLowerCase().includes(q) ||
+        tool.keywords.some((kw) => kw.toLowerCase().includes(q))
+      );
+    });
+  }, [tools, activeCategory, searchQuery]);
+
+  const countsByCategory = useMemo(() => {
+    const counts: Record<'all' | ToolCategory, number> = {
+      all: tools.length,
+      'lead-ops': 0,
+      'automation-audit': 0,
+      'import-export': 0,
+      'danger-zone': 0,
+    };
+    tools.forEach((t) => {
+      counts[t.category] += 1;
+    });
+    return counts;
+  }, [tools]);
+
+  const toggleTool = (id: string) => {
+    setOpenToolIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const jumpToTool = (tool: DataToolConfig) => {
+    setOpenToolIds((prev) => ({ ...prev, [tool.id]: true }));
+    setTimeout(() => {
+      const el = document.getElementById(`tool-card-${tool.id}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 60);
+  };
+
+  const anyVisibleOpen = useMemo(
+    () => filteredTools.some((t) => openToolIds[t.id]),
+    [filteredTools, openToolIds]
+  );
+
+  const handleToggleAllVisible = () => {
+    if (anyVisibleOpen) {
+      setOpenToolIds((prev) => {
+        const next = { ...prev };
+        filteredTools.forEach((t) => {
+          next[t.id] = false;
+        });
+        return next;
+      });
+    } else {
+      // Only auto-expand non-destructive tools unless user is specifically viewing danger-zone
+      setOpenToolIds((prev) => {
+        const next = { ...prev };
+        filteredTools.forEach((t) => {
+          if (activeCategory === 'danger-zone' || !t.isDestructive) {
+            next[t.id] = true;
+          }
+        });
+        return next;
+      });
+    }
+  };
+
   if (authLoading || !hasAdminAccess) {
     return <FullScreenLoader />;
   }
 
+  const orderedCategories: ToolCategory[] = [
+    'lead-ops',
+    'automation-audit',
+    'import-export',
+    'danger-zone',
+  ];
+
+  const roleBadgeLabel = isSuperAdmin
+    ? 'Super Admin Access'
+    : userProfile?.role || 'Data Admin Access';
+
   return (
-    <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight">Data Management</h1>
-        <p className="text-muted-foreground">Manage, export, and permanently delete records from the system.</p>
-      </header>
+    <div className="min-h-screen bg-[#d0dfcd] pb-12">
+      <div className="mx-auto max-w-7xl flex flex-col gap-6">
+        {/* Top Command Header Card */}
+        <Card className="bg-white border-slate-200/90 shadow-sm overflow-hidden">
+          <div className="h-1.5 w-full bg-gradient-to-r from-[#095c7b] via-[#0d7a9e] to-emerald-600" />
+          <CardContent className="p-6 space-y-6">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-4">
+                <div
+                  aria-hidden="true"
+                  className="p-3.5 rounded-2xl bg-[#095c7b] text-white shadow-sm shrink-0 mt-0.5"
+                >
+                  <Database className="h-6 w-6" />
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+                      Data Management & Operations
+                    </h1>
+                    <Badge className="bg-[#095c7b]/10 text-[#095c7b] hover:bg-[#095c7b]/15 border border-[#095c7b]/20 font-semibold gap-1">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      {roleBadgeLabel}
+                    </Badge>
+                  </div>
+                  <p className="text-sm text-slate-600 max-w-3xl">
+                    Centralized administration console for CRM bulk updates, territory coverage audits, scheduled email reports, NetSuite CSV synchronization, and permanent record deletion.
+                  </p>
+                </div>
+              </div>
 
-      <CollapsibleCard
-        title="Lead Classification & Tag Management"
-        description="Add, edit, or customize account tags (BAU, J2, Corporate / Multisite, and custom tags), and filter/bulk update tags on leads across the CRM."
-      >
-        <LeadTagManager />
-      </CollapsibleCard>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 text-xs bg-white text-slate-700 border-slate-200 hover:bg-slate-50 gap-1.5"
+                  onClick={() => router.push('/admin/services?tab=products')}
+                >
+                  <Package className="h-3.5 w-3.5 text-[#095c7b]" />
+                  Products Catalog
+                  <ArrowUpRight className="h-3.5 w-3.5 text-slate-400" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 text-xs bg-white text-slate-700 border-slate-200 hover:bg-slate-50 gap-1.5"
+                  onClick={() => router.push('/admin/services')}
+                >
+                  <Wrench className="h-3.5 w-3.5 text-[#095c7b]" />
+                  Services Catalog
+                  <ArrowUpRight className="h-3.5 w-3.5 text-slate-400" />
+                </Button>
+              </div>
+            </div>
 
-      <CollapsibleCard
-        title="Daily Report Email Management"
-        description="Configure email recipient lists, automatic dispatch times, and trigger manual reports."
-      >
-        <DailyReportRecipients />
-      </CollapsibleCard>
+            {/* Category Metric Summary Strip */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {orderedCategories.map((catKey) => {
+                const meta = CATEGORY_META[catKey];
+                const CatIcon = meta.icon;
+                const isSelected = activeCategory === catKey;
+                return (
+                  <button
+                    key={catKey}
+                    type="button"
+                    onClick={() =>
+                      setActiveCategory((prev) => (prev === catKey ? 'all' : catKey))
+                    }
+                    className={cn(
+                      'group text-left p-3.5 rounded-xl border transition-all duration-150 cursor-pointer flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+                      isSelected
+                        ? catKey === 'danger-zone'
+                          ? 'bg-rose-50/80 border-rose-300 ring-1 ring-rose-200'
+                          : 'bg-[#095c7b]/5 border-[#095c7b] ring-1 ring-[#095c7b]/20'
+                        : 'bg-white hover:bg-slate-50/80 border-slate-200/90'
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-slate-500 truncate">
+                        {meta.shortLabel}
+                      </p>
+                      <div className="flex items-baseline gap-1.5 mt-0.5">
+                        <span className="text-xl font-bold text-slate-900">
+                          {countsByCategory[catKey]}
+                        </span>
+                        <span className="text-xs text-slate-500">tools</span>
+                      </div>
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      className={cn(
+                        'p-2.5 rounded-xl border shrink-0 transition-transform group-hover:scale-105',
+                        meta.accentBg,
+                        meta.accentBorder,
+                        meta.accentText
+                      )}
+                    >
+                      <CatIcon className="h-4 w-4" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
 
-      <CollapsibleCard
-        title="Lead Status Updater"
-        description="Filter leads by source, bucket, status, assignees, and date entered to update their status individually or in bulk."
-      >
-        <LeadStatusUpdater />
-      </CollapsibleCard>
+            {/* Search & Category Filter Bar */}
+            <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 pt-2 border-t border-slate-100">
+              <Tabs
+                value={activeCategory}
+                onValueChange={(val) => setActiveCategory(val as 'all' | ToolCategory)}
+                className="w-full md:w-auto overflow-x-auto"
+              >
+                <TabsList className="bg-slate-100/90 p-1 h-auto flex flex-wrap sm:flex-nowrap justify-start">
+                  <TabsTrigger
+                    value="all"
+                    className="text-xs px-3 py-1.5 data-[state=active]:bg-[#095c7b] data-[state=active]:text-white"
+                  >
+                    All Tools ({countsByCategory.all})
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="lead-ops"
+                    className="text-xs px-3 py-1.5 data-[state=active]:bg-[#095c7b] data-[state=active]:text-white"
+                  >
+                    Lead & Bulk Ops ({countsByCategory['lead-ops']})
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="automation-audit"
+                    className="text-xs px-3 py-1.5 data-[state=active]:bg-[#095c7b] data-[state=active]:text-white"
+                  >
+                    Automation & Audit ({countsByCategory['automation-audit']})
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="import-export"
+                    className="text-xs px-3 py-1.5 data-[state=active]:bg-[#095c7b] data-[state=active]:text-white"
+                  >
+                    Import / Export ({countsByCategory['import-export']})
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="danger-zone"
+                    className="text-xs px-3 py-1.5 data-[state=active]:bg-rose-600 data-[state=active]:text-white text-rose-700"
+                  >
+                    <Trash2 className="h-3 w-3 mr-1.5" aria-hidden="true" />
+                    Danger Zone ({countsByCategory['danger-zone']})
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
 
-      <CollapsibleCard
-        title="MailPlus Pty Ltd Leads & Territory Coverage Auditor"
-        description="Audit bulk leads linked to MailPlus Pty Ltd (corporate holding pen) to check if leads can be serviced by multiple franchisees, check newly resolved single matches ready for reassignment, or identify leads completely out of territory with exact distance in kilometers."
-      >
-        <MailPlusTerritoryAuditor />
-      </CollapsibleCard>
+              <div className="flex items-center gap-2 w-full md:w-auto">
+                <div className="relative flex-1 md:w-72">
+                  <Search
+                    aria-hidden="true"
+                    className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  />
+                  <Input
+                    type="search"
+                    aria-label="Filter data management tools"
+                    placeholder="Search tools, CSV, tags, delete..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="pl-9 pr-8 h-9 text-xs bg-white border-slate-200 focus-visible:ring-[#095c7b]"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      aria-label="Clear search query"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
 
-      <CollapsibleCard
-        title="Bulk Bucket Updater"
-        description="Filter leads by status, current bucket, account manager, dialer, franchisee, and date created to update their bucket individually or in bulk."
-      >
-        <BulkBucketUpdater />
-      </CollapsibleCard>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleToggleAllVisible}
+                  className="h-9 text-xs bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shrink-0 gap-1.5"
+                >
+                  <ChevronsUpDown className="h-3.5 w-3.5" />
+                  {anyVisibleOpen ? 'Collapse All' : 'Expand Safe'}
+                </Button>
+              </div>
+            </div>
 
-      <CollapsibleCard
-        title="Bulk Account Manager Reassigner"
-        description="Filter leads by bucket, dialer assigned, customer status, franchisee, and date entered to randomly and equally reassign account managers across multiple selected staff."
-      >
-        <BulkAccountManagerUpdater />
-      </CollapsibleCard>
+            {/* Quick-Jump Directory Pills */}
+            {filteredTools.length > 0 && (
+              <div className="pt-2 border-t border-slate-100 flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
+                  Quick Jump:
+                </span>
+                {filteredTools.map((tool) => {
+                  const isOpen = !!openToolIds[tool.id];
+                  return (
+                    <button
+                      key={tool.id}
+                      type="button"
+                      onClick={() => jumpToTool(tool)}
+                      className={cn(
+                        'text-xs px-2.5 py-1 rounded-full border transition-colors cursor-pointer flex items-center gap-1.5',
+                        tool.isDestructive
+                          ? isOpen
+                            ? 'bg-rose-600 text-white border-rose-600 font-medium'
+                            : 'bg-rose-50/70 text-rose-700 border-rose-200 hover:bg-rose-100/80'
+                          : isOpen
+                            ? 'bg-[#095c7b] text-white border-[#095c7b] font-medium'
+                            : 'bg-white text-slate-600 border-slate-200 hover:border-[#095c7b]/40 hover:text-[#095c7b]'
+                      )}
+                    >
+                      <span>{tool.title.replace(' (CSV)', '')}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
-      <CollapsibleCard
-        title="Dialer Assignment Date Updater"
-        description="Filter leads by bucket, franchisee, and dialer to bulk update their Dialer Assignment Date."
-      >
-        <DialerAssignmentDateUpdater />
-      </CollapsibleCard>
+        {/* Empty Search State */}
+        {filteredTools.length === 0 ? (
+          <Card className="bg-white border-slate-200/90 shadow-sm">
+            <CardContent className="py-12 px-6 text-center space-y-3">
+              <div className="mx-auto w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center">
+                <Search className="h-6 w-6" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-base font-semibold text-slate-900">
+                  No matching data management tools found
+                </h2>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  No tools matched &ldquo;{searchQuery}&rdquo; in the selected category. Try clearing your search filter or switching to All Tools.
+                </p>
+              </div>
+              <div className="pt-2 flex items-center justify-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setActiveCategory('all');
+                  }}
+                  className="bg-white"
+                >
+                  Reset Filters
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        ) : (
+          /* Grouped Tool Sections */
+          orderedCategories.map((catKey) => {
+            const sectionTools = filteredTools.filter((t) => t.category === catKey);
+            if (sectionTools.length === 0) return null;
 
-      <CollapsibleCard
-        title="Bulk Export Leads"
-        description="Export leads to CSV based on multiple filters such as status, assigned dialer, campaign, and visit note outcome."
-      >
-        <BulkExportLeads />
-      </CollapsibleCard>
+            const meta = CATEGORY_META[catKey];
+            const SectionIcon = meta.icon;
+            const isDanger = catKey === 'danger-zone';
 
-      <CollapsibleCard
-        title="Bulk Export Invoices"
-        description="Export all customer invoices to CSV along with Customer Firebase ID, Entity ID, NetSuite Internal ID, and company details."
-      >
-        <BulkExportInvoices />
-      </CollapsibleCard>
+            return (
+              <section
+                key={catKey}
+                aria-labelledby={`section-heading-${catKey}`}
+                className="space-y-3"
+              >
+                {/* Category Header Card */}
+                <div
+                  className={cn(
+                    'bg-white rounded-xl border px-5 py-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3',
+                    isDanger ? 'border-rose-300/90' : 'border-slate-200/90'
+                  )}
+                >
+                  <div className="flex items-center gap-3">
+                    <div
+                      aria-hidden="true"
+                      className={cn(
+                        'p-2 rounded-lg border shrink-0',
+                        meta.accentBg,
+                        meta.accentBorder,
+                        meta.accentText
+                      )}
+                    >
+                      <SectionIcon className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2
+                          id={`section-heading-${catKey}`}
+                          className={cn(
+                            'text-sm sm:text-base font-bold tracking-tight',
+                            isDanger ? 'text-rose-800' : 'text-slate-900'
+                          )}
+                        >
+                          {meta.label}
+                        </h2>
+                        <Badge
+                          variant="outline"
+                          className={cn('text-[11px] h-5 px-2', meta.badgeClass)}
+                        >
+                          {sectionTools.length} {sectionTools.length === 1 ? 'tool' : 'tools'}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-slate-600 mt-0.5">{meta.description}</p>
+                    </div>
+                  </div>
 
-      <CollapsibleCard
-        title="Bulk Import Invoices"
-        description="Upload a CSV file to bulk import or update the customer invoices database."
-      >
-        <BulkImportInvoices />
-      </CollapsibleCard>
+                  {isDanger && (
+                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium shrink-0">
+                      <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+                      <span>Permanent actions — verify records before deleting</span>
+                    </div>
+                  )}
+                </div>
 
-      {canImportInvoiceTemplates && (
-        <CollapsibleCard
-          title="Bulk Import Customer Invoicing Templates (CSV)"
-          description="Upload a CSV file to create or update default customer invoicing templates (Service lines, Extras, Frequencies, Rates, Admin Fee & Fuel Surcharge flags). Restricted to Admins, SuperAdmins, and Finance Managers."
-        >
-          <BulkImportInvoiceTemplates />
-        </CollapsibleCard>
-      )}
-      
-      <CollapsibleCard
-        title="Bulk Import Products"
-        description="Upload a CSV file to bulk import or update the products database (Internal ID, Name, Delivery Speeds, Price Plans, Carrier, Product Weight, Product Type, Sales/Purchase Prices, Partner Commission Rate)."
-      >
-        <div className="space-y-4">
-          <div className="flex items-center justify-between p-3 bg-blue-50/60 rounded-lg border border-blue-100 text-xs">
-            <span className="text-slate-700">Looking to view or edit products, price plans, or franchisee partner commission rates?</span>
-            <Button size="sm" variant="outline" className="text-xs h-7 bg-white text-[#095c7b] border-[#095c7b]/30" onClick={() => router.push('/admin/services?tab=products')}>
-              Open Products & Price Plans Catalog &rarr;
-            </Button>
-          </div>
-          <BulkImportProducts />
-        </div>
-      </CollapsibleCard>
-
-      <CollapsibleCard
-        title="Bulk Import Services & Line Items"
-        description="Upload a CSV file to bulk import or update the services database. Required columns: Internal ID, Name, NetSuite Item."
-      >
-        <div className="space-y-4">
-          <div className="flex items-center justify-between p-3 bg-blue-50/60 rounded-lg border border-blue-100 text-xs">
-            <span className="text-slate-700">Looking to edit existing services, default rates, or franchisee commission structures?</span>
-            <Button size="sm" variant="outline" className="text-xs h-7 bg-white text-[#095c7b] border-[#095c7b]/30" onClick={() => router.push('/admin/services')}>
-              Open Service Line Items Catalog &rarr;
-            </Button>
-          </div>
-          <BulkImportServices />
-        </div>
-      </CollapsibleCard>
-      
-      <CollapsibleCard
-        title="Bulk Delete by Campaign"
-        description="Enter a campaign name to find and permanently delete all associated leads. This action is irreversible."
-      >
-        <CampaignDeletion />
-      </CollapsibleCard>
-
-      <CollapsibleCard
-        title="Search and Delete Activities"
-        description="Search for specific activities across all leads (e.g., by note content) and delete them in bulk."
-      >
-        <ActivitySearchDeletion />
-      </CollapsibleCard>
-      
-      <CollapsibleCard
-        title="Granular Record Deletion"
-        description="Search for a lead to view and delete its individual sub-collection items like notes, activities, or contacts."
-      >
-        <GranularDeletion />
-      </CollapsibleCard>
-
-      <CollapsibleCard
-        title="Bulk Delete Leads"
-        description="Search for and delete entire lead records. This action is irreversible and will delete all associated sub-collections."
-      >
-        <DataDeletionTable collectionName="leads" />
-      </CollapsibleCard>
-
-      <CollapsibleCard
-        title="Bulk Delete Signed Customers"
-        description="Search for and delete entire signed customer (company) records. This action is irreversible."
-      >
-        <DataDeletionTable collectionName="companies" />
-      </CollapsibleCard>
-
-      <CollapsibleCard
-        title="Delete Tickets"
-        description="Search for support tickets by ticket number or document ID to permanently delete them and all associated communications, actions, staff notes, and escalations."
-      >
-        <TicketDeletion />
-      </CollapsibleCard>
-
-      <CollapsibleCard
-        title="Delete LPO Leads"
-        description="Search for LPO leads by LPO Name and/or Lead ID to permanently delete them and all associated activity records."
-      >
-        <LpoLeadDeletion />
-      </CollapsibleCard>
+                {/* Section Tool Cards */}
+                <div className="flex flex-col gap-3">
+                  {sectionTools.map((tool) => (
+                    <ToolAccordionCard
+                      key={tool.id}
+                      tool={tool}
+                      isOpen={!!openToolIds[tool.id]}
+                      onToggle={() => toggleTool(tool.id)}
+                    />
+                  ))}
+                </div>
+              </section>
+            );
+          })
+        )}
+      </div>
     </div>
   );
 }

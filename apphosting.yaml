@@ -20,6 +20,10 @@ public:
     method: POST
 
 env:
+  - variable: NODE_OPTIONS
+    value: "--max-old-space-size=3584"
+    availability:
+      - BUILD
   - variable: NEXT_PUBLIC_APP_URL
     value: https://prospectplus.com.au
   - variable: NEXT_PUBLIC_GOOGLE_MAPS_API_KEY

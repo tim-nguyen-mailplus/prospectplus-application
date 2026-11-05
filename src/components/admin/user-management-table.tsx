@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Loader } from '../ui/loader';
 import { getAllUsers, updateUser, getAllFranchisees, deleteUserCompletely, unlinkUserFromFranchiseeCompletely } from '@/services/firebase';
-import { Lock, Mail, MailCheck, UserX, UserCheck, Edit, Search, ArrowUpDown, LogOut, LogIn, CheckSquare, X, BellRing, Clock, ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, Trash2, Unlink, Key, RefreshCw, Plus, Building2, Store, Smartphone, Filter, User, RotateCcw, ChevronsUpDown, Check, Phone, Copy, ExternalLink, Send, Eye, EyeOff, Receipt } from 'lucide-react';
+import { Lock, Mail, MailCheck, UserX, UserCheck, Edit, Search, ArrowUpDown, ArrowUp, ArrowDown, LogOut, LogIn, CheckSquare, X, BellRing, Clock, ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, Trash2, Unlink, Key, RefreshCw, Plus, Building2, Store, Smartphone, Filter, User, RotateCcw, ChevronsUpDown, Check, Phone, Copy, ExternalLink, Send, Eye, EyeOff, Receipt, MoreHorizontal, Globe, Sparkles, Ban, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { hasFranchiseeCustomerInvoicingAccess } from '@/lib/lead-permissions';
@@ -33,7 +33,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuLabel } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 
 export interface LinkedFranchiseeStateItem {
@@ -42,6 +42,20 @@ export interface LinkedFranchiseeStateItem {
   relationship: 'owner' | 'investor';
   isDefault?: boolean;
 }
+
+export interface UserManagementQuickFilter {
+  roles?: string[];
+  franchisee2FAFilter?: 'all' | 'confirmed' | 'unconfirmed' | 'pending' | 'missing';
+  twoFactorFilter?: 'all' | 'enabled' | 'disabled' | 'totp' | 'sms';
+  emailVerifiedFilter?: 'all' | 'verified' | 'unverified';
+  timestamp: number;
+}
+
+interface UserManagementTableProps {
+  refreshTrigger?: number;
+  quickFilter?: UserManagementQuickFilter | null;
+}
+
 import { 
   getAllAdminApprovalRequests, 
   createAdminApprovalRequest, 
@@ -51,7 +65,7 @@ import {
   SUPER_ADMIN_REQUIRING_APPROVAL_UID 
 } from '@/services/admin-approval';
 
-export function UserManagementTable() {
+export function UserManagementTable({ refreshTrigger = 0, quickFilter = null }: UserManagementTableProps = {}) {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [approvalRequests, setApprovalRequests] = useState<AdminApprovalRequest[]>([]);
   const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
@@ -141,9 +155,41 @@ export function UserManagementTable() {
   const [impersonatingUid, setImpersonatingUid] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [sortConfig, setSortConfig] = useState<{ key: keyof UserProfile; direction: 'ascending' | 'descending' } | null>({ key: 'displayName', direction: 'ascending' });
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(25);
+  const [showFiltersPanel, setShowFiltersPanel] = useState(true);
 
   const { toast } = useToast();
   const { sendPasswordReset, userProfile, isSuperAdmin, isRealAdmin, impersonateFranchisee, user } = useAuth();
+
+  const getUserInitials = (name?: string | null, email?: string | null) => {
+    const source = (name || email || 'U').trim();
+    const parts = source.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    }
+    return source.slice(0, 2).toUpperCase();
+  };
+
+  const getRoleBadgeClasses = (role?: string) => {
+    const r = (role || 'user').toLowerCase();
+    if (r === 'admin' || r === 'super user') {
+      return 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 dark:bg-[#38bdf8]/15 dark:text-[#38bdf8] dark:border-[#38bdf8]/30 font-semibold';
+    }
+    if (r === 'franchisee') {
+      return 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 font-semibold';
+    }
+    if (r.includes('manager') || r.includes('admin')) {
+      return 'bg-indigo-50 text-indigo-800 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800 font-medium';
+    }
+    if (r.includes('field sales')) {
+      return 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800 font-medium';
+    }
+    if (r.includes('finance')) {
+      return 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 font-medium';
+    }
+    return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 font-medium';
+  };
 
   const handleLoginAsFranchisee = useCallback(async (targetUser: UserProfile) => {
     setImpersonatingUid(targetUser.uid);
@@ -220,6 +266,28 @@ export function UserManagementTable() {
       }
     }
   }, [fetchUsers, toast]);
+
+  useEffect(() => {
+    if (refreshTrigger > 0) {
+      fetchUsers();
+    }
+  }, [refreshTrigger, fetchUsers]);
+
+  useEffect(() => {
+    if (quickFilter) {
+      setActiveTab('active');
+      setSelectedRoles(quickFilter.roles || []);
+      setFranchisee2FAFilter(quickFilter.franchisee2FAFilter || 'all');
+      setTwoFactorFilter(quickFilter.twoFactorFilter || 'all');
+      setEmailVerifiedFilter(quickFilter.emailVerifiedFilter || 'all');
+      setNameFilter('');
+      setEmailFilter('');
+      setSearchTerm('');
+      setSelectedUserIds([]);
+      setCurrentPage(1);
+      setShowFiltersPanel(true);
+    }
+  }, [quickFilter]);
   
   useEffect(() => {
     if (userToEdit) {
@@ -1162,6 +1230,21 @@ export function UserManagementTable() {
     return result;
   }, [statusFilteredUsers, selectedRoles, nameFilter, emailFilter, emailVerifiedFilter, twoFactorFilter, franchisee2FAFilter, searchTerm, sortConfig, verificationMap, isFranchiseeUser]);
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeTab, selectedRoles, nameFilter, emailFilter, emailVerifiedFilter, twoFactorFilter, franchisee2FAFilter, searchTerm, pageSize]);
+
+  const totalPages = useMemo(() => {
+    if (pageSize <= 0) return 1;
+    return Math.max(1, Math.ceil(processedUsers.length / pageSize));
+  }, [processedUsers.length, pageSize]);
+
+  const paginatedUsers = useMemo(() => {
+    if (pageSize <= 0) return processedUsers;
+    const start = (currentPage - 1) * pageSize;
+    return processedUsers.slice(start, start + pageSize);
+  }, [processedUsers, currentPage, pageSize]);
+
   const isAnyFilterActive = useMemo(() => {
     return (
       Boolean(nameFilter.trim()) ||
@@ -1202,6 +1285,7 @@ export function UserManagementTable() {
     setFranchisee2FAFilter('all');
     setSearchTerm('');
     setSelectedUserIds([]);
+    setCurrentPage(1);
   };
 
   const activeBDRs = useMemo(() => {
@@ -1218,13 +1302,22 @@ export function UserManagementTable() {
 
   const getSortIndicator = (key: keyof UserProfile) => {
     if (!sortConfig || sortConfig.key !== key) {
-      return <ArrowUpDown className="ml-2 h-4 w-4 opacity-0 group-hover:opacity-50" />;
+      return <ArrowUpDown className="ml-1.5 h-3.5 w-3.5 opacity-0 group-hover:opacity-60 transition-opacity" aria-hidden="true" />;
     }
-    return sortConfig.direction === 'ascending' ? '▲' : '▼';
+    return sortConfig.direction === 'ascending' ? (
+      <ArrowUp className="ml-1.5 h-3.5 w-3.5 text-[#095c7b] dark:text-[#38bdf8]" aria-hidden="true" />
+    ) : (
+      <ArrowDown className="ml-1.5 h-3.5 w-3.5 text-[#095c7b] dark:text-[#38bdf8]" aria-hidden="true" />
+    );
   };
 
   if (loading) {
-    return <div className="flex justify-center p-8"><Loader /></div>;
+    return (
+      <div className="flex flex-col items-center justify-center py-16 gap-3 text-muted-foreground">
+        <Loader />
+        <span className="text-xs font-medium">Loading user directory...</span>
+      </div>
+    );
   }
 
   return (
@@ -1290,7 +1383,8 @@ export function UserManagementTable() {
           </div>
         )}
 
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        {/* Top Control Bar: Status Tabs, Search, Filter Toggle & Refresh */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <Tabs 
             value={activeTab} 
             onValueChange={(val) => { 
@@ -1298,22 +1392,23 @@ export function UserManagementTable() {
               setSelectedUserIds([]); 
             }}
           >
-            <TabsList className="bg-muted p-1">
-              <TabsTrigger value="active" className="gap-2 text-xs sm:text-sm">
+            <TabsList className="bg-slate-100/90 dark:bg-slate-900 p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 h-10">
+              <TabsTrigger value="active" className="gap-2 text-xs sm:text-sm rounded-lg data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs font-semibold px-3">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
                 Active Users
-                <Badge variant="secondary" className="ml-1 px-1.5 py-0.5 text-xs font-normal">
+                <Badge variant="secondary" className="ml-0.5 px-1.5 py-0 text-[11px] font-semibold bg-emerald-100/80 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                   {userCounts.active}
                 </Badge>
               </TabsTrigger>
-              <TabsTrigger value="disabled" className="gap-2 text-xs sm:text-sm">
-                Disabled Users
-                <Badge variant="secondary" className="ml-1 px-1.5 py-0.5 text-xs font-normal">
+              <TabsTrigger value="disabled" className="gap-2 text-xs sm:text-sm rounded-lg data-[state=active]:bg-white data-[state=active]:text-rose-700 data-[state=active]:shadow-xs font-semibold px-3">
+                Disabled
+                <Badge variant="secondary" className="ml-0.5 px-1.5 py-0 text-[11px] font-semibold bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                   {userCounts.disabled}
                 </Badge>
               </TabsTrigger>
-              <TabsTrigger value="all" className="gap-2 text-xs sm:text-sm">
+              <TabsTrigger value="all" className="gap-2 text-xs sm:text-sm rounded-lg data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-xs font-semibold px-3">
                 All Users
-                <Badge variant="secondary" className="ml-1 px-1.5 py-0.5 text-xs font-normal">
+                <Badge variant="secondary" className="ml-0.5 px-1.5 py-0 text-[11px] font-semibold">
                   {userCounts.all}
                 </Badge>
               </TabsTrigger>
@@ -1321,85 +1416,171 @@ export function UserManagementTable() {
           </Tabs>
 
           <div className="flex flex-wrap items-center gap-2 flex-1 lg:justify-end">
-            <div className="relative flex-1 min-w-[200px] max-w-xs">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" aria-hidden="true" />
               <Input
-                placeholder="Search by name, email, or role..."
-                className="pl-8"
+                placeholder="Quick search name, email, role, or franchise..."
+                className="pl-9 pr-8 h-9 text-xs sm:text-sm bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 rounded-xl shadow-2xs"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
-            </div>
-            {searchTerm && (
-              <Button variant="ghost" size="icon" onClick={() => setSearchTerm('')}>
-                <X className="h-4 w-4" />
-              </Button>
-            )}
-            {selectedUserIds.length > 0 && (
-              <div className="flex items-center gap-2 animate-in fade-in slide-in-from-right-2">
-                <span className="text-sm font-medium whitespace-nowrap">{selectedUserIds.length} selected</span>
-                <Button variant="outline" size="sm" onClick={handleNotifySelected}>
-                  <BellRing className="mr-2 h-4 w-4" />
-                  Send Alert
-                </Button>
-                <Button variant="outline" size="sm" onClick={handleBulkResendVerification} disabled={isBulkResending}>
-                  {isBulkResending ? <Loader className="mr-2 h-4 w-4" /> : <Mail className="mr-2 h-4 w-4" />}
-                  Send Verification
-                </Button>
-                <Button variant="outline" size="sm" onClick={handleBulkManualVerify} disabled={isBulkVerifying}>
-                  {isBulkVerifying ? <Loader className="mr-2 h-4 w-4" /> : <ShieldCheck className="mr-2 h-4 w-4 text-emerald-600" />}
-                  Mark Verified
-                </Button>
-                <Button 
-                  variant="outline" 
-                  size="sm" 
-                  onClick={handleBulkSend2FALinks} 
-                  disabled={isBulkSending2FALinks}
-                  className="text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/10 dark:text-[#38bdf8]"
-                  title="Dispatch 2FA confirmation links to selected franchisees"
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  aria-label="Clear search"
                 >
-                  {isBulkSending2FALinks ? <Loader className="mr-2 h-4 w-4" /> : <Smartphone className="mr-2 h-4 w-4" />}
-                  Send 2FA Links
-                </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="sm" disabled={isBulkSettingTelephony}>
-                      {isBulkSettingTelephony ? <Loader className="mr-2 h-4 w-4" /> : <Phone className="mr-2 h-4 w-4 text-[#095c7b] dark:text-[#38bdf8]" />}
-                      Phone System
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => handleBulkSetTelephonyProvider('dialpad')} className="cursor-pointer">
-                      <span className="w-2 h-2 rounded-full bg-purple-600 mr-2"></span>
-                      Route to Dialpad
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => handleBulkSetTelephonyProvider('aircall')} className="cursor-pointer">
-                      <span className="w-2 h-2 rounded-full bg-teal-600 mr-2"></span>
-                      Route to AirCall
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => handleBulkSetTelephonyProvider('default')} className="cursor-pointer">
-                      <span className="w-2 h-2 rounded-full bg-slate-400 mr-2"></span>
-                      Reset to System Default
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <Button variant="outline" size="sm" onClick={() => setShowBulkLogoutConfirm(true)}>
-                  <LogOut className="mr-2 h-4 w-4" />
-                  Log Out
-                </Button>
-              </div>
-            )}
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            <Button
+              type="button"
+              variant={showFiltersPanel || activeFilterCount > 0 ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={() => setShowFiltersPanel((prev) => !prev)}
+              className={cn(
+                "h-9 rounded-xl text-xs font-semibold gap-1.5 px-3 border",
+                activeFilterCount > 0
+                  ? "bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/15 dark:bg-[#38bdf8]/15 dark:text-[#38bdf8]"
+                  : "bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800"
+              )}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Filters</span>
+              {activeFilterCount > 0 && (
+                <Badge className="ml-0.5 h-4 px-1.5 text-[10px] bg-[#095c7b] text-white border-0">
+                  {activeFilterCount}
+                </Badge>
+              )}
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={fetchUsers}
+              className="h-9 rounded-xl bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-xs font-medium px-2.5"
+              title="Refresh user directory"
+            >
+              <RefreshCw className="h-3.5 w-3.5 text-slate-600 dark:text-slate-400" aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only sm:ml-1.5">Refresh</span>
+            </Button>
           </div>
         </div>
 
+        {/* High-Contrast Bulk Actions Toolbar when rows are selected */}
+        {selectedUserIds.length > 0 && (
+          <div className="rounded-xl bg-[#095c7b] text-white p-3 shadow-md border border-[#095c7b] flex flex-wrap items-center justify-between gap-3 animate-in fade-in slide-in-from-top-1 duration-150">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex items-center justify-center h-6 px-2.5 rounded-lg bg-[#eaf143] text-[#095c7b] font-bold text-xs shadow-2xs">
+                {selectedUserIds.length} selected
+              </span>
+              <span className="text-xs text-white/85 hidden sm:inline">
+                Apply bulk actions to selected accounts:
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedUserIds([])}
+                className="text-xs text-white/75 hover:text-white underline ml-1 font-medium cursor-pointer"
+              >
+                Clear selection
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleNotifySelected}
+                className="h-8 text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20"
+              >
+                <BellRing className="mr-1.5 h-3.5 w-3.5 text-[#eaf143]" aria-hidden="true" />
+                Send Alert
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleBulkResendVerification}
+                disabled={isBulkResending}
+                className="h-8 text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20"
+              >
+                {isBulkResending ? <Loader className="mr-1.5 h-3.5 w-3.5" /> : <Mail className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
+                Send Verification
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleBulkManualVerify}
+                disabled={isBulkVerifying}
+                className="h-8 text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20"
+              >
+                {isBulkVerifying ? <Loader className="mr-1.5 h-3.5 w-3.5" /> : <ShieldCheck className="mr-1.5 h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />}
+                Mark Verified
+              </Button>
+              <Button 
+                variant="secondary" 
+                size="sm" 
+                onClick={handleBulkSend2FALinks} 
+                disabled={isBulkSending2FALinks}
+                className="h-8 text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20"
+                title="Dispatch 2FA confirmation links to selected franchisees"
+              >
+                {isBulkSending2FALinks ? <Loader className="mr-1.5 h-3.5 w-3.5" /> : <Smartphone className="mr-1.5 h-3.5 w-3.5 text-[#eaf143]" aria-hidden="true" />}
+                Send 2FA Links
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={isBulkSettingTelephony}
+                    className="h-8 text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20"
+                  >
+                    {isBulkSettingTelephony ? <Loader className="mr-1.5 h-3.5 w-3.5" /> : <Phone className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
+                    Phone System
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuLabel className="text-xs text-muted-foreground">Set Telephony Provider</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => handleBulkSetTelephonyProvider('dialpad')} className="cursor-pointer text-xs">
+                    <span className="w-2 h-2 rounded-full bg-purple-600 mr-2" aria-hidden="true"></span>
+                    Route to Dialpad
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => handleBulkSetTelephonyProvider('aircall')} className="cursor-pointer text-xs">
+                    <span className="w-2 h-2 rounded-full bg-teal-600 mr-2" aria-hidden="true"></span>
+                    Route to AirCall
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => handleBulkSetTelephonyProvider('default')} className="cursor-pointer text-xs">
+                    <span className="w-2 h-2 rounded-full bg-slate-400 mr-2" aria-hidden="true"></span>
+                    Reset to System Default
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setShowBulkLogoutConfirm(true)}
+                className="h-8 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white border-0"
+              >
+                <LogOut className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                Force Log Out
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Dedicated Filters Section: Name, Email, Role, Email Verified, 2FA */}
-        <div className="bg-card border border-border/80 rounded-lg p-3.5 space-y-3 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-2.5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <Filter className="h-4 w-4 text-[#095c7b] dark:text-[#38bdf8]" />
-              <span>Filters</span>
+        {showFiltersPanel && (
+        <div className="bg-slate-50/70 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/60 dark:border-slate-800 pb-2.5">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              <Filter className="h-3.5 w-3.5 text-[#095c7b] dark:text-[#38bdf8]" aria-hidden="true" />
+              <span>Directory Filters</span>
               {activeFilterCount > 0 && (
-                <Badge variant="secondary" className="h-5 px-1.5 text-xs bg-[#095c7b]/10 text-[#095c7b] dark:bg-[#38bdf8]/10 dark:text-[#38bdf8] font-medium border-0">
+                <Badge variant="secondary" className="h-5 px-1.5 text-[11px] bg-[#095c7b]/10 text-[#095c7b] dark:bg-[#38bdf8]/10 dark:text-[#38bdf8] font-semibold border-0">
                   {activeFilterCount} active
                 </Badge>
               )}
@@ -1407,17 +1588,17 @@ export function UserManagementTable() {
             
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground">
-                Showing <strong className="text-foreground">{processedUsers.length}</strong> of {statusFilteredUsers.length} users
+                Matching <strong className="text-foreground font-semibold">{processedUsers.length}</strong> of {statusFilteredUsers.length} users
               </span>
               {isAnyFilterActive && (
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={handleResetFilters}
-                  className="h-7 text-xs text-muted-foreground hover:text-foreground px-2 gap-1"
+                  className="h-7 text-xs text-[#095c7b] hover:text-[#07465e] hover:bg-[#095c7b]/10 px-2 gap-1 font-semibold"
                 >
-                  <RotateCcw className="h-3 w-3" />
-                  Reset Filters
+                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                  Reset All
                 </Button>
               )}
             </div>
@@ -1428,10 +1609,10 @@ export function UserManagementTable() {
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground font-medium">User Name</Label>
               <div className="relative">
-                <User className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <User className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 <Input
                   placeholder="Filter by name..."
-                  className="pl-8 pr-7 h-9 text-xs sm:text-sm bg-background"
+                  className="pl-8 pr-7 h-9 text-xs sm:text-sm bg-white dark:bg-slate-950"
                   value={nameFilter}
                   onChange={(e) => {
                     setNameFilter(e.target.value);
@@ -1448,7 +1629,7 @@ export function UserManagementTable() {
                     className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
                     title="Clear name filter"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -1458,10 +1639,10 @@ export function UserManagementTable() {
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground font-medium">Email</Label>
               <div className="relative">
-                <Mail className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Mail className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 <Input
                   placeholder="Filter by email..."
-                  className="pl-8 pr-7 h-9 text-xs sm:text-sm bg-background"
+                  className="pl-8 pr-7 h-9 text-xs sm:text-sm bg-white dark:bg-slate-950"
                   value={emailFilter}
                   onChange={(e) => {
                     setEmailFilter(e.target.value);
@@ -1478,7 +1659,7 @@ export function UserManagementTable() {
                     className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
                     title="Clear email filter"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -1504,7 +1685,7 @@ export function UserManagementTable() {
                     variant="outline"
                     role="combobox"
                     aria-expanded={roleDropdownOpen}
-                    className="w-full justify-between h-9 px-2.5 text-xs sm:text-sm font-normal bg-background hover:bg-muted/40 border-input"
+                    className="w-full justify-between h-9 px-2.5 text-xs sm:text-sm font-normal bg-white dark:bg-slate-950 hover:bg-muted/40 border-input"
                   >
                     <span className="truncate text-left flex-1">
                       {selectedRoles.length === 0
@@ -1513,18 +1694,18 @@ export function UserManagementTable() {
                         ? selectedRoles[0]
                         : `${selectedRoles.length} roles selected`}
                     </span>
-                    <ChevronsUpDown className="ml-1.5 h-3.5 w-3.5 shrink-0 opacity-50" />
+                    <ChevronsUpDown className="ml-1.5 h-3.5 w-3.5 shrink-0 opacity-50" aria-hidden="true" />
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-64 p-2 z-[60]" align="start">
                   <div className="space-y-2">
                     <div className="relative">
-                      <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" />
+                      <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                       <Input
                         placeholder="Search roles..."
                         value={roleSearchTerm}
                         onChange={(e) => setRoleSearchTerm(e.target.value)}
-                        className="pl-7 pr-2 h-7 text-xs bg-background"
+                        className="pl-7 pr-2 h-7 text-xs bg-white dark:bg-slate-950"
                       />
                     </div>
                     <div className="flex items-center justify-between text-[11px] px-1 text-muted-foreground border-b border-border/40 pb-1.5">
@@ -1597,20 +1778,20 @@ export function UserManagementTable() {
                   setSelectedUserIds([]);
                 }}
               >
-                <SelectTrigger className="h-9 text-xs sm:text-sm bg-background">
+                <SelectTrigger className="h-9 text-xs sm:text-sm bg-white dark:bg-slate-950">
                   <SelectValue placeholder="All Statuses" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Statuses</SelectItem>
                   <SelectItem value="verified">
                     <span className="flex items-center gap-1.5">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
                       Verified
                     </span>
                   </SelectItem>
                   <SelectItem value="unverified">
                     <span className="flex items-center gap-1.5">
-                      <Clock className="h-3.5 w-3.5 text-amber-600" />
+                      <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
                       Unverified / Pending
                     </span>
                   </SelectItem>
@@ -1628,32 +1809,32 @@ export function UserManagementTable() {
                   setSelectedUserIds([]);
                 }}
               >
-                <SelectTrigger className="h-9 text-xs sm:text-sm bg-background">
+                <SelectTrigger className="h-9 text-xs sm:text-sm bg-white dark:bg-slate-950">
                   <SelectValue placeholder="All 2FA" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All 2FA Statuses</SelectItem>
                   <SelectItem value="enabled">
                     <span className="flex items-center gap-1.5">
-                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
                       2FA Enabled (All)
                     </span>
                   </SelectItem>
                   <SelectItem value="totp">
                     <span className="flex items-center gap-1.5">
-                      <Key className="h-3.5 w-3.5 text-purple-600" />
+                      <Key className="h-3.5 w-3.5 text-purple-600" aria-hidden="true" />
                       Google Auth (TOTP)
                     </span>
                   </SelectItem>
                   <SelectItem value="sms">
                     <span className="flex items-center gap-1.5">
-                      <Smartphone className="h-3.5 w-3.5 text-blue-600" />
+                      <Smartphone className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
                       SMS 2FA
                     </span>
                   </SelectItem>
                   <SelectItem value="disabled">
                     <span className="flex items-center gap-1.5">
-                      <ShieldAlert className="h-3.5 w-3.5 text-muted-foreground" />
+                      <ShieldAlert className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                       2FA Disabled (Off)
                     </span>
                   </SelectItem>
@@ -1671,32 +1852,32 @@ export function UserManagementTable() {
                   setSelectedUserIds([]);
                 }}
               >
-                <SelectTrigger className="h-9 text-xs sm:text-sm bg-background">
+                <SelectTrigger className="h-9 text-xs sm:text-sm bg-white dark:bg-slate-950">
                   <SelectValue placeholder="All Franchisees" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Franchisees</SelectItem>
                   <SelectItem value="confirmed">
                     <span className="flex items-center gap-1.5">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
                       Confirmed Only
                     </span>
                   </SelectItem>
                   <SelectItem value="unconfirmed">
                     <span className="flex items-center gap-1.5">
-                      <Clock className="h-3.5 w-3.5 text-amber-600" />
+                      <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
                       All Unconfirmed
                     </span>
                   </SelectItem>
                   <SelectItem value="pending">
                     <span className="flex items-center gap-1.5">
-                      <Clock className="h-3.5 w-3.5 text-amber-500" />
+                      <Clock className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
                       Pending Confirmation
                     </span>
                   </SelectItem>
                   <SelectItem value="missing">
                     <span className="flex items-center gap-1.5">
-                      <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
+                      <AlertTriangle className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
                       Missing Mobile/Email
                     </span>
                   </SelectItem>
@@ -1707,82 +1888,83 @@ export function UserManagementTable() {
 
           {/* Active Filter Chips */}
           {isAnyFilterActive && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/30">
-              <span className="text-[11px] text-muted-foreground mr-1">Active filters:</span>
+            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-800">
+              <span className="text-[11px] font-medium text-muted-foreground mr-1">Active filters:</span>
               {nameFilter && (
-                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-muted/40">
-                  Name: <span className="font-medium text-foreground">{nameFilter}</span>
+                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                  Name: <span className="font-semibold text-foreground">{nameFilter}</span>
                   <button type="button" onClick={() => { setNameFilter(''); setSelectedUserIds([]); }} className="hover:text-destructive">
-                    <X className="h-3 w-3" />
+                    <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </Badge>
               )}
               {emailFilter && (
-                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-muted/40">
-                  Email: <span className="font-medium text-foreground">{emailFilter}</span>
+                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                  Email: <span className="font-semibold text-foreground">{emailFilter}</span>
                   <button type="button" onClick={() => { setEmailFilter(''); setSelectedUserIds([]); }} className="hover:text-destructive">
-                    <X className="h-3 w-3" />
+                    <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </Badge>
               )}
               {selectedRoles.map((role) => (
-                <Badge key={role} variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-muted/40">
-                  Role: <span className="font-medium text-foreground">{role}</span>
+                <Badge key={role} variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                  Role: <span className="font-semibold text-foreground">{role}</span>
                   <button type="button" onClick={() => handleToggleRole(role)} className="hover:text-destructive">
-                    <X className="h-3 w-3" />
+                    <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </Badge>
               ))}
               {emailVerifiedFilter !== 'all' && (
-                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-muted/40">
-                  Email: <span className="font-medium text-foreground">{emailVerifiedFilter === 'verified' ? 'Verified' : 'Unverified'}</span>
+                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                  Email: <span className="font-semibold text-foreground">{emailVerifiedFilter === 'verified' ? 'Verified' : 'Unverified'}</span>
                   <button type="button" onClick={() => { setEmailVerifiedFilter('all'); setSelectedUserIds([]); }} className="hover:text-destructive">
-                    <X className="h-3 w-3" />
+                    <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </Badge>
               )}
               {twoFactorFilter !== 'all' && (
-                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-muted/40">
-                  2FA: <span className="font-medium text-foreground">
+                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                  2FA: <span className="font-semibold text-foreground">
                     {twoFactorFilter === 'enabled' ? 'Enabled' : twoFactorFilter === 'totp' ? 'Google Auth' : twoFactorFilter === 'sms' ? 'SMS' : 'Disabled'}
                   </span>
                   <button type="button" onClick={() => { setTwoFactorFilter('all'); setSelectedUserIds([]); }} className="hover:text-destructive">
-                    <X className="h-3 w-3" />
+                    <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </Badge>
               )}
               {franchisee2FAFilter !== 'all' && (
-                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-muted/40">
-                  Franchisee 2FA: <span className="font-medium text-foreground">
+                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                  Franchisee 2FA: <span className="font-semibold text-foreground">
                     {franchisee2FAFilter === 'confirmed' ? 'Confirmed' : franchisee2FAFilter === 'unconfirmed' ? 'Unconfirmed' : franchisee2FAFilter === 'pending' ? 'Pending' : 'Missing Info'}
                   </span>
                   <button type="button" onClick={() => { setFranchisee2FAFilter('all'); setSelectedUserIds([]); }} className="hover:text-destructive">
-                    <X className="h-3 w-3" />
+                    <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </Badge>
               )}
               {searchTerm && (
-                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-muted/40">
-                  Search: <span className="font-medium text-foreground">{searchTerm}</span>
+                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                  Search: <span className="font-semibold text-foreground">{searchTerm}</span>
                   <button type="button" onClick={() => { setSearchTerm(''); setSelectedUserIds([]); }} className="hover:text-destructive">
-                    <X className="h-3 w-3" />
+                    <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </Badge>
               )}
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="text-[11px] text-[#095c7b] dark:text-[#38bdf8] hover:underline ml-1 font-medium"
+                className="text-[11px] text-[#095c7b] dark:text-[#38bdf8] hover:underline ml-1 font-semibold"
               >
                 Clear all
               </button>
             </div>
           )}
         </div>
+        )}
 
         {/* Role Sub-Pills (Multi-Select Supported) */}
         <div className="w-full overflow-x-auto pb-1">
-          <div className="inline-flex h-auto flex-wrap items-center justify-start gap-1 p-1 bg-muted/40 rounded-lg border border-border/50">
+          <div className="inline-flex h-auto flex-wrap items-center justify-start gap-1 p-1 bg-slate-100/80 dark:bg-slate-900 rounded-xl border border-slate-200/70 dark:border-slate-800">
             <button
               type="button"
               onClick={() => {
@@ -1790,14 +1972,14 @@ export function UserManagementTable() {
                 setSelectedUserIds([]);
               }}
               className={cn(
-                "inline-flex items-center gap-1.5 text-xs py-1 px-2.5 rounded-md font-medium transition-all select-none",
+                "inline-flex items-center gap-1.5 text-xs py-1.5 px-2.5 rounded-lg font-medium transition-all select-none cursor-pointer",
                 selectedRoles.length === 0
-                  ? "bg-background text-foreground shadow-xs font-semibold"
-                  : "text-muted-foreground hover:text-foreground hover:bg-background/50"
+                  ? "bg-white dark:bg-slate-950 text-[#095c7b] dark:text-[#38bdf8] shadow-2xs font-bold border border-slate-200/80 dark:border-slate-700"
+                  : "text-muted-foreground hover:text-foreground hover:bg-white/60 dark:hover:bg-slate-800/60"
               )}
             >
               All Roles
-              <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-[10px] font-normal">
+              <Badge variant="secondary" className="ml-0.5 px-1.5 py-0 text-[10px] font-semibold">
                 {statusFilteredUsers.length}
               </Badge>
             </button>
@@ -1810,18 +1992,18 @@ export function UserManagementTable() {
                   type="button"
                   onClick={() => handleToggleRole(role)}
                   className={cn(
-                    "inline-flex items-center gap-1.5 text-xs py-1 px-2.5 rounded-md font-medium transition-all select-none border border-transparent",
+                    "inline-flex items-center gap-1.5 text-xs py-1.5 px-2.5 rounded-lg font-medium transition-all select-none border border-transparent cursor-pointer",
                     isSelected
-                      ? "bg-background text-[#095c7b] dark:text-[#38bdf8] shadow-xs font-semibold border-[#095c7b]/30 dark:border-[#38bdf8]/30"
-                      : "text-muted-foreground hover:text-foreground hover:bg-background/50"
+                      ? "bg-white dark:bg-slate-950 text-[#095c7b] dark:text-[#38bdf8] shadow-2xs font-bold border-[#095c7b]/30 dark:border-[#38bdf8]/30"
+                      : "text-muted-foreground hover:text-foreground hover:bg-white/60 dark:hover:bg-slate-800/60"
                   )}
                 >
-                  {isSelected && <Check className="h-3 w-3 text-[#095c7b] dark:text-[#38bdf8]" />}
+                  {isSelected && <Check className="h-3 w-3 text-[#095c7b] dark:text-[#38bdf8]" aria-hidden="true" />}
                   {role}
                   <Badge 
                     variant={isSelected ? "default" : "secondary"} 
                     className={cn(
-                      "ml-1 px-1.5 py-0 text-[10px] font-normal",
+                      "ml-0.5 px-1.5 py-0 text-[10px] font-semibold",
                       isSelected && "bg-[#095c7b] text-white dark:bg-[#38bdf8] dark:text-slate-900"
                     )}
                   >
@@ -1833,107 +2015,207 @@ export function UserManagementTable() {
           </div>
         </div>
 
-        <div className="rounded-md border">
+        {/* User Directory Data Table */}
+        <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden shadow-2xs">
           <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-12">
+            <TableHeader className="bg-slate-50/90 dark:bg-slate-900/90 border-b border-slate-200/80 dark:border-slate-800">
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="w-10 pl-3.5">
                     <Checkbox 
                         checked={processedUsers.length > 0 && selectedUserIds.length === processedUsers.length}
                         onCheckedChange={handleSelectAll}
+                        aria-label="Select all users"
                     />
                 </TableHead>
                 <TableHead>
-                  <Button variant="ghost" onClick={() => requestSort('displayName')} className="group -ml-4">
-                    Name{getSortIndicator('displayName')}
+                  <Button variant="ghost" onClick={() => requestSort('displayName')} className="group -ml-3 h-8 px-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 hover:text-slate-900">
+                    User{getSortIndicator('displayName')}
                   </Button>
                 </TableHead>
                 <TableHead>
-                  <Button variant="ghost" onClick={() => requestSort('email')} className="group -ml-4">
-                    Email{getSortIndicator('email')}
+                  <Button variant="ghost" onClick={() => requestSort('email')} className="group -ml-3 h-8 px-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 hover:text-slate-900">
+                    Email &amp; Verification{getSortIndicator('email')}
                   </Button>
                 </TableHead>
                 <TableHead>
-                  <Button variant="ghost" onClick={() => requestSort('role')} className="group -ml-4">
-                    Role{getSortIndicator('role')}
+                  <Button variant="ghost" onClick={() => requestSort('role')} className="group -ml-3 h-8 px-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 hover:text-slate-900">
+                    Role &amp; Access{getSortIndicator('role')}
                   </Button>
                 </TableHead>
-                <TableHead>Admin Approval</TableHead>
-                <TableHead>Franchise</TableHead>
-                <TableHead className="whitespace-nowrap">Customer Invoicing</TableHead>
-                <TableHead>Phone System</TableHead>
-                <TableHead>2FA</TableHead>
+                <TableHead className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">Franchise</TableHead>
+                <TableHead className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 whitespace-nowrap">Invoicing</TableHead>
+                <TableHead className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 whitespace-nowrap">Telephony</TableHead>
+                <TableHead className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">2FA Method</TableHead>
                 <TableHead>
-                  <Button variant="ghost" onClick={() => requestSort('contactDetailsConfirmed')} className="group -ml-4 whitespace-nowrap">
-                    2FA Contact Confirmed{getSortIndicator('contactDetailsConfirmed')}
+                  <Button variant="ghost" onClick={() => requestSort('contactDetailsConfirmed')} className="group -ml-3 h-8 px-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 hover:text-slate-900 whitespace-nowrap">
+                    2FA Readiness{getSortIndicator('contactDetailsConfirmed')}
                   </Button>
                 </TableHead>
-                <TableHead>Email Verified</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">Status</TableHead>
+                <TableHead className="text-right pr-4 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {processedUsers.length > 0 ? (
-                processedUsers.map((user) => {
+              {paginatedUsers.length > 0 ? (
+                paginatedUsers.map((user) => {
                   const pendingReq = approvalRequests.find((r: AdminApprovalRequest) => r.userId === user.uid && r.status === 'pending');
                   const isPending = user.adminApprovalStatus === 'pending' || !!pendingReq;
                   const isApproved = user.adminApprovalStatus === 'approved';
                   const isRejected = user.adminApprovalStatus === 'rejected';
+                  const isVerified = Boolean(verificationMap[user.uid]?.emailVerified || user.emailVerified);
+                  const extraRolesCount = Array.isArray(user.assignedRoles) && user.assignedRoles.length > 1 ? user.assignedRoles.length - 1 : 0;
 
                   return (
-                  <TableRow key={user.uid} data-state={selectedUserIds.includes(user.uid) && "selected"}>
-                    <TableCell>
+                  <TableRow
+                    key={user.uid}
+                    data-state={selectedUserIds.includes(user.uid) && "selected"}
+                    className={cn(
+                      "transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-900/40",
+                      user.disabled && "opacity-65 bg-slate-50/40 dark:bg-slate-900/20"
+                    )}
+                  >
+                    <TableCell className="pl-3.5">
                         <Checkbox 
                             checked={selectedUserIds.includes(user.uid)}
                             onCheckedChange={(checked) => handleSelectUser(user.uid, !!checked)}
+                            aria-label={`Select ${user.displayName || user.email}`}
                         />
                     </TableCell>
-                    <TableCell className="font-medium">{user.displayName}</TableCell>
-                    <TableCell>{user.email}</TableCell>
-                    <TableCell><Badge variant="outline">{user.defaultRole}</Badge></TableCell>
-                    <TableCell>
-                      {isPending ? (
-                        <div className="flex items-center gap-1.5">
-                          <Badge className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap">
-                            <Clock className="mr-1 h-3 w-3" /> Pending Admin Approval
-                          </Badge>
-                          {isOriginalAdmin && pendingReq && (
-                            <Button
-                              size="sm"
-                              className="h-6 px-2 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
-                              disabled={processingRequestId === pendingReq.id}
-                              onClick={() => handleApproveRequest(pendingReq)}
-                            >
-                              Approve
-                            </Button>
+
+                    {/* User Identity Cell */}
+                    <TableCell className="py-3">
+                      <div className="flex items-center gap-2.5 min-w-[160px]">
+                        <div className={cn(
+                          "h-8 w-8 rounded-full font-bold text-xs flex items-center justify-center shrink-0 border",
+                          user.disabled
+                            ? "bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400"
+                            : isFranchiseeUser(user)
+                            ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300"
+                            : "bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20 dark:bg-[#38bdf8]/15 dark:text-[#38bdf8]"
+                        )}>
+                          {getUserInitials(user.displayName, user.email)}
+                        </div>
+                        <div className="flex flex-col min-w-0">
+                          <span className="font-semibold text-sm text-foreground truncate max-w-[190px]">
+                            {user.displayName || 'Unnamed User'}
+                          </span>
+                          {(user.mobileNumber || user.phoneNumber) && (
+                            <span className="text-[11px] text-muted-foreground font-mono truncate">
+                              {user.mobileNumber || user.phoneNumber}
+                            </span>
                           )}
                         </div>
-                      ) : isApproved ? (
-                        <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap">
-                          <CheckCircle2 className="mr-1 h-3 w-3" /> Admin Approved
-                        </Badge>
-                      ) : isRejected ? (
-                        <Badge variant="outline" className="text-red-600 border-red-200">
-                          Rejected
-                        </Badge>
+                      </div>
+                    </TableCell>
+
+                    {/* Email & Verification Status Cell */}
+                    <TableCell className="py-3">
+                      <div className="flex flex-col gap-1 min-w-[190px]">
+                        <span className="text-xs font-medium text-foreground truncate max-w-[230px]" title={user.email}>
+                          {user.email}
+                        </span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {isVerified ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/60 px-1.5 py-0.5 rounded">
+                              <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                              Email Verified
+                            </span>
+                          ) : (
+                            <div className="inline-flex items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 px-1.5 py-0.5 rounded">
+                                <Clock className="h-2.5 w-2.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                                Unverified
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleResendVerificationEmail(user)}
+                                disabled={isResendingVerification === user.uid}
+                                className="text-[10px] font-semibold text-[#095c7b] dark:text-[#38bdf8] hover:underline cursor-pointer"
+                                title="Resend Branded Verification Email"
+                              >
+                                {isResendingVerification === user.uid ? 'Sending...' : 'Resend'}
+                              </button>
+                              <span className="text-[9px] text-slate-300" aria-hidden="true">&bull;</span>
+                              <button
+                                type="button"
+                                onClick={() => handleManualVerifyUser(user)}
+                                disabled={isManualVerifying === user.uid}
+                                className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                                title="Manually Mark Email Verified"
+                              >
+                                {isManualVerifying === user.uid ? '...' : 'Verify'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </TableCell>
+
+                    {/* Role & Admin Approval Cell */}
+                    <TableCell className="py-3">
+                      <div className="flex flex-col gap-1 items-start">
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <Badge variant="outline" className={cn("text-[11px] px-2 py-0.5", getRoleBadgeClasses(user.defaultRole || user.role))}>
+                            {user.defaultRole || user.role || 'user'}
+                          </Badge>
+                          {extraRolesCount > 0 && (
+                            <Badge
+                              variant="secondary"
+                              className="text-[10px] px-1.5 py-0 h-5 font-medium"
+                              title={`Assigned roles: ${user.assignedRoles?.join(', ')}`}
+                            >
+                              +{extraRolesCount}
+                            </Badge>
+                          )}
+                        </div>
+                        {isPending && (
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <Badge className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap text-[10px] px-1.5 py-0">
+                              <Clock className="mr-1 h-2.5 w-2.5" aria-hidden="true" /> Pending Approval
+                            </Badge>
+                            {isOriginalAdmin && pendingReq && (
+                              <Button
+                                size="sm"
+                                className="h-5 px-2 text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white"
+                                disabled={processingRequestId === pendingReq.id}
+                                onClick={() => handleApproveRequest(pendingReq)}
+                              >
+                                Approve
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                        {isApproved && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                            <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" /> Admin Approved
+                          </span>
+                        )}
+                        {isRejected && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-rose-600">
+                            Rejected
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
+
+                    {/* Franchise Cell */}
+                    <TableCell className="py-3">
+                      {user.linkedFranchisees && user.linkedFranchisees.length > 1 ? (
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-medium text-xs text-foreground">{user.franchisee || user.linkedFranchisees[0].franchiseeName}</span>
+                          <span className="text-[10px] font-semibold bg-[#095c7b]/10 text-[#095c7b] dark:bg-[#38bdf8]/15 dark:text-[#38bdf8] px-1.5 py-0.5 rounded w-fit" title={user.linkedFranchisees.map((f: any) => f.franchiseeName).join(', ')}>
+                            +{user.linkedFranchisees.length - 1} more linked
+                          </span>
+                        </div>
+                      ) : user.franchisee ? (
+                        <span className="text-xs font-medium text-foreground">{user.franchisee}</span>
                       ) : (
                         <span className="text-muted-foreground text-xs">-</span>
                       )}
                     </TableCell>
-                    <TableCell>
-                      {user.linkedFranchisees && user.linkedFranchisees.length > 1 ? (
-                        <div className="flex flex-col gap-0.5">
-                          <span className="font-medium text-xs text-foreground">{user.franchisee || user.linkedFranchisees[0].franchiseeName}</span>
-                          <span className="text-[10px] text-muted-foreground font-semibold bg-[#095c7b]/10 text-[#095c7b] px-1.5 py-0.5 rounded w-fit">
-                            +{user.linkedFranchisees.length - 1} more ({user.linkedFranchisees.map((f: any) => f.franchiseeName).join(', ')})
-                          </span>
-                        </div>
-                      ) : (
-                        <span>{user.franchisee || '-'}</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
+
+                    {/* Customer Invoicing Cell */}
+                    <TableCell className="py-3">
                       {isFranchiseeUser(user) ? (
                         <div className="flex items-center gap-2">
                           <Switch
@@ -1941,51 +2223,58 @@ export function UserManagementTable() {
                             disabled={togglingInvoicingUid === user.uid}
                             onCheckedChange={(checked) => handleToggleCustomerInvoicingAccess(user, checked)}
                             className="data-[state=checked]:bg-[#095c7b]"
+                            aria-label={`Toggle Customer Invoicing access for ${user.displayName || user.email}`}
                           />
                           {hasFranchiseeCustomerInvoicingAccess(user) ? (
-                            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[11px] font-medium">
-                              <Receipt className="mr-1 h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[10px] font-semibold px-1.5">
+                              <Receipt className="mr-1 h-2.5 w-2.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                               Allowed
                             </Badge>
                           ) : (
-                            <span className="text-muted-foreground text-xs">No Access</span>
+                            <span className="text-muted-foreground text-[11px]">Off</span>
                           )}
                         </div>
                       ) : (
                         <span className="text-muted-foreground text-xs">-</span>
                       )}
                     </TableCell>
-                    <TableCell>
+
+                    {/* Telephony Provider Cell */}
+                    <TableCell className="py-3">
                       {user.preferredTelephonyProvider === 'dialpad' ? (
                         <Badge className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300 whitespace-nowrap text-[11px] font-medium">
-                          <span className="w-1.5 h-1.5 rounded-full bg-purple-600 mr-1.5 inline-block"></span> Dialpad
+                          <span className="w-1.5 h-1.5 rounded-full bg-purple-600 mr-1.5 inline-block" aria-hidden="true"></span> Dialpad
                         </Badge>
                       ) : user.preferredTelephonyProvider === 'aircall' ? (
                         <Badge className="bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950 dark:text-teal-300 whitespace-nowrap text-[11px] font-medium">
-                          <span className="w-1.5 h-1.5 rounded-full bg-teal-600 mr-1.5 inline-block"></span> AirCall
+                          <span className="w-1.5 h-1.5 rounded-full bg-teal-600 mr-1.5 inline-block" aria-hidden="true"></span> AirCall
                         </Badge>
                       ) : (
                         <span className="text-muted-foreground text-xs font-normal">Default</span>
                       )}
                     </TableCell>
-                    <TableCell>
+
+                    {/* 2FA Method Cell */}
+                    <TableCell className="py-3">
                       {!user.requires2FA ? (
                         <span className="text-muted-foreground text-xs font-normal">Off</span>
                       ) : isFranchiseeUser(user) ? (
                         <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[11px] font-medium">
-                          <ShieldCheck className="mr-1 h-3 w-3 text-emerald-600 dark:text-emerald-400" /> Auth / SMS
+                          <ShieldCheck className="mr-1 h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> Auth / SMS
                         </Badge>
                       ) : user.twoFactorMethod === 'totp' ? (
                         <Badge className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300 whitespace-nowrap text-[11px] font-medium">
-                          <Key className="mr-1 h-3 w-3 text-purple-600 dark:text-purple-400" /> Google Auth
+                          <Key className="mr-1 h-3 w-3 text-purple-600 dark:text-purple-400" aria-hidden="true" /> Google Auth
                         </Badge>
                       ) : (
                         <Badge className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300 whitespace-nowrap text-[11px] font-medium">
-                          <Smartphone className="mr-1 h-3 w-3 text-blue-600 dark:text-blue-400" /> SMS 2FA
+                          <Smartphone className="mr-1 h-3 w-3 text-blue-600 dark:text-blue-400" aria-hidden="true" /> SMS 2FA
                         </Badge>
                       )}
                     </TableCell>
-                    <TableCell>
+
+                    {/* 2FA Contact Readiness Cell */}
+                    <TableCell className="py-3">
                       {(() => {
                         if (!isFranchiseeUser(user)) {
                           return <span className="text-muted-foreground text-xs">-</span>;
@@ -1999,7 +2288,7 @@ export function UserManagementTable() {
                           return (
                             <div className="flex flex-col gap-0.5">
                               <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
-                                <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                                <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                                 Confirmed
                               </Badge>
                               <span className="text-[10px] text-muted-foreground">
@@ -2015,7 +2304,7 @@ export function UserManagementTable() {
                           return (
                             <div className="flex flex-col gap-1">
                               <Badge className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
-                                <Clock className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                                <Clock className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                                 Pending Confirmation
                               </Badge>
                               <div className="flex items-center gap-1.5 pt-0.5">
@@ -2023,17 +2312,17 @@ export function UserManagementTable() {
                                   type="button"
                                   onClick={() => handleCopy2FALink(user)}
                                   disabled={isGenerating2FALink === user.uid}
-                                  className="text-[10px] text-[#095c7b] dark:text-[#38bdf8] hover:underline font-semibold flex items-center gap-0.5"
+                                  className="text-[10px] text-[#095c7b] dark:text-[#38bdf8] hover:underline font-semibold flex items-center gap-0.5 cursor-pointer"
                                   title="Copy direct verification link"
                                 >
                                   {isGenerating2FALink === user.uid ? <Loader className="h-2.5 w-2.5" /> : 'Copy Link'}
                                 </button>
-                                <span className="text-[9px] text-muted-foreground">•</span>
+                                <span className="text-[9px] text-muted-foreground" aria-hidden="true">&bull;</span>
                                 <button
                                   type="button"
                                   onClick={() => handleSend2FALink(user)}
                                   disabled={isSending2FALink === user.uid}
-                                  className="text-[10px] text-slate-600 dark:text-slate-400 hover:underline font-medium flex items-center gap-0.5"
+                                  className="text-[10px] text-slate-600 dark:text-slate-400 hover:underline font-medium flex items-center gap-0.5 cursor-pointer"
                                   title="Send verification email to work address"
                                 >
                                   {isSending2FALink === user.uid ? <Loader className="h-2.5 w-2.5" /> : 'Email Link'}
@@ -2047,17 +2336,17 @@ export function UserManagementTable() {
                           <div className="flex flex-col gap-1">
                             {!hasMobile && !hasPersonalEmail ? (
                               <Badge className="bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950 dark:text-rose-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
-                                <AlertTriangle className="h-3 w-3 text-rose-600 dark:text-rose-400" />
+                                <AlertTriangle className="h-3 w-3 text-rose-600 dark:text-rose-400" aria-hidden="true" />
                                 Missing Mobile &amp; Email
                               </Badge>
                             ) : !hasMobile ? (
                               <Badge className="bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950 dark:text-rose-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
-                                <AlertTriangle className="h-3 w-3 text-rose-600 dark:text-rose-400" />
+                                <AlertTriangle className="h-3 w-3 text-rose-600 dark:text-rose-400" aria-hidden="true" />
                                 Missing Mobile
                               </Badge>
                             ) : (
                               <Badge className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
-                                <AlertTriangle className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                                <AlertTriangle className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                                 Missing Backup Email
                               </Badge>
                             )}
@@ -2066,17 +2355,17 @@ export function UserManagementTable() {
                                 type="button"
                                 onClick={() => handleCopy2FALink(user)}
                                 disabled={isGenerating2FALink === user.uid}
-                                className="text-[10px] text-[#095c7b] dark:text-[#38bdf8] hover:underline font-semibold flex items-center gap-0.5"
+                                className="text-[10px] text-[#095c7b] dark:text-[#38bdf8] hover:underline font-semibold flex items-center gap-0.5 cursor-pointer"
                                 title="Copy direct verification link"
                               >
                                 {isGenerating2FALink === user.uid ? <Loader className="h-2.5 w-2.5" /> : 'Copy Link'}
                               </button>
-                              <span className="text-[9px] text-muted-foreground">•</span>
+                              <span className="text-[9px] text-muted-foreground" aria-hidden="true">&bull;</span>
                               <button
                                 type="button"
                                 onClick={() => handleSend2FALink(user)}
                                 disabled={isSending2FALink === user.uid}
-                                className="text-[10px] text-slate-600 dark:text-slate-400 hover:underline font-medium flex items-center gap-0.5"
+                                className="text-[10px] text-slate-600 dark:text-slate-400 hover:underline font-medium flex items-center gap-0.5 cursor-pointer"
                                 title="Send verification email to work address"
                               >
                                 {isSending2FALink === user.uid ? <Loader className="h-2.5 w-2.5" /> : 'Email Link'}
@@ -2086,53 +2375,29 @@ export function UserManagementTable() {
                         );
                       })()}
                     </TableCell>
-                    <TableCell>
-                      {verificationMap[user.uid]?.emailVerified || user.emailVerified ? (
-                        <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[11px] font-medium">
-                          <CheckCircle2 className="mr-1 h-3 w-3 text-emerald-600 dark:text-emerald-400" /> Verified
+
+                    {/* Account Status Cell */}
+                    <TableCell className="py-3">
+                      {user.disabled ? (
+                        <Badge variant="destructive" className="text-[11px] font-medium px-2 py-0.5">
+                          Disabled
                         </Badge>
                       ) : (
-                        <Badge className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap text-[11px] font-medium">
-                          <Clock className="mr-1 h-3 w-3 text-amber-600 dark:text-amber-400" /> Pending
-                        </Badge>
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 px-2 py-0.5 rounded-full">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                          Active
+                        </span>
                       )}
                     </TableCell>
-                    <TableCell>
-                      <Badge variant={user.disabled ? 'destructive' : 'secondary'}>
-                        {user.disabled ? 'Disabled' : 'Active'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-1">
-                        {!(verificationMap[user.uid]?.emailVerified || user.emailVerified) && (
-                          <>
-                            <Button 
-                              variant="outline" 
-                              size="icon" 
-                              className="h-8 w-8 text-[#095c7b] hover:text-[#07465e] hover:bg-blue-50 dark:hover:bg-blue-950/30" 
-                              onClick={() => handleResendVerificationEmail(user)} 
-                              disabled={isResendingVerification === user.uid}
-                              title="Resend Branded Verification Email"
-                            >
-                              {isResendingVerification === user.uid ? <Loader className="h-4 w-4" /> : <MailCheck className="h-4 w-4" />}
-                            </Button>
-                            <Button 
-                              variant="outline" 
-                              size="icon" 
-                              className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30" 
-                              onClick={() => handleManualVerifyUser(user)} 
-                              disabled={isManualVerifying === user.uid}
-                              title="Manually Mark Email Verified"
-                            >
-                              {isManualVerifying === user.uid ? <Loader className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
-                            </Button>
-                          </>
-                        )}
+
+                    {/* Consolidated & Accessible Actions Cell */}
+                    <TableCell className="text-right whitespace-nowrap pr-3.5 py-3">
+                      <div className="flex items-center justify-end gap-1.5">
                         {isFranchiseeUser(user) && (isSuperAdmin || isRealAdmin) && (
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-8 px-2.5 text-xs font-semibold text-[#095c7b] border-[#095c7b]/30 bg-[#095c7b]/5 hover:bg-[#095c7b] hover:text-white transition-colors gap-1.5"
+                            className="h-8 px-2.5 text-xs font-semibold text-[#095c7b] border-[#095c7b]/30 bg-[#095c7b]/5 hover:bg-[#095c7b] hover:text-white transition-colors gap-1.5 rounded-lg"
                             onClick={() => handleLoginAsFranchisee(user)}
                             disabled={impersonatingUid === user.uid}
                             title={`Login as ${user.displayName || user.email} (Franchisee View & Debug)`}
@@ -2140,67 +2405,27 @@ export function UserManagementTable() {
                             {impersonatingUid === user.uid ? (
                               <Loader className="h-3.5 w-3.5" />
                             ) : (
-                              <LogIn className="h-3.5 w-3.5" />
+                              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
                             )}
-                            <span>Login as Franchisee</span>
+                            <span className="hidden xl:inline">Login as Franchisee</span>
                           </Button>
                         )}
-                        {isFranchiseeUser(user) && (
-                          <>
-                            <Button 
-                              variant="outline" 
-                              size="icon" 
-                              className="h-8 w-8 text-[#095c7b] hover:text-[#07465e] hover:bg-blue-50 dark:hover:bg-blue-950/30" 
-                              onClick={() => handleCopy2FALink(user)} 
-                              disabled={isGenerating2FALink === user.uid}
-                              title="Copy Direct 2FA Confirmation Link"
-                            >
-                              {isGenerating2FALink === user.uid ? <Loader className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                            </Button>
-                            <Button 
-                              variant="outline" 
-                              size="icon" 
-                              className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/30" 
-                              onClick={() => handleSend2FALink(user)} 
-                              disabled={isSending2FALink === user.uid}
-                              title="Email 2FA Confirmation Link"
-                            >
-                              {isSending2FALink === user.uid ? <Loader className="h-4 w-4" /> : <Send className="h-4 w-4" />}
-                            </Button>
-                          </>
-                        )}
+
                         <Button 
                           variant="outline" 
-                          size="icon" 
-                          className="h-8 w-8" 
-                          onClick={() => handleNotifySingle(user)} 
-                          title="Send Alert Notification"
-                        >
-                            <BellRing className="h-4 w-4" />
-                        </Button>
-                        <Button 
-                          variant="outline" 
-                          size="icon" 
-                          className="h-8 w-8" 
+                          size="sm" 
+                          className="h-8 px-2.5 text-xs font-medium rounded-lg gap-1 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800" 
                           onClick={() => setUserToEdit(user)} 
                           title="Edit User Details"
                         >
-                            <Edit className="h-4 w-4" />
+                          <Edit className="h-3.5 w-3.5 text-slate-600 dark:text-slate-300" aria-hidden="true" />
+                          <span className="hidden sm:inline">Edit</span>
                         </Button>
+
                         <Button 
                           variant="outline" 
                           size="icon" 
-                          className="h-8 w-8" 
-                          onClick={() => handleSendResetEmail(user.email)} 
-                          disabled={isSendingReset === user.email}
-                          title="Send Password Reset Link Email"
-                        >
-                            {isSendingReset === user.email ? <Loader className="h-4 w-4" /> : <Mail className="h-4 w-4" />}
-                        </Button>
-                        <Button 
-                          variant="outline" 
-                          size="icon" 
-                          className="h-8 w-8 text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30" 
+                          className="h-8 w-8 rounded-lg text-amber-600 border-slate-200 dark:border-slate-800 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30" 
                           onClick={() => {
                             setUserToResetPassword(user);
                             const defaultPass = generateRandomPassword();
@@ -2210,35 +2435,151 @@ export function UserManagementTable() {
                           }}
                           title="Reset Password & Send Branded Credentials Email"
                         >
-                            <Key className="h-4 w-4" />
+                          <Key className="h-3.5 w-3.5" aria-hidden="true" />
                         </Button>
-                        <Button 
-                          variant={user.disabled ? "secondary" : "outline"} 
-                          size="icon" 
-                          className="h-8 w-8" 
-                          onClick={() => setUserToToggle(user)}
-                          title={user.disabled ? 'Enable User Account' : 'Disable User Account'}
-                        >
-                            {user.disabled ? <UserCheck className="h-4 w-4 text-emerald-600" /> : <UserX className="h-4 w-4 text-amber-600" />}
-                        </Button>
-                        {isSuperAdmin && (
-                          <Button
-                            variant="destructive"
-                            size="icon"
-                            className="h-8 w-8"
-                            onClick={() => setUserToDelete(user)}
-                            disabled={SUPER_ADMIN_UIDS.includes(user.uid) || user.uid === userProfile?.uid}
-                            title={
-                              SUPER_ADMIN_UIDS.includes(user.uid)
-                                ? 'Super Admin accounts cannot be deleted'
-                                : user.uid === userProfile?.uid
-                                ? 'You cannot delete your own logged-in account'
-                                : 'Delete User Permanently'
-                            }
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        )}
+
+                        {/* More Actions Dropdown Menu with clear labels for all actions */}
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="outline"
+                              size="icon"
+                              className="h-8 w-8 rounded-lg border-slate-200 dark:border-slate-800"
+                              aria-label={`More actions for ${user.displayName || user.email}`}
+                            >
+                              <MoreHorizontal className="h-4 w-4 text-slate-600 dark:text-slate-300" aria-hidden="true" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-56 rounded-xl p-1.5 shadow-lg">
+                            <DropdownMenuLabel className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2 py-1">
+                              {user.displayName || user.email}
+                            </DropdownMenuLabel>
+                            <DropdownMenuSeparator />
+
+                            <DropdownMenuItem onClick={() => setUserToEdit(user)} className="cursor-pointer text-xs rounded-lg py-2">
+                              <Edit className="mr-2 h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
+                              Edit User Profile &amp; Roles
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem
+                              onClick={() => {
+                                setUserToResetPassword(user);
+                                const defaultPass = generateRandomPassword();
+                                setResetPasswordInput(defaultPass);
+                                setShowPasswordText(true);
+                                setSelectedEmailType('password_reset');
+                              }}
+                              className="cursor-pointer text-xs rounded-lg py-2"
+                            >
+                              <Key className="mr-2 h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                              Set Password &amp; Send Credentials
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem
+                              onClick={() => handleSendResetEmail(user.email)}
+                              disabled={isSendingReset === user.email}
+                              className="cursor-pointer text-xs rounded-lg py-2"
+                            >
+                              <Mail className="mr-2 h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                              Send Password Reset Link
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem
+                              onClick={() => handleNotifySingle(user)}
+                              className="cursor-pointer text-xs rounded-lg py-2"
+                            >
+                              <BellRing className="mr-2 h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                              Send In-App Alert
+                            </DropdownMenuItem>
+
+                            {isFranchiseeUser(user) && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuLabel className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 py-1">
+                                  Franchisee Actions
+                                </DropdownMenuLabel>
+                                {(isSuperAdmin || isRealAdmin) && (
+                                  <DropdownMenuItem
+                                    onClick={() => handleLoginAsFranchisee(user)}
+                                    disabled={impersonatingUid === user.uid}
+                                    className="cursor-pointer text-xs rounded-lg py-2 font-semibold text-[#095c7b]"
+                                  >
+                                    <LogIn className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                                    Login as Franchisee
+                                  </DropdownMenuItem>
+                                )}
+                                <DropdownMenuItem
+                                  onClick={() => handleCopy2FALink(user)}
+                                  disabled={isGenerating2FALink === user.uid}
+                                  className="cursor-pointer text-xs rounded-lg py-2"
+                                >
+                                  <Copy className="mr-2 h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                                  Copy 2FA Confirmation Link
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => handleSend2FALink(user)}
+                                  disabled={isSending2FALink === user.uid}
+                                  className="cursor-pointer text-xs rounded-lg py-2"
+                                >
+                                  <Send className="mr-2 h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+                                  Email 2FA Confirmation Link
+                                </DropdownMenuItem>
+                              </>
+                            )}
+
+                            {!isVerified && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  onClick={() => handleResendVerificationEmail(user)}
+                                  disabled={isResendingVerification === user.uid}
+                                  className="cursor-pointer text-xs rounded-lg py-2"
+                                >
+                                  <MailCheck className="mr-2 h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                                  Resend Verification Email
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => handleManualVerifyUser(user)}
+                                  disabled={isManualVerifying === user.uid}
+                                  className="cursor-pointer text-xs rounded-lg py-2 text-emerald-700"
+                                >
+                                  <ShieldCheck className="mr-2 h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                                  Mark Email Verified
+                                </DropdownMenuItem>
+                              </>
+                            )}
+
+                            <DropdownMenuSeparator />
+
+                            <DropdownMenuItem
+                              onClick={() => setUserToToggle(user)}
+                              className="cursor-pointer text-xs rounded-lg py-2"
+                            >
+                              {user.disabled ? (
+                                <>
+                                  <UserCheck className="mr-2 h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                                  <span className="text-emerald-700 font-medium">Enable User Account</span>
+                                </>
+                              ) : (
+                                <>
+                                  <UserX className="mr-2 h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                                  <span className="text-amber-700 font-medium">Disable User Account</span>
+                                </>
+                              )}
+                            </DropdownMenuItem>
+
+                            {isSuperAdmin && (
+                              <DropdownMenuItem
+                                onClick={() => setUserToDelete(user)}
+                                disabled={SUPER_ADMIN_UIDS.includes(user.uid) || user.uid === userProfile?.uid}
+                                className="cursor-pointer text-xs rounded-lg py-2 text-rose-600 focus:text-rose-700 focus:bg-rose-50"
+                              >
+                                <Trash2 className="mr-2 h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+                                Delete User Permanently
+                              </DropdownMenuItem>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
                     </TableCell>
                   </TableRow>
@@ -2246,9 +2587,12 @@ export function UserManagementTable() {
                 })
               ) : (
                 <TableRow>
-                  <TableCell colSpan={12} className="h-32 text-center text-muted-foreground">
-                    <div className="flex flex-col items-center justify-center gap-2 py-6">
-                      <p className="font-medium text-foreground">No users found</p>
+                  <TableCell colSpan={11} className="h-36 text-center text-muted-foreground">
+                    <div className="flex flex-col items-center justify-center gap-2 py-8">
+                      <div className="h-10 w-10 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400">
+                        <User className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <p className="font-semibold text-sm text-foreground">No matching users found</p>
                       <p className="text-xs text-muted-foreground max-w-md">
                         {isAnyFilterActive 
                           ? 'No users match your active filters (name, email, role, email verification, or 2FA).' 
@@ -2263,9 +2607,9 @@ export function UserManagementTable() {
                           variant="outline" 
                           size="sm" 
                           onClick={handleResetFilters} 
-                          className="mt-1 h-8 text-xs gap-1.5"
+                          className="mt-1.5 h-8 text-xs gap-1.5 rounded-lg"
                         >
-                          <RotateCcw className="h-3.5 w-3.5" />
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                           Clear all filters
                         </Button>
                       )}
@@ -2275,6 +2619,74 @@ export function UserManagementTable() {
               )}
             </TableBody>
           </Table>
+
+          {/* Table Pagination & Row Count Footer */}
+          {processedUsers.length > 0 && (
+            <div className="border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 px-4 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-3 text-muted-foreground">
+                <span>
+                  Showing{' '}
+                  <strong className="text-foreground">
+                    {pageSize <= 0 ? 1 : (currentPage - 1) * pageSize + 1}
+                  </strong>
+                  {' '}&ndash;{' '}
+                  <strong className="text-foreground">
+                    {pageSize <= 0 ? processedUsers.length : Math.min(currentPage * pageSize, processedUsers.length)}
+                  </strong>{' '}
+                  of <strong className="text-foreground">{processedUsers.length}</strong> users
+                </span>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-muted-foreground hidden sm:inline">Rows:</span>
+                  <Select
+                    value={String(pageSize)}
+                    onValueChange={(val) => {
+                      setPageSize(Number(val));
+                      setCurrentPage(1);
+                    }}
+                  >
+                    <SelectTrigger className="h-7 w-[76px] text-xs bg-white dark:bg-slate-950 rounded-lg px-2">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="25">25</SelectItem>
+                      <SelectItem value="50">50</SelectItem>
+                      <SelectItem value="100">100</SelectItem>
+                      <SelectItem value="0">All</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              {pageSize > 0 && totalPages > 1 && (
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={currentPage <= 1}
+                    className="h-7 px-2.5 text-xs bg-white dark:bg-slate-950 rounded-lg"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                    Prev
+                  </Button>
+                  <span className="text-xs font-medium px-2 text-foreground">
+                    Page {currentPage} of {totalPages}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={currentPage >= totalPages}
+                    className="h-7 px-2.5 text-xs bg-white dark:bg-slate-950 rounded-lg"
+                  >
+                    Next
+                    <ChevronRight className="h-3.5 w-3.5 ml-1" aria-hidden="true" />
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -2282,15 +2694,18 @@ export function UserManagementTable() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="text-destructive flex items-center gap-2">
-              <Trash2 className="h-5 w-5" /> Delete User Account Permanently?
+              <Trash2 className="h-5 w-5" aria-hidden="true" /> Delete User Account Permanently?
             </AlertDialogTitle>
             <AlertDialogDescription className="space-y-3">
               <span>
                 Are you sure you want to completely delete the user account for{' '}
                 <strong className="text-foreground">{userToDelete?.displayName || userToDelete?.email}</strong> ({userToDelete?.email})?
               </span>
-              <span className="block text-destructive font-medium pt-2">
-                ⚠️ Warning: This action CANNOT be undone. The user will be permanently removed from both <strong>Firebase Authentication</strong> and the <strong>Firestore Database</strong>.
+              <span className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50/80 dark:border-rose-900 dark:bg-rose-950/40 p-2.5 text-xs text-rose-700 dark:text-rose-300 font-medium mt-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" aria-hidden="true" />
+                <span>
+                  Warning: This action CANNOT be undone. The user will be permanently removed from both <strong>Firebase Authentication</strong> and the <strong>Firestore Database</strong>.
+                </span>
               </span>
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -2871,39 +3286,60 @@ export function UserManagementTable() {
                    )}
                  </div>
                  {!newAssignedRoles.includes('Franchisee') && (
-                   <>
-                   <div className="space-y-2">
-                       <Label htmlFor="telephony-provider">Phone System Provider</Label>
-                       <Select 
-                         value={newPreferredTelephonyProvider} 
-                         onValueChange={(val: any) => setNewPreferredTelephonyProvider(val)}
-                       >
-                         <SelectTrigger id="telephony-provider" className="bg-background">
-                           <SelectValue placeholder="Select Phone System" />
-                         </SelectTrigger>
-                         <SelectContent>
-                           <SelectItem value="default">🌐 System Default (Follows Global Switch)</SelectItem>
-                           <SelectItem value="dialpad">🟣 Dialpad (User Override)</SelectItem>
-                           <SelectItem value="aircall">🟢 AirCall (User Override)</SelectItem>
-                         </SelectContent>
-                       </Select>
-                       <p className="text-[11px] text-muted-foreground">
-                         Controls whether this user inherits the global switch or is directly routed to Dialpad or AirCall.
-                       </p>
+                   <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/40 space-y-3.5">
+                     <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                       <Phone className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                       <span>Telephony &amp; Dialer Routing</span>
+                     </div>
+                     <div className="space-y-2">
+                         <Label htmlFor="telephony-provider" className="text-xs font-semibold">Phone System Provider</Label>
+                         <Select 
+                           value={newPreferredTelephonyProvider} 
+                           onValueChange={(val: any) => setNewPreferredTelephonyProvider(val)}
+                         >
+                           <SelectTrigger id="telephony-provider" className="bg-white dark:bg-slate-950">
+                             <SelectValue placeholder="Select Phone System" />
+                           </SelectTrigger>
+                           <SelectContent>
+                             <SelectItem value="default">
+                               <span className="inline-flex items-center gap-2">
+                                 <Globe className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                                 <span>System Default (Follows Global Switch)</span>
+                               </span>
+                             </SelectItem>
+                             <SelectItem value="dialpad">
+                               <span className="inline-flex items-center gap-2">
+                                 <span className="h-2 w-2 rounded-full bg-purple-600" aria-hidden="true" />
+                                 <span>Dialpad (User Override)</span>
+                               </span>
+                             </SelectItem>
+                             <SelectItem value="aircall">
+                               <span className="inline-flex items-center gap-2">
+                                 <span className="h-2 w-2 rounded-full bg-teal-600" aria-hidden="true" />
+                                 <span>AirCall (User Override)</span>
+                               </span>
+                             </SelectItem>
+                           </SelectContent>
+                         </Select>
+                         <p className="text-[11px] text-muted-foreground">
+                           Controls whether this user inherits the global switch or is directly routed to Dialpad or AirCall.
+                         </p>
+                     </div>
+                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                       <div className="space-y-1.5">
+                           <Label htmlFor="aircall-number" className="text-xs">AirCall Number</Label>
+                           <Input id="aircall-number" className="bg-white dark:bg-slate-950" value={newAircallPhoneNumber} onChange={(e) => setNewAircallPhoneNumber(e.target.value)} placeholder="e.g. +61298765432" />
+                       </div>
+                       <div className="space-y-1.5">
+                           <Label htmlFor="dialpad-number" className="text-xs">Dialpad Number</Label>
+                           <Input id="dialpad-number" className="bg-white dark:bg-slate-950" value={newDialpadPhoneNumber} onChange={(e) => setNewDialpadPhoneNumber(e.target.value)} placeholder="e.g. +61298765432" />
+                       </div>
+                       <div className="space-y-1.5 sm:col-span-2">
+                           <Label htmlFor="dialpad-user-id" className="text-xs">Dialpad User ID / Email</Label>
+                           <Input id="dialpad-user-id" className="bg-white dark:bg-slate-950" value={newDialpadUserId} onChange={(e) => setNewDialpadUserId(e.target.value)} placeholder="e.g. rep@mailplus.com.au or Dialpad ID" />
+                       </div>
+                     </div>
                    </div>
-                   <div className="space-y-2">
-                       <Label htmlFor="aircall-number">AirCall Number</Label>
-                       <Input id="aircall-number" value={newAircallPhoneNumber} onChange={(e) => setNewAircallPhoneNumber(e.target.value)} placeholder="e.g. +61298765432" />
-                   </div>
-                   <div className="space-y-2">
-                       <Label htmlFor="dialpad-number">Dialpad Number</Label>
-                       <Input id="dialpad-number" value={newDialpadPhoneNumber} onChange={(e) => setNewDialpadPhoneNumber(e.target.value)} placeholder="e.g. +61298765432" />
-                   </div>
-                   <div className="space-y-2">
-                       <Label htmlFor="dialpad-user-id">Dialpad User ID / Email</Label>
-                       <Input id="dialpad-user-id" value={newDialpadUserId} onChange={(e) => setNewDialpadUserId(e.target.value)} placeholder="e.g. rep@mailplus.com.au or Dialpad ID" />
-                   </div>
-                   </>
                  )}
             </div>
             <DialogFooter>
@@ -2917,10 +3353,10 @@ export function UserManagementTable() {
 
       {/* Direct Password Reset & Branded Credentials Email Dialog */}
       <Dialog open={!!userToResetPassword} onOpenChange={(open) => !open && setUserToResetPassword(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md bg-white dark:bg-slate-950">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-primary">
-              <Key className="h-5 w-5 text-amber-600" /> Reset Password &amp; Send Credentials
+              <Key className="h-5 w-5 text-amber-600" aria-hidden="true" /> Reset Password &amp; Send Credentials
             </DialogTitle>
             <DialogDescription>
               Directly reset the Firebase Auth password for{' '}
@@ -2947,8 +3383,9 @@ export function UserManagementTable() {
                     size="sm"
                     className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent text-muted-foreground"
                     onClick={() => setShowPasswordText(!showPasswordText)}
+                    aria-label={showPasswordText ? 'Hide password' : 'Show password'}
                   >
-                    {showPasswordText ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    {showPasswordText ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                   </Button>
                 </div>
                 <Button
@@ -2961,7 +3398,7 @@ export function UserManagementTable() {
                   }}
                   title="Generate Random Password"
                 >
-                  <RefreshCw className="h-4 w-4 mr-1" /> Generate
+                  <RefreshCw className="h-4 w-4 mr-1" aria-hidden="true" /> Generate
                 </Button>
               </div>
             </div>
@@ -2974,13 +3411,22 @@ export function UserManagementTable() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="password_reset">
-                    🔒 Password Reset Notice Email (Recommended)
+                    <span className="inline-flex items-center gap-2">
+                      <Lock className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                      <span>Password Reset Notice Email (Recommended)</span>
+                    </span>
                   </SelectItem>
                   <SelectItem value="welcome">
-                    🎉 Welcome to Prospect+ Email
+                    <span className="inline-flex items-center gap-2">
+                      <Sparkles className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                      <span>Welcome to Prospect+ Email</span>
+                    </span>
                   </SelectItem>
                   <SelectItem value="none">
-                    🚫 Do Not Send Email
+                    <span className="inline-flex items-center gap-2">
+                      <Ban className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                      <span>Do Not Send Email</span>
+                    </span>
                   </SelectItem>
                 </SelectContent>
               </Select>

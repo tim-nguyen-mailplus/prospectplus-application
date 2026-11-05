@@ -28,7 +28,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { Loader } from '../ui/loader';
-import { ShieldCheck, AlertTriangle, Key } from 'lucide-react';
+import { ShieldCheck, AlertTriangle, Key, UserPlus, Eye, EyeOff, RefreshCw, Globe, Phone, Building2, Mail } from 'lucide-react';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { generateWelcomeEmailHtml } from '@/lib/welcome-email-template';
 import { getAllUsers, getAllFranchisees } from '@/services/firebase';
@@ -77,8 +77,18 @@ interface CreateUserDialogProps {
 
 export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: CreateUserDialogProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const { toast } = useToast();
   const { signUpAndCreateProfile, userProfile } = useAuth();
+
+  const generateRandomPassword = () => {
+    const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*";
+    let pass = "";
+    for (let i = 0; i < 12; i++) {
+      pass += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return pass;
+  };
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -276,29 +286,81 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[600px]">
-        <DialogHeader>
-          <DialogTitle>Create New User</DialogTitle>
-          <DialogDescription>Fill in the details to create a new user account.</DialogDescription>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[640px] bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 shadow-xl">
+        <DialogHeader className="pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-[#095c7b]/10 text-[#095c7b] dark:bg-[#38bdf8]/15 dark:text-[#38bdf8] flex items-center justify-center shrink-0">
+              <UserPlus className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <DialogTitle className="text-lg font-bold tracking-tight">Create New User</DialogTitle>
+              <DialogDescription className="text-xs">
+                Provision a new user account, assign role permissions, and configure security &amp; telephony settings.
+              </DialogDescription>
+            </div>
+          </div>
         </DialogHeader>
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+          <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <FormField control={form.control} name="firstName" render={({ field }) => (
-                    <FormItem><FormLabel>First Name</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                    <FormItem><FormLabel className="text-xs font-semibold">First Name</FormLabel><FormControl><Input placeholder="e.g. Jane" {...field} /></FormControl><FormMessage /></FormItem>
                 )}/>
                  <FormField control={form.control} name="lastName" render={({ field }) => (
-                    <FormItem><FormLabel>Last Name</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                    <FormItem><FormLabel className="text-xs font-semibold">Last Name</FormLabel><FormControl><Input placeholder="e.g. Doe" {...field} /></FormControl><FormMessage /></FormItem>
                 )}/>
             </div>
-            <FormField control={form.control} name="email" render={({ field }) => (
-                <FormItem><FormLabel>Email</FormLabel><FormControl><Input type="email" {...field} /></FormControl><FormMessage /></FormItem>
-            )}/>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <FormField control={form.control} name="email" render={({ field }) => (
+                  <FormItem><FormLabel className="text-xs font-semibold">Work Email</FormLabel><FormControl><Input type="email" placeholder="name@mailplus.com.au" {...field} /></FormControl><FormMessage /></FormItem>
+              )}/>
+              <FormField control={form.control} name="mobileNumber" render={({ field }) => (
+                  <FormItem><FormLabel className="text-xs font-semibold">Mobile Number</FormLabel><FormControl><Input placeholder="e.g. 0412 345 678" {...field} /></FormControl><FormMessage /></FormItem>
+              )}/>
+            </div>
             <FormField control={form.control} name="password" render={({ field }) => (
-                <FormItem><FormLabel>Password</FormLabel><FormControl><Input type="password" {...field} /></FormControl><FormMessage /></FormItem>
+                <FormItem>
+                  <FormLabel className="text-xs font-semibold">Initial Password</FormLabel>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <FormControl>
+                        <Input
+                          type={showPassword ? 'text' : 'password'}
+                          placeholder="Minimum 6 characters"
+                          className="pr-10 font-mono text-sm"
+                          {...field}
+                        />
+                      </FormControl>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent text-muted-foreground"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                      </Button>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        const generated = generateRandomPassword();
+                        form.setValue('password', generated, { shouldValidate: true });
+                        setShowPassword(true);
+                      }}
+                      className="shrink-0 text-xs font-medium"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                      Generate
+                    </Button>
+                  </div>
+                  <FormMessage />
+                </FormItem>
             )}/>
             <FormField control={form.control} name="role" render={({ field }) => (
-                <FormItem><FormLabel>Role</FormLabel>
+                <FormItem><FormLabel className="text-xs font-semibold">Primary Role</FormLabel>
                 <Select onValueChange={field.onChange} defaultValue={field.value}>
                     <FormControl><SelectTrigger><SelectValue/></SelectTrigger></FormControl>
                     <SelectContent>
@@ -533,24 +595,40 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                 )}/>
               </>
             )}
-             <FormField control={form.control} name="mobileNumber" render={({ field }) => (
-                 <FormItem><FormLabel>Mobile Number</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
-             )}/>
              {role !== 'Franchisee' && (
-               <>
+               <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/40 space-y-3.5">
+                 <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                   <Phone className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                   <span>Telephony &amp; Dialer Routing</span>
+                 </div>
                  <FormField control={form.control} name="preferredTelephonyProvider" render={({ field }) => (
                      <FormItem>
-                       <FormLabel>Phone System Provider</FormLabel>
+                       <FormLabel className="text-xs font-semibold">Phone System Provider</FormLabel>
                        <Select value={field.value} onValueChange={field.onChange}>
                          <FormControl>
-                           <SelectTrigger>
+                           <SelectTrigger className="bg-white dark:bg-slate-950">
                              <SelectValue placeholder="Select Phone System" />
                            </SelectTrigger>
                          </FormControl>
                          <SelectContent>
-                           <SelectItem value="default">🌐 System Default (Follows Global Switch)</SelectItem>
-                           <SelectItem value="dialpad">🟣 Dialpad (User Override)</SelectItem>
-                           <SelectItem value="aircall">🟢 AirCall (User Override)</SelectItem>
+                           <SelectItem value="default">
+                             <span className="inline-flex items-center gap-2">
+                               <Globe className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                               <span>System Default (Follows Global Switch)</span>
+                             </span>
+                           </SelectItem>
+                           <SelectItem value="dialpad">
+                             <span className="inline-flex items-center gap-2">
+                               <span className="h-2 w-2 rounded-full bg-purple-600" aria-hidden="true" />
+                               <span>Dialpad (User Override)</span>
+                             </span>
+                           </SelectItem>
+                           <SelectItem value="aircall">
+                             <span className="inline-flex items-center gap-2">
+                               <span className="h-2 w-2 rounded-full bg-teal-600" aria-hidden="true" />
+                               <span>AirCall (User Override)</span>
+                             </span>
+                           </SelectItem>
                          </SelectContent>
                        </Select>
                        <FormDescription className="text-xs">
@@ -559,22 +637,24 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                        <FormMessage />
                      </FormItem>
                  )}/>
-                 <FormField control={form.control} name="aircallPhoneNumber" render={({ field }) => (
-                     <FormItem><FormLabel>AirCall Number</FormLabel><FormControl><Input {...field} placeholder="e.g. +61298765432" /></FormControl><FormMessage /></FormItem>
-                 )}/>
-                 <FormField control={form.control} name="aircallUserId" render={({ field }) => (
-                    <FormItem><FormLabel>AirCall User ID</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
-                 )}/>
-                 <FormField control={form.control} name="dialpadPhoneNumber" render={({ field }) => (
-                     <FormItem><FormLabel>Dialpad Number</FormLabel><FormControl><Input {...field} placeholder="e.g. +61298765432" /></FormControl><FormMessage /></FormItem>
-                 )}/>
-                 <FormField control={form.control} name="dialpadUserId" render={({ field }) => (
-                    <FormItem><FormLabel>Dialpad User ID / Email</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
-                 )}/>
-               </>
+                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                   <FormField control={form.control} name="aircallPhoneNumber" render={({ field }) => (
+                       <FormItem><FormLabel className="text-xs">AirCall Number</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="e.g. +61298765432" /></FormControl><FormMessage /></FormItem>
+                   )}/>
+                   <FormField control={form.control} name="aircallUserId" render={({ field }) => (
+                      <FormItem><FormLabel className="text-xs">AirCall User ID</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="Optional ID" /></FormControl><FormMessage /></FormItem>
+                   )}/>
+                   <FormField control={form.control} name="dialpadPhoneNumber" render={({ field }) => (
+                       <FormItem><FormLabel className="text-xs">Dialpad Number</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="e.g. +61298765432" /></FormControl><FormMessage /></FormItem>
+                   )}/>
+                   <FormField control={form.control} name="dialpadUserId" render={({ field }) => (
+                      <FormItem><FormLabel className="text-xs">Dialpad User ID / Email</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="Optional ID / Email" /></FormControl><FormMessage /></FormItem>
+                   )}/>
+                 </div>
+               </div>
              )}
             <FormField control={form.control} name="sendWelcomeEmail" render={({ field }) => (
-                <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4 shadow-sm">
+                <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-lg border border-slate-200 dark:border-slate-800 p-4 bg-white dark:bg-slate-950 shadow-2xs">
                   <FormControl>
                     <Checkbox
                       checked={field.value}
@@ -582,9 +662,12 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                     />
                   </FormControl>
                   <div className="space-y-1 leading-none">
-                    <FormLabel>Send Welcome Email</FormLabel>
-                    <FormDescription>
-                      Send an account setup email to this user containing their login credentials and a sign-in link.
+                    <FormLabel className="text-sm font-semibold flex items-center gap-1.5">
+                      <Mail className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                      Send Branded Welcome Email
+                    </FormLabel>
+                    <FormDescription className="text-xs">
+                      Automatically dispatch an account setup email containing login credentials and a direct sign-in link.
                     </FormDescription>
                   </div>
                 </FormItem>

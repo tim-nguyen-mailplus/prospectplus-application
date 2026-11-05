@@ -64,7 +64,24 @@ const nextConfig = {
       }
     ],
   },
-  serverExternalPackages: ['firebase-admin', 'genkit', '@genkit-ai/google-genai'],
+  serverExternalPackages: [
+    'firebase-admin',
+    'genkit',
+    '@genkit-ai/google-genai',
+    'xlsx',
+    'docx',
+    'nodemailer',
+    '@azure/msal-node',
+    '@microsoft/microsoft-graph-client',
+    'qrcode',
+    'otplib',
+  ],
+  productionBrowserSourceMaps: false,
+  experimental: {
+    webpackMemoryOptimizations: true,
+    preloadEntriesOnStart: false,
+    optimizePackageImports: ['lucide-react', 'recharts', 'date-fns'],
+  },
   webpack: (config) => {
     config.watchOptions = {
       ignored: ['**/flutter_app/**', '**/node_modules/**'],

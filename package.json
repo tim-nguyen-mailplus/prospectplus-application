@@ -6,7 +6,7 @@
     "dev": "node node_modules/.bin/next dev -p 9002",
     "genkit:dev": "genkit start -- tsx src/ai/dev.ts",
     "genkit:watch": "genkit start -- tsx --watch src/ai/dev.ts",
-    "build": "node node_modules/.bin/next build",
+    "build": "NODE_OPTIONS='--max-old-space-size=3584' node --max-old-space-size=3584 node_modules/.bin/next build",
     "start": "node node_modules/.bin/next start",
     "lint": "node node_modules/.bin/next lint",
     "typecheck": "tsc --noEmit",

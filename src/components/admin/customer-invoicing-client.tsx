@@ -1,15 +1,15 @@
 "use client";
 
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { 
-  Building2, 
-  Search, 
-  Filter, 
-  RefreshCw, 
-  PlusCircle, 
-  CheckCircle2, 
-  ExternalLink, 
-  SlidersHorizontal, 
+import {
+  Building2,
+  Search,
+  Filter,
+  RefreshCw,
+  PlusCircle,
+  CheckCircle2,
+  ExternalLink,
+  SlidersHorizontal,
   X,
   ChevronLeft,
   ChevronRight,
@@ -85,10 +85,15 @@ import { useAuth } from '@/hooks/use-auth';
 import type { Lead, Invoice } from '@/lib/types';
 import { safeFormatDate } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
+import dynamic from 'next/dynamic';
 import { CreateInvoiceDialog } from '@/components/create-invoice-dialog';
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
 import { CompleteMonthlyInvoicingDialog } from '@/components/admin/complete-monthly-invoicing-dialog';
-import { ImportInvoiceTemplatesDialog } from '@/components/admin/bulk-import-invoice-templates';
+
+const ImportInvoiceTemplatesDialog = dynamic(
+  () => import('@/components/admin/bulk-import-invoice-templates').then(m => m.ImportInvoiceTemplatesDialog),
+  { ssr: false }
+);
 
 export interface FilterState {
   franchisee: string;
@@ -150,8 +155,8 @@ export function readPersistedInvoicingState(
     paramMonth && /^\d{4}-\d{2}$/.test(paramMonth)
       ? paramMonth
       : storedMonth && /^\d{4}-\d{2}$/.test(storedMonth)
-      ? storedMonth
-      : defaultMonth;
+        ? storedMonth
+        : defaultMonth;
 
   const storedFilters: Partial<FilterState> = stored?.filters || {};
 
@@ -523,9 +528,9 @@ export function CustomerInvoicingClient() {
     if (linkedFranchiseesList.length > 0) {
       const targetId = String(
         (userProfile as any).activeFranchiseeId ||
-          userProfile.franchiseeId ||
-          userProfile.franchiseeInternalId ||
-          ''
+        userProfile.franchiseeId ||
+        userProfile.franchiseeInternalId ||
+        ''
       ).trim();
       const targetName = String(userProfile.franchisee || '').trim().toLowerCase();
       const matched =
@@ -534,11 +539,11 @@ export function CustomerInvoicingClient() {
           : undefined) ||
         (targetName
           ? linkedFranchiseesList.find(
-              (f) =>
-                String(f.franchiseeName || (f as any).name || '')
-                  .trim()
-                  .toLowerCase() === targetName
-            )
+            (f) =>
+              String(f.franchiseeName || (f as any).name || '')
+                .trim()
+                .toLowerCase() === targetName
+          )
           : undefined) ||
         linkedFranchiseesList.find((f) => f.isDefault) ||
         linkedFranchiseesList[0];
@@ -554,9 +559,9 @@ export function CustomerInvoicingClient() {
     return {
       id: String(
         (userProfile as any)?.activeFranchiseeId ||
-          userProfile?.franchiseeId ||
-          userProfile?.franchiseeInternalId ||
-          ''
+        userProfile?.franchiseeId ||
+        userProfile?.franchiseeInternalId ||
+        ''
       ).trim(),
       name: String(userProfile?.franchisee || '').trim(),
     };
@@ -809,12 +814,12 @@ export function CustomerInvoicingClient() {
             activeFranchiseeId: activeFranId || (userProfile as any).activeFranchiseeId,
             linkedFranchisees: activeFranName
               ? [
-                  {
-                    franchiseeId: activeFranId,
-                    franchiseeName: activeFranName,
-                    relationship: 'owner' as const,
-                  },
-                ]
+                {
+                  franchiseeId: activeFranId,
+                  franchiseeName: activeFranName,
+                  relationship: 'owner' as const,
+                },
+              ]
               : userProfile.linkedFranchisees,
             linkedFranchiseeIds: activeFranId ? [activeFranId] : undefined,
           };
@@ -869,7 +874,7 @@ export function CustomerInvoicingClient() {
           if (
             activeFilters.franchisee !== 'all' &&
             (c.franchisee || '').trim().toLowerCase() !==
-              activeFilters.franchisee.trim().toLowerCase()
+            activeFilters.franchisee.trim().toLowerCase()
           ) {
             return false;
           }
@@ -898,8 +903,8 @@ export function CustomerInvoicingClient() {
           scopedCompanies.length > 0 && scopedCompanies.length <= 300
             ? scopedCompanies.map((c) => c.id)
             : (scopedCompanies.length > 0 ? scopedCompanies : loadedCompanies)
-                .slice(pageStart, pageStart + pageSizeRef.current)
-                .map((c) => c.id);
+              .slice(pageStart, pageStart + pageSizeRef.current)
+              .map((c) => c.id);
 
         if (activeFilters.invoiceStatus !== 'all' || activeFilters.invoiceType !== 'all') {
           await Promise.all([
@@ -1025,8 +1030,8 @@ export function CustomerInvoicingClient() {
     const query = filters.companyName.trim().toLowerCase();
     const baseList = query
       ? franchiseeScopedCompanies.filter((c) =>
-          (c.companyName || '').toLowerCase().includes(query)
-        )
+        (c.companyName || '').toLowerCase().includes(query)
+      )
       : franchiseeScopedCompanies;
 
     const sliced = baseList.slice(0, MAX_CUSTOMER_DROPDOWN_OPTIONS);
@@ -1732,24 +1737,23 @@ export function CustomerInvoicingClient() {
       const spec = resolveSpecialCustomerInfo(company);
       const specialBillingStr =
         spec.isSpecial && spec.type === 'Secure Cash'
-          ? `Secure Cash • Parent Billed${
-              company.linkedSpecialAccountName
-                ? ` (Linked: ${company.linkedSpecialAccountName})`
-                : ''
-            }`
+          ? `Secure Cash • Parent Billed${company.linkedSpecialAccountName
+            ? ` (Linked: ${company.linkedSpecialAccountName})`
+            : ''
+          }`
           : '';
 
       const hasServices = Array.isArray(company.services) && company.services.length > 0;
       const servicesStr = hasServices
         ? company
-            .services!.map((srv: any) => {
-              if (typeof srv === 'string') return srv;
-              const title = srv.name || srv.serviceName || 'Service';
-              const rate = srv.rate !== undefined && srv.rate !== '' ? ` ($${srv.rate})` : '';
-              return `${title}${rate}`;
-            })
-            .filter(Boolean)
-            .join('; ')
+          .services!.map((srv: any) => {
+            if (typeof srv === 'string') return srv;
+            const title = srv.name || srv.serviceName || 'Service';
+            const rate = srv.rate !== undefined && srv.rate !== '' ? ` ($${srv.rate})` : '';
+            return `${title}${rate}`;
+          })
+          .filter(Boolean)
+          .join('; ')
         : 'Default Services';
 
       const companyMonthInvoices = (groupedInvoices[company.id] || []).filter((inv) => {
@@ -1793,39 +1797,39 @@ export function CustomerInvoicingClient() {
       const monthInvoiceNumbers =
         companyMonthInvoices.length > 1
           ? companyMonthInvoices
-              .map(
-                (inv) =>
-                  inv.invoiceDocumentID || inv.documentId || inv.id || inv.invoiceInternalID || 'INV'
-              )
-              .join('; ')
-          : primaryMonthInvoice
-          ? String(
-              primaryMonthInvoice.invoiceDocumentID ||
-                primaryMonthInvoice.documentId ||
-                primaryMonthInvoice.id ||
-                primaryMonthInvoice.invoiceInternalID ||
-                'INV'
+            .map(
+              (inv) =>
+                inv.invoiceDocumentID || inv.documentId || inv.id || inv.invoiceInternalID || 'INV'
             )
-          : '';
+            .join('; ')
+          : primaryMonthInvoice
+            ? String(
+              primaryMonthInvoice.invoiceDocumentID ||
+              primaryMonthInvoice.documentId ||
+              primaryMonthInvoice.id ||
+              primaryMonthInvoice.invoiceInternalID ||
+              'INV'
+            )
+            : '';
 
       const monthInvoiceTypes =
         companyMonthInvoices.length > 1
           ? Array.from(
-              new Set(
-                companyMonthInvoices.map((inv) =>
-                  normalizeInvoiceTypeLabel(
-                    inv.invoiceType || (inv as any).type || (inv as any).invoice_type
-                  )
+            new Set(
+              companyMonthInvoices.map((inv) =>
+                normalizeInvoiceTypeLabel(
+                  inv.invoiceType || (inv as any).type || (inv as any).invoice_type
                 )
               )
-            ).join('; ')
-          : primaryMonthInvoice
-          ? normalizeInvoiceTypeLabel(
-              primaryMonthInvoice.invoiceType ||
-                (primaryMonthInvoice as any).type ||
-                (primaryMonthInvoice as any).invoice_type
             )
-          : '';
+          ).join('; ')
+          : primaryMonthInvoice
+            ? normalizeInvoiceTypeLabel(
+              primaryMonthInvoice.invoiceType ||
+              (primaryMonthInvoice as any).type ||
+              (primaryMonthInvoice as any).invoice_type
+            )
+            : '';
 
       const monthInvoiceDateRaw =
         primaryMonthInvoice?.invoiceDate ||
@@ -1837,25 +1841,25 @@ export function CustomerInvoicingClient() {
         companyMonthInvoices.length > 1
           ? companyMonthInvoices.reduce((sum, inv) => sum + parseInvoiceAmount(inv), 0).toFixed(2)
           : primaryMonthInvoice
-          ? parseInvoiceAmount(primaryMonthInvoice).toFixed(2)
-          : '';
+            ? parseInvoiceAmount(primaryMonthInvoice).toFixed(2)
+            : '';
 
       const lastInvoice = monthInvoice || lastInvoicesMap[company.id] || null;
       const lastInvoiceDocId = lastInvoice
         ? String(
-            lastInvoice.invoiceDocumentID ||
-              lastInvoice.documentId ||
-              lastInvoice.id ||
-              lastInvoice.invoiceInternalID ||
-              'Invoice'
-          )
+          lastInvoice.invoiceDocumentID ||
+          lastInvoice.documentId ||
+          lastInvoice.id ||
+          lastInvoice.invoiceInternalID ||
+          'Invoice'
+        )
         : '';
       const lastInvoiceTypeLabel = lastInvoice
         ? normalizeInvoiceTypeLabel(
-            lastInvoice.invoiceType ||
-              (lastInvoice as any).type ||
-              (lastInvoice as any).invoice_type
-          )
+          lastInvoice.invoiceType ||
+          (lastInvoice as any).type ||
+          (lastInvoice as any).invoice_type
+        )
         : '';
       const lastInvoiceDateRaw =
         lastInvoice?.invoiceDate ||
@@ -1910,9 +1914,8 @@ export function CustomerInvoicingClient() {
 
     toast({
       title: 'CSV Exported',
-      description: `Exported ${filteredCompanies.length.toLocaleString()} customer invoicing ${
-        filteredCompanies.length === 1 ? 'record' : 'records'
-      } for ${selectedMonthLabel}.`,
+      description: `Exported ${filteredCompanies.length.toLocaleString()} customer invoicing ${filteredCompanies.length === 1 ? 'record' : 'records'
+        } for ${selectedMonthLabel}.`,
     });
   }, [
     filteredCompanies,
@@ -2131,31 +2134,28 @@ export function CustomerInvoicingClient() {
         <div
           role="region"
           aria-label={`Mandatory Monthly Invoicing Status for ${selectedMonthLabel}`}
-          className={`rounded-2xl border p-4 sm:p-5 shadow-sm transition-all ${
-            monthlyStats.notInvoicedCount === 0
+          className={`rounded-2xl border p-4 sm:p-5 shadow-sm transition-all ${monthlyStats.notInvoicedCount === 0
               ? 'border-rose-300 bg-white border-l-4 border-l-rose-600'
               : 'border-amber-300 bg-white border-l-4 border-l-amber-500'
-          }`}
+            }`}
         >
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-start gap-3.5">
               <div
-                className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                  monthlyStats.notInvoicedCount === 0
+                className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${monthlyStats.notInvoicedCount === 0
                     ? 'bg-rose-100 text-rose-700'
                     : 'bg-amber-100 text-amber-700'
-                }`}
+                  }`}
               >
                 <AlertTriangle className="h-5 w-5" aria-hidden="true" />
               </div>
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 flex-wrap">
                   <Badge
-                    className={`text-[10px] font-bold uppercase tracking-wider border-0 ${
-                      monthlyStats.notInvoicedCount === 0
+                    className={`text-[10px] font-bold uppercase tracking-wider border-0 ${monthlyStats.notInvoicedCount === 0
                         ? 'bg-rose-600 text-white animate-pulse'
                         : 'bg-amber-500 text-white'
-                    }`}
+                      }`}
                   >
                     {monthlyStats.notInvoicedCount === 0
                       ? 'Final Mandatory Step Required'
@@ -2196,18 +2196,16 @@ export function CustomerInvoicingClient() {
                 {/* 3-Step Visual Progress Tracker */}
                 <div className="pt-2 grid grid-cols-1 sm:grid-cols-3 gap-2 max-w-3xl">
                   <div
-                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
-                      monthlyStats.invoicedCount > 0
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${monthlyStats.invoicedCount > 0
                         ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
                         : 'border-slate-200 bg-slate-50 text-slate-700'
-                    }`}
+                      }`}
                   >
                     <span
-                      className={`h-5 w-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${
-                        monthlyStats.notInvoicedCount === 0
+                      className={`h-5 w-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${monthlyStats.notInvoicedCount === 0
                           ? 'bg-emerald-600 text-white'
                           : 'bg-[#095c7b] text-white'
-                      }`}
+                        }`}
                     >
                       {monthlyStats.notInvoicedCount === 0 ? '✓' : '1'}
                     </span>
@@ -2221,18 +2219,16 @@ export function CustomerInvoicingClient() {
                   </div>
 
                   <div
-                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
-                      monthlyStats.notInvoicedCount === 0
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${monthlyStats.notInvoicedCount === 0
                         ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
                         : 'border-amber-200 bg-amber-50/60 text-amber-900'
-                    }`}
+                      }`}
                   >
                     <span
-                      className={`h-5 w-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${
-                        monthlyStats.notInvoicedCount === 0
+                      className={`h-5 w-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${monthlyStats.notInvoicedCount === 0
                           ? 'bg-emerald-600 text-white'
                           : 'bg-amber-500 text-white'
-                      }`}
+                        }`}
                     >
                       {monthlyStats.notInvoicedCount === 0 ? '✓' : '2'}
                     </span>
@@ -2376,33 +2372,30 @@ export function CustomerInvoicingClient() {
                   <button
                     type="button"
                     onClick={() => setTrackerStatusFilter('pending')}
-                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${
-                      trackerStatusFilter === 'pending'
+                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${trackerStatusFilter === 'pending'
                         ? 'bg-white text-amber-800 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                      }`}
                   >
                     Pending Completion ({adminTrackerSummary.pending})
                   </button>
                   <button
                     type="button"
                     onClick={() => setTrackerStatusFilter('completed')}
-                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${
-                      trackerStatusFilter === 'completed'
+                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${trackerStatusFilter === 'completed'
                         ? 'bg-white text-emerald-800 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                      }`}
                   >
                     Completed ({adminTrackerSummary.completed})
                   </button>
                   <button
                     type="button"
                     onClick={() => setTrackerStatusFilter('all')}
-                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${
-                      trackerStatusFilter === 'all'
+                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${trackerStatusFilter === 'all'
                         ? 'bg-white text-[#095c7b] shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                      }`}
                   >
                     All ({adminTrackerSummary.total})
                   </button>
@@ -2426,13 +2419,12 @@ export function CustomerInvoicingClient() {
                     return (
                       <div
                         key={item.name}
-                        className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition-all ${
-                          item.isCompleted
+                        className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition-all ${item.isCompleted
                             ? 'border-emerald-200 bg-emerald-50/30'
                             : item.invoicedCount > 0 && item.uninvoicedCount === 0
-                            ? 'border-rose-200 bg-rose-50/40'
-                            : 'border-slate-200 bg-white hover:border-slate-300'
-                        } ${isSelectedFran ? 'ring-2 ring-[#095c7b]' : ''}`}
+                              ? 'border-rose-200 bg-rose-50/40'
+                              : 'border-slate-200 bg-white hover:border-slate-300'
+                          } ${isSelectedFran ? 'ring-2 ring-[#095c7b]' : ''}`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
@@ -2551,11 +2543,10 @@ export function CustomerInvoicingClient() {
             setFilters((prev) => ({ ...prev, invoiceStatus: 'all' }));
             setCurrentPage(1);
           }}
-          className={`cursor-pointer border transition-all ${
-            filters.invoiceStatus === 'all'
+          className={`cursor-pointer border transition-all ${filters.invoiceStatus === 'all'
               ? 'border-[#095c7b] ring-1 ring-[#095c7b]/20 shadow-sm'
               : 'border-slate-200 shadow-sm hover:border-slate-300'
-          }`}
+            }`}
         >
           <CardContent className="p-5 flex items-center justify-between">
             <div>
@@ -2582,11 +2573,10 @@ export function CustomerInvoicingClient() {
             setFilters((prev) => ({ ...prev, invoiceStatus: 'not_invoiced_for_month' }));
             setCurrentPage(1);
           }}
-          className={`cursor-pointer border transition-all ${
-            filters.invoiceStatus === 'not_invoiced_for_month'
+          className={`cursor-pointer border transition-all ${filters.invoiceStatus === 'not_invoiced_for_month'
               ? 'border-amber-500 ring-1 ring-amber-500/20 shadow-sm'
               : 'border-slate-200 shadow-sm hover:border-amber-300'
-          }`}
+            }`}
         >
           <CardContent className="p-5 flex items-center justify-between">
             <div>
@@ -2613,11 +2603,10 @@ export function CustomerInvoicingClient() {
             setFilters((prev) => ({ ...prev, invoiceStatus: 'invoiced_for_month' }));
             setCurrentPage(1);
           }}
-          className={`cursor-pointer border transition-all ${
-            filters.invoiceStatus === 'invoiced_for_month'
+          className={`cursor-pointer border transition-all ${filters.invoiceStatus === 'invoiced_for_month'
               ? 'border-emerald-600 ring-1 ring-emerald-600/20 shadow-sm'
               : 'border-slate-200 shadow-sm hover:border-emerald-300'
-          }`}
+            }`}
         >
           <CardContent className="p-5 flex items-center justify-between">
             <div>
@@ -2662,8 +2651,8 @@ export function CustomerInvoicingClient() {
                 <p className="text-xs text-slate-500 mt-0.5">
                   {monthlyStats.totalSigned > 0
                     ? `${Math.round(
-                        (monthlyStats.invoicedCount / monthlyStats.totalSigned) * 100
-                      )}% invoiced for ${selectedMonthLabel}`
+                      (monthlyStats.invoicedCount / monthlyStats.totalSigned) * 100
+                    )}% invoiced for ${selectedMonthLabel}`
                     : 'Assigned territory'}
                 </p>
               </div>
@@ -2752,11 +2741,10 @@ export function CustomerInvoicingClient() {
                   setFilters((prev) => ({ ...prev, invoiceType: 'all' }));
                   setCurrentPage(1);
                 }}
-                className={`text-left rounded-xl border p-3 transition-all ${
-                  filters.invoiceType === 'all'
+                className={`text-left rounded-xl border p-3 transition-all ${filters.invoiceType === 'all'
                     ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/20 shadow-sm'
                     : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[#095c7b] truncate">
@@ -2791,8 +2779,8 @@ export function CustomerInvoicingClient() {
                 const pct =
                   invoiceTypeBreakdown.allTypesTotalAmount > 0
                     ? Math.round(
-                        (item.totalAmount / invoiceTypeBreakdown.allTypesTotalAmount) * 100
-                      )
+                      (item.totalAmount / invoiceTypeBreakdown.allTypesTotalAmount) * 100
+                    )
                     : 0;
 
                 return (
@@ -2806,11 +2794,10 @@ export function CustomerInvoicingClient() {
                       }));
                       setCurrentPage(1);
                     }}
-                    className={`text-left rounded-xl border p-3 transition-all ${
-                      isSelected
+                    className={`text-left rounded-xl border p-3 transition-all ${isSelected
                         ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/20 shadow-sm'
                         : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span
@@ -2871,11 +2858,10 @@ export function CustomerInvoicingClient() {
                     setFilters((prev) => ({ ...prev, invoiceStatus: 'all' }));
                     setCurrentPage(1);
                   }}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
-                    filters.invoiceStatus === 'all'
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${filters.invoiceStatus === 'all'
                       ? 'bg-[#095c7b] text-white'
                       : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                    }`}
                 >
                   All ({monthlyStats.totalSigned})
                 </button>
@@ -2888,11 +2874,10 @@ export function CustomerInvoicingClient() {
                     }));
                     setCurrentPage(1);
                   }}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
-                    filters.invoiceStatus === 'not_invoiced_for_month'
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${filters.invoiceStatus === 'not_invoiced_for_month'
                       ? 'bg-amber-600 text-white'
                       : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                    }`}
                 >
                   Needs Invoicing ({monthlyStats.notInvoicedCount})
                 </button>
@@ -2902,11 +2887,10 @@ export function CustomerInvoicingClient() {
                     setFilters((prev) => ({ ...prev, invoiceStatus: 'invoiced_for_month' }));
                     setCurrentPage(1);
                   }}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
-                    filters.invoiceStatus === 'invoiced_for_month'
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${filters.invoiceStatus === 'invoiced_for_month'
                       ? 'bg-emerald-600 text-white'
                       : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                    }`}
                 >
                   Invoiced ({monthlyStats.invoicedCount})
                 </button>
@@ -3457,10 +3441,10 @@ export function CustomerInvoicingClient() {
                       lastInvoice?.invoiceTotal ?? (lastInvoice as any)?.totalAmount;
                     const lastInvoiceTypeLabel = lastInvoice
                       ? normalizeInvoiceTypeLabel(
-                          lastInvoice.invoiceType ||
-                            (lastInvoice as any).type ||
-                            (lastInvoice as any).invoice_type
-                        )
+                        lastInvoice.invoiceType ||
+                        (lastInvoice as any).type ||
+                        (lastInvoice as any).invoice_type
+                      )
                       : null;
 
                     const monthInvoiceDocId =
@@ -3472,20 +3456,19 @@ export function CustomerInvoicingClient() {
                       monthInvoice?.invoiceTotal ?? (monthInvoice as any)?.totalAmount;
                     const monthInvoiceTypeLabel = monthInvoice
                       ? normalizeInvoiceTypeLabel(
-                          monthInvoice.invoiceType ||
-                            (monthInvoice as any).type ||
-                            (monthInvoice as any).invoice_type
-                        )
+                        monthInvoice.invoiceType ||
+                        (monthInvoice as any).type ||
+                        (monthInvoice as any).invoice_type
+                      )
                       : null;
 
                     return (
                       <TableRow
                         key={company.id}
-                        className={`transition-colors group ${
-                          isInvoicedForMonth
+                        className={`transition-colors group ${isInvoicedForMonth
                             ? 'bg-emerald-50/25 hover:bg-emerald-50/50'
                             : 'hover:bg-slate-50/60'
-                        }`}
+                          }`}
                       >
                         {/* Company ID */}
                         <TableCell className="font-mono text-xs">
@@ -3886,9 +3869,8 @@ export function CustomerInvoicingClient() {
                   <p className="text-[11px] text-sky-100 truncate">
                     {monthlyStats.notInvoicedCount === 0
                       ? 'Click Complete Invoicing to send your confirmation to accounts@mailplus.com.au'
-                      : `${monthlyStats.notInvoicedCount} uninvoiced customer${
-                          monthlyStats.notInvoicedCount === 1 ? '' : 's'
-                        } remaining to invoice or reconcile as No Services / Cancel`}
+                      : `${monthlyStats.notInvoicedCount} uninvoiced customer${monthlyStats.notInvoicedCount === 1 ? '' : 's'
+                      } remaining to invoice or reconcile as No Services / Cancel`}
                   </p>
                 </div>
               </div>
