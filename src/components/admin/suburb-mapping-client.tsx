@@ -17,9 +17,13 @@ import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { MapPin, Plus, Trash2, ShieldAlert, Check, Copy, Info, ChevronDown } from 'lucide-react';
+import { MapPin, Plus, Trash2, ShieldAlert, Check, Copy, Info, ChevronDown, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Badge } from '@/components/ui/badge';
+
+type SuburbSortField = 'suburbs' | 'post_code' | 'state' | 'operators' | 'parent_lpo_id' | 'next_day';
+type DepotSortField = 'name' | 'location' | 'operators';
+type SortOrder = 'asc' | 'desc';
 
 interface SuburbItem {
   suburbs: string;
@@ -66,6 +70,30 @@ export default function SuburbMappingClient() {
   
   // Selected depot to add
   const [selectedDepotToAdd, setSelectedDepotToAdd] = useState<string>('');
+
+  // Sorting state for suburb tables and depot tables
+  const [suburbSortField, setSuburbSortField] = useState<SuburbSortField | null>(null);
+  const [suburbSortOrder, setSuburbSortOrder] = useState<SortOrder>('asc');
+  const [depotSortField, setDepotSortField] = useState<DepotSortField | null>(null);
+  const [depotSortOrder, setDepotSortOrder] = useState<SortOrder>('asc');
+
+  const handleSuburbSort = (field: SuburbSortField) => {
+    if (suburbSortField === field) {
+      setSuburbSortOrder(prev => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSuburbSortField(field);
+      setSuburbSortOrder('asc');
+    }
+  };
+
+  const handleDepotSort = (field: DepotSortField) => {
+    if (depotSortField === field) {
+      setDepotSortOrder(prev => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setDepotSortField(field);
+      setDepotSortOrder('asc');
+    }
+  };
 
   const { toast } = useToast();
   
@@ -593,12 +621,37 @@ export default function SuburbMappingClient() {
           )}
 
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-            <TabsList className="grid grid-cols-2 md:grid-cols-6 gap-2 bg-slate-100 p-1 rounded-lg">
-              <TabsTrigger value="main">Main Territory</TabsTrigger>
-              <TabsTrigger value="star_track">Premium (StarTrack)</TabsTrigger>
-              <TabsTrigger value="tge">Express (TGE)</TabsTrigger>
-              <TabsTrigger value="iron_mountain">Iron Mountain</TabsTrigger>
-              <TabsTrigger value="aus_post">LPO Suburbs</TabsTrigger>
+            <TabsList className="grid grid-cols-2 md:grid-cols-6 gap-2 bg-slate-100 p-1 rounded-lg h-auto">
+              <TabsTrigger value="main" className="group gap-1.5">
+                <span>Main Territory</span>
+                <Badge variant="secondary" className="px-1.5 py-0 text-[11px] font-semibold bg-slate-200/80 text-slate-700 group-data-[state=active]:bg-white/90 group-data-[state=active]:text-slate-800">
+                  {mainTerritory.length}
+                </Badge>
+              </TabsTrigger>
+              <TabsTrigger value="star_track" className="group gap-1.5">
+                <span>Premium (StarTrack)</span>
+                <Badge variant="secondary" className="px-1.5 py-0 text-[11px] font-semibold bg-slate-200/80 text-slate-700 group-data-[state=active]:bg-white/90 group-data-[state=active]:text-slate-800">
+                  {starTrackSuburbs.length}
+                </Badge>
+              </TabsTrigger>
+              <TabsTrigger value="tge" className="group gap-1.5">
+                <span>Express (TGE)</span>
+                <Badge variant="secondary" className="px-1.5 py-0 text-[11px] font-semibold bg-slate-200/80 text-slate-700 group-data-[state=active]:bg-white/90 group-data-[state=active]:text-slate-800">
+                  {tgeSuburbs.length}
+                </Badge>
+              </TabsTrigger>
+              <TabsTrigger value="iron_mountain" className="group gap-1.5">
+                <span>Iron Mountain</span>
+                <Badge variant="secondary" className="px-1.5 py-0 text-[11px] font-semibold bg-slate-200/80 text-slate-700 group-data-[state=active]:bg-white/90 group-data-[state=active]:text-slate-800">
+                  {ironMountainSuburbs.length}
+                </Badge>
+              </TabsTrigger>
+              <TabsTrigger value="aus_post" className="group gap-1.5">
+                <span>LPO Suburbs</span>
+                <Badge variant="secondary" className="px-1.5 py-0 text-[11px] font-semibold bg-slate-200/80 text-slate-700 group-data-[state=active]:bg-white/90 group-data-[state=active]:text-slate-800">
+                  {ausPostSuburbs.length}
+                </Badge>
+              </TabsTrigger>
               <TabsTrigger value="lodgements">Lodgement Points</TabsTrigger>
             </TabsList>
 
@@ -670,9 +723,87 @@ export default function SuburbMappingClient() {
     </div>
   );
 
+  // Helper to get sortable operator string
+  function getOperatorsSortLabel(selectedIds: string[]) {
+    if (!selectedIds || selectedIds.length === 0) return '';
+    const selectedOps = operators.filter(o => selectedIds.some(id => String(id) === String(o.internalId)));
+    if (selectedOps.length === 0) return '';
+    if (operators.length > 0 && selectedOps.length === operators.length) {
+      return `All Operators (${operators.length})`;
+    }
+    return selectedOps.map(o => `${o.givenNames || ''} ${o.surname || ''}`.trim()).join(', ');
+  }
+
+  // Helper to get sortable LPO parent name
+  function getLPOParentSortLabel(parentId?: string) {
+    if (!parentId || parentId === 'none') return '';
+    const matched = linkedLPOs.find(l => l.id === parentId) || allLPOs.find(l => l.id === parentId);
+    return matched ? matched.companyName : parentId;
+  }
+
+  function renderSuburbSortIcon(field: SuburbSortField) {
+    if (suburbSortField !== field) {
+      return <ArrowUpDown className="h-3.5 w-3.5 opacity-40 group-hover:opacity-100 shrink-0" />;
+    }
+    return suburbSortOrder === 'asc' ? (
+      <ArrowUp className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+    ) : (
+      <ArrowDown className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+    );
+  }
+
+  function renderDepotSortIcon(field: DepotSortField) {
+    if (depotSortField !== field) {
+      return <ArrowUpDown className="h-3.5 w-3.5 opacity-40 group-hover:opacity-100 shrink-0" />;
+    }
+    return depotSortOrder === 'asc' ? (
+      <ArrowUp className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+    ) : (
+      <ArrowDown className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+    );
+  }
+
   // Suburb mapping rendering helper
   function renderSuburbTable(list: SuburbItem[], type: string) {
     const otherLPOs = allLPOs.filter(al => !linkedLPOs.some(ll => ll.id === al.id));
+
+    const indexedList = list.map((item, originalIndex) => ({ item, originalIndex }));
+    if (suburbSortField) {
+      const dir = suburbSortOrder === 'asc' ? 1 : -1;
+      indexedList.sort((a, b) => {
+        let cmp = 0;
+        switch (suburbSortField) {
+          case 'suburbs':
+            cmp = (a.item.suburbs || '').localeCompare(b.item.suburbs || '', undefined, { sensitivity: 'base' });
+            break;
+          case 'post_code':
+            cmp = (a.item.post_code || '').localeCompare(b.item.post_code || '', undefined, { numeric: true, sensitivity: 'base' });
+            break;
+          case 'state':
+            cmp = (a.item.state || '').localeCompare(b.item.state || '', undefined, { sensitivity: 'base' });
+            break;
+          case 'operators':
+            cmp = getOperatorsSortLabel(a.item.primary_op).localeCompare(
+              getOperatorsSortLabel(b.item.primary_op),
+              undefined,
+              { numeric: true, sensitivity: 'base' }
+            );
+            break;
+          case 'parent_lpo_id':
+            cmp = getLPOParentSortLabel(a.item.parent_lpo_id).localeCompare(
+              getLPOParentSortLabel(b.item.parent_lpo_id),
+              undefined,
+              { sensitivity: 'base' }
+            );
+            break;
+          case 'next_day':
+            cmp = Number(Boolean(a.item.next_day)) - Number(Boolean(b.item.next_day));
+            break;
+        }
+        if (cmp !== 0) return cmp * dir;
+        return a.originalIndex - b.originalIndex;
+      });
+    }
 
     return (
       <Card className="border border-slate-200 shadow-sm">
@@ -680,30 +811,80 @@ export default function SuburbMappingClient() {
           <Table>
             <TableHeader className="bg-slate-50">
               <TableRow>
-                <TableHead className="w-1/3">Street / Suburb</TableHead>
-                <TableHead>Postcode</TableHead>
-                <TableHead>State</TableHead>
-                <TableHead>Operators</TableHead>
-                {type === 'aus_post' && <TableHead>LPO Parent</TableHead>}
-                <TableHead className="text-center">Next Day</TableHead>
+                <TableHead
+                  className="w-1/3 cursor-pointer hover:bg-slate-100 transition-colors select-none group"
+                  onClick={() => handleSuburbSort('suburbs')}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span>Street / Suburb</span>
+                    {renderSuburbSortIcon('suburbs')}
+                  </div>
+                </TableHead>
+                <TableHead
+                  className="cursor-pointer hover:bg-slate-100 transition-colors select-none group"
+                  onClick={() => handleSuburbSort('post_code')}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span>Postcode</span>
+                    {renderSuburbSortIcon('post_code')}
+                  </div>
+                </TableHead>
+                <TableHead
+                  className="cursor-pointer hover:bg-slate-100 transition-colors select-none group"
+                  onClick={() => handleSuburbSort('state')}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span>State</span>
+                    {renderSuburbSortIcon('state')}
+                  </div>
+                </TableHead>
+                <TableHead
+                  className="cursor-pointer hover:bg-slate-100 transition-colors select-none group"
+                  onClick={() => handleSuburbSort('operators')}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span>Operators</span>
+                    {renderSuburbSortIcon('operators')}
+                  </div>
+                </TableHead>
+                {type === 'aus_post' && (
+                  <TableHead
+                    className="cursor-pointer hover:bg-slate-100 transition-colors select-none group"
+                    onClick={() => handleSuburbSort('parent_lpo_id')}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span>LPO Parent</span>
+                      {renderSuburbSortIcon('parent_lpo_id')}
+                    </div>
+                  </TableHead>
+                )}
+                <TableHead
+                  className="text-center cursor-pointer hover:bg-slate-100 transition-colors select-none group"
+                  onClick={() => handleSuburbSort('next_day')}
+                >
+                  <div className="flex items-center justify-center gap-1.5">
+                    <span>Next Day</span>
+                    {renderSuburbSortIcon('next_day')}
+                  </div>
+                </TableHead>
                 <TableHead className="w-[80px] text-center">Action</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {list.length === 0 ? (
+              {indexedList.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={type === 'aus_post' ? 7 : 6} className="text-center py-8 text-slate-400">
                     No mapping items added. Use the input box above to search and add.
                   </TableCell>
                 </TableRow>
               ) : (
-                list.map((item, index) => (
-                  <TableRow key={`${item.suburbs}-${item.post_code}-${index}`}>
+                indexedList.map(({ item, originalIndex }) => (
+                  <TableRow key={`${item.suburbs}-${item.post_code}-${originalIndex}`}>
                     <TableCell className="font-medium text-slate-700">{item.suburbs}</TableCell>
                     <TableCell>{item.post_code}</TableCell>
                     <TableCell className="uppercase">{item.state}</TableCell>
                     <TableCell>
-                      {renderOperatorPopover(item.primary_op, (selectedIds) => handleUpdateSuburbOperators(index, type, selectedIds))}
+                      {renderOperatorPopover(item.primary_op, (selectedIds) => handleUpdateSuburbOperators(originalIndex, type, selectedIds))}
                     </TableCell>
                     {type === 'aus_post' && (
                       <TableCell>
@@ -715,7 +896,7 @@ export default function SuburbMappingClient() {
                         ) : (
                           <Select
                             value={item.parent_lpo_id || 'none'}
-                            onValueChange={(val) => handleUpdateLPOParent(index, type, val === 'none' ? '' : val)}
+                            onValueChange={(val) => handleUpdateLPOParent(originalIndex, type, val === 'none' ? '' : val)}
                           >
                             <SelectTrigger className="w-56 bg-white border border-slate-200 text-xs">
                               <SelectValue placeholder="Select Parent..." />
@@ -761,11 +942,11 @@ export default function SuburbMappingClient() {
                     <TableCell className="text-center">
                       <Checkbox
                         checked={!!item.next_day}
-                        onCheckedChange={(checked) => handleUpdateNextDay(index, type, !!checked)}
+                        onCheckedChange={(checked) => handleUpdateNextDay(originalIndex, type, !!checked)}
                       />
                     </TableCell>
                     <TableCell className="text-center">
-                      <Button variant="ghost" size="icon" onClick={() => handleRemoveSuburb(index, type)} className="text-rose-500 hover:text-rose-700 hover:bg-rose-50">
+                      <Button variant="ghost" size="icon" onClick={() => handleRemoveSuburb(originalIndex, type)} className="text-rose-500 hover:text-rose-700 hover:bg-rose-50">
                         <Trash2 className="w-4 h-4" />
                       </Button>
                     </TableCell>
@@ -892,35 +1073,87 @@ export default function SuburbMappingClient() {
 
   // Depot Table rendering helper
   function renderDepotTable(list: LodgementPoint[], isExpress: boolean) {
+    const indexedList = list.map((pt, originalIndex) => ({ pt, originalIndex }));
+    if (depotSortField) {
+      const dir = depotSortOrder === 'asc' ? 1 : -1;
+      indexedList.sort((a, b) => {
+        let cmp = 0;
+        switch (depotSortField) {
+          case 'name':
+            cmp = (a.pt.name || '').localeCompare(b.pt.name || '', undefined, { sensitivity: 'base' });
+            break;
+          case 'location': {
+            const locA = `${a.pt.suburb || ''}, ${a.pt.state || ''} ${a.pt.postcode || ''}`.trim();
+            const locB = `${b.pt.suburb || ''}, ${b.pt.state || ''} ${b.pt.postcode || ''}`.trim();
+            cmp = locA.localeCompare(locB, undefined, { numeric: true, sensitivity: 'base' });
+            break;
+          }
+          case 'operators':
+            cmp = getOperatorsSortLabel(a.pt.operators).localeCompare(
+              getOperatorsSortLabel(b.pt.operators),
+              undefined,
+              { numeric: true, sensitivity: 'base' }
+            );
+            break;
+        }
+        if (cmp !== 0) return cmp * dir;
+        return a.originalIndex - b.originalIndex;
+      });
+    }
+
     return (
       <Table className="border border-slate-100 rounded-lg overflow-hidden">
         <TableHeader className="bg-slate-50">
           <TableRow>
-            <TableHead>Depot Name</TableHead>
-            <TableHead>Location</TableHead>
-            <TableHead>Operators Lodging</TableHead>
+            <TableHead
+              className="cursor-pointer hover:bg-slate-100 transition-colors select-none group"
+              onClick={() => handleDepotSort('name')}
+            >
+              <div className="flex items-center gap-1.5">
+                <span>Depot Name</span>
+                {renderDepotSortIcon('name')}
+              </div>
+            </TableHead>
+            <TableHead
+              className="cursor-pointer hover:bg-slate-100 transition-colors select-none group"
+              onClick={() => handleDepotSort('location')}
+            >
+              <div className="flex items-center gap-1.5">
+                <span>Location</span>
+                {renderDepotSortIcon('location')}
+              </div>
+            </TableHead>
+            <TableHead
+              className="cursor-pointer hover:bg-slate-100 transition-colors select-none group"
+              onClick={() => handleDepotSort('operators')}
+            >
+              <div className="flex items-center gap-1.5">
+                <span>Operators Lodging</span>
+                {renderDepotSortIcon('operators')}
+              </div>
+            </TableHead>
             <TableHead className="w-[60px] text-center">Action</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {list.length === 0 ? (
+          {indexedList.length === 0 ? (
             <TableRow>
               <TableCell colSpan={4} className="text-center py-6 text-slate-400 text-xs">
                 No depots added yet.
               </TableCell>
             </TableRow>
           ) : (
-            list.map((pt, index) => (
-              <TableRow key={`${pt.depotId}-${index}`}>
+            indexedList.map(({ pt, originalIndex }) => (
+              <TableRow key={`${pt.depotId}-${originalIndex}`}>
                 <TableCell className="font-semibold text-slate-700 text-xs">{pt.name}</TableCell>
                 <TableCell className="text-xs text-slate-500">
                   {pt.suburb}, {pt.state} {pt.postcode}
                 </TableCell>
                 <TableCell>
-                  {renderOperatorPopover(pt.operators, (selectedIds) => handleUpdateDepotOperators(index, isExpress, selectedIds))}
+                  {renderOperatorPopover(pt.operators, (selectedIds) => handleUpdateDepotOperators(originalIndex, isExpress, selectedIds))}
                 </TableCell>
                 <TableCell className="text-center">
-                  <Button variant="ghost" size="icon" onClick={() => handleRemoveDepot(index, isExpress)} className="text-rose-500 hover:text-rose-700 hover:bg-rose-50 h-8 w-8">
+                  <Button variant="ghost" size="icon" onClick={() => handleRemoveDepot(originalIndex, isExpress)} className="text-rose-500 hover:text-rose-700 hover:bg-rose-50 h-8 w-8">
                     <Trash2 className="w-3.5 h-3.5" />
                   </Button>
                 </TableCell>

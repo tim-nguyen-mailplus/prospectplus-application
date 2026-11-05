@@ -914,8 +914,13 @@ interface NewLeadData {
   parentLeadId?: string;
   parentId?: string;
   parentCustomer?: string;
+  isParentLead?: boolean;
+  isChildLead?: boolean;
+  source?: string;
+  leadType?: string;
   lpoLeadId?: string;
   linkedLpoLeadId?: string;
+  custentity_lpo_linked_franchisees?: string;
   pageUrl?: string;
   attribution?: Record<string, any>;
 }
@@ -924,9 +929,24 @@ export async function sendNewLeadToNetSuite(payload: NewLeadData): Promise<{ suc
     if (!payload) {
         return { success: false, message: 'Invalid payload provided for new lead creation.' };
     }
-    const { companyName, websiteUrl, customerPhone, customerServiceEmail, abn, industryCategory, campaign, address, contact, initialNotes, dialerAssigned, salesRepAssigned, discoveryData, visitNoteID, franchiseeInternalId, franchiseeName, leadSource, bucket, noFranchisees, selectedServiceOption, parentLeadId, parentId, parentCustomer, lpoLeadId, linkedLpoLeadId, pageUrl, attribution } = payload;
+    const { companyName, websiteUrl, customerPhone, customerServiceEmail, abn, industryCategory, campaign, address, contact, initialNotes, dialerAssigned, salesRepAssigned, discoveryData, visitNoteID, franchiseeInternalId, franchiseeName, leadSource, bucket, noFranchisees, selectedServiceOption, parentLeadId, parentId, parentCustomer, lpoLeadId, linkedLpoLeadId, custentity_lpo_linked_franchisees, pageUrl, attribution } = payload;
 
-    const isChildLead = !!(parentId || parentLeadId || parentCustomer || bucket === 'multisite');
+    const isChildLead = !!(payload.isChildLead || parentId || parentLeadId || parentCustomer || bucket === 'multisite');
+    const isLpoLead = Boolean(
+        bucket === 'lpo_network' ||
+        (bucket as string) === 'lpo_plus' ||
+        lpoLeadId ||
+        linkedLpoLeadId ||
+        payload.source === 'LPO Lead Conversion' ||
+        leadSource === 'LPO Expressions of Interest' ||
+        campaign === 'LPO Network Onboarding'
+    );
+    const isLpoParent = isLpoLead && !isChildLead && (payload.isParentLead !== false);
+    const effectiveCompanyName = isLpoParent
+        ? `${(companyName || 'Unknown Company').trim().replace(/\s*-\s*Parent$/i, '').replace(/\s+LPO$/i, '').trim()} LPO - Parent`
+        : companyName;
+    const effectiveLinkedFranchiseeIds = isLpoParent ? (custentity_lpo_linked_franchisees || '').trim() : '';
+
     const effectivePhone = customerPhone || (isChildLead ? '1300656595' : '');
     const effectiveEmail = customerServiceEmail || (isChildLead ? 'abc@abc.com' : '');
     const effectiveContactPhone = contact?.phone || effectivePhone;
@@ -938,7 +958,8 @@ export async function sendNewLeadToNetSuite(payload: NewLeadData): Promise<{ suc
         deploy: "1",
         compid: "1048144",
         "ns-at": "AAEJ7tMQ6MIVXCrzpiLKSEmYLRVtAlRSAOWEC4Dyr1D-_83sS4g",
-        companyname: companyName,
+        companyname: effectiveCompanyName,
+        custentity_lpo_linked_franchisees: effectiveLinkedFranchiseeIds,
         website: websiteUrl || '',
         phone: effectivePhone,
         email: effectiveEmail,

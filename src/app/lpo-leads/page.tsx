@@ -35,7 +35,8 @@ import {
   Clock,
   FileCheck,
   Ban,
-  CheckSquare
+  CheckSquare,
+  ChevronsUpDown
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import {
@@ -45,6 +46,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command';
 import {
   Select,
   SelectContent,
@@ -220,6 +234,7 @@ export default function LpoLeadsListPage() {
   const [creating, setCreating] = useState(false);
   const [partnerLocations, setPartnerLocations] = useState<any[]>([]);
   const [selectedPartnerLocationId, setSelectedPartnerLocationId] = useState<string>('');
+  const [partnerPopoverOpen, setPartnerPopoverOpen] = useState(false);
   const [crmLeadsMap, setCrmLeadsMap] = useState<Map<string, any>>(new Map());
 
   const parseDateValue = (raw: any): { timestamp: number; formatted: string } => {
@@ -442,6 +457,16 @@ export default function LpoLeadsListPage() {
       if (loc.name) map.set(String(loc.name).toLowerCase().trim(), loc);
     });
     return map;
+  }, [partnerLocations]);
+
+  const lpoPartnerLocations = React.useMemo(() => {
+    return partnerLocations
+      .filter((loc) => {
+        const locType = String(loc.locationType || loc.type || loc.location_type || '').trim().toLowerCase();
+        const locName = String(loc.name || loc.lpoName || '').trim();
+        return locType === 'lpo' || /\blpo\b/i.test(locName);
+      })
+      .sort((a, b) => String(a.name || a.lpoName || '').localeCompare(String(b.name || b.lpoName || '')));
   }, [partnerLocations]);
 
   const getLeadFranchiseeName = (lead: LpoLead): string => {
@@ -1551,18 +1576,84 @@ export default function LpoLeadsListPage() {
               {/* Partner Location selector */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-700">Link Partner Location (Optional)</Label>
-                <Select value={selectedPartnerLocationId} onValueChange={handlePartnerLocationChange}>
-                  <SelectTrigger className="bg-white">
-                    <SelectValue placeholder="Select a Partner Location..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {partnerLocations.map((loc) => (
-                      <SelectItem key={loc.id} value={loc.id}>
-                        {loc.name || loc.lpoName} ({loc.suburb || loc.city || ''})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Popover open={partnerPopoverOpen} onOpenChange={setPartnerPopoverOpen}>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      role="combobox"
+                      aria-expanded={partnerPopoverOpen}
+                      className="w-full justify-between bg-white text-left font-normal text-slate-800 border-slate-200 hover:bg-slate-50/50"
+                    >
+                      <span className="truncate">
+                        {selectedPartnerLocationId
+                          ? (() => {
+                              const sel = partnerLocations.find((loc) => loc.id === selectedPartnerLocationId);
+                              return sel
+                                ? `${sel.name || sel.lpoName} (${sel.suburb || sel.city || ''})`
+                                : 'Select an LPO Partner Location...';
+                            })()
+                          : 'Select an LPO Partner Location...'}
+                      </span>
+                      <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    className="w-[--radix-popover-trigger-width] p-0 bg-white border border-slate-200 rounded-lg shadow-lg z-[110]"
+                    align="start"
+                    onWheel={(e) => e.stopPropagation()}
+                  >
+                    <Command className="w-full">
+                      <CommandInput placeholder="Search LPO by name, suburb, postcode, or ID..." />
+                      <CommandList className="max-h-60 overflow-y-auto">
+                        <CommandEmpty>No LPO partner location found.</CommandEmpty>
+                        <CommandGroup>
+                          <CommandItem
+                            value="-- Do Not Link Location --"
+                            onSelect={() => {
+                              handlePartnerLocationChange('');
+                              setPartnerPopoverOpen(false);
+                            }}
+                            className="cursor-pointer flex items-center justify-between py-2 px-3"
+                          >
+                            <span className="text-slate-500 font-medium text-xs">-- Do Not Link Location --</span>
+                            {!selectedPartnerLocationId && <Check className="h-4 w-4 text-[#095c7b]" />}
+                          </CommandItem>
+                          {lpoPartnerLocations.map((loc) => {
+                            const isSelected = selectedPartnerLocationId === loc.id;
+                            const internalIdStr = loc.internalId || loc.id;
+                            const displayName = loc.name || loc.lpoName || 'Unnamed LPO';
+                            const suburbStr = loc.suburb || loc.city || '';
+                            const stateStr = loc.state || '';
+                            const postCodeStr = loc.postCode || loc.postcode || '';
+                            const searchString = `${displayName} ${internalIdStr} ${suburbStr} ${stateStr} ${postCodeStr} ${loc.address1 || ''}`;
+                            return (
+                              <CommandItem
+                                key={loc.id}
+                                value={searchString}
+                                onSelect={() => {
+                                  handlePartnerLocationChange(loc.id);
+                                  setPartnerPopoverOpen(false);
+                                }}
+                                className="cursor-pointer flex items-center justify-between py-2 px-3"
+                              >
+                                <div className="min-w-0 pr-2">
+                                  <p className="font-semibold text-xs text-slate-800 truncate">
+                                    {displayName} {suburbStr ? `(${suburbStr})` : ''}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 truncate">
+                                    {[loc.address1, suburbStr, stateStr, postCodeStr].filter(Boolean).join(', ')} (ID: {internalIdStr})
+                                  </p>
+                                </div>
+                                {isSelected && <Check className="h-4 w-4 text-[#095c7b] shrink-0 ml-2" />}
+                              </CommandItem>
+                            );
+                          })}
+                        </CommandGroup>
+                      </CommandList>
+                    </Command>
+                  </PopoverContent>
+                </Popover>
               </div>
 
               {/* Address Auto-complete */}

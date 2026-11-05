@@ -4,7 +4,7 @@ import SofClient from './sof-client';
 import { decryptLeadId } from '@/lib/localmile-security';
 import type { Lead } from '@/lib/types';
 
-import { checkHasAmpo, checkHasPostalAddress } from '@/lib/standing-order';
+import { checkHasAmpo, checkHasPostalAddress, isLpoEntity } from '@/lib/standing-order';
 
 export default async function SofPage({ 
   params,
@@ -45,13 +45,14 @@ export default async function SofPage({
 
   const rawData = docSnap.data() || {};
   const leadData = JSON.parse(JSON.stringify({ id: docSnap.id, ...rawData })) as Lead;
+  const isLpo = isLpoEntity(leadData);
 
   // 1. Check if direct lead services or staged scheduledServiceChange contains AMPO
-  let hasAmpo = checkHasAmpo(leadData);
+  let hasAmpo = !isLpo && checkHasAmpo(leadData);
   let scfData: any = null;
 
   // 2. If fromScf is provided, fetch that specific SCF document
-  if (fromScf) {
+  if (fromScf && !isLpo) {
     try {
       const directScfSnap = await docSnap.ref.collection('scfs').doc(fromScf).get();
       if (directScfSnap.exists) {
@@ -77,7 +78,7 @@ export default async function SofPage({
   }
 
   // 3. Fallback: Query all SCFs in the lead/company's 'scfs' subcollection for any active/pending AMPO quote
-  if (!hasAmpo) {
+  if (!hasAmpo && !isLpo) {
     try {
       const scfsSnap = await docSnap.ref.collection('scfs').get();
       for (const sDoc of scfsSnap.docs) {

@@ -50,6 +50,16 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
   useEffect(() => {
     if (!isOpen) return;
 
+    const isLpo = Boolean(
+      lead?.isParentLead ||
+      lead?.isChildLead ||
+      lead?.bucket === 'lpo_network' ||
+      (lead as any)?.source === 'LPO Lead Conversion' ||
+      lead?.leadSource === 'LPO Expressions of Interest' ||
+      lead?.lpoLeadId ||
+      (lead as any)?.linkedLpoLeadId
+    );
+
     const fetchServices = async () => {
       setLoading(true);
       try {
@@ -57,9 +67,22 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
         const snap = await getDocs(q);
         const list = snap.docs.map(doc => {
           const data = doc.data();
-          const name = data.code || data.name || doc.id;
+          const rawName = data.code || data.name || doc.id;
+          const name = (isLpo && String(rawName).trim().toLowerCase() === 'additional mail bag')
+            ? 'Additional LPO Bag'
+            : rawName;
           return { id: doc.id, name, ...data };
-        }).sort((a, b) => a.name.localeCompare(b.name));
+        });
+        if (isLpo && !list.some(s => s.name === 'Additional LPO Bag')) {
+          list.push({
+            id: '10910',
+            name: 'Additional LPO Bag',
+            code: 'Additional LPO Bag',
+            netsuiteItemName: 'Additional LPO Bag',
+            defaultRate: (lead as any)?.additionalBagRate || 3.5,
+          });
+        }
+        list.sort((a, b) => a.name.localeCompare(b.name));
         setActiveServices(list);
         setConfiguredServices(prev => deduplicateCompanyServices(prev, list));
       } catch (err) {
@@ -105,8 +128,16 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
     fetchPartnerLocations();
 
     // Initialize configured services from lead
-    const initialServices = lead.services
-      ? deduplicateCompanyServices<ServiceSelection>(JSON.parse(JSON.stringify(lead.services)))
+    const rawInitial = lead.services
+      ? JSON.parse(JSON.stringify(lead.services)).map((s: any) => {
+          if (isLpo && String(s?.name || s?.service || '').trim().toLowerCase() === 'additional mail bag') {
+            return { ...s, name: 'Additional LPO Bag' };
+          }
+          return s;
+        })
+      : [];
+    const initialServices = rawInitial.length > 0
+      ? deduplicateCompanyServices<ServiceSelection>(rawInitial)
       : [];
     setConfiguredServices(initialServices);
   }, [isOpen, lead, toast]);

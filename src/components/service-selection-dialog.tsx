@@ -915,13 +915,30 @@ export function ServiceSelectionDialog({
   useEffect(() => {
     getServices().then((services) => {
       setRawServices(services);
-      const formattedServices = services.map(s => ({
-        internalId: s.id,
-        label: s.code || s.name || s.id
-      })).sort((a,b) => a.label.localeCompare(b.label));
+      const formattedServices = services.map(s => {
+        const rawLabel = s.code || s.name || s.id;
+        const label = (isLpoProcessLead && String(rawLabel).trim().toLowerCase() === 'additional mail bag')
+          ? 'Additional LPO Bag'
+          : rawLabel;
+        return {
+          internalId: s.id,
+          label
+        };
+      });
+      if (isLpoProcessLead && !formattedServices.some(s => s.label === 'Additional LPO Bag')) {
+        const lpoBagMatch = services.find(s =>
+          String(s.netsuiteItemName || s.itemName || s.name || '').trim().toLowerCase() === 'additional lpo bag' ||
+          String(s.code || '').trim() === '10910'
+        );
+        formattedServices.push({
+          internalId: lpoBagMatch?.id || '10910',
+          label: 'Additional LPO Bag'
+        });
+      }
+      formattedServices.sort((a,b) => a.label.localeCompare(b.label));
       setAvailableServices(formattedServices);
     });
-  }, []);
+  }, [isLpoProcessLead]);
 
   useEffect(() => {
     if ((mode === 'Quote' || mode === 'Signup' || mode === 'Resell') && isOpen) {
@@ -1045,13 +1062,20 @@ export function ServiceSelectionDialog({
       }
 
       if (candidateServices.length > 0) {
-        initialSelectedServices = candidateServices.map((s: any) => s.name || s.service).filter(Boolean);
+        const normalizeLpoServiceName = (rawName: any) => {
+          const str = String(rawName || '').trim();
+          if (isLpoProcessLead && str.toLowerCase() === 'additional mail bag') {
+            return 'Additional LPO Bag';
+          }
+          return str;
+        };
+        initialSelectedServices = candidateServices.map((s: any) => normalizeLpoServiceName(s.name || s.service)).filter(Boolean);
         initialFrequencies = candidateServices.reduce((acc: any, s: any) => {
-          const sName = s.name || s.service;
+          const sName = normalizeLpoServiceName(s.name || s.service);
           return { ...acc, [sName]: isLpoProcessLead ? 'Adhoc' : (s.frequency || s.freq || 'Adhoc') };
         }, {});
         initialRates = candidateServices.reduce((acc: any, s: any) => {
-          const sName = s.name || s.service;
+          const sName = normalizeLpoServiceName(s.name || s.service);
           return { ...acc, [sName]: s.rate ?? s.price ?? '' };
         }, {});
         if (!startDate && candidateServices[0]?.startDate) {
@@ -1975,7 +1999,19 @@ export function ServiceSelectionDialog({
         const salesRepId = selectedAm ? salesRepIdMap[selectedAm] || "" : "";
         
         const mappedServices = serviceSelections.map(s => {
-          const matchingService = availableServices.find(as => as.label === s.name);
+          const matchingService = availableServices.find(as => as.label === s.name) ||
+            rawServices.find(rs =>
+              rs.code === s.name ||
+              rs.name === s.name ||
+              rs.netsuiteItemName === s.name ||
+              rs.itemName === s.name ||
+              (s.name === 'Additional LPO Bag' && (
+                String(rs.code || '').toLowerCase() === 'additional mail bag' ||
+                String(rs.name || '').toLowerCase() === 'additional mail bag' ||
+                String(rs.code || '') === '10910'
+              ))
+            );
+          const resolvedServiceId = matchingService ? String((matchingService as any).internalId ?? (matchingService as any).id ?? '') : '';
           
           let freqStr = "0,0,0,0,0,0";
           if (s.frequency === 'Adhoc') {
@@ -1987,7 +2023,7 @@ export function ServiceSelectionDialog({
           }
           
           return {
-             id: matchingService ? String(matchingService.internalId) : "",
+             id: resolvedServiceId,
              name: s.name,
              price: String(s.rate),
              freq: freqStr
@@ -2986,7 +3022,9 @@ export function ServiceSelectionDialog({
                            <DropdownMenuItem onClick={() => insertContent('{{Sender.Signature}}')}>Sender Signature</DropdownMenuItem>
                            <DropdownMenuItem onClick={() => insertContent('{{Thermoguard.Link}}')}>Thermoguard Link</DropdownMenuItem>
                            <DropdownMenuItem onClick={() => insertContent('{{Lead.LocalMileRegistrationLink}}')}>LocalMile Registration Link</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Lead.StandingOrderFormLink}}')}>Standing Order Form Link</DropdownMenuItem>
+                           {!isLpoProcessLead && (
+                             <DropdownMenuItem onClick={() => insertContent('{{Lead.StandingOrderFormLink}}')}>Standing Order Form Link</DropdownMenuItem>
+                           )}
                            <DropdownMenuItem onClick={() => insertContent('{{Lead.LocalMileActivationLink}}')}>LocalMile Activation Link</DropdownMenuItem>
                            <DropdownMenuItem onClick={() => insertContent('{{Lead.LocalMileSecurityCode}}')}>LocalMile Security Code</DropdownMenuItem>
                            <DropdownMenuItem onClick={() => insertContent('{{Schedule.ServiceDate}}')}>Scheduled Service Date</DropdownMenuItem>
@@ -3036,15 +3074,17 @@ export function ServiceSelectionDialog({
                           + LocalMile Link
                         </Button>
 
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-8 text-xs"
-                          onClick={() => insertContent('{{Lead.StandingOrderFormLink}}')}
-                        >
-                          + Standing Order Link
-                        </Button>
+                        {!isLpoProcessLead && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-8 text-xs"
+                            onClick={() => insertContent('{{Lead.StandingOrderFormLink}}')}
+                          >
+                            + Standing Order Link
+                          </Button>
+                        )}
 
                        {selectedProducts.length > 0 && (
                          <Button

@@ -105,7 +105,7 @@ import { ActiveServiceChangeDialog } from '@/components/customer-success/active-
 import { encryptLeadId } from '@/lib/localmile-security'
 import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules } from '@/lib/lead-permissions'
 import { AccessDenied } from '@/components/access-denied'
-import { checkHasAmpo } from '@/lib/standing-order'
+import { checkHasAmpo, isLpoEntity } from '@/lib/standing-order'
 import { Pencil } from 'lucide-react'
 import { EditTaskDialog } from '@/components/edit-task-dialog'
 import { setHours, setMinutes } from 'date-fns'
@@ -2249,13 +2249,34 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   }, []);
 
   // Automatically merge/deduplicate any duplicate service entries on the lead/company (e.g. code vs netsuiteItemName)
+  // and normalize "Additional Mail Bag" -> "Additional LPO Bag" for LPO leads
   useEffect(() => {
-    if (!lead?.id || !Array.isArray(lead.services) || lead.services.length <= 1) return;
-    const deduped = deduplicateCompanyServices(lead.services, serviceCatalog);
-    if (deduped.length < lead.services.length) {
+    if (!lead?.id || !Array.isArray(lead.services) || lead.services.length === 0) return;
+    const isLpo = Boolean(
+      lead.isParentLead ||
+      lead.isChildLead ||
+      lead.bucket === 'lpo_network' ||
+      (lead as any).source === 'LPO Lead Conversion' ||
+      lead.leadSource === 'LPO Expressions of Interest' ||
+      lead.lpoLeadId ||
+      (lead as any).linkedLpoLeadId
+    );
+    let hasRenamedLpoBag = false;
+    const normalizedInput = lead.services.map((s: any) => {
+      const sName = String(s?.name || s?.service || '').trim();
+      if (isLpo && sName.toLowerCase() === 'additional mail bag') {
+        hasRenamedLpoBag = true;
+        return { ...s, name: 'Additional LPO Bag' };
+      }
+      return s;
+    });
+    const deduped = normalizedInput.length > 1
+      ? deduplicateCompanyServices(normalizedInput, serviceCatalog)
+      : normalizedInput;
+    if (hasRenamedLpoBag || deduped.length < lead.services.length) {
       setLead(prev => ({ ...prev, services: deduped }));
       updateLeadServices(lead.id, deduped).catch(err =>
-        console.warn('[LeadProfile] Failed to persist deduplicated services:', err)
+        console.warn('[LeadProfile] Failed to persist deduplicated/normalized services:', err)
       );
     }
   }, [lead?.id, lead?.services, serviceCatalog]);
@@ -9498,7 +9519,7 @@ return (
                     </CardContent>
                   </Card>
                 )}
-                {(hasAmpoService || (scfLinks || []).some(s => s.status !== 'Cancelled' && checkHasAmpo(s))) && (
+                {!isLpoEntity(lead) && (hasAmpoService || (scfLinks || []).some(s => s.status !== 'Cancelled' && checkHasAmpo(s))) && (
                   <Card className={cn("border-2 h-full flex flex-col", lead.sofDetails?.signatureDataUrl ? "border-green-200 bg-green-50/5" : "border-amber-200 bg-amber-50/5")}>
                     <CardHeader className="pb-3 border-b flex flex-row items-center justify-between">
                       <div>
@@ -9654,6 +9675,16 @@ return (
                   displayType = 'pending_scf';
                   effectiveDate = pendingScf.startDate;
                   targetScfId = pendingScf.id;
+                }
+
+                if (isLpoLeadProcess && Array.isArray(displayServices)) {
+                  displayServices = displayServices.map((s: any) => {
+                    const sName = String(s?.name || s?.service || '').trim();
+                    if (sName.toLowerCase() === 'additional mail bag') {
+                      return { ...s, name: 'Additional LPO Bag' };
+                    }
+                    return s;
+                  });
                 }
 
                 displayServices = deduplicateCompanyServices(displayServices, serviceCatalog);

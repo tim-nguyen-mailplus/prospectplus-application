@@ -19,7 +19,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Info, X, Trash2, MapPin, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Info, X, Trash2, MapPin, AlertTriangle, CheckCircle2, Search } from 'lucide-react';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { sendLpoConversionToNetSuite } from '@/services/netsuite';
 import { validateABN } from '@/lib/utils';
@@ -63,7 +63,7 @@ export function buildLpoServicesArray(ampoRate: any, pmpoRate: any, packageRate:
       startDate: todayStr,
       frequency: 'Adhoc',
       rate: add,
-      name: 'Additional Mail Bag',
+      name: 'Additional LPO Bag',
     });
   }
 
@@ -162,6 +162,7 @@ export function LpoConversionWizard({ lead, onSuccess }: LpoConversionWizardProp
   const [partnerLocations, setPartnerLocations] = useState<any[]>([]);
   const [selectedPartnerLocation, setSelectedPartnerLocation] = useState<any>(null);
   const [loadingLocations, setLoadingLocations] = useState(false);
+  const [partnerSearchQuery, setPartnerSearchQuery] = useState('');
 
   // Step 2: Onboarding Status
   const [inductedByKerry, setInductedByKerry] = useState<string>(lead.inductedByKerry || 'Yes');
@@ -186,12 +187,15 @@ export function LpoConversionWizard({ lead, onSuccess }: LpoConversionWizardProp
     async function fetchData() {
       setLoadingLocations(true);
       try {
-        // Fetch all partner locations
+        // Fetch all LPO partner locations
         const locationsSnap = await getDocs(collection(firestore, 'partner_locations'));
         const locs: any[] = [];
         locationsSnap.forEach((docSnap) => {
           const data = docSnap.data();
-          if (data.locationType === 'AusPost' || data.type === 'AusPost') {
+          const locType = String(data.locationType || data.type || data.location_type || '').trim().toLowerCase();
+          const locName = String(data.name || data.lpoName || '').trim();
+          const isLpo = locType === 'lpo' || /\blpo\b/i.test(locName);
+          if (isLpo || docSnap.id === lead.linkedPartnerLocationId) {
             locs.push({ id: docSnap.id, ...data });
           }
         });
@@ -556,8 +560,17 @@ export function LpoConversionWizard({ lead, onSuccess }: LpoConversionWizardProp
         : [primaryContact];
 
       // 1. Create Parent Lead Document in 'leads' collection
+      const parentLinkedFranchiseeIds = Array.from(
+        new Set(
+          linkedFranchisees
+            .map((f) => String(f.franchiseeId || '').trim())
+            .filter((id) => id && id !== '435')
+        )
+      );
       const parentLeadDocRef = await addDoc(collection(firestore, 'leads'), prepareForFirestore({
         ...parentLeadPayload,
+        linkedFranchiseeIds: parentLinkedFranchiseeIds,
+        custentity_lpo_linked_franchisees: parentLinkedFranchiseeIds.join(','),
         contactCount: contactsToCopy.length
       }));
       const parentLeadId = parentLeadDocRef.id;
@@ -879,39 +892,71 @@ export function LpoConversionWizard({ lead, onSuccess }: LpoConversionWizardProp
                     </div>
                   </div>
                 ) : loadingLocations ? (
-                  <div className="text-center py-6 text-slate-500 text-sm">Searching nearby AusPost locations...</div>
+                  <div className="text-center py-6 text-slate-500 text-sm">Searching nearby LPO partner locations...</div>
                 ) : partnerLocations.length === 0 ? (
-                  <div className="text-center py-6 text-slate-400 text-sm">No AusPost partner locations found.</div>
+                  <div className="text-center py-6 text-slate-400 text-sm">No LPO partner locations found.</div>
                 ) : (
-                  <div className="max-h-[220px] overflow-y-auto space-y-2">
-                    {partnerLocations.map((loc) => {
-                      return (
-                        <div
-                          key={loc.id}
-                          onClick={() => setSelectedPartnerLocation(loc)}
-                          className="p-3 rounded-lg border text-sm transition-all cursor-pointer flex justify-between items-center border-slate-200 bg-slate-50 hover:bg-slate-100"
-                        >
-                          <div>
-                            <p className="font-bold text-slate-800">{loc.name} <span className="text-xs font-normal text-slate-500">(ID: {loc.internalId || loc.id})</span></p>
-                            <p className="text-xs text-slate-500 mt-0.5">{loc.address1 ? `${loc.address1}, ` : ''}{loc.suburb || loc.city}, {loc.state} {loc.postCode || loc.postcode}</p>
-                          </div>
-                          <div className="text-right">
-                            {loc.distance < 99999 ? (
-                              <p className="text-xs font-semibold text-slate-600 mb-1">{loc.distance.toFixed(1)} km away</p>
-                            ) : (
-                              <p className="text-xs text-slate-400 mb-1">Distance unknown</p>
-                            )}
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="border-[#095c7b] text-[#095c7b] hover:bg-[#095c7b]/5"
+                  <div className="space-y-3">
+                    <div className="relative">
+                      <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                      <Input
+                        type="search"
+                        placeholder="Search LPO by name, suburb, postcode, or ID..."
+                        value={partnerSearchQuery}
+                        onChange={(e) => setPartnerSearchQuery(e.target.value)}
+                        className="pl-9 h-9 text-xs bg-white focus-visible:ring-[#095c7b]"
+                      />
+                    </div>
+                    <div className="max-h-[220px] overflow-y-auto space-y-2">
+                      {partnerLocations
+                        .filter((loc) => {
+                          if (!partnerSearchQuery.trim()) return true;
+                          const q = partnerSearchQuery.toLowerCase().trim();
+                          const nameStr = String(loc.name || loc.lpoName || '').toLowerCase();
+                          const idStr = String(loc.internalId || loc.id || '').toLowerCase();
+                          const suburbStr = String(loc.suburb || loc.city || '').toLowerCase();
+                          const stateStr = String(loc.state || '').toLowerCase();
+                          const postCodeStr = String(loc.postCode || loc.postcode || '').toLowerCase();
+                          const addrStr = String(loc.address1 || '').toLowerCase();
+                          return (
+                            nameStr.includes(q) ||
+                            idStr.includes(q) ||
+                            suburbStr.includes(q) ||
+                            stateStr.includes(q) ||
+                            postCodeStr.includes(q) ||
+                            addrStr.includes(q)
+                          );
+                        })
+                        .map((loc) => {
+                          return (
+                            <div
+                              key={loc.id}
+                              onClick={() => setSelectedPartnerLocation(loc)}
+                              className="p-3 rounded-lg border text-sm transition-all cursor-pointer flex justify-between items-center border-slate-200 bg-slate-50 hover:bg-slate-100"
                             >
-                              Link Location
-                            </Button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                              <div>
+                                <p className="font-bold text-slate-800">{loc.name} <span className="text-xs font-normal text-slate-500">(ID: {loc.internalId || loc.id})</span></p>
+                                <p className="text-xs text-slate-500 mt-0.5">{loc.address1 ? `${loc.address1}, ` : ''}{loc.suburb || loc.city}, {loc.state} {loc.postCode || loc.postcode}</p>
+                              </div>
+                              <div className="text-right">
+                                {loc.distance < 99999 ? (
+                                  <p className="text-xs font-semibold text-slate-600 mb-1">{loc.distance.toFixed(1)} km away</p>
+                                ) : (
+                                  <p className="text-xs text-slate-400 mb-1">Distance unknown</p>
+                                )}
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="border-[#095c7b] text-[#095c7b] hover:bg-[#095c7b]/5"
+                                >
+                                  Link Location
+                                </Button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                    </div>
                   </div>
                 )}
               </div>

@@ -133,8 +133,103 @@ export async function rekeyLeadToNetSuite(leadId: string): Promise<RekeyResult> 
     country: 'Australia',
   };
 
+  const isLpoLead = Boolean(
+    data.bucket === 'lpo_network' ||
+    data.bucket === 'lpo_plus' ||
+    data.lpoLeadId ||
+    data.linkedLpoLeadId ||
+    resolvedLpoLeadId ||
+    data.source === 'LPO Lead Conversion' ||
+    data.leadSource === 'LPO Expressions of Interest' ||
+    data.campaign === 'LPO Network Onboarding' ||
+    data.isLpoLead
+  );
+  const isLpoParent = isLpoLead && Boolean(data.isParentLead || (!data.isChildLead && !data.parentLeadId));
+
+  const rawCompanyName = (data.companyName || data.lpoName || 'Unknown Company').trim();
+  const formattedCompanyName = isLpoParent
+    ? `${rawCompanyName.replace(/\s*-\s*Parent$/i, '').replace(/\s+LPO$/i, '').trim()} LPO - Parent`
+    : rawCompanyName;
+
+  // 4b. For Parent LPO Lead, resolve comma-separated linked franchisee IDs (empty for all other calls)
+  let linkedFranchiseeIdsCsv = '';
+  if (isLpoParent) {
+    const zeeIdSet = new Set<string>();
+    const addZeeId = (val: any) => {
+      if (!val) return;
+      const s = String(val).trim();
+      if (s && s !== '435') {
+        zeeIdSet.add(s);
+      }
+    };
+    const collectFromRecord = (rec: any) => {
+      if (!rec) return;
+      if (rec.custentity_lpo_linked_franchisees) {
+        String(rec.custentity_lpo_linked_franchisees)
+          .split(',')
+          .forEach((id) => addZeeId(id));
+      }
+      if (Array.isArray(rec.linkedFranchiseeIds)) {
+        rec.linkedFranchiseeIds.forEach((id: any) => addZeeId(id));
+      }
+      if (Array.isArray(rec.linkedLPOFranchisees)) {
+        rec.linkedLPOFranchisees.forEach((id: any) => addZeeId(id));
+      }
+      if (Array.isArray(rec.linkedFranchisees)) {
+        rec.linkedFranchisees.forEach((lf: any) => {
+          if (typeof lf === 'object' && lf !== null) {
+            addZeeId(lf.franchiseeId || lf.internalId || lf.id);
+          } else if (typeof lf === 'string' && /^\d+$/.test(lf.trim())) {
+            addZeeId(lf);
+          }
+        });
+      }
+    };
+
+    collectFromRecord(data);
+
+    // Check linked lpo_leads document
+    let lpoChildLeadIds: string[] = [];
+    if (resolvedLpoLeadId) {
+      try {
+        const lpoSnap = await db.collection('lpo_leads').doc(resolvedLpoLeadId).get();
+        if (lpoSnap.exists) {
+          const lpoData = lpoSnap.data() || {};
+          collectFromRecord(lpoData);
+          if (Array.isArray(lpoData.createdChildLeadIds)) {
+            lpoChildLeadIds = lpoData.createdChildLeadIds;
+          }
+        }
+      } catch (e) {}
+    }
+
+    // Check child leads linked to this Parent LPO lead
+    try {
+      const childSnap = await db.collection('leads').where('parentLeadId', '==', leadId).get();
+      childSnap.docs.forEach((cDoc) => {
+        const cData = cDoc.data() || {};
+        addZeeId(cData.franchisee_id || cData.franchiseeInternalId);
+      });
+
+      const extraChildIds = Array.from(
+        new Set([...(Array.isArray(data.createdChildLeadIds) ? data.createdChildLeadIds : []), ...lpoChildLeadIds])
+      );
+      for (const cId of extraChildIds) {
+        if (!childSnap.docs.some((d) => d.id === cId)) {
+          const cDoc = await db.collection('leads').doc(String(cId)).get();
+          if (cDoc.exists) {
+            const cData = cDoc.data() || {};
+            addZeeId(cData.franchisee_id || cData.franchiseeInternalId);
+          }
+        }
+      }
+    } catch (e) {}
+
+    linkedFranchiseeIdsCsv = Array.from(zeeIdSet).join(',');
+  }
+
   const netSuitePayload = {
-    companyName: data.companyName || data.lpoName || 'Unknown Company',
+    companyName: formattedCompanyName,
     websiteUrl: data.websiteUrl,
     customerPhone: contactInfo.phone || data.customerPhone,
     customerServiceEmail: contactInfo.email || data.customerServiceEmail,
@@ -158,6 +253,7 @@ export async function rekeyLeadToNetSuite(leadId: string): Promise<RekeyResult> 
     isChildLead: Boolean(data.isChildLead),
     lpoLeadId: resolvedLpoLeadId || '',
     linkedLpoLeadId: resolvedLpoLeadId || '',
+    custentity_lpo_linked_franchisees: isLpoParent ? linkedFranchiseeIdsCsv : '',
   };
 
   // 5. Call NetSuite Scriptlet 2194

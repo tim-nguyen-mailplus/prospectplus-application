@@ -99,14 +99,41 @@ export function isSofEligibleService(service: any): boolean {
 }
 
 /**
+ * Checks whether a lead, company, or SCF record belongs to the LPO Network / LPO conversion flow.
+ * LPO records never require or use an Australia Post Standing Order Form (SOF / R9B).
+ */
+export function isLpoEntity(data: any): boolean {
+  if (!data) return false;
+  const bucket = String(data.bucket || '').trim().toLowerCase();
+  const source = String(data.source || '').trim().toLowerCase();
+  const leadSource = String(data.leadSource || '').trim().toLowerCase();
+  const campaign = String(data.campaign || data.campaignName || '').trim().toLowerCase();
+  const accountType = String(data.accountType || '').trim().toLowerCase();
+
+  return Boolean(
+    data.isLpoLead === true ||
+    data.lpoLeadId ||
+    data.linkedLpoLeadId ||
+    bucket === 'lpo_network' ||
+    bucket === 'lpo network' ||
+    bucket === 'lpo_plus' ||
+    source === 'lpo lead conversion' ||
+    leadSource === 'lpo expressions of interest' ||
+    campaign === 'lpo network onboarding' ||
+    accountType === 'lpo'
+  );
+}
+
+/**
  * Checks whether a lead or company entity has at least one SOF-eligible service.
+ * Note: Returns false for LPO leads/companies because SOF is not applicable to LPOs.
  * Supports:
  * - Direct services array (data.services or data.selectedServices)
  * - Scheduled / staged future service change (data.scheduledServiceChange?.services)
  * - Associated SCF records (data.scfs or data.scfLinks)
  */
 export function checkHasAmpo(data: any): boolean {
-  if (!data) return false;
+  if (!data || isLpoEntity(data)) return false;
 
   const directServices = Array.isArray(data.services) 
     ? data.services 

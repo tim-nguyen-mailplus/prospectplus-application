@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import ScfClient from './scf-client';
 import type { Lead, Contact, ScfRecord } from '@/lib/types';
 
-import { checkHasAmpo } from '@/lib/standing-order';
+import { checkHasAmpo, isLpoEntity } from '@/lib/standing-order';
 import { encryptLeadId } from '@/lib/localmile-security';
 
 export default async function ScfPage({ params }: { params: Promise<{ scfId: string }> }) {
@@ -45,7 +45,8 @@ export default async function ScfPage({ params }: { params: Promise<{ scfId: str
     }
   }
 
-  const isSofRequired = checkHasAmpo(leadData) || checkHasAmpo(scfData);
+  const isLpo = isLpoEntity(leadData) || isLpoEntity(scfData);
+  const isSofRequired = !isLpo && (checkHasAmpo(leadData) || checkHasAmpo(scfData));
   const isSofSigned = !!(leadData.sofDetails?.signatureDataUrl);
   const sofToken = encryptLeadId(leadData.id);
 

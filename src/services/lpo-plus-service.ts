@@ -64,6 +64,12 @@ function isNullorEmpty(strVal: any): boolean {
   );
 }
 
+function cleanParentLpoName(rawName: any): string {
+  return String(rawName || '')
+    .replace(/\s*-\s*Parent$/i, '')
+    .trim();
+}
+
 function removeDuplicates<T>(arr: T[]): T[] {
   const unique: T[] = [];
   for (let i = 0; i < arr.length; i++) {
@@ -269,8 +275,8 @@ export async function provisionLpoPlusAccount(payload: LpoPlusProvisionPayload):
         .filter(Boolean)
     );
 
-    // Clean company name (split by " - " if present)
-    const cleanLpoName = lpoName.split(' - ')[0].trim();
+    // Clean company name (only strip "- Parent" suffix if present)
+    const cleanLpoName = cleanParentLpoName(lpoName);
     const lpoDocId = String(netsuiteId);
 
     // 3. Create or Update LPO Document in 'lpo' collection of lpoconnect DB (Doc ID = lpoDocId)
@@ -899,7 +905,7 @@ export async function resyncLpoToFirebase(
 
     const existingLpoData = existingLpoDocSnap?.exists ? existingLpoDocSnap.data() || {} : {};
 
-    // 2. Resolve Parent LPO Name (strip " - ..." suffix as in mp_sl2.0_resync_lpo.js)
+    // 2. Resolve Parent LPO Name (only strip "- Parent" suffix if present)
     const rawLpoName =
       payload.lpoName ||
       parentData?.companyName ||
@@ -907,7 +913,7 @@ export async function resyncLpoToFirebase(
       lpoLeadData?.lpoName ||
       existingLpoData.name ||
       '';
-    const cleanLpoName = String(rawLpoName).split(' - ')[0].trim();
+    const cleanLpoName = cleanParentLpoName(rawLpoName);
 
     // 3. Get Contact Details (SALESP - Contacts equivalent)
     let lpoContactFName = '';
