@@ -65,7 +65,7 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
       try {
         const q = query(collection(firestore, 'services'), where('isActive', '==', true));
         const snap = await getDocs(q);
-        const list = snap.docs.map(doc => {
+        const list: any[] = snap.docs.map(doc => {
           const data = doc.data();
           const rawName = data.code || data.name || doc.id;
           const name = (isLpo && String(rawName).trim().toLowerCase() === 'additional mail bag')
