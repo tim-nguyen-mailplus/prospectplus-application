@@ -40,8 +40,11 @@ import {
   RefreshCw,
   TrendingUp,
   AlertCircle,
-  ChevronRight
+  ChevronRight,
+  Phone
 } from 'lucide-react';
+import { logActivity } from '@/services/firebase';
+import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -493,7 +496,32 @@ export function OnboardingRequestsClient() {
                       <TableCell className="text-xs">
                         <p className="font-medium text-foreground">{req.contactName || 'N/A'}</p>
                         {req.contactEmail && <p className="text-muted-foreground truncate max-w-[180px]">{req.contactEmail}</p>}
-                        {req.contactPhone && <p className="text-muted-foreground">{req.contactPhone}</p>}
+                        {req.contactPhone && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const phone = req.contactPhone!;
+                              initiateOutboundCall(phone, userProfile);
+                              const targetId = req.companyId || (req as any).leadId;
+                              if (targetId) {
+                                logActivity(
+                                  targetId,
+                                  buildInitiatedCallActivity(phone, userProfile || user, {
+                                    author: userProfile?.displayName || user?.displayName || 'Customer Success Rep',
+                                    email: userProfile?.email || user?.email || undefined,
+                                    sourceLabel: 'Onboarding Request',
+                                  }),
+                                  'companies'
+                                ).catch(err => console.error('Failed to log onboarding call activity:', err));
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 text-[#095c7b] hover:underline font-medium cursor-pointer mt-0.5"
+                            title={`Call ${req.contactPhone}`}
+                          >
+                            <Phone className="w-3 h-3 shrink-0" />
+                            <span>{req.contactPhone}</span>
+                          </button>
+                        )}
                       </TableCell>
 
                       {/* Requested By & Date */}

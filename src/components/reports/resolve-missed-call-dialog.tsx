@@ -38,6 +38,8 @@ import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import type { EnrichedInboundCall } from '@/services/aircall-reporting-server';
+import { logActivity } from '@/services/firebase';
+import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 
 interface ResolveMissedCallDialogProps {
   call: EnrichedInboundCall | null;
@@ -221,14 +223,28 @@ export function ResolveMissedCallDialog({
               <span className="font-mono font-semibold text-slate-900 dark:text-white">
                 {call.callerNumber}
               </span>
-              <a
-                href={`tel:${call.callerNumber.replace(/\s+/g, '')}`}
+              <button
+                type="button"
+                onClick={async () => {
+                  initiateOutboundCall(call.callerNumber, userProfile);
+                  if (call.matchedLead?.id && (call.matchedLead.type === 'leads' || call.matchedLead.type === 'companies')) {
+                    try {
+                      await logActivity(
+                        call.matchedLead.id,
+                        buildInitiatedCallActivity(call.callerNumber, userProfile, { contextLabel: 'from Missed Call Resolution' }),
+                        call.matchedLead.type
+                      );
+                    } catch (err) {
+                      console.error('Failed to log call activity:', err);
+                    }
+                  }
+                }}
                 className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded transition"
                 title="Dial now"
               >
                 <PhoneCall className="h-3 w-3" />
                 <span>Call</span>
-              </a>
+              </button>
             </div>
           </div>
 

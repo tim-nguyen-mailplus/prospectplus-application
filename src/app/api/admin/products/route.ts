@@ -92,8 +92,6 @@ async function seedDefaultProductsFromCsvIfEmpty(db: FirebaseFirestore.Firestore
         purchasePriceExcGst,
         partnerCommissionRate,
         isActive: true,
-        franchiseeCommissions: {},
-        createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
         lastUpdatedAt: FieldValue.serverTimestamp(),
       };
@@ -102,6 +100,7 @@ async function seedDefaultProductsFromCsvIfEmpty(db: FirebaseFirestore.Firestore
       batch.set(docRef, docData, { merge: true });
       seeded.push({
         ...docData,
+        franchiseeCommissions: {},
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       });
@@ -130,17 +129,21 @@ export async function GET(req: NextRequest) {
       query = query.where('isActive', '==', true);
     }
 
-    const snapshot = await query.get();
+    let snapshot = await query.get();
 
-    // Auto-seed from the bundled CSV if the products collection has 0 documents
-    if (snapshot.empty && includeInactive) {
-      const checkAll = await db.collection('products').limit(1).get();
-      if (checkAll.empty) {
-        const seeded = await seedDefaultProductsFromCsvIfEmpty(db);
-        if (seeded.length > 0) {
-          seeded.sort((a, b) => a.name.localeCompare(b.name));
-          return NextResponse.json({ success: true, products: seeded, seeded: true });
-        }
+    const hasPremiumMerchant = snapshot.docs.some(
+      doc => doc.data()?.pricePlan === 'Premium Merchant' && doc.data()?.isActive !== false
+    );
+
+    // Auto-seed from the bundled CSV if the products collection is empty or missing the default Premium Merchant plan
+    if (snapshot.empty || !hasPremiumMerchant) {
+      const seeded = await seedDefaultProductsFromCsvIfEmpty(db);
+      if (seeded.length > 0 && snapshot.empty) {
+        seeded.sort((a, b) => a.name.localeCompare(b.name));
+        return NextResponse.json({ success: true, products: seeded, seeded: true });
+      }
+      if (seeded.length > 0) {
+        snapshot = await query.get();
       }
     }
 

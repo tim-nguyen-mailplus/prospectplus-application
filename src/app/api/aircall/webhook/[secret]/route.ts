@@ -71,11 +71,11 @@ export async function POST(
 
       let selectedMatch = matches.length === 1 ? matches[0] : null;
       let matchedInitiatedDocId: string | null = null;
+      const callTimeMs = timestampSeconds * 1000;
+      const maxTimeDiffMs = 15 * 60 * 1000; // 15 minutes
 
-      if (matches.length > 1) {
-        console.log(`[Aircall Webhook] Multiple leads match phone: ${phoneNumber}. Running temporal & agent correlation...`);
-        const callTimeMs = timestampSeconds * 1000;
-        const maxTimeDiffMs = 15 * 60 * 1000; // 15 minutes
+      if (matches.length >= 1) {
+        console.log(`[Aircall Webhook] ${matches.length} lead(s) match phone: ${phoneNumber}. Running temporal & agent correlation...`);
 
         for (const match of matches) {
           const activityRef = db.collection(match.type).doc(match.id).collection('activity');
@@ -104,6 +104,45 @@ export async function POST(
             }
           }
           if (matchedInitiatedDocId) break;
+        }
+      } else {
+        // Fallback: If no lead matched by phone fields, check if an agent clicked-to-call from a lead/company within the last 15 minutes
+        try {
+          const windowStartIso = new Date(callTimeMs - maxTimeDiffMs).toISOString();
+          const windowEndIso = new Date(callTimeMs + maxTimeDiffMs).toISOString();
+          const recentCallsSnap = await db.collectionGroup('activity')
+            .where('type', '==', 'Call')
+            .where('date', '>=', windowStartIso)
+            .where('date', '<=', windowEndIso)
+            .get();
+
+          const targetDigits = phoneNumber.replace(/\D/g, '').slice(-8);
+
+          for (const doc of recentCallsSnap.docs) {
+            const actData = doc.data();
+            if (actData.aircallStatus !== 'initiated' && actData.telephonyStatus !== 'initiated') continue;
+
+            const parentRef = doc.ref.parent.parent;
+            const collectionType = parentRef?.parent?.id;
+            if (!parentRef || (collectionType !== 'leads' && collectionType !== 'companies')) continue;
+
+            const authorMatch =
+              !author || !actData.author || actData.author === 'Unknown' ||
+              author.toLowerCase().includes(actData.author.toLowerCase()) ||
+              actData.author.toLowerCase().includes(author.toLowerCase());
+
+            const actPhoneDigits = String(actData.phoneNumber || actData.notes || '').replace(/\D/g, '');
+            const phoneDigitsMatch = targetDigits.length >= 6 && actPhoneDigits.includes(targetDigits);
+
+            if (authorMatch && phoneDigitsMatch) {
+              console.log(`[Aircall Webhook] Correlated unmatched phone via recent click-to-call activity on ${collectionType}/${parentRef.id} (Activity ID: ${doc.id})`);
+              selectedMatch = { id: parentRef.id, type: collectionType };
+              matchedInitiatedDocId = doc.id;
+              break;
+            }
+          }
+        } catch (corrErr) {
+          console.error('[Aircall Webhook] Fallback click-to-call correlation error:', corrErr);
         }
       }
 

@@ -916,6 +916,17 @@ interface NewLeadData {
   parentCustomer?: string;
   isParentLead?: boolean;
   isChildLead?: boolean;
+  isLpoSubcustomer?: boolean;
+  is_lpo_subcustomer?: boolean | string;
+  billing?: string;
+  jobType?: string;
+  service?: string;
+  serviceInternalId?: string;
+  serviceRate?: string | number;
+  startDate?: string;
+  frequency?: string | string[];
+  preferredTime?: string;
+  timeConstraintType?: string;
   source?: string;
   leadType?: string;
   lpoLeadId?: string;
@@ -931,7 +942,8 @@ export async function sendNewLeadToNetSuite(payload: NewLeadData): Promise<{ suc
     }
     const { companyName, websiteUrl, customerPhone, customerServiceEmail, abn, industryCategory, campaign, address, contact, initialNotes, dialerAssigned, salesRepAssigned, discoveryData, visitNoteID, franchiseeInternalId, franchiseeName, leadSource, bucket, noFranchisees, selectedServiceOption, parentLeadId, parentId, parentCustomer, lpoLeadId, linkedLpoLeadId, custentity_lpo_linked_franchisees, pageUrl, attribution } = payload;
 
-    const isChildLead = !!(payload.isChildLead || parentId || parentLeadId || parentCustomer || bucket === 'multisite');
+    const isLpoSubcustomer = Boolean(payload.isLpoSubcustomer || payload.is_lpo_subcustomer === true || payload.is_lpo_subcustomer === 'true');
+    const isChildLead = !!(payload.isChildLead || isLpoSubcustomer || parentId || parentLeadId || parentCustomer || bucket === 'multisite');
     const isLpoLead = Boolean(
         bucket === 'lpo_network' ||
         (bucket as string) === 'lpo_plus' ||
@@ -1111,6 +1123,38 @@ export async function sendNewLeadToNetSuite(payload: NewLeadData): Promise<{ suc
         params.append('page_url', pageUrl);
         params.append('custentity_page_url', pageUrl);
         params.append('pageUrl', pageUrl);
+    }
+    if (isLpoSubcustomer) {
+        params.append('is_lpo_subcustomer', 'true');
+    }
+    if (payload.billing) {
+        params.append('billing', String(payload.billing));
+    }
+    if (payload.jobType) {
+        params.append('jobType', String(payload.jobType));
+    }
+    if (payload.service) {
+        params.append('service', String(payload.service));
+        params.append('service_name', String(payload.service));
+    }
+    if (payload.serviceInternalId) {
+        params.append('service_internal_id', String(payload.serviceInternalId));
+    }
+    if (payload.serviceRate !== undefined && payload.serviceRate !== null && payload.serviceRate !== '') {
+        params.append('service_rate', String(payload.serviceRate));
+    }
+    if (payload.startDate) {
+        params.append('startDate', String(payload.startDate));
+    }
+    if (payload.frequency) {
+        const freqVal = Array.isArray(payload.frequency) ? payload.frequency.join(',') : String(payload.frequency);
+        if (freqVal) params.append('frequency', freqVal);
+    }
+    if (payload.preferredTime) {
+        params.append('preferredTime', String(payload.preferredTime));
+    }
+    if (payload.timeConstraintType) {
+        params.append('timeConstraintType', String(payload.timeConstraintType));
     }
 
     const url = `${baseUrl}?${params.toString()}`;

@@ -86,3 +86,51 @@ export function initiateOutboundCall(
     window.open(uri, '_self');
   }
 }
+
+/**
+ * Builds a standardized initiated Call activity payload so that any click-to-call
+ * across the application creates a consistent Call activity for reporting and
+ * AirCall/Dialpad webhook correlation.
+ */
+export function buildInitiatedCallActivity(
+  phoneNumber: string,
+  user?: Partial<UserProfile> | { displayName?: string | null; email?: string | null } | null,
+  options?: {
+    author?: string;
+    email?: string;
+    sourceLabel?: string;
+    contextLabel?: string;
+    globalDefault?: TelephonyProviderType;
+  }
+) {
+  const provider = resolveUserTelephonyProvider(
+    user as Partial<UserProfile> | null | undefined,
+    options?.globalDefault || 'aircall'
+  );
+  const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'AirCall';
+  const author =
+    options?.author ||
+    (user as any)?.displayName ||
+    (user && 'firstName' in user && user.firstName
+      ? `${user.firstName} ${(user as any).lastName || ''}`.trim()
+      : undefined) ||
+    user?.email ||
+    'System';
+  const email = options?.email || user?.email || undefined;
+  const label = options?.sourceLabel || options?.contextLabel;
+  const suffix = label ? ` (${label})` : '';
+
+  return {
+    type: 'Call' as const,
+    date: new Date().toISOString(),
+    direction: 'outbound' as const,
+    notes: `Initiated call to ${phoneNumber} via ${providerLabel} app.${suffix}`,
+    author,
+    ...(email ? { email } : {}),
+    telephonyProvider: provider,
+    telephonyStatus: 'initiated' as const,
+    ...(provider === 'aircall' ? { aircallStatus: 'initiated' as const } : {}),
+    phoneNumber,
+  };
+}
+

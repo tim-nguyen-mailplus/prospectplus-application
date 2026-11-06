@@ -14,6 +14,9 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { getStatusColor } from "@/lib/status-colors";
+import { useAuth } from "@/hooks/use-auth";
+import { logActivity } from "@/services/firebase";
+import { initiateOutboundCall, buildInitiatedCallActivity } from "@/lib/telephony";
 
 interface RecordPreviewDrawerProps {
   isOpen: boolean;
@@ -30,6 +33,7 @@ export function RecordPreviewDrawer({
   collection,
   onOpenTaskModal
 }: RecordPreviewDrawerProps) {
+  const { user, userProfile } = useAuth();
   if (!record) return null;
 
   const recordName =
@@ -208,9 +212,35 @@ export function RecordPreviewDrawer({
                 <span className="text-slate-500 flex items-center gap-1.5">
                   <Phone className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" /> Phone
                 </span>
-                <a href={`tel:${phoneText}`} className="font-semibold font-mono text-[#095c7b] hover:underline">
+                <button
+                  type="button"
+                  onClick={() => {
+                    initiateOutboundCall(String(phoneText), userProfile);
+                    const targetLeadId =
+                      collection === "leads" || collection === "companies" || collection === "lpo_leads"
+                        ? recordId
+                        : record.leadId || record.companyId;
+                    const targetCol =
+                      collection === "leads" || collection === "companies" || collection === "lpo_leads"
+                        ? collection
+                        : undefined;
+                    if (targetLeadId) {
+                      logActivity(
+                        String(targetLeadId),
+                        buildInitiatedCallActivity(String(phoneText), userProfile || user, {
+                          author: userProfile?.displayName || user?.displayName || "System",
+                          email: userProfile?.email || user?.email || undefined,
+                          sourceLabel: "Ask AI Record Preview",
+                        }),
+                        targetCol
+                      ).catch(err => console.error("Failed to log call activity from drawer:", err));
+                    }
+                  }}
+                  className="font-semibold font-mono text-[#095c7b] hover:underline cursor-pointer"
+                  title={`Call ${phoneText}`}
+                >
                   {phoneText}
-                </a>
+                </button>
               </div>
             )}
 

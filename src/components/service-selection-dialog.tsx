@@ -864,13 +864,15 @@ export function ServiceSelectionDialog({
   }, [selectionType, isOpen, form]);
 
   useEffect(() => {
-    if (lead) {
-      setContacts((lead.contacts || []).filter(c => !isContactEmpty(c)));
+    const activeLead = localLead || lead;
+    if (activeLead) {
+      setContacts((activeLead.contacts || []).filter(c => !isContactEmpty(c)));
       const fetchFran = async () => {
         let f: Franchisee | null = null;
-        if (lead.franchisee_id) {
+        const effectiveFranId = activeLead.franchisee_id || (activeLead.franchisee && !isNaN(Number(activeLead.franchisee)) ? String(activeLead.franchisee) : null);
+        if (effectiveFranId) {
           try {
-            const fIdStr = String(lead.franchisee_id);
+            const fIdStr = String(effectiveFranId).trim();
             const fDoc = await getDoc(doc(firestore, 'franchisees', fIdStr));
             if (fDoc.exists()) {
               f = { internalId: fDoc.id, ...fDoc.data() } as Franchisee;
@@ -879,8 +881,8 @@ export function ServiceSelectionDialog({
               const snap1 = await getDocs(q1);
               if (!snap1.empty) {
                 f = { internalId: snap1.docs[0].id, ...snap1.docs[0].data() } as Franchisee;
-              } else {
-                const q2 = query(collection(firestore, 'franchisees'), where('internalId', '==', Number(lead.franchisee_id)), limit(1));
+              } else if (!isNaN(Number(fIdStr))) {
+                const q2 = query(collection(firestore, 'franchisees'), where('internalId', '==', Number(fIdStr)), limit(1));
                 const snap2 = await getDocs(q2);
                 if (!snap2.empty) {
                   f = { internalId: snap2.docs[0].id, ...snap2.docs[0].data() } as Franchisee;
@@ -891,17 +893,42 @@ export function ServiceSelectionDialog({
             console.error("Error fetching franchisee by id:", e);
           }
         }
-        if (!f && lead.franchisee && lead.franchisee !== 'Unassigned') {
-          f = await getFranchiseeByName(lead.franchisee);
+        if (!f && activeLead.franchisee && activeLead.franchisee !== 'Unassigned') {
+          f = await getFranchiseeByName(activeLead.franchisee);
         }
         if (f) {
           setFranchisee(f);
           if (f.email) setFranchiseeEmail(f.email);
-          const eligible = f.starTrackSuburbsJson?.some(mapping => 
-            mapping.suburbs?.toUpperCase() === lead.address?.city?.toUpperCase() &&
-            mapping.state?.toUpperCase() === lead.address?.state?.toUpperCase() &&
-            mapping.post_code === lead.address?.zip
-          ) || false;
+
+          const addrObj: any = (typeof activeLead.address === 'object' && activeLead.address)
+            ? activeLead.address
+            : ((activeLead as any).customerAddress || {});
+          const leadSuburb = String(addrObj.city || addrObj.suburb || (activeLead as any).city || (activeLead as any).suburb || '').trim().toUpperCase();
+          const leadState = normalizeState(String(addrObj.state || activeLead.state || '').trim()).toUpperCase();
+          const leadPostcode = String(addrObj.zip || addrObj.postcode || addrObj.postalCode || (activeLead as any).zip || (activeLead as any).postcode || '').trim();
+
+          let starTrackList: any[] = [];
+          if (Array.isArray(f.starTrackSuburbsJson)) {
+            starTrackList = f.starTrackSuburbsJson;
+          } else if (typeof f.starTrackSuburbsJson === 'string' && f.starTrackSuburbsJson) {
+            try {
+              const parsed = JSON.parse(f.starTrackSuburbsJson);
+              if (Array.isArray(parsed)) starTrackList = parsed;
+            } catch {
+              starTrackList = [];
+            }
+          }
+
+          const eligible = starTrackList.some((mapping: any) => {
+            const mapSuburb = String(mapping?.suburbs || mapping?.suburb || '').trim().toUpperCase();
+            const mapState = normalizeState(String(mapping?.state || '').trim()).toUpperCase();
+            const mapPostcode = String(mapping?.post_code ?? mapping?.postcode ?? '').trim();
+            return (
+              Boolean(leadSuburb && mapSuburb === leadSuburb) &&
+              Boolean(!leadState || !mapState || mapState === leadState) &&
+              Boolean(leadPostcode && mapPostcode === leadPostcode)
+            );
+          });
           setIsPremiumEligible(eligible);
         } else {
           setFranchisee(null);
@@ -910,7 +937,7 @@ export function ServiceSelectionDialog({
       };
       fetchFran();
     }
-  }, [lead]);
+  }, [lead, localLead]);
 
   useEffect(() => {
     getServices().then((services) => {
@@ -958,20 +985,38 @@ export function ServiceSelectionDialog({
       const fetchProducts = async () => {
         setProductsLoading(true);
         try {
-          const q = query(
-            collection(firestore, 'products'),
-            where('deliverySpeed', '==', 'Premium'),
-            where('isActive', '==', true)
-          );
-          const snapshot = await getDocs(q);
           const EXCLUDED_PRODUCTS = [
             "MailPlus Premium - Small Merchant 1kg (D: REM)",
             "MailPlus Premium - Medium Merchant 3kg (D: REM)",
             "MailPlus Premium - Large Merchant 5kg (D: REM)"
           ];
-          const fetchedProducts = snapshot.docs
-            .map(doc => ({ id: doc.id, ...(doc.data() as any) }))
-            .filter(p => !EXCLUDED_PRODUCTS.includes(p.name));
+
+          let rawProducts: any[] = [];
+          try {
+            const res = await fetch('/api/admin/products');
+            if (res.ok) {
+              const data = await res.json();
+              if (Array.isArray(data.products)) {
+                rawProducts = data.products.filter(
+                  (p: any) => p.isActive !== false && String(p.deliverySpeed || '').toLowerCase() === 'premium'
+                );
+              }
+            }
+          } catch (apiErr) {
+            console.warn("API fetch for products failed, falling back to Firestore client query:", apiErr);
+          }
+
+          if (rawProducts.length === 0) {
+            const q = query(
+              collection(firestore, 'products'),
+              where('deliverySpeed', '==', 'Premium'),
+              where('isActive', '==', true)
+            );
+            const snapshot = await getDocs(q);
+            rawProducts = snapshot.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) }));
+          }
+
+          const fetchedProducts = rawProducts.filter(p => !EXCLUDED_PRODUCTS.includes(p.name));
           
           const plans = new Set<string>();
           fetchedProducts.forEach(p => {
@@ -3417,6 +3462,9 @@ export function ServiceSelectionDialog({
                                         </SelectTrigger>
                                       </FormControl>
                                       <SelectContent>
+                                        {!isPremiumEligible && (
+                                          <SelectItem value="None">None (Not Eligible)</SelectItem>
+                                        )}
                                         <SelectItem value="Merchant">Merchant Selected</SelectItem>
                                         <SelectItem value="Standard">Standard</SelectItem>
                                         <SelectItem value="Enterprise">Enterprise</SelectItem>

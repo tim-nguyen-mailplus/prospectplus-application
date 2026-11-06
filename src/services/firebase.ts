@@ -127,7 +127,9 @@ async function logActivity(
         const currentUser = auth.currentUser;
         const author = activity.author || currentUser?.displayName || currentUser?.email || 'System';
         const email = activity.email || currentUser?.email || undefined;
-        const activityDate = activity.date || getSydneyISOString();
+        const activityDate = activity.type === 'Call'
+            ? (activity.date ? new Date(activity.date).toISOString() : new Date().toISOString())
+            : (activity.date || getSydneyISOString());
 
         const activityLog: Partial<Activity> = {
             ...activity,
@@ -1447,11 +1449,19 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
             where('type', '==', 'Call')
         );
 
-        if (startDate) {
-            q = query(q, where('date', '>=', startDate));
+        const startMs = startDate ? new Date(startDate).getTime() : null;
+        const endMs = endDate ? new Date(endDate).getTime() : null;
+
+        if (startDate && startMs !== null && !isNaN(startMs)) {
+            const expandedStart = new Date(startMs - 14 * 60 * 60 * 1000).toISOString();
+            q = query(q, where('date', '>=', expandedStart));
         }
-        if (endDate) {
-            q = query(q, where('date', '<=', endDate));
+        if (endDate && endMs !== null && !isNaN(endMs)) {
+            // Historical activities logged via getSydneyISOString() have '+11:00' / '+10:00' offsets,
+            // which sort lexicographically after UTC 'Z' strings for afternoon calls.
+            // Expand the Firestore query window by 14h and filter by exact timestamp in memory.
+            const expandedEnd = new Date(endMs + 14 * 60 * 60 * 1000).toISOString();
+            q = query(q, where('date', '<=', expandedEnd));
         }
 
         q = query(q, orderBy('date', 'desc'));
@@ -1464,16 +1474,18 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
             // Fallback in case index is still building or not present: query type='Call' and filter date in memory
             const fallbackQuery = query(collectionGroup(firestore, 'activity'), where('type', '==', 'Call'));
             const fallbackSnap = await getDocs(fallbackQuery);
-            const filteredDocs = fallbackSnap.docs.filter(doc => {
-                const data = doc.data() as Activity;
-                if (startDate && data.date < startDate) return false;
-                if (endDate && data.date > endDate) return false;
-                return true;
-            });
-            activitySnapshot = { docs: filteredDocs };
+            activitySnapshot = { docs: fallbackSnap.docs };
         }
 
-        const callActivityDocs = activitySnapshot.docs;
+        const callActivityDocs = activitySnapshot.docs.filter(doc => {
+            const data = doc.data() as Activity;
+            if (!data.date) return false;
+            const callMs = new Date(data.date).getTime();
+            if (isNaN(callMs)) return false;
+            if (startMs !== null && !isNaN(startMs) && callMs < startMs) return false;
+            if (endMs !== null && !isNaN(endMs) && callMs > endMs) return false;
+            return true;
+        });
         if (callActivityDocs.length === 0) return [];
 
         const leadIds = [...new Set(callActivityDocs.map(doc => doc.ref.parent.parent!.id))];
@@ -1648,8 +1660,15 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
         });
 
         Object.values(callsByLead).forEach(leadCalls => {
-            const outcomes = leadCalls.filter(c => c.notes.includes('Outcome: ') || c.callId);
-            const attempts = leadCalls.filter(c => c.notes.includes('Initiated call to'));
+            const outcomes = leadCalls.filter(c => (c.notes && c.notes.includes('Outcome: ')) || c.callId);
+            const attempts = leadCalls.filter(
+                c =>
+                    !c.callId &&
+                    !(c.notes && c.notes.includes('Outcome: ')) &&
+                    ((c.notes && c.notes.includes('Initiated call')) ||
+                        c.aircallStatus === 'initiated' ||
+                        c.telephonyStatus === 'initiated')
+            );
             finalCalls.push(...outcomes);
             attempts.forEach(attempt => {
                 const attemptTime = new Date(attempt.date).getTime();

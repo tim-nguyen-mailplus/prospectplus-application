@@ -3,6 +3,7 @@ import { syncPmpoToLocalMileServer } from '@/services/localmile-sync-server';
 import { calculateMonthlyValue } from '@/lib/mrr';
 import { deactivateMailPlusCustomerOnServer } from '@/services/mailplus-customer-deactivation-server';
 import { processLpoCancellationCascade } from '@/services/lpo-cancellation-cascade-server';
+import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 
 /**
  * Scans companies and leads collections for due scheduledCancellation entries
@@ -107,6 +108,47 @@ export async function processScheduledCancellations(): Promise<{
                 (/^\d+$/.test(docSnap.id) ? docSnap.id : '')
             ).trim();
 
+            // Sync Customer - Lost outcome to NetSuite (Script 2514) when scheduled cancellation takes effect
+            let nsSynced = false;
+            try {
+              const nsRes = await sendFieldSalesOutcomeToNetSuite({
+                leadId: docSnap.id,
+                outcome: 'Customer - Lost',
+                linkedSalesRep:
+                  schedCancel.linkedSalesRep ||
+                  data.salesRepAssigned ||
+                  data.accountManagerAssigned ||
+                  'Unassigned',
+                processedBy: schedCancel.processedBy || 'System (Scheduled Cancellation)',
+                cancellationTheme: schedCancel.cancellationTheme || data.cancellationTheme || '',
+                cancellationWhy:
+                  schedCancel.cancellationCategory ||
+                  schedCancel.cancellationWhy ||
+                  data.cancellationCategory ||
+                  '',
+                cancellationReason: schedCancel.cancellationReason || data.cancellationReason || 'Other',
+                cancellationDate: cancellationDateStr,
+                cancellationNotes: schedCancel.notes || data.cancellationNotes || '',
+              });
+
+              nsSynced = nsRes.success;
+              if (nsRes.success) {
+                const syncUpdates = {
+                  netsuiteLeadStatus: 'Customer - Lost',
+                  syncedWithNetSuite: true,
+                  lastSyncedWithNetSuite: nowStr,
+                };
+                if (compDoc && compDoc.exists) {
+                  await compRef.update(syncUpdates).catch(() => {});
+                }
+                if (leadDoc && leadDoc.exists) {
+                  await leadRef.update(syncUpdates).catch(() => {});
+                }
+              }
+            } catch (nsErr) {
+              console.warn(`[Scheduled Cancellation] NetSuite outcome sync warning for ${docSnap.id}:`, nsErr);
+            }
+
             const deactRes = await deactivateMailPlusCustomerOnServer({
               leadId: docSnap.id,
               nsId: resolvedNsId || undefined,
@@ -127,7 +169,9 @@ export async function processScheduledCancellations(): Promise<{
               id: docSnap.id,
               collection: colName,
               success: true,
-              message: `Marked as Lost Customer on cancellation date ${cancellationDateStr}. MailPlus deactivation: ${
+              message: `Marked as Lost Customer on cancellation date ${cancellationDateStr}. NetSuite sync: ${
+                nsSynced ? 'Success' : 'Failed'
+              }. MailPlus deactivation: ${
                 deactRes.success ? 'Success' : deactRes.message
               }`,
             });

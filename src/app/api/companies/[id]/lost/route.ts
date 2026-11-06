@@ -74,6 +74,7 @@ export async function PATCH(
               cancellationDate: normalizedCancelDate,
               netsuiteId: resolvedNsId,
               companyName,
+              linkedSalesRep: currentData.salesRepAssigned || currentData.accountManagerAssigned || 'Unassigned',
               cancellationReason: cancellationReason || 'Other',
               cancellationReasonId: cancellationReasonId || '',
               cancellationTheme: cancellationTheme || '',

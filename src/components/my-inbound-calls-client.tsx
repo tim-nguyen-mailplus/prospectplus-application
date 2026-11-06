@@ -89,6 +89,8 @@ import { LeadStatusBadge } from '@/components/lead-status-badge';
 import type { LeadStatus } from '@/lib/types';
 import type { InboundCallsReportResponse, EnrichedInboundCall, AircallNumber, MatchedLeadInfo } from '@/services/aircall-reporting-server';
 import { ResolveMissedCallDialog } from './reports/resolve-missed-call-dialog';
+import { logActivity } from '@/services/firebase';
+import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 
 const PIE_COLORS = ['#ef4444', '#f97316', '#eab308', '#8b5cf6', '#06b6d4', '#64748b'];
 
@@ -129,6 +131,22 @@ interface CallerPhoneGroup {
 export default function MyInboundCallsClient() {
   const { toast } = useToast();
   const { user, userProfile, loading: authLoading } = useAuth();
+
+  const handleDialCaller = async (phoneNumber: string, matchedLead?: MatchedLeadInfo | null) => {
+    if (!phoneNumber) return;
+    initiateOutboundCall(phoneNumber, userProfile);
+    if (matchedLead?.id && (matchedLead.type === 'leads' || matchedLead.type === 'companies')) {
+      try {
+        await logActivity(
+          matchedLead.id,
+          buildInitiatedCallActivity(phoneNumber, userProfile, { contextLabel: 'from My Inbound Calls' }),
+          matchedLead.type
+        );
+      } catch (err) {
+        console.error('Failed to log call activity:', err);
+      }
+    }
+  };
 
   // Applied Filters (drives data fetching & filtering)
   const [appliedDateRange, setAppliedDateRange] = useState<DateRange | undefined>(() => {
@@ -1229,15 +1247,18 @@ export default function MyInboundCallsClient() {
                                       )}
 
                                       {/* Quick Call Button */}
-                                      <a
-                                        href={`tel:${group.callerNumber.replace(/\s+/g, '')}`}
-                                        onClick={(e) => e.stopPropagation()}
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleDialCaller(group.callerNumber, group.matchedLead);
+                                        }}
                                         className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-md transition shadow-xs"
                                         title="Dial caller"
                                       >
                                         <PhoneCall className="h-3.5 w-3.5" />
                                         <span>Call</span>
-                                      </a>
+                                      </button>
                                     </div>
                                   </div>
 
@@ -1562,13 +1583,14 @@ export default function MyInboundCallsClient() {
                                       {/* Actions */}
                                       <TableCell className="text-right text-xs">
                                         <div className="flex items-center justify-end gap-1.5">
-                                          <a
-                                            href={`tel:${call.callerNumber.replace(/\s+/g, '')}`}
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDialCaller(call.callerNumber, call.matchedLead)}
                                             className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-md"
                                           >
                                             <PhoneCall className="h-3 w-3" />
                                             <span>Call</span>
-                                          </a>
+                                          </button>
 
                                           {isMissed && (
                                             <Button

@@ -21,7 +21,8 @@ import { LogNoteDialog } from '@/components/log-note-dialog'
 import type { Note } from '@/lib/types'
 import { usePerformance } from '@/hooks/use-performance'
 import { useAuth } from '@/hooks/use-auth'
-import { logCsCallActivity } from '@/services/firebase'
+import { logCsCallActivity, logActivity } from '@/services/firebase'
+import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony'
 import {
   isFranchiseeRole,
   getActiveFranchiseeForUser,
@@ -731,14 +732,30 @@ export function TopUsersClient() {
                         <div className="flex flex-col text-xs gap-1 text-slate-600">
                           <span className="font-semibold text-slate-800">{stat.contactName || 'No Contact'}</span>
                           {stat.phone && (
-                            <a 
-                              href={`tel:${stat.phone}`}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const phone = stat.phone!;
+                                initiateOutboundCall(phone, userProfile);
+                                const targetId = stat.companyId || stat.id;
+                                if (targetId) {
+                                  logActivity(
+                                    targetId,
+                                    buildInitiatedCallActivity(phone, userProfile, {
+                                      author: userProfile?.displayName || 'System',
+                                      email: userProfile?.email || undefined,
+                                      sourceLabel: 'Top Users Scan Report',
+                                    }),
+                                    'companies'
+                                  ).catch(err => console.error('Failed to log call activity:', err));
+                                }
+                              }}
                               className="flex items-center gap-1.5 hover:text-[#095c7b] cursor-pointer group w-fit"
                               title="Call Phone Number"
                             >
                               <Phone className="h-3 w-3 text-slate-400 group-hover:text-[#095c7b] shrink-0" />
                               <span>{stat.phone}</span>
-                            </a>
+                            </button>
                           )}
                           {stat.email && (
                             <a 

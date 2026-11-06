@@ -174,7 +174,14 @@ export async function POST(request: Request) {
 
     Object.values(callsByLead).forEach(leadCalls => {
       const outcomes = leadCalls.filter(c => (c.notes && c.notes.includes('Outcome: ')) || c.callId);
-      const attempts = leadCalls.filter(c => c.notes && c.notes.includes('Initiated call to'));
+      const attempts = leadCalls.filter(
+        c =>
+          !c.callId &&
+          !(c.notes && c.notes.includes('Outcome: ')) &&
+          ((c.notes && c.notes.includes('Initiated call')) ||
+            c.aircallStatus === 'initiated' ||
+            c.telephonyStatus === 'initiated')
+      );
       finalCalls.push(...outcomes);
       attempts.forEach(attempt => {
         const attemptTime = new Date(attempt.date).getTime();

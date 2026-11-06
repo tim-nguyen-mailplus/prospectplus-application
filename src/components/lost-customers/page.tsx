@@ -24,7 +24,8 @@ import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Button } from '@/components/ui/button';
 import { Building, Mail, MapPin, Phone, Search, XCircle, Trash2, Calendar, FileText, Filter, SlidersHorizontal, ArrowUpDown } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { getCompaniesFromFirebase } from '@/services/firebase';
+import { getCompaniesFromFirebase, logActivity } from '@/services/firebase';
+import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -766,7 +767,26 @@ export default function LostCustomersComponent() {
                         {lead.customerPhone && (
                           <div className="flex items-center gap-1 text-muted-foreground">
                             <Phone className="h-3 w-3 shrink-0" />
-                            <span>{lead.customerPhone}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const phone = lead.customerPhone!;
+                                initiateOutboundCall(phone, userProfile);
+                                logActivity(
+                                  lead.id,
+                                  buildInitiatedCallActivity(phone, userProfile || user, {
+                                    author: userProfile?.displayName || user?.displayName || 'System',
+                                    email: userProfile?.email || user?.email || undefined,
+                                    sourceLabel: 'Lost Customers',
+                                  }),
+                                  'companies'
+                                ).catch(err => console.error('Failed to log call activity:', err));
+                              }}
+                              className="text-[#095c7b] hover:underline font-medium cursor-pointer"
+                              title={`Call ${lead.customerPhone}`}
+                            >
+                              {lead.customerPhone}
+                            </button>
                           </div>
                         )}
                       </div>

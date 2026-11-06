@@ -13,7 +13,7 @@ import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Phone, Building, User as UserIcon, AlertCircle, Mail, FileText, Filter, MapPin, Store, Search, Kanban, List, LayoutGrid, ArrowUpDown, TableProperties as TableIcon, UserCog, PhoneCall, Ban, Sparkles, Calendar, Clock } from 'lucide-react';
 import { parseISO, startOfDay } from 'date-fns';
 import { logActivity, logCallActivity, logCsCallActivity, updateLeadDetails } from '@/services/firebase';
-import { initiateOutboundCall, resolveUserTelephonyProvider } from '@/lib/telephony';
+import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity } from '@/lib/telephony';
 import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivation';
 import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-deactivation';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -775,13 +775,14 @@ export default function CustomerSuccessDashboard() {
     
     const handleCall = async (leadId: string, phone: string) => {
         initiateOutboundCall(phone, userProfile);
-        const provider = resolveUserTelephonyProvider(userProfile);
-        const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'AirCall';
-        await logActivity(leadId, {
-            type: 'Call',
-            notes: `Initiated call to ${phone} via ${providerLabel} from Customer Success Pipeline.`,
-            author: loggedInCsName || 'System'
-        });
+        await logActivity(
+            leadId,
+            buildInitiatedCallActivity(phone, userProfile, {
+                author: loggedInCsName || 'System',
+                email: userProfile?.email || undefined,
+                sourceLabel: 'Customer Success Pipeline',
+            })
+        );
     };
 
     const openLead = (leadId: string) => {

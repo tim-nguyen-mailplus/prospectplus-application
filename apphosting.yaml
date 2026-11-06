@@ -18,6 +18,8 @@ public:
     method: POST
   - path: /api/firmable/webhook/**
     method: POST
+  - path: /api/lpo-plus/**
+    method: POST
 
 env:
   - variable: NODE_OPTIONS

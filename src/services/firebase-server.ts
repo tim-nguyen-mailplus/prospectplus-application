@@ -107,12 +107,27 @@ export async function findLeadByPhoneNumberServer(phoneNumber: string): Promise<
         }
     }
 
+    // 3. Search Customer Service Requests, Cancellations, and Onboarding Requests by contactPhone
+    const requestCollections = ['cs_requests', 'cancellations', 'onboarding_requests'];
+    for (const reqCol of requestCollections) {
+        for (const num of variations) {
+            const reqSnap = await db.collection(reqCol).where('contactPhone', '==', num).limit(1).get();
+            if (!reqSnap.empty) {
+                const reqData = reqSnap.docs[0].data();
+                if (reqData.leadId) {
+                    console.log(`[Phone Match] Found match via ${reqCol}.contactPhone -> companies/${reqData.leadId}`);
+                    return { id: String(reqData.leadId), type: 'companies' };
+                }
+            }
+        }
+    }
+
     console.log(`[Phone Match] No match found for ${phoneNumber}`);
     return null;
 }
 
 /**
- * Finds all leads or companies by phone number, searching leads, companies, and contacts.
+ * Finds all leads or companies by phone number, searching leads, companies, contacts, and service requests.
  */
 export async function findAllLeadsByPhoneNumberServer(phoneNumber: string): Promise<{ id: string, type: 'leads' | 'companies' }[]> {
     console.log(`[Phone Match] Searching all for: ${phoneNumber}`);
@@ -150,6 +165,25 @@ export async function findAllLeadsByPhoneNumberServer(phoneNumber: string): Prom
                 }
             }
         });
+    }
+
+    // 3. Search Customer Service Requests, Cancellations, and Onboarding Requests by contactPhone
+    const requestCollections = ['cs_requests', 'cancellations', 'onboarding_requests'];
+    for (const reqCol of requestCollections) {
+        for (const num of variations) {
+            const reqSnap = await db.collection(reqCol).where('contactPhone', '==', num).get();
+            reqSnap.forEach(reqDoc => {
+                const reqData = reqDoc.data();
+                if (reqData.leadId) {
+                    const leadIdStr = String(reqData.leadId);
+                    const key = `companies/${leadIdStr}`;
+                    if (!seen.has(key)) {
+                        seen.add(key);
+                        results.push({ id: leadIdStr, type: 'companies' });
+                    }
+                }
+            });
+        }
     }
 
     return results;

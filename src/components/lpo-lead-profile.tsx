@@ -29,6 +29,7 @@ import { Building, Phone, Mail, MapPin, Calendar, Clock, Save, FileText, Send, U
 import { LpoConversionWizard, buildLpoServicesArray } from './lpo-conversion-wizard';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { CopyButton } from '@/components/ui/copy-button';
+import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 
 interface LpoLeadProfileProps {
   initialLead: any;
@@ -1454,9 +1455,32 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
                   <div className="min-w-0 flex-1">
                     <p className="text-xs text-slate-500 font-medium">Contact Phone</p>
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <a href={`tel:${lead.phone}`} className="text-xs font-semibold text-[#095c7b] hover:underline break-all">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!lead.phone) return;
+                          initiateOutboundCall(lead.phone, userProfile);
+                          const activityPayload = buildInitiatedCallActivity(lead.phone, userProfile, {
+                            contextLabel: 'from LPO Lead Profile',
+                          });
+                          try {
+                            await addDoc(collection(firestore, 'lpo_leads', lead.id, 'activity'), {
+                              ...activityPayload,
+                              createdAt: serverTimestamp(),
+                            });
+                            const parentId = lead.linkedLeadId || lead.createdParentLeadId;
+                            if (parentId) {
+                              await logActivity(parentId, activityPayload);
+                            }
+                          } catch (err) {
+                            console.error('Failed to log call activity:', err);
+                          }
+                        }}
+                        className="text-xs font-semibold text-[#095c7b] hover:underline break-all text-left"
+                        title="Click to call"
+                      >
                         {lead.phone}
-                      </a>
+                      </button>
                       {lead.phone && (
                         <CopyButton 
                           textToCopy={lead.phone} 

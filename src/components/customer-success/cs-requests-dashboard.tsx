@@ -24,7 +24,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
 import { logActivity } from '@/services/firebase';
-import { initiateOutboundCall } from '@/lib/telephony';
+import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 import { ServiceSelectionDialog } from '@/components/service-selection-dialog';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -1032,9 +1032,38 @@ export default function CSRequestsDashboard() {
     });
   };
 
-  const handleInitiateCall = (phoneNumber: string) => {
+  const handleInitiateCall = async (req: CSRequest, phoneNumber: string) => {
     if (!phoneNumber) return;
     initiateOutboundCall(phoneNumber, userProfile);
+    try {
+      const currentCalls = (req as any).callsCount || 0;
+      const newCallsCount = currentCalls + 1;
+
+      setRequests(prev =>
+        prev.map(r => (r.id === req.id ? ({ ...r, callsCount: newCallsCount } as CSRequest) : r))
+      );
+
+      if (req.id) {
+        updateDoc(doc(firestore, 'cs_requests', req.id), {
+          callsCount: newCallsCount,
+        }).catch(err => console.warn('Could not update callsCount on cs_requests:', err));
+      }
+
+      if (req.leadId) {
+        const userDisplayName = userProfile?.displayName || userProfile?.email || 'Customer Success Rep';
+        await logActivity(
+          req.leadId,
+          buildInitiatedCallActivity(phoneNumber, userProfile, {
+            author: userDisplayName,
+            email: userProfile?.email || undefined,
+            sourceLabel: `${req.requestType || 'CS Request'} - Total calls: ${newCallsCount}`,
+          }),
+          'companies'
+        );
+      }
+    } catch (e) {
+      console.error('Error logging CS request call activity:', e);
+    }
   };
 
   // Process Change of Service (Applies new services & completes request)
@@ -1645,6 +1674,7 @@ export default function CSRequestsDashboard() {
                   cancellationDate: normalizedCancelDate,
                   netsuiteId: resolvedNsId,
                   companyName: selectedRequest.companyName,
+                  linkedSalesRep: leadData?.salesRepAssigned || leadData?.accountManagerAssigned || 'Unassigned',
                   cancellationType: selectedCancellationType,
                   cancelledByFranchisee: selectedCancellationType === 'Franchisee',
                   isFranchiseeCancelled: selectedCancellationType === 'Franchisee',
@@ -1713,36 +1743,34 @@ export default function CSRequestsDashboard() {
 
           // Deactivate LocalMile access if applicable
           await deactivateLocalMileAccessForLead(selectedRequest.leadId, undefined, cancelCompSnap.exists() ? 'companies' : 'leads');
-        }
 
-        // Call NetSuite outcome sync with Customer - Lost outcome (Script 2514)
-        try {
-          const nsRes = await sendFieldSalesOutcomeToNetSuite({
-            leadId: selectedRequest.leadId,
-            outcome: "Customer - Lost",
-            linkedSalesRep: leadData?.salesRepAssigned || leadData?.accountManagerAssigned || 'Unassigned',
-            processedBy: userDisplayName,
-            cancellationTheme: themeName,
-            cancellationWhy: whyName,
-            cancellationReason: reasonName,
-            cancellationDate: trueCancellationDate,
-            cancellationNotes: cancelNotes,
-          });
+          // Call NetSuite outcome sync with Customer - Lost outcome (Script 2514)
+          try {
+            const nsRes = await sendFieldSalesOutcomeToNetSuite({
+              leadId: selectedRequest.leadId,
+              outcome: "Customer - Lost",
+              linkedSalesRep: leadData?.salesRepAssigned || leadData?.accountManagerAssigned || 'Unassigned',
+              processedBy: userDisplayName,
+              cancellationTheme: themeName,
+              cancellationWhy: whyName,
+              cancellationReason: reasonName,
+              cancellationDate: trueCancellationDate,
+              cancellationNotes: cancelNotes,
+            });
 
-          if (nsRes.success) {
-            const syncUpdates = {
-              netsuiteLeadStatus: 'Customer - Lost',
-              syncedWithNetSuite: true,
-              lastSyncedWithNetSuite: new Date().toISOString()
-            };
-            if (cancelCompSnap.exists()) await updateDoc(cancelCompRef, syncUpdates);
-            if (cancelLeadSnap.exists()) await updateDoc(cancelLeadRef, syncUpdates);
+            if (nsRes.success) {
+              const syncUpdates = {
+                netsuiteLeadStatus: 'Customer - Lost',
+                syncedWithNetSuite: true,
+                lastSyncedWithNetSuite: new Date().toISOString()
+              };
+              if (cancelCompSnap.exists()) await updateDoc(cancelCompRef, syncUpdates);
+              if (cancelLeadSnap.exists()) await updateDoc(cancelLeadRef, syncUpdates);
+            }
+          } catch (nsErr) {
+            console.error("[CS Requests] NetSuite outcome sync failed during true cancellation:", nsErr);
           }
-        } catch (nsErr) {
-          console.error("[CS Requests] NetSuite outcome sync failed during true cancellation:", nsErr);
-        }
 
-        if (!isFutureCancellation) {
           // Trigger LPO cancellation cascade (child cancellation & LPO.Plus access disabling)
           try {
             await fetch('/api/companies/cancel-cascade', {
@@ -2385,9 +2413,24 @@ export default function CSRequestsDashboard() {
                           <TableCell className="py-3.5">
                             <div className="flex flex-col text-xs space-y-0.5">
                               <span className="font-semibold text-slate-800">{req.contactName || 'Primary Contact'}</span>
-                              <span className="text-slate-500 text-[11px] truncate max-w-[180px]" title={req.contactEmail || req.contactPhone || ''}>
-                                {req.contactEmail || req.contactPhone || 'N/A'}
-                              </span>
+                              {req.contactEmail && (
+                                <span className="text-slate-500 text-[11px] truncate max-w-[180px]" title={req.contactEmail}>
+                                  {req.contactEmail}
+                                </span>
+                              )}
+                              {req.contactPhone ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleInitiateCall(req, req.contactPhone!)}
+                                  className="inline-flex items-center gap-1 text-[11px] text-[#095c7b] hover:underline font-medium w-fit cursor-pointer"
+                                  title={`Call ${req.contactPhone}`}
+                                >
+                                  <Phone className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                  <span className="tabular-nums">{req.contactPhone}</span>
+                                </button>
+                              ) : !req.contactEmail ? (
+                                <span className="text-slate-500 text-[11px]">N/A</span>
+                              ) : null}
                               {(req.capturedBy || req.processedBy) && (
                                 <span className="text-[10px] text-slate-400">
                                   By: {req.processedBy || req.capturedBy}
@@ -2439,7 +2482,7 @@ export default function CSRequestsDashboard() {
                                   size="sm"
                                   title={`Call ${req.contactName || req.companyName} via AirCall`}
                                   aria-label={`Call ${req.contactName || req.companyName}`}
-                                  onClick={() => handleInitiateCall(req.contactPhone!)}
+                                  onClick={() => handleInitiateCall(req, req.contactPhone!)}
                                   className="h-8 w-8 p-0 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 cursor-pointer"
                                 >
                                   <Phone className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2558,7 +2601,15 @@ export default function CSRequestsDashboard() {
                         </a>
                       )}
                       {selectedRequest.contactPhone && (
-                        <span className="tabular-nums font-medium">{selectedRequest.contactPhone}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleInitiateCall(selectedRequest, selectedRequest.contactPhone!)}
+                          className="inline-flex items-center gap-1 text-[#095c7b] hover:underline tabular-nums font-medium cursor-pointer"
+                          title={`Call ${selectedRequest.contactPhone}`}
+                        >
+                          <Phone className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>{selectedRequest.contactPhone}</span>
+                        </button>
                       )}
                     </div>
                   </div>

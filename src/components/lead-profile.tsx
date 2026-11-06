@@ -2613,20 +2613,38 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       const fetchProducts = async () => {
         setProductsLoading(true);
         try {
-          const q = query(
-            collection(firestore, 'products'),
-            where('deliverySpeed', '==', 'Premium'),
-            where('isActive', '==', true)
-          );
-          const snapshot = await getDocs(q);
           const EXCLUDED_PRODUCTS = [
             "MailPlus Premium - Small Merchant 1kg (D: REM)",
             "MailPlus Premium - Medium Merchant 3kg (D: REM)",
             "MailPlus Premium - Large Merchant 5kg (D: REM)"
           ];
-          const fetchedProducts = snapshot.docs
-            .map(doc => ({ id: doc.id, ...(doc.data() as any) }))
-            .filter(p => !EXCLUDED_PRODUCTS.includes(p.name));
+
+          let rawProducts: any[] = [];
+          try {
+            const res = await fetch('/api/admin/products');
+            if (res.ok) {
+              const data = await res.json();
+              if (Array.isArray(data.products)) {
+                rawProducts = data.products.filter(
+                  (p: any) => p.isActive !== false && String(p.deliverySpeed || '').toLowerCase() === 'premium'
+                );
+              }
+            }
+          } catch (apiErr) {
+            console.warn("API fetch for products failed, falling back to Firestore client query:", apiErr);
+          }
+
+          if (rawProducts.length === 0) {
+            const q = query(
+              collection(firestore, 'products'),
+              where('deliverySpeed', '==', 'Premium'),
+              where('isActive', '==', true)
+            );
+            const snapshot = await getDocs(q);
+            rawProducts = snapshot.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) }));
+          }
+
+          const fetchedProducts = rawProducts.filter(p => !EXCLUDED_PRODUCTS.includes(p.name));
 
           const plans = new Set<string>();
           fetchedProducts.forEach(p => {

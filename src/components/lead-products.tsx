@@ -55,13 +55,30 @@ export function LeadProducts({ lead, onSendQuote }: LeadProductsProps) {
     const fetchProducts = async () => {
       setLoading(true);
       try {
-        const q = query(
-          collection(firestore, 'products'),
-          where('deliverySpeed', '==', 'Premium'),
-          where('isActive', '==', true)
-        );
-        const snapshot = await getDocs(q);
-        const fetchedProducts = snapshot.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) }));
+        let fetchedProducts: any[] = [];
+        try {
+          const res = await fetch('/api/admin/products');
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.products)) {
+              fetchedProducts = data.products.filter(
+                (p: any) => p.isActive !== false && String(p.deliverySpeed || '').toLowerCase() === 'premium'
+              );
+            }
+          }
+        } catch (apiErr) {
+          console.warn("API fetch for products failed, falling back to Firestore client query:", apiErr);
+        }
+
+        if (fetchedProducts.length === 0) {
+          const q = query(
+            collection(firestore, 'products'),
+            where('deliverySpeed', '==', 'Premium'),
+            where('isActive', '==', true)
+          );
+          const snapshot = await getDocs(q);
+          fetchedProducts = snapshot.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) }));
+        }
         
         // Extract unique price plans if we want to populate the dropdown dynamically
         const plans = new Set<string>();

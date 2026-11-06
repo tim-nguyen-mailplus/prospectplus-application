@@ -16,7 +16,7 @@ import { Phone, Building, User as UserIcon, AlertCircle, AlertTriangle, Mail, Fi
 import { parseISO, startOfDay, format } from 'date-fns';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { logActivity, updateLeadDetails } from '@/services/firebase';
-import { initiateOutboundCall, resolveUserTelephonyProvider } from '@/lib/telephony';
+import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity } from '@/lib/telephony';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -864,15 +864,15 @@ export default function PipelineDashboard() {
 
     const handleCall = async (leadId: string, phone: string) => {
         initiateOutboundCall(phone, userProfile);
-        const provider = resolveUserTelephonyProvider(userProfile);
-        const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'AirCall';
         const nowStr = new Date().toISOString();
-        await logActivity(leadId, {
-            type: 'Call',
-            notes: `Initiated call to ${phone} via ${providerLabel} from AM Pipeline.`,
-            author: loggedInAmName || 'System',
-            date: nowStr
-        });
+        await logActivity(
+            leadId,
+            buildInitiatedCallActivity(phone, userProfile, {
+                author: loggedInAmName || 'System',
+                email: userProfile?.email || undefined,
+                sourceLabel: 'AM Pipeline',
+            })
+        );
         setLeads(prev => prev.map(l => l.id === leadId ? { ...l, lastActivityDate: nowStr, lastContactedDate: nowStr, updatedAt: nowStr } : l));
     };
 

@@ -262,12 +262,14 @@ export function CancelCustomerDialog({
                   cancellationDate: normalizedCancelDate,
                   netsuiteId: resolvedNsId,
                   companyName: lead.companyName || `${leadAny.firstName || ''} ${leadAny.lastName || ''}`.trim(),
+                  linkedSalesRep: leadData?.salesRepAssigned || (lead as any)?.salesRepAssigned || 'Unassigned',
                   cancellationReason: reasonName,
                   cancellationReasonId: selectedReasonId || '',
                   cancellationTheme: themeName,
                   cancellationThemeId: selectedThemeId || '',
                   cancellationCategory: whyName,
                   cancellationWhyId: selectedWhyId || '',
+                  notes: `Direct cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}.`,
                   processedBy: `${staffName} (${userEmail})`,
                   processedAt: nowIso,
                 },
@@ -403,24 +405,24 @@ export function CancelCustomerDialog({
           })
         }).catch(err => console.error("Error triggering cancellation email notification:", err));
 
-        // Call NetSuite outcome sync with Customer - Lost outcome (same API as Customer Success)
-        try {
-          await sendFieldSalesOutcomeToNetSuite({
-            leadId: lead.id,
-            outcome: "Customer - Lost",
-            linkedSalesRep: leadData?.salesRepAssigned || (lead as any)?.salesRepAssigned || 'Unassigned',
-            processedBy: staffName,
-            cancellationTheme: themeName,
-            cancellationWhy: whyName,
-            cancellationReason: reasonName,
-            cancellationDate: cancellationDate,
-            cancellationNotes: `Direct cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}.`,
-          });
-        } catch (nsErr) {
-          console.error("NetSuite outcome sync failed during direct cancellation:", nsErr);
-        }
-
         if (!isFutureCancellation) {
+          // Call NetSuite outcome sync with Customer - Lost outcome (same API as Customer Success)
+          try {
+            await sendFieldSalesOutcomeToNetSuite({
+              leadId: lead.id,
+              outcome: "Customer - Lost",
+              linkedSalesRep: leadData?.salesRepAssigned || (lead as any)?.salesRepAssigned || 'Unassigned',
+              processedBy: staffName,
+              cancellationTheme: themeName,
+              cancellationWhy: whyName,
+              cancellationReason: reasonName,
+              cancellationDate: cancellationDate,
+              cancellationNotes: `Direct cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}.`,
+            });
+          } catch (nsErr) {
+            console.error("NetSuite outcome sync failed during direct cancellation:", nsErr);
+          }
+
           // Deactivate customer in MailPlus (PUT /api/v1/general/customers/deactivate_customer?ns_id=)
           deactivateMailPlusCustomerForLead(
             lead.id,

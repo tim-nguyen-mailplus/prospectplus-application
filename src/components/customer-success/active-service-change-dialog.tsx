@@ -40,8 +40,11 @@ import {
 } from 'lucide-react';
 import { Loader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/hooks/use-auth';
 import { safeFormatDate } from '@/lib/utils';
 import { ServiceSelection } from '@/lib/types';
+import { logActivity } from '@/services/firebase';
+import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 
 const COMMON_SERVICES = [
   { name: 'AMPO', label: 'AMPO (Morning PO Box Collection)' },
@@ -99,6 +102,7 @@ export function ActiveServiceChangeDialog({
   onRequestUpdated,
 }: ActiveServiceChangeDialogProps) {
   const { toast } = useToast();
+  const { user, userProfile } = useAuth();
   const [isEditing, setIsEditing] = useState(false);
   const [isCancellingConfirm, setIsCancellingConfirm] = useState(false);
   const [cancellationReason, setCancellationReason] = useState('');
@@ -529,9 +533,29 @@ export function ActiveServiceChangeDialog({
               {(request.contactPhone || request.contactEmail) && (
                 <div className="sm:col-span-2 pt-1 border-t border-slate-200/60 flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
                   {request.contactPhone && (
-                    <span className="flex items-center gap-1">
-                      <Phone className="w-3 h-3 text-slate-400" /> {request.contactPhone}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const phone = request.contactPhone!;
+                        initiateOutboundCall(phone, userProfile);
+                        const targetId = request.leadId || leadId;
+                        if (targetId) {
+                          logActivity(
+                            targetId,
+                            buildInitiatedCallActivity(phone, userProfile || user, {
+                              author: userProfile?.displayName || user?.displayName || userDisplayName || 'Customer Success Rep',
+                              email: userProfile?.email || user?.email || undefined,
+                              sourceLabel: 'Service Change Request',
+                            }),
+                            'companies'
+                          ).catch(err => console.error('Failed to log call activity:', err));
+                        }
+                      }}
+                      className="flex items-center gap-1 text-[#095c7b] hover:underline font-medium cursor-pointer"
+                      title={`Call ${request.contactPhone}`}
+                    >
+                      <Phone className="w-3 h-3 text-[#095c7b]" /> {request.contactPhone}
+                    </button>
                   )}
                   {request.contactEmail && (
                     <span className="flex items-center gap-1">

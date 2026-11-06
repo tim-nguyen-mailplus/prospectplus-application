@@ -9,7 +9,7 @@ import { uploadAndAcceptManualScfAction } from '@/app/scf/[scfId]/actions';
 import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivation';
 import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-deactivation';
 import { Lead, CancellationRequest, ServiceSelection, RETENTION_STRATEGIES, RetentionStrategy } from '@/lib/types';
-import { initiateOutboundCall } from '@/lib/telephony';
+import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -467,13 +467,17 @@ export default function CancellationDashboard() {
         callsCount: newCallsCount
       });
       
-      // Log activity to lead profile
+      // Log activity to company/lead profile
       const userDisplayName = userProfile?.displayName || userProfile?.email || 'System';
-      await logActivity(req.leadId, {
-        type: 'Call',
-        notes: `Initiated call to customer regarding cancellation request. Total calls: ${newCallsCount}.`,
-        author: userDisplayName
-      });
+      await logActivity(
+        req.leadId,
+        buildInitiatedCallActivity(phoneNumber, userProfile, {
+          author: userDisplayName,
+          email: userProfile?.email || undefined,
+          sourceLabel: `Cancellation Request - Total calls: ${newCallsCount}`,
+        }),
+        'companies'
+      );
     } catch (e) {
       console.error("Error logging call:", e);
     }
@@ -834,6 +838,7 @@ export default function CancellationDashboard() {
                 cancellationDate: normalizedCancelDate,
                 netsuiteId: resolvedNsId,
                 companyName: selectedRequest.companyName,
+                linkedSalesRep: leadData?.salesRepAssigned || leadData?.accountManagerAssigned || 'Unassigned',
                 cancellationReason: selectedReasonObj?.name || cancelReason,
                 cancellationReasonId: selectedReasonId,
                 cancellationTheme: selectedThemeObj?.name || '',
@@ -914,24 +919,24 @@ export default function CancellationDashboard() {
         isFranchiseeCancelled: cancelledByFranchisee
       });
 
-      // Call NetSuite outcome sync with Customer - Lost outcome
-      try {
-        await sendFieldSalesOutcomeToNetSuite({
-          leadId: selectedRequest.leadId,
-          outcome: "Customer - Lost",
-          linkedSalesRep: leadData?.salesRepAssigned || 'Unassigned',
-          processedBy: userDisplayName,
-          cancellationTheme: selectedThemeObj?.name || '',
-          cancellationWhy: selectedWhyObj?.name || '',
-          cancellationReason: selectedReasonObj?.name || cancelReason,
-          cancellationDate: trueCancellationDate,
-          cancellationNotes: cancelNotes
-        });
-      } catch (nsErr) {
-        console.error("NetSuite outcome sync failed during cancellation", nsErr);
-      }
-
       if (!isFutureCancellation) {
+        // Call NetSuite outcome sync with Customer - Lost outcome
+        try {
+          await sendFieldSalesOutcomeToNetSuite({
+            leadId: selectedRequest.leadId,
+            outcome: "Customer - Lost",
+            linkedSalesRep: leadData?.salesRepAssigned || 'Unassigned',
+            processedBy: userDisplayName,
+            cancellationTheme: selectedThemeObj?.name || '',
+            cancellationWhy: selectedWhyObj?.name || '',
+            cancellationReason: selectedReasonObj?.name || cancelReason,
+            cancellationDate: trueCancellationDate,
+            cancellationNotes: cancelNotes
+          });
+        } catch (nsErr) {
+          console.error("NetSuite outcome sync failed during cancellation", nsErr);
+        }
+
         // Deactivate customer in MailPlus (PUT /api/v1/general/customers/deactivate_customer?ns_id=)
         deactivateMailPlusCustomerForLead(
           selectedRequest.leadId,
@@ -1193,7 +1198,18 @@ export default function CancellationDashboard() {
                             </Button>
                           )}
                           {(req.contactEmail || req.contactPhone) && <span className="text-slate-300">|</span>}
-                          <span>{[req.contactPhone, req.contactEmail].filter(Boolean).join(' | ')}</span>
+                          {req.contactPhone && (
+                            <button
+                              type="button"
+                              onClick={() => handleInitiateCall(req, req.contactPhone!)}
+                              className="text-[#095c7b] hover:underline font-medium cursor-pointer"
+                              title={`Call ${req.contactPhone}`}
+                            >
+                              {req.contactPhone}
+                            </button>
+                          )}
+                          {req.contactPhone && req.contactEmail && <span className="text-slate-300">|</span>}
+                          {req.contactEmail && <span>{req.contactEmail}</span>}
                         </div>
                       </div>
                     </TableCell>

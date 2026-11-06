@@ -12,6 +12,9 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/hooks/use-auth';
+import { logActivity } from '@/services/firebase';
+import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 import { CopyButton } from '@/components/ui/copy-button';
 import {
   Tooltip,
@@ -115,7 +118,23 @@ export function UnifiedIntelligenceHub({
   isEnrichingLead = false,
 }: UnifiedIntelligenceHubProps) {
   const { toast } = useToast();
+  const { user, userProfile } = useAuth();
   const [isRunningDossier, setIsRunningDossier] = useState(false);
+
+  const handleDialPhone = (phoneNumber: string) => {
+    if (!phoneNumber) return;
+    initiateOutboundCall(phoneNumber, userProfile);
+    if (lead?.id) {
+      logActivity(
+        lead.id,
+        buildInitiatedCallActivity(phoneNumber, userProfile || user, {
+          author: userProfile?.displayName || user?.displayName || 'System',
+          email: userProfile?.email || user?.email || undefined,
+          sourceLabel: 'Agent Reach Intelligence',
+        })
+      ).catch(err => console.error('Failed to log call activity from Agent Reach:', err));
+    }
+  };
   const [isRunningAll, setIsRunningAll] = useState(false);
   const [isFindingPeople, setIsFindingPeople] = useState(false);
   const [addingContactUrl, setAddingContactUrl] = useState<string | null>(null);
@@ -779,9 +798,10 @@ export function UnifiedIntelligenceHub({
                                 </a>
                               )}
                               {effectivePhone && (
-                                <a
-                                  href={`tel:${effectivePhone}`}
-                                  className="inline-flex items-center gap-1 text-slate-700 hover:text-slate-900 dark:text-slate-300 font-medium"
+                                <button
+                                  type="button"
+                                  onClick={() => handleDialPhone(effectivePhone)}
+                                  className="inline-flex items-center gap-1 text-slate-700 hover:text-[#095c7b] dark:text-slate-300 font-medium cursor-pointer"
                                   title="Click to call"
                                 >
                                   <Phone className="w-3 h-3 text-slate-500 shrink-0" />
@@ -789,7 +809,7 @@ export function UnifiedIntelligenceHub({
                                   {isCompanyPhone && (
                                     <span className="text-[9px] text-slate-400 font-normal">(Company Line)</span>
                                   )}
-                                </a>
+                                </button>
                               )}
                             </div>
                           ) : null;
@@ -2028,7 +2048,14 @@ export function UnifiedIntelligenceHub({
                             {c.phone && (
                               <div className="flex items-center gap-1 text-slate-600 dark:text-slate-400">
                                 <Phone className="w-3 h-3 text-slate-400 shrink-0" />
-                                <a href={`tel:${c.phone}`} className="hover:underline">{c.phone}</a>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDialPhone(c.phone!)}
+                                  className="hover:underline hover:text-[#095c7b] cursor-pointer text-left"
+                                  title={`Call ${c.phone}`}
+                                >
+                                  {c.phone}
+                                </button>
                               </div>
                             )}
                           </div>
@@ -2184,7 +2211,25 @@ export function FindDecisionMakersDialog({
   trigger,
 }: FindDecisionMakersDialogProps) {
   const { toast } = useToast();
+  const { userProfile } = useAuth();
   const [open, setOpen] = useState(false);
+
+  const handleDialPhone = async (phoneNumber?: string | null) => {
+    if (!phoneNumber) return;
+    initiateOutboundCall(phoneNumber, userProfile);
+    if (lead?.id) {
+      try {
+        await logActivity(
+          lead.id,
+          buildInitiatedCallActivity(phoneNumber, userProfile, {
+            sourceLabel: 'Decision Makers Discovery',
+          })
+        );
+      } catch (err) {
+        console.error('Failed to log call activity:', err);
+      }
+    }
+  };
   const [isLoading, setIsLoading] = useState(false);
   const [candidates, setCandidates] = useState<DecisionMakerCandidate[]>(
     initialCandidates || lead.discoveryData?.decisionMakerCandidates || []
@@ -2384,9 +2429,14 @@ export function FindDecisionMakersDialog({
                               {effectivePhone && (
                                 <div className="flex items-center gap-1 text-slate-600 dark:text-slate-400">
                                   <Phone className="w-2.5 h-2.5 text-slate-400 shrink-0" />
-                                  <a href={`tel:${effectivePhone}`} className="hover:underline">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDialPhone(effectivePhone)}
+                                    className="hover:underline hover:text-[#095c7b] cursor-pointer text-left"
+                                    title={`Call ${effectivePhone}`}
+                                  >
                                     {effectivePhone}
-                                  </a>
+                                  </button>
                                   {isCompanyPhone && (
                                     <span className="text-[9px] text-slate-400 font-normal"> (Company Line)</span>
                                   )}

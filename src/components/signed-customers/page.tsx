@@ -25,7 +25,8 @@ import { Button } from '@/components/ui/button'
 import { Building, Mail, MapPin, Phone, Star, Filter, SlidersHorizontal, X, ExternalLink, Globe, Search, Sparkles, Eye, PlusCircle, Link as LinkIcon, Download, MousePointerClick, CheckSquare, PenSquare, CircleDot, RectangleHorizontal, Spline, Map as MapIcon, ArrowUpDown, FileX, MoreHorizontal } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { CancelCustomerDialog } from '@/components/cancel-customer-dialog'
-import { getCompaniesFromFirebase, getLeadsFromFirebase, createNewLead, checkForDuplicateLead, updateLeadDetails } from '@/services/firebase'
+import { getCompaniesFromFirebase, getLeadsFromFirebase, createNewLead, checkForDuplicateLead, updateLeadDetails, logActivity } from '@/services/firebase'
+import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -1203,7 +1204,30 @@ export default function SignedCustomersPage() {
                        <TableCell className="hidden md:table-cell">
                         <div className="flex items-center gap-2">
                             <Phone className="h-4 w-4 text-muted-foreground" />
-                            <span>{lead.customerPhone || 'N/A'}</span>
+                            {lead.customerPhone ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const phone = lead.customerPhone!;
+                                  initiateOutboundCall(phone, userProfile);
+                                  logActivity(
+                                    lead.id,
+                                    buildInitiatedCallActivity(phone, userProfile || user, {
+                                      author: userProfile?.displayName || user?.displayName || 'System',
+                                      email: userProfile?.email || user?.email || undefined,
+                                      sourceLabel: 'Signed Customers',
+                                    }),
+                                    'companies'
+                                  ).catch(err => console.error('Failed to log call activity:', err));
+                                }}
+                                className="text-[#095c7b] hover:underline font-medium cursor-pointer"
+                                title={`Call ${lead.customerPhone}`}
+                              >
+                                {lead.customerPhone}
+                              </button>
+                            ) : (
+                              <span>N/A</span>
+                            )}
                         </div>
                        </TableCell>
                        {!isFranchisee && (
