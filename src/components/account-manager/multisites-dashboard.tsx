@@ -557,7 +557,7 @@ export function MultiSitesDashboard() {
                 if (statusFilter === 'Quote Accepted' && currentStatus !== 'Quote Accepted') return false;
                 if (statusFilter === 'Product Pending' && currentStatus !== 'Product Pending') return false;
                 if (statusFilter === 'Trialing' && !currentStatus.toLowerCase().includes('trial')) return false;
-                if (statusFilter === 'Cancellation Requested' && !['Cancellation Requested', 'Cancellation Pending', 'Save Stage'].includes(currentStatus)) return false;
+                if (statusFilter === 'Cancellation Requested' && !(['Cancellation Requested', 'Cancellation Pending', 'Save Stage'].includes(currentStatus) || Boolean(l.cancellationRequested))) return false;
                 if (statusFilter === 'Future Follow-up' && currentStatus !== 'Future Follow-up') return false;
             }
 

@@ -194,13 +194,54 @@ async function updateActivity(leadId: string, activityId: string, activityUpdate
     }
 }
 
+function normalizeCustomerStatusValue(status: any, isCompany = false): string | undefined {
+    if (typeof status === 'string') {
+        const trimmed = status.trim();
+        if (
+            trimmed === 'Cancellation Requested' ||
+            trimmed === 'Service Change Requested' ||
+            trimmed === 'Cancellation Pending'
+        ) {
+            return 'Signed';
+        }
+        return trimmed;
+    }
+    return isCompany ? 'Signed' : status;
+}
+
+function resolveCancellationRequestedFlag(data: any): boolean {
+    if (!data) return false;
+    const rawStatus = typeof (data.customerStatus || data.status) === 'string' ? (data.customerStatus || data.status).trim() : '';
+    return Boolean(
+        data.cancellationRequested ||
+        rawStatus === 'Cancellation Requested' ||
+        rawStatus === 'Cancellation Pending'
+    );
+}
+
+function resolveServiceChangeRequestedFlag(data: any): boolean {
+    if (!data) return false;
+    const rawStatus = typeof (data.customerStatus || data.status) === 'string' ? (data.customerStatus || data.status).trim() : '';
+    return Boolean(
+        data.serviceChangeRequested ||
+        rawStatus === 'Service Change Requested'
+    );
+}
+
 function safeGetStatus(status: any): LeadStatus {
     const validStatuses: LeadStatus[] = ['New', 'Hot Lead', 'Priority Lead', 'Priority Field Lead', 'Contacted', 'Qualified', 'Appointment Booked', 'Unqualified', 'Lost', 'Lost Customer', 'Won', 'LPO Review', 'LPO Opportunity', 'In Progress', 'Connected', 'High Touch', 'Pre Qualified', 'Trialing ShipMate', 'Reschedule', 'LocalMile Pending', 'LocalMile Opportunity', 'Trialing LocalMile', 'Free Trial', 'Prospect Opportunity', 'Customer Opportunity', 'Email Brush Off', 'In Qualification', 'Quote Sent', 'Quote Accepted', 'Out of Territory', 'Future Follow-up', 'No Answer', 'Address Check', 'Address Confirmed', 'LocalMile Trial Stopped', 'ShipMate Trial Stopped'];
     if (typeof status === 'string') {
         const trimmedStatus = status.trim();
         if (trimmedStatus === 'SUSPECT-Unqualified' || trimmedStatus === 'SUSPECT - Unqualified') return 'New';
         let cleanStatus = trimmedStatus.replace(/^SUSPECT\s*-\s*/i, '');
-        if (cleanStatus === 'Signed') return 'Won';
+        if (
+            cleanStatus === 'Signed' ||
+            cleanStatus === 'Cancellation Requested' ||
+            cleanStatus === 'Service Change Requested' ||
+            cleanStatus === 'Cancellation Pending'
+        ) {
+            return 'Won';
+        }
         const found = validStatuses.find(s => s.toLowerCase() === cleanStatus.toLowerCase());
         if (found) return found;
     }
@@ -298,7 +339,7 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
           salesRecordInternalId: data.salesRecordInternalId,
           companyName: companyName,
           status: safeGetStatus(data.customerStatus),
-          customerStatus: data.customerStatus,
+          customerStatus: normalizeCustomerStatusValue(data.customerStatus, false),
           statusReason: data.statusReason,
           profile: `A lead for ${companyName}. Industry: ${data.industryCategory || 'N/A'}.`,
           address: address,
@@ -377,11 +418,16 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
           visitNoteID: data.visitNoteID,
           cancellationTheme: data.cancellationTheme,
           cancellationThemeId: data.cancellationThemeId,
-          cancellationCategory: data.cancellationCategory,
+          cancellationCategory: data.cancellationCategory || data.cancellationWhy,
           cancellationWhyId: data.cancellationWhyId,
           cancellationReason: data.cancellationReason,
           cancellationReasonId: data.cancellationReasonId,
-          cancellationdate: data.cancellationdate,
+          cancellationdate: data.cancellationdate || data.cancellationDate,
+          cancellationDate: data.cancellationDate || data.cancellationdate,
+          cancellationNotes: data.cancellationNotes,
+          cancellationRequested: resolveCancellationRequestedFlag(data),
+          serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
+          scheduledCancellation: data.scheduledCancellation,
           netsuiteLeadStatus: data.netsuiteLeadStatus,
           territoryAudit: data.territoryAudit,
           bucket: data.bucket || (data.fieldSales ? 'field_sales' : 'outbound'),
@@ -541,8 +587,8 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
           entityId: data['customerEntityId'] || data['entityId'] || '',
           salesRecordInternalId: data.salesRecordInternalId,
           companyName: companyName,
-          status: safeGetStatus(data.customerStatus || data.status),
-          customerStatus: data.customerStatus || data.status,
+          status: safeGetStatus(data.customerStatus || data.status || 'Signed'),
+          customerStatus: normalizeCustomerStatusValue(data.customerStatus || data.status, true),
           statusReason: data.statusReason,
           profile: `A company profile for ${data.companyName || 'Unknown Company'}.`,
           address: address,
@@ -616,11 +662,16 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
           visitNoteID: data.visitNoteID,
           cancellationTheme: data.cancellationTheme,
           cancellationThemeId: data.cancellationThemeId,
-          cancellationCategory: data.cancellationCategory,
+          cancellationCategory: data.cancellationCategory || data.cancellationWhy,
           cancellationWhyId: data.cancellationWhyId,
           cancellationReason: data.cancellationReason,
           cancellationReasonId: data.cancellationReasonId,
-          cancellationdate: data.cancellationdate,
+          cancellationdate: data.cancellationdate || data.cancellationDate,
+          cancellationDate: data.cancellationDate || data.cancellationdate,
+          cancellationNotes: data.cancellationNotes,
+          cancellationRequested: resolveCancellationRequestedFlag(data),
+          serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
+          scheduledCancellation: data.scheduledCancellation,
           netsuiteLeadStatus: data.netsuiteLeadStatus,
           territoryAudit: data.territoryAudit,
           bucket: data.bucket || (data.fieldSales ? 'field_sales' : (data.accountManagerAssigned ? 'account_manager' : 'account_manager')),
@@ -779,7 +830,7 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
           salesRecordInternalId: data.salesRecordInternalId,
           companyName: data.companyName || data.company || data.name || data.customerName || 'Unknown Company',
           status: safeGetStatus(data.customerStatus),
-          customerStatus: data.customerStatus,
+          customerStatus: normalizeCustomerStatusValue(data.customerStatus, false),
           statusReason: data.statusReason,
           profile: `A lead for ${data.companyName}.`,
           address: address,
@@ -887,12 +938,16 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
           prospectPlusId: data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || data.customerEntityId || data.entityId || data.internalid || data.salesRecordInternalId,
           cancellationTheme: data.cancellationTheme,
           cancellationThemeId: data.cancellationThemeId,
-          cancellationCategory: data.cancellationCategory,
+          cancellationCategory: data.cancellationCategory || data.cancellationWhy,
           cancellationWhyId: data.cancellationWhyId,
           cancellationReason: data.cancellationReason,
           cancellationReasonId: data.cancellationReasonId,
           cancellationdate: data.cancellationdate || data.cancellationDate,
           cancellationDate: data.cancellationDate || data.cancellationdate,
+          cancellationNotes: data.cancellationNotes,
+          cancellationRequested: resolveCancellationRequestedFlag(data),
+          serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
+          scheduledCancellation: data.scheduledCancellation,
           serviceCancelledOnDate: data.serviceCancelledOnDate,
           serviceCancelledBy: data.serviceCancelledBy,
           territoryAudit: data.territoryAudit,
@@ -982,7 +1037,7 @@ function subscribeLeadsFromFirebase(
           salesRecordInternalId: data.salesRecordInternalId,
           companyName: data.companyName || 'Unknown Company',
           status: safeGetStatus(data.customerStatus),
-          customerStatus: data.customerStatus,
+          customerStatus: normalizeCustomerStatusValue(data.customerStatus, false),
           statusReason: data.statusReason,
           profile: `A lead for ${data.companyName}.`,
           address: address,
@@ -1085,12 +1140,16 @@ function subscribeLeadsFromFirebase(
           prospectPlusId: data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || data.customerEntityId || data.entityId || data.internalid || data.salesRecordInternalId,
           cancellationTheme: data.cancellationTheme,
           cancellationThemeId: data.cancellationThemeId,
-          cancellationCategory: data.cancellationCategory,
+          cancellationCategory: data.cancellationCategory || data.cancellationWhy,
           cancellationWhyId: data.cancellationWhyId,
           cancellationReason: data.cancellationReason,
           cancellationReasonId: data.cancellationReasonId,
           cancellationdate: data.cancellationdate || data.cancellationDate,
           cancellationDate: data.cancellationDate || data.cancellationdate,
+          cancellationNotes: data.cancellationNotes,
+          cancellationRequested: resolveCancellationRequestedFlag(data),
+          serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
+          scheduledCancellation: data.scheduledCancellation,
           serviceCancelledOnDate: data.serviceCancelledOnDate,
           serviceCancelledBy: data.serviceCancelledBy,
           territoryAudit: data.territoryAudit,
@@ -1149,6 +1208,7 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
 
                 const companyName = rawData.companyName || rawData.company || rawData.name || rawData.customerName || 'Unknown Company';
                 const rawStatus = rawData.customerStatus || rawData.status;
+                const normalizedStatus = normalizeCustomerStatusValue(rawStatus, true);
 
                 return {
                     id: doc.id,
@@ -1158,8 +1218,8 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                     entityId: rawData['customerEntityId'] || rawData['entityId'] || '',
                     salesRecordInternalId: rawData.salesRecordInternalId,
                     companyName,
-                    status: safeGetStatus(rawStatus),
-                    customerStatus: rawStatus,
+                    status: safeGetStatus(normalizedStatus),
+                    customerStatus: normalizedStatus,
                     profile: `A company profile for ${companyName}.`,
                     address: address,
                     postalAddress: sanitizeData(rawData.postalAddress),
@@ -1217,12 +1277,13 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                     prospectPlusId: rawData.prospectPlusId || rawData.prospectplusId || rawData.prospect_plus_id || rawData.customerEntityId || rawData.entityId || rawData.internalid || rawData.salesRecordInternalId,
                     cancellationTheme: rawData.cancellationTheme,
                     cancellationThemeId: rawData.cancellationThemeId,
-                    cancellationCategory: rawData.cancellationCategory,
+                    cancellationCategory: rawData.cancellationCategory || rawData.cancellationWhy,
                     cancellationWhyId: rawData.cancellationWhyId,
                     cancellationReason: rawData.cancellationReason,
                     cancellationReasonId: rawData.cancellationReasonId,
                     cancellationdate: sanitizeData(rawData.cancellationdate || rawData.cancellationDate),
                     cancellationDate: sanitizeData(rawData.cancellationDate || rawData.cancellationdate),
+                    cancellationNotes: rawData.cancellationNotes,
                     serviceCancelledOnDate: sanitizeData(rawData.serviceCancelledOnDate),
                     serviceCancelledBy: rawData.serviceCancelledBy,
                     territoryAudit: sanitizeData(rawData.territoryAudit),
@@ -1243,7 +1304,9 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                     serviceFuelSurcharge: rawData.serviceFuelSurcharge,
                     serviceFuelSurchargeValue: rawData.serviceFuelSurchargeValue,
                     hasInvoiceTemplate: rawData.hasInvoiceTemplate,
-                    cancellationRequested: rawData.cancellationRequested,
+                    cancellationRequested: resolveCancellationRequestedFlag(rawData),
+                    serviceChangeRequested: resolveServiceChangeRequestedFlag(rawData),
+                    scheduledCancellation: sanitizeData(rawData.scheduledCancellation),
                 } as Lead;
             })
             .filter((company): company is Lead => company !== null);
@@ -1489,11 +1552,30 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
         if (callActivityDocs.length === 0) return [];
 
         const leadIds = [...new Set(callActivityDocs.map(doc => doc.ref.parent.parent!.id))];
+        const companyIdSet = new Set(
+            callActivityDocs
+                .filter(doc => doc.ref.parent.parent?.parent?.id === 'companies')
+                .map(doc => doc.ref.parent.parent!.id)
+        );
         const leadsData: Record<string, Lead> = {};
         
-        // Fetch from leads collection
-        for (let i = 0; i < leadIds.length; i += 30) {
-            const chunk = leadIds.slice(i, i + 30);
+        // Fetch from companies collection first for known company IDs
+        const knownCompanyIds = leadIds.filter(id => companyIdSet.has(id));
+        if (knownCompanyIds.length > 0) {
+            for (let i = 0; i < knownCompanyIds.length; i += 30) {
+                const chunk = knownCompanyIds.slice(i, i + 30);
+                const companiesQuery = query(collection(firestore, 'companies'), where(documentId(), 'in', chunk));
+                const companiesSnapshot = await getDocs(companiesQuery);
+                companiesSnapshot.forEach(doc => {
+                    leadsData[doc.id] = { ...(sanitizeData(doc.data()) as Lead), isCompany: true };
+                });
+            }
+        }
+
+        // Fetch from leads collection for remaining IDs
+        const remainingForLeads = leadIds.filter(id => !leadsData[id]);
+        for (let i = 0; i < remainingForLeads.length; i += 30) {
+            const chunk = remainingForLeads.slice(i, i + 30);
             const leadsQuery = query(collection(firestore, 'leads'), where(documentId(), 'in', chunk));
             const leadsSnapshot = await getDocs(leadsQuery);
             leadsSnapshot.forEach(doc => {
@@ -1501,7 +1583,7 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
             });
         }
 
-        // Fetch from companies collection for any missing IDs
+        // Fetch from companies collection for any still-missing IDs
         const missingIds = leadIds.filter(id => !leadsData[id]);
         if (missingIds.length > 0) {
             for (let i = 0; i < missingIds.length; i += 30) {
@@ -1509,58 +1591,54 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
                 const companiesQuery = query(collection(firestore, 'companies'), where(documentId(), 'in', chunk));
                 const companiesSnapshot = await getDocs(companiesQuery);
                 companiesSnapshot.forEach(doc => {
-                    leadsData[doc.id] = sanitizeData(doc.data()) as Lead;
+                    leadsData[doc.id] = { ...(sanitizeData(doc.data()) as Lead), isCompany: true };
+                    companyIdSet.add(doc.id);
                 });
             }
         }
         
-        // Fetch bucket history and activities for each lead in parallel
+        // Fetch bucket history and activities for each lead/company in parallel
         const bucketHistories: Record<string, any[]> = {};
         const leadActivities: Record<string, any[]> = {};
         await Promise.all(leadIds.map(async (leadId) => {
             bucketHistories[leadId] = [];
             leadActivities[leadId] = [];
+            const isComp = companyIdSet.has(leadId) || Boolean(leadsData[leadId]?.isCompany);
+            const primaryCol = isComp ? 'companies' : 'leads';
+            const secondaryCol = isComp ? 'leads' : 'companies';
             
             // Bucket history fetch
             try {
-                const historySnap = await getDocs(query(
-                    collection(firestore, 'leads', leadId, 'bucket_history')
+                let historySnap = await getDocs(query(
+                    collection(firestore, primaryCol, leadId, 'bucket_history')
                 ));
+                if (historySnap.empty) {
+                    historySnap = await getDocs(query(
+                        collection(firestore, secondaryCol, leadId, 'bucket_history')
+                    ));
+                }
                 historySnap.forEach(doc => {
                     bucketHistories[leadId].push(sanitizeData(doc.data()));
                 });
             } catch (err) {
-                try {
-                    const historySnap = await getDocs(query(
-                        collection(firestore, 'companies', leadId, 'bucket_history')
-                    ));
-                    historySnap.forEach(doc => {
-                        bucketHistories[leadId].push(sanitizeData(doc.data()));
-                    });
-                } catch (cErr) {
-                    // Ignore
-                }
+                // Ignore
             }
 
-            // Lead activities fetch
+            // Lead/company activity subcollection fetch (collection name is 'activity')
             try {
-                const activitySnap = await getDocs(query(
-                    collection(firestore, 'leads', leadId, 'activities')
+                let activitySnap = await getDocs(query(
+                    collection(firestore, primaryCol, leadId, 'activity')
                 ));
+                if (activitySnap.empty) {
+                    activitySnap = await getDocs(query(
+                        collection(firestore, secondaryCol, leadId, 'activity')
+                    ));
+                }
                 activitySnap.forEach(doc => {
                     leadActivities[leadId].push(sanitizeData(doc.data()));
                 });
             } catch (err) {
-                try {
-                    const activitySnap = await getDocs(query(
-                        collection(firestore, 'companies', leadId, 'activities')
-                    ));
-                    activitySnap.forEach(doc => {
-                        leadActivities[leadId].push(sanitizeData(doc.data()));
-                    });
-                } catch (cErr) {
-                    // Ignore
-                }
+                // Ignore
             }
         }));
         
@@ -1568,6 +1646,41 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
             const activityData = sanitizeData(activityDoc.data()) as Activity;
             const leadId = activityDoc.ref.parent.parent?.id;
             if (!leadId || !leadsData[leadId]) return null;
+
+            const isComp = companyIdSet.has(leadId) || Boolean(leadsData[leadId]?.isCompany);
+            const rawDocStatus = String(leadsData[leadId].customerStatus || leadsData[leadId].status || '').trim();
+            const isLostCustomerStatus = rawDocStatus === 'Lost Customer' || rawDocStatus === 'Lost';
+            const isSignedCustomer =
+                !isLostCustomerStatus &&
+                (isComp ||
+                 rawDocStatus === 'Signed' ||
+                 rawDocStatus === 'Won' ||
+                 rawDocStatus === 'Customer' ||
+                 rawDocStatus === 'Signed Customer' ||
+                 rawDocStatus === 'Cancellation Requested' ||
+                 rawDocStatus === 'Service Change Requested' ||
+                 rawDocStatus === 'Cancellation Pending' ||
+                 Boolean((leadsData[leadId] as any).cancellationRequested) ||
+                 Boolean((leadsData[leadId] as any).serviceChangeRequested));
+
+            const normalizeTimelineStatus = (st: string): LeadStatus | null => {
+                const s = st.trim();
+                if (
+                    s === 'Cancellation Requested' ||
+                    s === 'Service Change Requested' ||
+                    s === 'Cancellation Pending'
+                ) {
+                    return null;
+                }
+                if (s === 'Signed' || s === 'Won' || s === 'Customer' || s === 'Signed Customer') {
+                    return 'Signed' as unknown as LeadStatus;
+                }
+                return s as LeadStatus;
+            };
+
+            const currentStatus: LeadStatus = isSignedCustomer
+                ? ('Signed' as unknown as LeadStatus)
+                : ((normalizeCustomerStatusValue(rawDocStatus, isComp) || 'New') as LeadStatus);
 
             const history = bucketHistories[leadId] || [];
             const transitions = history
@@ -1581,27 +1694,31 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
             const statusChanges = activities
                 .map(act => {
                     if (!act.notes) return null;
-                    const match = act.notes.match(/Status changed to ([^(]+)/);
-                    return match && match[1] ? { status: match[1].trim() as LeadStatus, date: act.date } : null;
+                    const match = act.notes.match(/Status changed to ([^(.\n]+)/);
+                    if (!match || !match[1]) return null;
+                    const normalized = normalizeTimelineStatus(match[1]);
+                    return normalized ? { status: normalized, date: act.date } : null;
                 })
                 .filter((a): a is { status: LeadStatus; date: string } => a !== null)
                 .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
             const timeline: { status: LeadStatus; date: Date }[] = [];
             const enteredDate = new Date(leadsData[leadId].dateLeadEntered || activityData.date);
-            timeline.push({ status: 'New', date: enteredDate });
+            const initialStatus: LeadStatus = (isSignedCustomer && statusChanges.length === 0)
+                ? ('Signed' as unknown as LeadStatus)
+                : 'New';
+            timeline.push({ status: initialStatus, date: enteredDate });
             
             statusChanges.forEach(sc => {
                 if (timeline.length === 0 || timeline[timeline.length - 1].status !== sc.status) {
                     timeline.push({ status: sc.status, date: new Date(sc.date) });
                 }
             });
-            const currentStatus = (leadsData[leadId].customerStatus || leadsData[leadId].status || 'New') as LeadStatus;
             if (timeline.length === 0 || timeline[timeline.length - 1].status !== currentStatus) {
                 timeline.push({ status: currentStatus, date: new Date() });
             }
 
-            let statusAtCall: LeadStatus = 'New';
+            let statusAtCall: LeadStatus = initialStatus;
             const callTime = new Date(activityData.date).getTime();
             for (let i = 0; i < timeline.length; i++) {
                 if (timeline[i].date.getTime() <= callTime) {
@@ -1629,16 +1746,17 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
             } else if (sortedHistory.length > 0) {
                 bucketAtCall = sortedHistory[0].oldBucket;
             } else {
-                bucketAtCall = leadsData[leadId].bucket || (leadsData[leadId].fieldSales ? 'field_sales' : 'outbound');
+                bucketAtCall = leadsData[leadId].bucket || (leadsData[leadId].fieldSales ? 'field_sales' : (isComp ? 'customer_success' : 'outbound'));
             }
             if (!bucketAtCall) {
-                bucketAtCall = leadsData[leadId].bucket || (leadsData[leadId].fieldSales ? 'field_sales' : 'outbound');
+                bucketAtCall = leadsData[leadId].bucket || (leadsData[leadId].fieldSales ? 'field_sales' : (isComp ? 'customer_success' : 'outbound'));
             }
 
             return {
                 ...activityData,
                 id: activityDoc.id,
                 leadId: leadId,
+                isCompany: isComp,
                 prospectPlusId: leadsData[leadId].prospectPlusId || leadId,
                 leadName: leadsData[leadId].companyName || 'Unknown Lead',
                 leadStatus: currentStatus,

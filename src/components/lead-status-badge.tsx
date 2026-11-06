@@ -14,6 +14,12 @@ export function LeadStatusBadge({ status, showInfoTooltip }: LeadStatusBadgeProp
     const trimmed = status.trim();
     if (trimmed === 'SUSPECT-Unqualified' || trimmed === 'SUSPECT - Unqualified' || trimmed.toUpperCase() === 'SUSPECT-UNQUALIFIED' || trimmed.toUpperCase() === 'SUSPECT - UNQUALIFIED') {
       displayStatus = 'New';
+    } else if (
+      trimmed === 'Cancellation Requested' ||
+      trimmed === 'Service Change Requested' ||
+      trimmed === 'Cancellation Pending'
+    ) {
+      displayStatus = 'Signed';
     }
   }
 

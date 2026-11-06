@@ -372,7 +372,7 @@ export async function POST(request: Request) {
           resolvedId;
         const netsuiteId = item.netsuiteId || (existingLead as any)?.netsuiteId || resolvedId;
 
-        // 1. Update company/lead document status
+        // 1. Update company/lead document (preserve Signed status, store cancellation request flag separately)
         if (resolvedId) {
           await db
             .collection(collectionName)
@@ -380,7 +380,7 @@ export async function POST(request: Request) {
             .set(
               {
                 bucket: 'customer_success',
-                customerStatus: 'Cancellation Requested',
+                customerStatus: 'Signed',
                 cancellationRequested: true,
                 cancellationReason,
                 cancellationTheme,

@@ -125,17 +125,17 @@ interface CompanyProfileProps {
 }
 
 const formatAddressString = (address?: Address) => {
-    if (!address) return 'N/A';
-    const parts = [];
-    if (address.address1 !== null && address.address1 !== undefined && address.address1 !== 'undefined' && address.address1.trim() !== '') {
-        parts.push(address.address1);
-    }
-    if (address.street) parts.push(address.street);
-    if (address.city) parts.push(address.city);
-    if (address.state) parts.push(address.state);
-    if (address.zip) parts.push(address.zip);
-    if (address.country) parts.push(address.country);
-    return parts.filter(Boolean).join(', ');
+  if (!address) return 'N/A';
+  const parts = [];
+  if (address.address1 !== null && address.address1 !== undefined && address.address1 !== 'undefined' && address.address1.trim() !== '') {
+    parts.push(address.address1);
+  }
+  if (address.street) parts.push(address.street);
+  if (address.city) parts.push(address.city);
+  if (address.state) parts.push(address.state);
+  if (address.zip) parts.push(address.zip);
+  if (address.country) parts.push(address.country);
+  return parts.filter(Boolean).join(', ');
 }
 
 export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileProps) {
@@ -222,7 +222,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         if (leadSnap.exists()) {
           await updateDoc(leadRef, updates);
         }
-      } catch {}
+      } catch { }
 
       setCompany(prev => ({
         ...prev,
@@ -270,6 +270,8 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
   const [cancellationThemes, setCancellationThemes] = useState<any[]>([]);
   const [activeCsRequest, setActiveCsRequest] = useState<any | null>(null);
+  const [activeCancellationRequest, setActiveCancellationRequest] = useState<any | null>(null);
+  const [isWithdrawingCancelReq, setIsWithdrawingCancelReq] = useState(false);
   const [isActiveCsDialogOpen, setIsActiveCsDialogOpen] = useState(false);
 
   useEffect(() => {
@@ -282,6 +284,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
           const data = await res.json();
           if (isMounted && data.success) {
             setActiveCsRequest(data.activeRequest || null);
+            setActiveCancellationRequest(data.activeCancellationRequest || null);
           }
         }
       } catch (e) {
@@ -290,7 +293,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     };
     fetchActiveCs();
     return () => { isMounted = false; };
-  }, [company?.id, company?.prospectPlusId, company?.serviceChangeRequested]);
+  }, [company?.id, company?.prospectPlusId, company?.serviceChangeRequested, company?.cancellationRequested]);
 
   useEffect(() => {
     const fetchThemes = async () => {
@@ -309,7 +312,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const resolvedCancellation = useMemo(() => {
     if (!company) return null;
 
-    const isLostStatus = 
+    const isLostStatus =
       company.status === 'Lost' ||
       company.customerStatus === 'Lost' ||
       company.status === 'Lost Customer' ||
@@ -369,11 +372,11 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     }
 
     const hasSpecificDetails = Boolean(
-      company.cancellationTheme || 
-      company.cancellationCategory || 
-      company.cancellationReason || 
-      company.cancellationThemeId || 
-      company.cancellationWhyId || 
+      company.cancellationTheme ||
+      company.cancellationCategory ||
+      company.cancellationReason ||
+      company.cancellationThemeId ||
+      company.cancellationWhyId ||
       company.cancellationReasonId ||
       themeName ||
       categoryName ||
@@ -402,6 +405,137 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
       typeInfo,
     };
   }, [company, cancellationThemes]);
+
+  const pendingCancellationRequest = useMemo(() => {
+    if (!company) return null;
+    const isLostStatus =
+      company.status === 'Lost' ||
+      company.customerStatus === 'Lost' ||
+      company.status === 'Lost Customer' ||
+      company.customerStatus === 'Lost Customer' ||
+      company.status?.toLowerCase().includes('lost') ||
+      company.customerStatus?.toLowerCase().includes('lost');
+
+    if (isLostStatus) return null;
+
+    const scheduled = (company as any).scheduledCancellation;
+    const hasPendingFlag = Boolean(
+      activeCancellationRequest ||
+      company.cancellationRequested ||
+      (company.customerStatus as string) === 'Cancellation Requested' ||
+      (company.status as string) === 'Cancellation Requested' ||
+      (scheduled && scheduled.status === 'Scheduled')
+    );
+
+    if (!hasPendingFlag) return null;
+
+    const activeHierarchy = getMergedCancellationHierarchy(cancellationThemes);
+    const reqObj = activeCancellationRequest || {};
+
+    let themeName = reqObj.cancellationTheme || company.cancellationTheme || scheduled?.themeName || '';
+    const themeId = reqObj.cancellationThemeId || company.cancellationThemeId || scheduled?.themeId || '';
+    if (!themeName && themeId) {
+      const foundTheme = activeHierarchy.find((t: any) => String(t.id) === String(themeId));
+      if (foundTheme) themeName = foundTheme.name;
+    }
+
+    let categoryName = reqObj.cancellationWhy || reqObj.cancellationCategory || company.cancellationCategory || (company as any).cancellationWhy || scheduled?.whyName || '';
+    const whyId = reqObj.cancellationWhyId || company.cancellationWhyId || scheduled?.whyId || '';
+    if (!categoryName && whyId) {
+      for (const t of activeHierarchy) {
+        const foundWhy = t.whys?.find((w: any) => String(w.id) === String(whyId));
+        if (foundWhy) {
+          categoryName = foundWhy.name;
+          if (!themeName) themeName = t.name;
+          break;
+        }
+      }
+    }
+
+    let reasonName = reqObj.cancellationReason || company.cancellationReason || scheduled?.reasonName || '';
+    const reasonId = reqObj.cancellationReasonId || company.cancellationReasonId || scheduled?.reasonId || '';
+    if (!reasonName && reasonId) {
+      for (const t of activeHierarchy) {
+        for (const w of t.whys || []) {
+          const foundReason = w.reasons?.find((r: any) => String(r.id) === String(reasonId));
+          if (foundReason) {
+            reasonName = foundReason.name;
+            if (!categoryName) categoryName = w.name;
+            if (!themeName) themeName = t.name;
+            break;
+          }
+        }
+      }
+    }
+
+    const cancellationDate =
+      reqObj.cancellationDate ||
+      reqObj.effectiveDate ||
+      scheduled?.effectiveDate ||
+      company.cancellationdate ||
+      (company as any).cancellationDate ||
+      '';
+
+    const requestedDate = reqObj.requestedDate || reqObj.createdAt || scheduled?.scheduledAt || '';
+    const requestedBy = reqObj.requestedBy || '';
+    const capturedBy = reqObj.capturedBy || reqObj.processedBy || scheduled?.scheduledBy || '';
+    const notes = reqObj.notes || reqObj.cancellationNotes || company.cancellationNotes || scheduled?.notes || '';
+    const statusLabel = scheduled?.status === 'Scheduled' ? 'Scheduled Cancellation' : (reqObj.status || 'Pending Review');
+    const requestId = reqObj.id || `doc-${company.id}`;
+
+    return {
+      requestId,
+      statusLabel,
+      themeName: themeName || 'Uncategorized Theme',
+      categoryName: categoryName || 'Uncategorized Category',
+      reasonName: reasonName || 'Not specified',
+      cancellationDate,
+      requestedDate,
+      requestedBy,
+      capturedBy,
+      notes,
+    };
+  }, [company, activeCancellationRequest, cancellationThemes]);
+
+  const handleWithdrawCancellationRequest = async () => {
+    if (!company?.id || !pendingCancellationRequest) return;
+    setIsWithdrawingCancelReq(true);
+    try {
+      const res = await fetch('/api/cs-requests', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId: pendingCancellationRequest.requestId,
+          leadId: company.id,
+          requestType: 'cancellation',
+          action: 'cancel',
+          userDisplayName: userProfile?.displayName || userProfile?.email || 'Staff User',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to withdraw cancellation request');
+      }
+      setActiveCancellationRequest(null);
+      setCompany(prev => ({
+        ...prev,
+        cancellationRequested: false,
+        customerStatus: prev.customerStatus === 'Cancellation Requested' ? 'Signed' : prev.customerStatus,
+      }));
+      toast({
+        title: 'Cancellation Request Withdrawn',
+        description: 'The pending cancellation request has been withdrawn and the customer remains Signed.',
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: err?.message || 'Could not withdraw cancellation request.',
+      });
+    } finally {
+      setIsWithdrawingCancelReq(false);
+    }
+  };
 
   const sortedNotes = useMemo(() => {
     return [...(company.notes || [])].sort((a, b) => {
@@ -474,8 +608,8 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
             localMileTrialsRemaining: computedTrials,
           };
 
-          updateDoc(doc(firestore, 'leads', company.id), statsUpdate).catch(() => {});
-          updateDoc(doc(firestore, 'companies', company.id), statsUpdate).catch(() => {});
+          updateDoc(doc(firestore, 'leads', company.id), statsUpdate).catch(() => { });
+          updateDoc(doc(firestore, 'companies', company.id), statsUpdate).catch(() => { });
 
           setCompany(prev => prev ? {
             ...prev,
@@ -549,7 +683,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
   const filteredShipMateJobs = useMemo(() => {
     return shipMateJobs.filter(job => {
-      const matchesSearch = !shipMateSearchQuery.trim() || 
+      const matchesSearch = !shipMateSearchQuery.trim() ||
         (job.jobId || '').toLowerCase().includes(shipMateSearchQuery.toLowerCase().trim()) ||
         (job.customerId || '').toLowerCase().includes(shipMateSearchQuery.toLowerCase().trim()) ||
         JSON.stringify(job.rawPayload || {}).toLowerCase().includes(shipMateSearchQuery.toLowerCase().trim());
@@ -722,7 +856,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   // Cancellation Request Dialog State
   const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false);
   const [cancelMode, setCancelMode] = useState<'request' | 'cancel'>('request');
-  
+
   // Onboarding Request state
   const [isOnboardingDialogOpen, setIsOnboardingDialogOpen] = useState(false);
   const [existingOnboardingRequest, setExistingOnboardingRequest] = useState<OnboardingRequest | null>(null);
@@ -790,13 +924,13 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
           updateDoc(doc(firestore, 'companies', company.id), {
             lpoPlusStatus: 'Provisioned',
             notUsingLpoPlus: false,
-          }).catch(() => {});
+          }).catch(() => { });
           setCompany((prev: any) =>
             prev ? { ...prev, lpoPlusStatus: 'Provisioned', notUsingLpoPlus: false, not_using_lpo_plus: false } : prev
           );
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       cancelled = true;
     };
@@ -815,7 +949,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
           lpoPlusStatus: d.lpoPlusStatus,
           notUsingLpoPlus: Boolean(
             d.status === 'Not Using LPO.Plus' ||
-              (!['LPO.Plus Access Sent', 'LPO.Plus Logged In'].includes(String(d.status || '')) && d.notUsingLpoPlus)
+            (!['LPO.Plus Access Sent', 'LPO.Plus Logged In'].includes(String(d.status || '')) && d.notUsingLpoPlus)
           ),
         });
 
@@ -877,7 +1011,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
             let embedded = lf.ausPostSuburbsJson || lf.ausPostTerritoryJson || lf.suburbs;
             if (typeof embedded === 'string') {
-              try { embedded = JSON.parse(embedded); } catch (e) {}
+              try { embedded = JSON.parse(embedded); } catch (e) { }
             }
             if (Array.isArray(embedded) && embedded.length > 0) {
               extractedSuburbs.push(...embedded);
@@ -924,7 +1058,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
           snap.docs.forEach((docSnap: any) => {
             const d = docSnap.data();
             if (!d) return;
-            
+
             if (d.franchisee_id) franchiseeRefs.add(String(d.franchisee_id));
             if (d.franchiseeInternalId) franchiseeRefs.add(String(d.franchiseeInternalId));
             if (d.franchisee) franchiseeRefs.add(String(d.franchisee));
@@ -942,7 +1076,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
                 let embedded = lf.ausPostSuburbsJson || lf.ausPostTerritoryJson || lf.suburbs;
                 if (typeof embedded === 'string') {
-                  try { embedded = JSON.parse(embedded); } catch (e) {}
+                  try { embedded = JSON.parse(embedded); } catch (e) { }
                 }
                 if (Array.isArray(embedded) && embedded.length > 0) {
                   extractedSuburbs.push(...embedded);
@@ -974,7 +1108,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
           if (fData) {
             let suburbs = fData.ausPostSuburbsJson || (fData as any).ausPostTerritoryJson || (fData as any).territoryJson || (fData as any).ausPostSuburbsRaw || (fData as any).custentity_ap_suburbs_json;
             if (typeof suburbs === 'string') {
-              try { suburbs = JSON.parse(suburbs); } catch (e) {}
+              try { suburbs = JSON.parse(suburbs); } catch (e) { }
             }
             if (Array.isArray(suburbs) && suburbs.length > 0) {
               const matchingByParentLpo = suburbs.filter((s: any) =>
@@ -1079,7 +1213,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
             if (leadSnap.exists()) {
               await updateDoc(leadRef, updatedFields);
             }
-          } catch (e) {}
+          } catch (e) { }
 
           await logActivity(
             company.id,
@@ -1250,98 +1384,98 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   };
 
   const handleFranchiseeLookup = async () => {
-      if (!canChangeFranchisee(company, userProfile, isSuperAdmin)) {
-          toast({
-              variant: 'destructive',
-              title: 'Action Denied',
-              description: 'For signed customers, only admins or superadmins can change the franchisee.'
-          });
-          return;
-      }
-      setIsLookingUpFranchisee(true);
-      setFranchiseeMatches([]);
-      setShowAllFranchiseesInLookup(false);
-      setLookupSearchQuery('');
-      setIsFranchiseeLookupOpen(true);
-      try {
-          const snap = await getDocs(collection(firestore, 'franchisees'));
-          const franchisees = snap.docs.map(d => ({ id: d.id, ...d.data() } as any));
-          const matches = franchisees.filter(f => {
-              if (!f.territoryJson) return false;
-              const companyCity = company.address?.city?.toLowerCase().trim();
-              const companyState = company.address?.state?.toLowerCase().trim();
-              const companyZip = company.address?.zip?.toLowerCase().trim();
-              
-              if (!companyCity || !companyState || !companyZip) return false;
+    if (!canChangeFranchisee(company, userProfile, isSuperAdmin)) {
+      toast({
+        variant: 'destructive',
+        title: 'Action Denied',
+        description: 'For signed customers, only admins or superadmins can change the franchisee.'
+      });
+      return;
+    }
+    setIsLookingUpFranchisee(true);
+    setFranchiseeMatches([]);
+    setShowAllFranchiseesInLookup(false);
+    setLookupSearchQuery('');
+    setIsFranchiseeLookupOpen(true);
+    try {
+      const snap = await getDocs(collection(firestore, 'franchisees'));
+      const franchisees = snap.docs.map(d => ({ id: d.id, ...d.data() } as any));
+      const matches = franchisees.filter(f => {
+        if (!f.territoryJson) return false;
+        const companyCity = company.address?.city?.toLowerCase().trim();
+        const companyState = company.address?.state?.toLowerCase().trim();
+        const companyZip = company.address?.zip?.toLowerCase().trim();
 
-              return f.territoryJson.some((t: any) => 
-                  t.suburbs?.toLowerCase().trim() === companyCity &&
-                  t.state?.toLowerCase().trim() === companyState &&
-                  t.post_code?.toLowerCase().trim() === companyZip
-              );
-          });
-          setFranchiseeMatches(matches);
-      } catch (error) {
-          toast({ variant: 'destructive', title: 'Lookup Error', description: 'Failed to fetch franchisees.' });
-      } finally {
-          setIsLookingUpFranchisee(false);
-      }
+        if (!companyCity || !companyState || !companyZip) return false;
+
+        return f.territoryJson.some((t: any) =>
+          t.suburbs?.toLowerCase().trim() === companyCity &&
+          t.state?.toLowerCase().trim() === companyState &&
+          t.post_code?.toLowerCase().trim() === companyZip
+        );
+      });
+      setFranchiseeMatches(matches);
+    } catch (error) {
+      toast({ variant: 'destructive', title: 'Lookup Error', description: 'Failed to fetch franchisees.' });
+    } finally {
+      setIsLookingUpFranchisee(false);
+    }
   };
 
   const handleFranchiseeSelection = async (franchisee: any) => {
-      if (!canChangeFranchisee(company, userProfile, isSuperAdmin)) {
-          toast({
-              variant: 'destructive',
-              title: 'Action Denied',
-              description: 'For signed customers, only admins or superadmins can change the franchisee.'
-          });
-          return;
-      }
+    if (!canChangeFranchisee(company, userProfile, isSuperAdmin)) {
+      toast({
+        variant: 'destructive',
+        title: 'Action Denied',
+        description: 'For signed customers, only admins or superadmins can change the franchisee.'
+      });
+      return;
+    }
+    try {
+      const franchiseeId = String(franchisee.internalId || franchisee.id);
+      const oldFranchisee = company.franchisee || 'Unassigned';
+      const newFranchisee = franchisee.name;
+      const compRef = doc(firestore, 'companies', company.id);
+
+      // Log activity before updating and calling NetSuite API
       try {
-          const franchiseeId = String(franchisee.internalId || franchisee.id);
-          const oldFranchisee = company.franchisee || 'Unassigned';
-          const newFranchisee = franchisee.name;
-          const compRef = doc(firestore, 'companies', company.id);
-
-          // Log activity before updating and calling NetSuite API
-          try {
-              await logActivity(
-                  company.id,
-                  {
-                      type: 'Update',
-                      notes: `Franchisee updated from "${oldFranchisee}" to "${newFranchisee}" (Internal ID: ${franchiseeId})`,
-                      author: userProfile?.displayName || userProfile?.email || 'System User',
-                  },
-                  'companies'
-              );
-          } catch (actErr) {
-              console.warn('[Activity Log Warning] Failed to log franchisee change activity:', actErr);
-          }
-
-          await updateDoc(compRef, { franchisee: franchisee.name, franchisee_id: franchiseeId });
-          
-          try {
-              const leadRef = doc(firestore, 'leads', company.id);
-              await updateDoc(leadRef, { franchisee: franchisee.name, franchisee_id: franchiseeId });
-          } catch (_) {}
-
-          setCompany(prev => ({ ...prev, franchisee: franchisee.name, franchisee_id: franchiseeId }));
-          
-          await sendCompanyCustomerUpdateToNetSuite({
-              internalId: company.id,
-              companyName: company.companyName || '',
-              email: company.customerServiceEmail || '',
-              phone: company.customerPhone || '',
-              franchiseeId: franchiseeId,
-              prospectPlusId: company.id,
-              abn: (company as any).abn || '',
-          });
-
-          toast({ title: 'Franchisee Updated', description: `Customer mapped to ${franchisee.name} and synced with NetSuite.` });
-          setIsFranchiseeLookupOpen(false);
-      } catch (error) {
-          toast({ variant: 'destructive', title: 'Update Error', description: 'Failed to update customer franchisee.' });
+        await logActivity(
+          company.id,
+          {
+            type: 'Update',
+            notes: `Franchisee updated from "${oldFranchisee}" to "${newFranchisee}" (Internal ID: ${franchiseeId})`,
+            author: userProfile?.displayName || userProfile?.email || 'System User',
+          },
+          'companies'
+        );
+      } catch (actErr) {
+        console.warn('[Activity Log Warning] Failed to log franchisee change activity:', actErr);
       }
+
+      await updateDoc(compRef, { franchisee: franchisee.name, franchisee_id: franchiseeId });
+
+      try {
+        const leadRef = doc(firestore, 'leads', company.id);
+        await updateDoc(leadRef, { franchisee: franchisee.name, franchisee_id: franchiseeId });
+      } catch (_) { }
+
+      setCompany(prev => ({ ...prev, franchisee: franchisee.name, franchisee_id: franchiseeId }));
+
+      await sendCompanyCustomerUpdateToNetSuite({
+        internalId: company.id,
+        companyName: company.companyName || '',
+        email: company.customerServiceEmail || '',
+        phone: company.customerPhone || '',
+        franchiseeId: franchiseeId,
+        prospectPlusId: company.id,
+        abn: (company as any).abn || '',
+      });
+
+      toast({ title: 'Franchisee Updated', description: `Customer mapped to ${franchisee.name} and synced with NetSuite.` });
+      setIsFranchiseeLookupOpen(false);
+    } catch (error) {
+      toast({ variant: 'destructive', title: 'Update Error', description: 'Failed to update customer franchisee.' });
+    }
   };
 
   const handleVerifySingleEmail = async (contact: any) => {
@@ -1570,13 +1704,13 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         contacts: prev.contacts?.map(c =>
           c.id === contact.id
             ? {
-                ...c,
-                accessToShipMate: data.accessToShipMate,
-                accountActivated: data.accountActivated,
-                createPasswordEmailSent: data.createPasswordEmailSent,
-                shipmateStatus: data.shipmateStatus,
-                shipmateCheckedAt: data.shipmateCheckedAt,
-              }
+              ...c,
+              accessToShipMate: data.accessToShipMate,
+              accountActivated: data.accountActivated,
+              createPasswordEmailSent: data.createPasswordEmailSent,
+              shipmateStatus: data.shipmateStatus,
+              shipmateCheckedAt: data.shipmateCheckedAt,
+            }
             : c
         ),
       }));
@@ -1649,14 +1783,14 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         contacts: prev.contacts?.map(c =>
           c.id === contact.id
             ? {
-                ...c,
-                accessToShipMate: data.accessToShipMate,
-                accountActivated: data.accountActivated,
-                createPasswordEmailSent: data.createPasswordEmailSent,
-                shipmateStatus: data.shipmateStatus,
-                shipmateCheckedAt: data.shipmateCheckedAt,
-                shipmateGrantedAt: data.shipmateGrantedAt,
-              }
+              ...c,
+              accessToShipMate: data.accessToShipMate,
+              accountActivated: data.accountActivated,
+              createPasswordEmailSent: data.createPasswordEmailSent,
+              shipmateStatus: data.shipmateStatus,
+              shipmateCheckedAt: data.shipmateCheckedAt,
+              shipmateGrantedAt: data.shipmateGrantedAt,
+            }
             : c
         ),
       }));
@@ -1707,7 +1841,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
       setLoadingFranchisee(true);
       try {
         let franchiseeDoc = null;
-        
+
         // 1. Fetch by franchisee_id doc ID
         if (company.franchisee_id) {
           const fDoc = await getDoc(doc(firestore, 'franchisees', company.franchisee_id));
@@ -1722,7 +1856,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
             }
           }
         }
-        
+
         // 3. Fallback: fetch by name matching company.franchisee
         if (!franchiseeDoc && company.franchisee) {
           const q = query(collection(firestore, 'franchisees'), where('name', '==', company.franchisee));
@@ -1805,19 +1939,19 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
   const router = useRouter();
 
-  
+
   useEffect(() => {
     setCompany(initialCompany);
-    
+
     const visitNoteId = initialCompany.visitNoteID;
     if (visitNoteId) {
-        setIsDiscoveryLoading(true);
-        const noteRef = doc(firestore, 'visitnotes', visitNoteId);
-        getDoc(noteRef).then(noteSnap => {
-            if (noteSnap.exists()) {
-                setLinkedVisitNote({ id: noteSnap.id, ...noteSnap.data() } as VisitNote);
-            }
-        }).finally(() => setIsDiscoveryLoading(false));
+      setIsDiscoveryLoading(true);
+      const noteRef = doc(firestore, 'visitnotes', visitNoteId);
+      getDoc(noteRef).then(noteSnap => {
+        if (noteSnap.exists()) {
+          setLinkedVisitNote({ id: noteSnap.id, ...noteSnap.data() } as VisitNote);
+        }
+      }).finally(() => setIsDiscoveryLoading(false));
     }
   }, [initialCompany]);
 
@@ -1840,7 +1974,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         setLoadingInvoices(false);
       }
     };
-    
+
     fetchInvoices();
   }, [company.id, compareInvoicesByDateDesc]);
 
@@ -1873,15 +2007,15 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     initiateOutboundCall(phoneNumber, userProfile);
     const provider = resolveUserTelephonyProvider(userProfile);
     const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'AirCall';
-    logActivity(company.id, { 
-        type: 'Call', 
-        notes: `Initiated call to ${phoneNumber} via ${providerLabel} app.`,
-        author: user?.displayName || 'Unknown',
-        email: user?.email || undefined,
-        telephonyProvider: provider,
-        telephonyStatus: 'initiated',
-        aircallStatus: provider === 'aircall' ? 'initiated' : undefined,
-        phoneNumber,
+    logActivity(company.id, {
+      type: 'Call',
+      notes: `Initiated call to ${phoneNumber} via ${providerLabel} app.`,
+      author: user?.displayName || 'Unknown',
+      email: user?.email || undefined,
+      telephonyProvider: provider,
+      telephonyStatus: 'initiated',
+      aircallStatus: provider === 'aircall' ? 'initiated' : undefined,
+      phoneNumber,
     }, 'companies');
   };
 
@@ -1923,66 +2057,66 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
   const DetailItem = ({ icon: Icon, label, value, copyable, isLink, linkUrl, isWebsite, callable, leadId, emailClickable, actionIcon: ActionIcon, onActionClick, isActionLoading, actionClassName }: any) => {
     return (
-        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs flex flex-col justify-between gap-2 min-w-0">
-            <div className="flex items-start justify-between gap-1.5 text-muted-foreground min-w-0">
-                <div className="flex items-start gap-2 min-w-0">
-                    <Icon className="h-4 w-4 shrink-0 mt-0.5 text-[#095c7b]" />
-                    <span className="text-[11px] font-bold uppercase tracking-wider leading-snug break-words" title={typeof label === 'string' ? label : undefined}>{label}</span>
-                </div>
-                <div className="flex items-center gap-0.5 shrink-0 -mt-0.5 -mr-1">
-                    {ActionIcon && onActionClick && (
-                        <Button 
-                            variant="ghost" 
-                            size="icon" 
-                            className={`h-6 w-6 rounded-md ${actionClassName || 'text-muted-foreground hover:text-foreground'}`}
-                            onClick={onActionClick}
-                            disabled={isActionLoading}
-                        >
-                            {isActionLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <ActionIcon className="h-3.5 w-3.5" />}
-                        </Button>
-                    )}
+      <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs flex flex-col justify-between gap-2 min-w-0">
+        <div className="flex items-start justify-between gap-1.5 text-muted-foreground min-w-0">
+          <div className="flex items-start gap-2 min-w-0">
+            <Icon className="h-4 w-4 shrink-0 mt-0.5 text-[#095c7b]" />
+            <span className="text-[11px] font-bold uppercase tracking-wider leading-snug break-words" title={typeof label === 'string' ? label : undefined}>{label}</span>
+          </div>
+          <div className="flex items-center gap-0.5 shrink-0 -mt-0.5 -mr-1">
+            {ActionIcon && onActionClick && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className={`h-6 w-6 rounded-md ${actionClassName || 'text-muted-foreground hover:text-foreground'}`}
+                onClick={onActionClick}
+                disabled={isActionLoading}
+              >
+                {isActionLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <ActionIcon className="h-3.5 w-3.5" />}
+              </Button>
+            )}
 
-                    {copyable && value && (
-                        <CopyButton
-                            textToCopy={value}
-                            size="icon"
-                            className="h-6 w-6 rounded-md"
-                            iconClassName="h-3.5 w-3.5"
-                        />
-                    )}
-                    
-                    {callable && value && (
-                        <Button variant="ghost" size="icon" className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground" onClick={() => handleInitiateCall(value)}>
-                            <PhoneCall className="h-3 w-3" />
-                        </Button>
-                    )}
-                </div>
-            </div>
-            <div className="flex items-center gap-2 min-h-[1.5rem] min-w-0">
-                {isWebsite ? (
-                    value ? (
-                        <a href={value} target="_blank" className="text-xs sm:text-sm font-semibold text-primary hover:underline break-all sm:break-words min-w-0">
-                            {value}
-                        </a>
-                    ) : <span className="text-sm text-muted-foreground">-</span>
-                ) : emailClickable && value ? (
-                    <a href={`mailto:${value}`} className="text-xs sm:text-sm font-semibold text-primary hover:underline text-left break-all sm:break-words min-w-0">
-                        {value}
-                    </a>
-                ) : isLink ? (
-                    <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-xs sm:text-sm font-semibold break-words leading-snug">{value || '-'}</span>
-                        {value && linkUrl && (
-                            <a href={linkUrl} target="_blank" className="text-primary hover:text-primary/80 shrink-0">
-                                <LinkIcon className="h-3 w-3" />
-                            </a>
-                        )}
-                    </div>
-                ) : (
-                    <span className="text-xs sm:text-sm font-semibold break-words leading-snug">{value || '-'}</span>
-                )}
-            </div>
+            {copyable && value && (
+              <CopyButton
+                textToCopy={value}
+                size="icon"
+                className="h-6 w-6 rounded-md"
+                iconClassName="h-3.5 w-3.5"
+              />
+            )}
+
+            {callable && value && (
+              <Button variant="ghost" size="icon" className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground" onClick={() => handleInitiateCall(value)}>
+                <PhoneCall className="h-3 w-3" />
+              </Button>
+            )}
+          </div>
         </div>
+        <div className="flex items-center gap-2 min-h-[1.5rem] min-w-0">
+          {isWebsite ? (
+            value ? (
+              <a href={value} target="_blank" className="text-xs sm:text-sm font-semibold text-primary hover:underline break-all sm:break-words min-w-0">
+                {value}
+              </a>
+            ) : <span className="text-sm text-muted-foreground">-</span>
+          ) : emailClickable && value ? (
+            <a href={`mailto:${value}`} className="text-xs sm:text-sm font-semibold text-primary hover:underline text-left break-all sm:break-words min-w-0">
+              {value}
+            </a>
+          ) : isLink ? (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-xs sm:text-sm font-semibold break-words leading-snug">{value || '-'}</span>
+              {value && linkUrl && (
+                <a href={linkUrl} target="_blank" className="text-primary hover:text-primary/80 shrink-0">
+                  <LinkIcon className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+          ) : (
+            <span className="text-xs sm:text-sm font-semibold break-words leading-snug">{value || '-'}</span>
+          )}
+        </div>
+      </div>
     );
   };
 
@@ -1993,629 +2127,709 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
   return (
     <>
-    <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between">
-        <Button variant="ghost" onClick={handleBackToLeads} disabled={loadingBack}>
-          {loadingBack ? <Loader /> : <ArrowLeft className="mr-2 h-4 w-4" />}
-          Back to Signed Customers
-        </Button>
-      </div>
+      <div className="flex flex-col gap-6">
+        <div className="flex items-center justify-between">
+          <Button variant="ghost" onClick={handleBackToLeads} disabled={loadingBack}>
+            {loadingBack ? <Loader /> : <ArrowLeft className="mr-2 h-4 w-4" />}
+            Back to Signed Customers
+          </Button>
+        </div>
 
-      <SpecialCustomerBanner
-        leadOrCompany={company}
-        collectionType="companies"
-        onUpdated={async () => {
-          const updated = await getCompanyFromFirebase(company.id, true);
-          if (updated) setCompany(updated);
-        }}
-      />
+        <SpecialCustomerBanner
+          leadOrCompany={company}
+          collectionType="companies"
+          onUpdated={async () => {
+            const updated = await getCompanyFromFirebase(company.id, true);
+            if (updated) setCompany(updated);
+          }}
+        />
 
-      <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
+        <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div>
             <h1 className="text-3xl font-bold">{company.companyName}</h1>
             <div className="flex wrap items-center gap-x-2 gap-y-1 mt-1">
               <LeadStatusBadge status={company.status} />
               {company.bucket === 'lpo_network' && (
-                  <Badge variant="outline" className="bg-teal-50 text-teal-700 border-teal-200">LPO Network</Badge>
+                <Badge variant="outline" className="bg-teal-50 text-teal-700 border-teal-200">LPO Network</Badge>
               )}
               {company.bucket === 'inbound' && (
-                  <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">Inbound</Badge>
+                <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">Inbound</Badge>
               )}
               {(company.bucket === 'outbound' || (!company.bucket && company.bucket !== 'lpo_network' && !company.fieldSales)) && (
-                  <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200">Outbound</Badge>
+                <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200">Outbound</Badge>
               )}
               {(company.bucket === 'field_sales' || (!company.bucket && company.fieldSales)) && (
-                  <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200">Field Sales</Badge>
+                <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200">Field Sales</Badge>
               )}
               {company.bucket === 'multisite' && (
-                  <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-300">MultiSite</Badge>
+                <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-300">MultiSite</Badge>
               )}
               {company.bucket === 'account_manager' && (
-                  <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200">Account Manager</Badge>
+                <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200">Account Manager</Badge>
               )}
               {company.bucket === 'customer_success' && (
-                  <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200">Customer Success</Badge>
+                <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200">Customer Success</Badge>
               )}
               {company.bucket === 'nurture' && (
-                  <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-200">Nurture</Badge>
+                <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-200">Nurture</Badge>
               )}
               {company.bucket === 'marketing' && (
-                  <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-200">Marketing</Badge>
+                <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-200">Marketing</Badge>
               )}
               {company.bucket === 'lpo_plus' && (
-                  <Badge variant="outline" className="bg-sky-50 text-sky-700 border-sky-200">LPO.Plus</Badge>
+                <Badge variant="outline" className="bg-sky-50 text-sky-700 border-sky-200">LPO.Plus</Badge>
               )}
               <span className="text-xs text-muted-foreground">&bull;</span>
               <div className="text-muted-foreground text-sm font-medium flex items-center">
-                  {(() => {
-                      const b = company.bucket;
-                      if (b === 'outbound' || (!b && !company.fieldSales)) return <span>Dialer: {company.dialerAssigned || 'Unassigned'}</span>;
-                      if (b === 'inbound' || b === 'account_manager' || (b as any) === 'multisite' || b === 'customer_success' || b === 'nurture' || b === 'marketing') return <span>AM: {company.accountManagerAssigned || 'Unassigned'}</span>;
-                      if (b === 'field_sales' || (!b && company.fieldSales)) return <span>Field Rep: {company.salesRepAssigned || (company as any).fieldRepAssigned || 'Unassigned'}</span>;
-                      return <span>Owner: Unassigned</span>;
-                  })()}
+                {(() => {
+                  const b = company.bucket;
+                  if (b === 'outbound' || (!b && !company.fieldSales)) return <span>Dialer: {company.dialerAssigned || 'Unassigned'}</span>;
+                  if (b === 'inbound' || b === 'account_manager' || (b as any) === 'multisite' || b === 'customer_success' || b === 'nurture' || b === 'marketing') return <span>AM: {company.accountManagerAssigned || 'Unassigned'}</span>;
+                  if (b === 'field_sales' || (!b && company.fieldSales)) return <span>Field Rep: {company.salesRepAssigned || (company as any).fieldRepAssigned || 'Unassigned'}</span>;
+                  return <span>Owner: Unassigned</span>;
+                })()}
               </div>
               <span className="text-xs text-muted-foreground">&bull;</span>
               <p className="text-muted-foreground text-sm font-medium">{company.contacts?.length || 0} Contacts</p>
             </div>
-            
+
             {(() => {
-                const actualJobCount = localMileJobs.length > 0 ? localMileJobs.length : (company.jobCount || 0);
-                const validJobsCount = localMileJobs.filter(j => j.status !== 'recredited' && j.status !== 'cancelled').length;
-                const actualTrialsRemaining = localMileJobs.length > 0 ? Math.max(0, 5 - validJobsCount) : (company.localMileTrialsRemaining ?? 5);
-                const hasJobs = company.hasCreatedJob === true || String(company.hasCreatedJob) === 'true' || actualJobCount > 0;
+              const actualJobCount = localMileJobs.length > 0 ? localMileJobs.length : (company.jobCount || 0);
+              const validJobsCount = localMileJobs.filter(j => j.status !== 'recredited' && j.status !== 'cancelled').length;
+              const actualTrialsRemaining = localMileJobs.length > 0 ? Math.max(0, 5 - validJobsCount) : (company.localMileTrialsRemaining ?? 5);
+              const hasJobs = company.hasCreatedJob === true || String(company.hasCreatedJob) === 'true' || actualJobCount > 0;
 
-                const hasLocalMileAccount = Boolean(localMileStatus?.exists);
+              const hasLocalMileAccount = Boolean(localMileStatus?.exists);
 
-                return (
-                    <div className="flex wrap items-center gap-x-2 gap-y-1 mt-2">
-                        <LocalMileStatusBadge
-                            status={localMileStatus}
-                            loading={loadingLocalMileStatus}
-                            onRefresh={fetchLocalMileStatus}
-                            onReactivateClick={() => setIsReactivateLocalMileOpen(true)}
-                            onTransferClick={() => setIsTransferLocalMileOpen(true)}
-                        />
-                        {hasLocalMileAccount && (
-                            <>
-                                {localMileStatus?.canReactivate && (
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        onClick={() => setIsReactivateLocalMileOpen(true)}
-                                        className="border-emerald-500 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-950 font-semibold h-7 text-xs shadow-2xs"
-                                    >
-                                        <RefreshCw className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
-                                        Reactivate in LocalMile
-                                    </Button>
-                                )}
-                                {hasJobs ? (
-                                    <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800" title={`First job created on ${company.firstJobCreatedAt ? new Date(company.firstJobCreatedAt).toLocaleDateString() : 'N/A'}`}>
-                                        Jobs Created: {actualJobCount}
-                                    </Badge>
-                                ) : (
-                                    company.status === 'LocalMile Pending' && (
-                                        <Badge variant="outline" className="bg-yellow-100 text-yellow-800 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-300 dark:border-yellow-800">
-                                            Pending First Job
-                                        </Badge>
-                                    )
-                                )}
-                                <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-200">
-                                    Trials Remaining: {actualTrialsRemaining}
-                                </Badge>
-                                {company.lastLocalMileJobCreatedAt && (
-                                    <Badge variant="outline" className="bg-indigo-50 text-indigo-800 border-indigo-200">
-                                        Last Job: {safeFormatDate(company.lastLocalMileJobCreatedAt, 'MMM d, h:mm a')}
-                                    </Badge>
-                                )}
-                            </>
-                        )}
-                    </div>
-                );
-            })()}
-        </div>
-      </header>
-
-      <main className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 flex flex-col gap-6">
-          {resolvedCancellation && resolvedCancellation.isLost && (
-            <Card className="border-rose-200 bg-gradient-to-br from-rose-50/70 via-slate-50/50 to-amber-50/30 dark:from-rose-950/20 dark:via-slate-900/30 dark:to-amber-950/10 shadow-sm overflow-hidden">
-                <CardHeader className="pb-3 border-b border-rose-100 dark:border-rose-900/40 flex flex-row items-center justify-between flex-wrap gap-2 bg-white/60 dark:bg-slate-900/60">
-                    <div className="flex items-center gap-2">
-                        <div className="p-2 bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 rounded-lg">
-                            <FileX className="w-5 h-5" />
-                        </div>
-                        <div>
-                            <CardTitle className="text-base font-bold text-rose-950 dark:text-rose-200 flex items-center gap-2">
-                                Loss &amp; Cancellation Details
-                            </CardTitle>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                                Recorded loss reason and classification parameters
-                            </p>
-                        </div>
-                    </div>
-                    {resolvedCancellation.typeInfo && (
-                        <Badge className={`text-xs font-semibold px-2.5 py-1 border ${resolvedCancellation.typeInfo.badgeClass}`}>
-                            {resolvedCancellation.typeInfo.label}
+              return (
+                <div className="flex wrap items-center gap-x-2 gap-y-1 mt-2">
+                  <LocalMileStatusBadge
+                    status={localMileStatus}
+                    loading={loadingLocalMileStatus}
+                    onRefresh={fetchLocalMileStatus}
+                    onReactivateClick={() => setIsReactivateLocalMileOpen(true)}
+                    onTransferClick={() => setIsTransferLocalMileOpen(true)}
+                  />
+                  {hasLocalMileAccount && (
+                    <>
+                      {localMileStatus?.canReactivate && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setIsReactivateLocalMileOpen(true)}
+                          className="border-emerald-500 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-950 font-semibold h-7 text-xs shadow-2xs"
+                        >
+                          <RefreshCw className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
+                          Reactivate in LocalMile
+                        </Button>
+                      )}
+                      {hasJobs ? (
+                        <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800" title={`First job created on ${company.firstJobCreatedAt ? new Date(company.firstJobCreatedAt).toLocaleDateString() : 'N/A'}`}>
+                          Jobs Created: {actualJobCount}
                         </Badge>
-                    )}
+                      ) : (
+                        company.status === 'LocalMile Pending' && (
+                          <Badge variant="outline" className="bg-yellow-100 text-yellow-800 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-300 dark:border-yellow-800">
+                            Pending First Job
+                          </Badge>
+                        )
+                      )}
+                      <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-200">
+                        Trials Remaining: {actualTrialsRemaining}
+                      </Badge>
+                      {company.lastLocalMileJobCreatedAt && (
+                        <Badge variant="outline" className="bg-indigo-50 text-indigo-800 border-indigo-200">
+                          Last Job: {safeFormatDate(company.lastLocalMileJobCreatedAt, 'MMM d, h:mm a')}
+                        </Badge>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        </header>
+
+        <main className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 flex flex-col gap-6">
+            {resolvedCancellation && resolvedCancellation.isLost && (
+              <Card className="border-rose-200 bg-gradient-to-br from-rose-50/70 via-slate-50/50 to-amber-50/30 dark:from-rose-950/20 dark:via-slate-900/30 dark:to-amber-950/10 shadow-sm overflow-hidden">
+                <CardHeader className="pb-3 border-b border-rose-100 dark:border-rose-900/40 flex flex-row items-center justify-between flex-wrap gap-2 bg-white/60 dark:bg-slate-900/60">
+                  <div className="flex items-center gap-2">
+                    <div className="p-2 bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 rounded-lg">
+                      <FileX className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <CardTitle className="text-base font-bold text-rose-950 dark:text-rose-200 flex items-center gap-2">
+                        Loss &amp; Cancellation Details
+                      </CardTitle>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Recorded loss reason and classification parameters
+                      </p>
+                    </div>
+                  </div>
+                  {resolvedCancellation.typeInfo && (
+                    <Badge className={`text-xs font-semibold px-2.5 py-1 border ${resolvedCancellation.typeInfo.badgeClass}`}>
+                      {resolvedCancellation.typeInfo.label}
+                    </Badge>
+                  )}
                 </CardHeader>
                 <CardContent className="pt-5 pb-5">
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        
-                        {/* Cancellation Theme */}
-                        <div className="bg-white/80 dark:bg-slate-900/80 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-                            <div className="space-y-1">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                                    <Tag className="w-3.5 h-3.5 text-indigo-500" />
-                                    Cancellation Theme
-                                </span>
-                                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 pt-1">
-                                    {resolvedCancellation.themeName}
-                                </div>
-                            </div>
-                            <Badge variant="outline" className="w-fit text-[10px] mt-2 bg-indigo-50 text-indigo-700 border-indigo-200">
-                                Top-level Theme
-                            </Badge>
-                        </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 
-                        {/* Cancellation Category (Why) */}
-                        <div className="bg-white/80 dark:bg-slate-900/80 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-                            <div className="space-y-1">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                                    <Layers className="w-3.5 h-3.5 text-amber-500" />
-                                    Cancellation Category
-                                </span>
-                                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 pt-1">
-                                    {resolvedCancellation.categoryName}
-                                </div>
-                            </div>
-                            <Badge variant="outline" className="w-fit text-[10px] mt-2 bg-amber-50 text-amber-800 border-amber-200">
-                                Category / Driver
-                            </Badge>
+                    {/* Cancellation Theme */}
+                    <div className="bg-white/80 dark:bg-slate-900/80 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                          <Tag className="w-3.5 h-3.5 text-indigo-500" />
+                          Cancellation Theme
+                        </span>
+                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 pt-1">
+                          {resolvedCancellation.themeName}
                         </div>
-
-                        {/* Specific Reason */}
-                        <div className="bg-white/80 dark:bg-slate-900/80 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-                            <div className="space-y-1">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                                    <HelpCircle className="w-3.5 h-3.5 text-rose-500" />
-                                    Specific Loss Reason
-                                </span>
-                                <div className="text-sm font-semibold text-rose-950 dark:text-rose-200 pt-1">
-                                    {resolvedCancellation.reasonName}
-                                </div>
-                            </div>
-                            <Badge variant="outline" className="w-fit text-[10px] mt-2 bg-rose-50 text-rose-800 border-rose-200">
-                                Root Cause
-                            </Badge>
-                        </div>
-
+                      </div>
+                      <Badge variant="outline" className="w-fit text-[10px] mt-2 bg-indigo-50 text-indigo-700 border-indigo-200">
+                        Top-level Theme
+                      </Badge>
                     </div>
 
-                    {/* Row 2: Date & Recorded Notes / Status Reason if present */}
-                    {(resolvedCancellation.cancellationDate || (resolvedCancellation.statusReason && resolvedCancellation.statusReason !== resolvedCancellation.reasonName)) && (
-                        <div className="mt-4 pt-3.5 border-t border-rose-100 dark:border-rose-900/40 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                            {resolvedCancellation.cancellationDate && (
-                                <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
-                                    <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
-                                    <span className="font-medium text-slate-500">Cancellation Date:</span>
-                                    <span className="font-semibold">{safeFormatDate(resolvedCancellation.cancellationDate, 'MMM d, yyyy')}</span>
-                                </div>
-                            )}
-                            {resolvedCancellation.statusReason && resolvedCancellation.statusReason !== resolvedCancellation.reasonName && (
-                                <div className="flex items-start gap-2 text-slate-700 dark:text-slate-300">
-                                    <Clipboard className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                                    <div>
-                                        <span className="font-medium text-slate-500">Recorded Notes / Status Reason: </span>
-                                        <span className="font-semibold text-slate-800 dark:text-slate-200">{resolvedCancellation.statusReason}</span>
-                                    </div>
-                                </div>
-                            )}
+                    {/* Cancellation Category (Why) */}
+                    <div className="bg-white/80 dark:bg-slate-900/80 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                          <Layers className="w-3.5 h-3.5 text-amber-500" />
+                          Cancellation Category
+                        </span>
+                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 pt-1">
+                          {resolvedCancellation.categoryName}
                         </div>
-                    )}
+                      </div>
+                      <Badge variant="outline" className="w-fit text-[10px] mt-2 bg-amber-50 text-amber-800 border-amber-200">
+                        Category / Driver
+                      </Badge>
+                    </div>
+
+                    {/* Specific Reason */}
+                    <div className="bg-white/80 dark:bg-slate-900/80 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                          <HelpCircle className="w-3.5 h-3.5 text-rose-500" />
+                          Specific Loss Reason
+                        </span>
+                        <div className="text-sm font-semibold text-rose-950 dark:text-rose-200 pt-1">
+                          {resolvedCancellation.reasonName}
+                        </div>
+                      </div>
+                      <Badge variant="outline" className="w-fit text-[10px] mt-2 bg-rose-50 text-rose-800 border-rose-200">
+                        Root Cause
+                      </Badge>
+                    </div>
+
+                  </div>
+
+                  {/* Row 2: Date & Recorded Notes / Status Reason if present */}
+                  {(resolvedCancellation.cancellationDate || (resolvedCancellation.statusReason && resolvedCancellation.statusReason !== resolvedCancellation.reasonName)) && (
+                    <div className="mt-4 pt-3.5 border-t border-rose-100 dark:border-rose-900/40 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                      {resolvedCancellation.cancellationDate && (
+                        <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
+                          <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
+                          <span className="font-medium text-slate-500">Cancellation Date:</span>
+                          <span className="font-semibold">{safeFormatDate(resolvedCancellation.cancellationDate, 'MMM d, yyyy')}</span>
+                        </div>
+                      )}
+                      {resolvedCancellation.statusReason && resolvedCancellation.statusReason !== resolvedCancellation.reasonName && (
+                        <div className="flex items-start gap-2 text-slate-700 dark:text-slate-300">
+                          <Clipboard className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                          <div>
+                            <span className="font-medium text-slate-500">Recorded Notes / Status Reason: </span>
+                            <span className="font-semibold text-slate-800 dark:text-slate-200">{resolvedCancellation.statusReason}</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </CardContent>
-            </Card>
-          )}
-          {(() => {
-            const companyStatus = String(company.status || '');
-            const lpoExistsAndActive = Boolean(lpoDbRecord?.existsInLpoCollection && lpoDbRecord?.isActive);
-
-            const isPositiveLpoPlusStatus =
-              lpoExistsAndActive ||
-              companyStatus === 'LPO.Plus Logged In' ||
-              companyStatus === 'LPO.Plus Access Sent' ||
-              linkedLpoDoc?.status === 'LPO.Plus Logged In' ||
-              linkedLpoDoc?.status === 'LPO.Plus Access Sent' ||
-              (company.lpoPlusStatus === 'Provisioned' &&
-                !['Operations Setup', 'SCF Sent', 'Quote Accepted', 'Lost', 'Lost Customer', 'Not Using LPO.Plus'].includes(companyStatus)) ||
-              (linkedLpoDoc?.lpoPlusStatus === 'Provisioned' &&
-                !['Operations Setup', 'SCF Sent', 'Not Using LPO.Plus'].includes(linkedLpoDoc?.status || ''));
-
-            const isNotUsingLpoPlus =
-              !isPositiveLpoPlusStatus &&
-              (companyStatus === 'Not Using LPO.Plus' ||
-                linkedLpoDoc?.status === 'Not Using LPO.Plus' ||
-                (!linkedLpoDoc?.status && (Boolean((company as any).notUsingLpoPlus) || Boolean((company as any).not_using_lpo_plus))));
-
-            const isSignedUp =
-              isPositiveLpoPlusStatus ||
-              (company.status as string) === 'Signed' ||
-              (company.customerStatus as string) === 'Signed' ||
-              company.status === 'Won' ||
-              company.customerStatus === 'Won' ||
-              (company.status as string) === 'Active' ||
-              (company.customerStatus as string) === 'Active' ||
-              company.lpoPlusStatus === 'Provisioned' ||
-              isNotUsingLpoPlus ||
-              isLpoParentAccount;
-
-            if (!isLpoParentAccount || !isSignedUp) return null;
-
-            const isAccountActive = isPositiveLpoPlusStatus;
-
-            const displayEmail =
-              lpoDbRecord?.userEmail ||
-              company.contacts?.[0]?.email ||
-              company.customerServiceEmail ||
-              (company as any).customerEmail ||
-              (company as any).email ||
-              linkedLpoDoc?.email ||
-              'N/A';
-            const displayPassword = company.defaultPassword || linkedLpoDoc?.defaultPassword || 'MailPlus2026!';
-
-            return (
-              <Card className="border-[#095c7b]/30 bg-gradient-to-r from-slate-50 via-sky-50/20 to-white shadow-sm">
-              <CardHeader className="pb-3 border-b border-[#095c7b]/10 flex flex-row items-center justify-between">
-                <div>
-                  <CardTitle className="text-base font-bold text-[#095c7b] flex items-center gap-2">
-                    <Key className="w-4 h-4 text-[#095c7b]" />
-                    LPO.PLUS Account & Access Credentials
-                  </CardTitle>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    LPO.PLUS Portal access and sign-in details for this participating LPO contact.
-                  </p>
-                </div>
-                {isNotUsingLpoPlus ? (
-                  <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 font-semibold px-2.5 py-1">
-                    Not Using LPO.Plus
-                  </Badge>
-                ) : isAccountActive ? (
-                  <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 font-semibold px-2.5 py-1">
-                    <Check className="w-3.5 h-3.5 mr-1 text-emerald-600" /> {companyStatus === 'LPO.Plus Logged In' || linkedLpoDoc?.status === 'LPO.Plus Logged In' ? 'LPO.Plus Logged In' : 'LPO.Plus Access Active'}
-                  </Badge>
-                ) : (
-                  <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-300 font-semibold px-2.5 py-1">
-                    Not Created Yet
-                  </Badge>
-                )}
-              </CardHeader>
-
-              <CardContent className="pt-4">
-                {isAccountActive ? (
-                  <div className="space-y-4">
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-white p-3.5 rounded-lg border border-slate-200">
-                      <div>
-                        <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground block">
-                          Portal Sign-In URL
-                        </span>
-                        <a
-                          href="https://lpo.plus/signin"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-xs font-semibold text-[#095c7b] hover:underline flex items-center gap-1 mt-0.5"
-                        >
-                          https://lpo.plus/signin <ExternalLink className="w-3 h-3 inline" />
-                        </a>
-                      </div>
-
-                      <div>
-                        <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground block">
-                          Username (Email)
-                        </span>
-                        <span className="text-xs font-semibold text-foreground mt-0.5 block">
-                          {displayEmail}
-                        </span>
-                      </div>
-
-                      <div>
-                        <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground block">
-                          Default Password
-                        </span>
-                        <span className="text-xs font-mono font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 inline-block mt-0.5">
-                          {displayPassword}
-                        </span>
-                      </div>
+              </Card>
+            )}
+            {pendingCancellationRequest && (
+              <Card id="company-cancellation-request-section" className="bg-white border-rose-200/90 shadow-xs overflow-hidden">
+                <CardHeader className="pb-3 border-b border-rose-200/80 bg-rose-50/85 flex flex-row items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 bg-rose-100 text-rose-700 border border-rose-200 rounded-lg">
+                      <FileX className="w-5 h-5" />
                     </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <p className="text-xs text-slate-500 italic">
-                        Account created in <code>lpoconnect</code> DB (Doc ID: <strong>{company.id}</strong>).
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <CardTitle className="text-base font-bold text-rose-950">
+                          Cancellation Request
+                        </CardTitle>
+                        <Badge variant="outline" className="bg-rose-100 text-rose-900 border-rose-300 text-[10px] uppercase font-bold">
+                          {pendingCancellationRequest.statusLabel}
+                        </Badge>
+                        <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px] font-semibold">
+                          Customer Status: Signed
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-rose-900/80 mt-0.5">
+                        Submitted cancellation request stored separately — customer status remains active &amp; Signed until processed.
                       </p>
-                      <div className="flex items-center gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={handleSyncLpoSuburbs}
-                          disabled={isSyncingLpoSuburbs || loadingLpoSuburbs}
-                          className="border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 font-medium text-xs h-8"
-                        >
-                          {isSyncingLpoSuburbs ? (
-                            <>
-                              <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                              Resyncing LPO Details...
-                            </>
-                          ) : (
-                            <>
-                              <RefreshCw className="w-3.5 h-3.5 mr-1.5 text-[#095c7b]" />
-                              Resync LPO Details ({lpoSuburbs.length} Suburbs)
-                            </>
-                          )}
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            setResetPasswordInput(displayPassword);
-                            setIsResetPasswordDialogOpen(true);
-                          }}
-                          className="border-amber-300 text-amber-800 hover:bg-amber-50 font-medium text-xs h-8"
-                        >
-                          <Key className="w-3.5 h-3.5 mr-1.5 text-amber-600" />
-                          Reset Password
-                        </Button>
-                        <CopyButton
-                          textToCopy={`Portal: https://lpo.plus/signin\nUsername: ${displayEmail !== 'N/A' ? displayEmail : ''}\nPassword: ${displayPassword}`}
-                          label="Copy Sign-in Details"
-                          variant="outline"
-                          size="sm"
-                          className="border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 h-8 text-xs"
-                        />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={isWithdrawingCancelReq}
+                      className="h-8 text-xs font-semibold bg-white border-rose-200 text-rose-700 hover:bg-rose-50"
+                      onClick={handleWithdrawCancellationRequest}
+                    >
+                      {isWithdrawingCancelReq ? (
+                        <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                      ) : (
+                        <X className="w-3.5 h-3.5 mr-1.5" />
+                      )}
+                      Withdraw Request
+                    </Button>
+                  </div>
+                </CardHeader>
+                <CardContent className="pt-5 pb-5 bg-white space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="bg-slate-50/50 p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                        <Tag className="w-3.5 h-3.5 text-indigo-500" />
+                        Cancellation Theme
+                      </span>
+                      <div className="text-sm font-semibold text-slate-900 pt-1">
+                        {pendingCancellationRequest.themeName}
+                      </div>
+                    </div>
+                    <div className="bg-slate-50/50 p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                        <Layers className="w-3.5 h-3.5 text-amber-500" />
+                        Cancellation Category (Why)
+                      </span>
+                      <div className="text-sm font-semibold text-slate-900 pt-1">
+                        {pendingCancellationRequest.categoryName}
+                      </div>
+                    </div>
+                    <div className="bg-slate-50/50 p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                        <HelpCircle className="w-3.5 h-3.5 text-rose-500" />
+                        Specific Reason
+                      </span>
+                      <div className="text-sm font-semibold text-slate-900 pt-1">
+                        {pendingCancellationRequest.reasonName}
                       </div>
                     </div>
                   </div>
-                ) : (
-                  <div className="space-y-4">
-                    {isNotUsingLpoPlus && (
-                      <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 flex items-start gap-2.5">
-                        <Info className="w-4 h-4 text-slate-500 mt-0.5 shrink-0" />
-                        <div>
-                          <p className="text-xs font-semibold text-slate-800">
-                            This LPO is designated as <span className="font-bold text-slate-900">Not Using LPO.Plus</span> (Opted Out)
-                          </p>
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            No account or user has been created in the LPO.Plus (<code>lpoconnect</code>) database for <strong>{displayEmail !== 'N/A' ? displayEmail : 'this contact'}</strong>. If this LPO changes their mind, you can create their LPO.Plus account below.
-                          </p>
-                        </div>
-                      </div>
-                    )}
-                    {loadingLpoSuburbs ? (
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
-                        <Loader2 className="w-4 h-4 animate-spin text-[#095c7b]" />
-                        Checking linked franchisee Australia Post suburb mappings...
-                      </div>
-                    ) : lpoSuburbs.length === 0 ? (
-                      <Alert variant="destructive" className="bg-amber-50 border-amber-200 text-amber-900 py-2.5">
-                        <AlertTriangle className="h-4 w-4 text-amber-600" />
-                        <AlertTitle className="font-bold text-xs uppercase tracking-wider text-amber-900">
-                          Cannot Create LPO.Plus Account
-                        </AlertTitle>
-                        <AlertDescription className="text-xs text-amber-800 mt-1">
-                          The linked franchisee(s) do not have active Australia Post suburb mappings (<code>ausPostSuburbsJson</code>) assigned. Please assign Australia Post suburb mappings to the franchisee first before creating the LPO.Plus account.
-                        </AlertDescription>
-                      </Alert>
-                    ) : (
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-white p-3.5 rounded-lg border border-slate-200">
-                        <div>
-                          <p className="text-xs text-slate-700 font-medium">
-                            Ready to create LPO.Plus Account with <strong>{lpoSuburbs.length}</strong> Australia Post suburb mapping(s) from linked franchisee(s).
-                          </p>
-                          <p className="text-[11px] text-muted-foreground mt-0.5">
-                            Document ID in <code>lpoconnect</code> database will match Parent Lead ID: <strong>{company.id}</strong>.
-                          </p>
-                        </div>
-                        <Button
-                          onClick={handleProvisionLpoPlus}
-                          disabled={isProvisioningLpoPlus}
-                          className="bg-[#095c7b] hover:bg-[#053647] text-white font-bold text-sm shadow-sm shrink-0"
-                        >
-                          {isProvisioningLpoPlus ? (
-                            <>
-                              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                              Creating LPO.Plus Account...
-                            </>
-                          ) : (
-                            <>
-                              <Key className="w-4 h-4 mr-2 text-[#EAF044]" />
-                              Create LPO.Plus Account
-                            </>
-                          )}
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-            );
-          })()}
+                  {pendingCancellationRequest.notes && (
+                    <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 p-3 text-xs text-slate-700">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Cancellation Request Notes</span>
+                      <p className="whitespace-pre-wrap leading-relaxed">{pendingCancellationRequest.notes}</p>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+            {(() => {
+              const companyStatus = String(company.status || '');
+              const lpoExistsAndActive = Boolean(lpoDbRecord?.existsInLpoCollection && lpoDbRecord?.isActive);
 
-          <Card>
-             <CardHeader className="pb-4 border-b">
+              const isPositiveLpoPlusStatus =
+                lpoExistsAndActive ||
+                companyStatus === 'LPO.Plus Logged In' ||
+                companyStatus === 'LPO.Plus Access Sent' ||
+                linkedLpoDoc?.status === 'LPO.Plus Logged In' ||
+                linkedLpoDoc?.status === 'LPO.Plus Access Sent' ||
+                (company.lpoPlusStatus === 'Provisioned' &&
+                  !['Operations Setup', 'SCF Sent', 'Quote Accepted', 'Lost', 'Lost Customer', 'Not Using LPO.Plus'].includes(companyStatus)) ||
+                (linkedLpoDoc?.lpoPlusStatus === 'Provisioned' &&
+                  !['Operations Setup', 'SCF Sent', 'Not Using LPO.Plus'].includes(linkedLpoDoc?.status || ''));
+
+              const isNotUsingLpoPlus =
+                !isPositiveLpoPlusStatus &&
+                (companyStatus === 'Not Using LPO.Plus' ||
+                  linkedLpoDoc?.status === 'Not Using LPO.Plus' ||
+                  (!linkedLpoDoc?.status && (Boolean((company as any).notUsingLpoPlus) || Boolean((company as any).not_using_lpo_plus))));
+
+              const isSignedUp =
+                isPositiveLpoPlusStatus ||
+                (company.status as string) === 'Signed' ||
+                (company.customerStatus as string) === 'Signed' ||
+                company.status === 'Won' ||
+                company.customerStatus === 'Won' ||
+                (company.status as string) === 'Active' ||
+                (company.customerStatus as string) === 'Active' ||
+                company.lpoPlusStatus === 'Provisioned' ||
+                isNotUsingLpoPlus ||
+                isLpoParentAccount;
+
+              if (!isLpoParentAccount || !isSignedUp) return null;
+
+              const isAccountActive = isPositiveLpoPlusStatus;
+
+              const displayEmail =
+                lpoDbRecord?.userEmail ||
+                company.contacts?.[0]?.email ||
+                company.customerServiceEmail ||
+                (company as any).customerEmail ||
+                (company as any).email ||
+                linkedLpoDoc?.email ||
+                'N/A';
+              const displayPassword = company.defaultPassword || linkedLpoDoc?.defaultPassword || 'MailPlus2026!';
+
+              return (
+                <Card className="border-[#095c7b]/30 bg-gradient-to-r from-slate-50 via-sky-50/20 to-white shadow-sm">
+                  <CardHeader className="pb-3 border-b border-[#095c7b]/10 flex flex-row items-center justify-between">
+                    <div>
+                      <CardTitle className="text-base font-bold text-[#095c7b] flex items-center gap-2">
+                        <Key className="w-4 h-4 text-[#095c7b]" />
+                        LPO.PLUS Account & Access Credentials
+                      </CardTitle>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        LPO.PLUS Portal access and sign-in details for this participating LPO contact.
+                      </p>
+                    </div>
+                    {isNotUsingLpoPlus ? (
+                      <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 font-semibold px-2.5 py-1">
+                        Not Using LPO.Plus
+                      </Badge>
+                    ) : isAccountActive ? (
+                      <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 font-semibold px-2.5 py-1">
+                        <Check className="w-3.5 h-3.5 mr-1 text-emerald-600" /> {companyStatus === 'LPO.Plus Logged In' || linkedLpoDoc?.status === 'LPO.Plus Logged In' ? 'LPO.Plus Logged In' : 'LPO.Plus Access Active'}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-300 font-semibold px-2.5 py-1">
+                        Not Created Yet
+                      </Badge>
+                    )}
+                  </CardHeader>
+
+                  <CardContent className="pt-4">
+                    {isAccountActive ? (
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-white p-3.5 rounded-lg border border-slate-200">
+                          <div>
+                            <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground block">
+                              Portal Sign-In URL
+                            </span>
+                            <a
+                              href="https://lpo.plus/signin"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs font-semibold text-[#095c7b] hover:underline flex items-center gap-1 mt-0.5"
+                            >
+                              https://lpo.plus/signin <ExternalLink className="w-3 h-3 inline" />
+                            </a>
+                          </div>
+
+                          <div>
+                            <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground block">
+                              Username (Email)
+                            </span>
+                            <span className="text-xs font-semibold text-foreground mt-0.5 block">
+                              {displayEmail}
+                            </span>
+                          </div>
+
+                          <div>
+                            <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground block">
+                              Default Password
+                            </span>
+                            <span className="text-xs font-mono font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 inline-block mt-0.5">
+                              {displayPassword}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <p className="text-xs text-slate-500 italic">
+                            Account created in <code>lpoconnect</code> DB (Doc ID: <strong>{company.id}</strong>).
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={handleSyncLpoSuburbs}
+                              disabled={isSyncingLpoSuburbs || loadingLpoSuburbs}
+                              className="border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 font-medium text-xs h-8"
+                            >
+                              {isSyncingLpoSuburbs ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                                  Resyncing LPO Details...
+                                </>
+                              ) : (
+                                <>
+                                  <RefreshCw className="w-3.5 h-3.5 mr-1.5 text-[#095c7b]" />
+                                  Resync LPO Details ({lpoSuburbs.length} Suburbs)
+                                </>
+                              )}
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setResetPasswordInput(displayPassword);
+                                setIsResetPasswordDialogOpen(true);
+                              }}
+                              className="border-amber-300 text-amber-800 hover:bg-amber-50 font-medium text-xs h-8"
+                            >
+                              <Key className="w-3.5 h-3.5 mr-1.5 text-amber-600" />
+                              Reset Password
+                            </Button>
+                            <CopyButton
+                              textToCopy={`Portal: https://lpo.plus/signin\nUsername: ${displayEmail !== 'N/A' ? displayEmail : ''}\nPassword: ${displayPassword}`}
+                              label="Copy Sign-in Details"
+                              variant="outline"
+                              size="sm"
+                              className="border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 h-8 text-xs"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-4">
+                        {isNotUsingLpoPlus && (
+                          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 flex items-start gap-2.5">
+                            <Info className="w-4 h-4 text-slate-500 mt-0.5 shrink-0" />
+                            <div>
+                              <p className="text-xs font-semibold text-slate-800">
+                                This LPO is designated as <span className="font-bold text-slate-900">Not Using LPO.Plus</span> (Opted Out)
+                              </p>
+                              <p className="text-xs text-muted-foreground mt-0.5">
+                                No account or user has been created in the LPO.Plus (<code>lpoconnect</code>) database for <strong>{displayEmail !== 'N/A' ? displayEmail : 'this contact'}</strong>. If this LPO changes their mind, you can create their LPO.Plus account below.
+                              </p>
+                            </div>
+                          </div>
+                        )}
+                        {loadingLpoSuburbs ? (
+                          <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
+                            <Loader2 className="w-4 h-4 animate-spin text-[#095c7b]" />
+                            Checking linked franchisee Australia Post suburb mappings...
+                          </div>
+                        ) : lpoSuburbs.length === 0 ? (
+                          <Alert variant="destructive" className="bg-amber-50 border-amber-200 text-amber-900 py-2.5">
+                            <AlertTriangle className="h-4 w-4 text-amber-600" />
+                            <AlertTitle className="font-bold text-xs uppercase tracking-wider text-amber-900">
+                              Cannot Create LPO.Plus Account
+                            </AlertTitle>
+                            <AlertDescription className="text-xs text-amber-800 mt-1">
+                              The linked franchisee(s) do not have active Australia Post suburb mappings (<code>ausPostSuburbsJson</code>) assigned. Please assign Australia Post suburb mappings to the franchisee first before creating the LPO.Plus account.
+                            </AlertDescription>
+                          </Alert>
+                        ) : (
+                          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-white p-3.5 rounded-lg border border-slate-200">
+                            <div>
+                              <p className="text-xs text-slate-700 font-medium">
+                                Ready to create LPO.Plus Account with <strong>{lpoSuburbs.length}</strong> Australia Post suburb mapping(s) from linked franchisee(s).
+                              </p>
+                              <p className="text-[11px] text-muted-foreground mt-0.5">
+                                Document ID in <code>lpoconnect</code> database will match Parent Lead ID: <strong>{company.id}</strong>.
+                              </p>
+                            </div>
+                            <Button
+                              onClick={handleProvisionLpoPlus}
+                              disabled={isProvisioningLpoPlus}
+                              className="bg-[#095c7b] hover:bg-[#053647] text-white font-bold text-sm shadow-sm shrink-0"
+                            >
+                              {isProvisioningLpoPlus ? (
+                                <>
+                                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                  Creating LPO.Plus Account...
+                                </>
+                              ) : (
+                                <>
+                                  <Key className="w-4 h-4 mr-2 text-[#EAF044]" />
+                                  Create LPO.Plus Account
+                                </>
+                              )}
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })()}
+
+            <Card>
+              <CardHeader className="pb-4 border-b">
                 <CardTitle className="flex items-center gap-2"><Building className="w-5 h-5 text-muted-foreground" />Company Details</CardTitle>
-             </CardHeader>
-             <CardContent className="pt-6">
+              </CardHeader>
+              <CardContent className="pt-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-8">
-                    <div className="space-y-8">
-                        <DetailItem icon={Key} label="Customer ID" value={company.entityId} copyable />
-                        <DetailItem icon={Hash} label="NetSuite Internal ID" value={(company as any).internalid || company.salesRecordInternalId} copyable />
-                        <DetailItem icon={CalendarIcon} label={getLeadDisplayDateLabel(company)} value={formatDate(getLeadDisplayDateValue(company))} />
-                        {isEditingWebsite ? (
-                            <div className="space-y-1">
-                                <div className="flex items-center gap-2 text-muted-foreground">
-                                    <Globe className="h-4 w-4" />
-                                    <span className="text-[11px] font-medium uppercase tracking-wider">Website URL</span>
-                                </div>
-                                <div className="flex items-center gap-2 min-h-[1.5rem]">
-                                    <Input
-                                        value={websiteValue}
-                                        onChange={(e) => setWebsiteValue(e.target.value)}
-                                        placeholder="https://example.com"
-                                        className="h-8 flex-1 text-xs bg-white"
-                                        disabled={isSavingWebsite}
-                                    />
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
-                                        onClick={() => handleSaveWebsite()}
-                                        disabled={isSavingWebsite}
-                                    >
-                                        {isSavingWebsite ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                                        onClick={() => {
-                                            setIsEditingWebsite(false);
-                                            setWebsiteValue(company.websiteUrl || '');
-                                        }}
-                                        disabled={isSavingWebsite}
-                                    >
-                                        <XCircle className="h-3.5 w-3.5" />
-                                    </Button>
-                                </div>
-                            </div>
-                        ) : (
-                            <DetailItem
-                                icon={Globe}
-                                label="Website"
-                                value={company.websiteUrl}
-                                isWebsite
-                                actionIcon={Edit}
-                                onActionClick={() => {
-                                    setIsEditingWebsite(true);
-                                    setWebsiteValue(company.websiteUrl || '');
-                                }}
-                                actionClassName="text-primary hover:text-primary/80 hover:bg-primary/5 h-6 w-6"
-                            />
-                        )}
-                        <DetailItem icon={Hash} label="ABN" value={company.abn || '- None -'} copyable />
-                        <DetailItem icon={Tag} label="Industry" value={company.industryCategory} />
-                    </div>
-                    <div className="space-y-8">
-                        {isEditingServiceEmail ? (
-                            <div className="space-y-1">
-                                <div className="flex items-center gap-2 text-muted-foreground">
-                                    <Mail className="h-4 w-4" />
-                                    <span className="text-[11px] font-medium uppercase tracking-wider">Service Email</span>
-                                </div>
-                                <div className="flex items-center gap-2 min-h-[1.5rem]">
-                                    <Input
-                                        type="email"
-                                        value={serviceEmailValue}
-                                        onChange={(e) => setServiceEmailValue(e.target.value)}
-                                        placeholder="service@example.com"
-                                        className="h-8 flex-1 text-xs bg-white"
-                                        disabled={isSavingServiceEmail}
-                                    />
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
-                                        onClick={handleSaveServiceEmail}
-                                        disabled={isSavingServiceEmail}
-                                    >
-                                        {isSavingServiceEmail ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                                        onClick={() => {
-                                            setIsEditingServiceEmail(false);
-                                            setServiceEmailValue(company.customerServiceEmail || '');
-                                        }}
-                                        disabled={isSavingServiceEmail}
-                                    >
-                                        <XCircle className="h-3.5 w-3.5" />
-                                    </Button>
-                                </div>
-                            </div>
-                        ) : (
-                            <DetailItem
-                                icon={Mail}
-                                label="Service Email"
-                                value={company.customerServiceEmail}
-                                copyable
-                                emailClickable
-                                actionIcon={Edit}
-                                onActionClick={() => {
-                                    setIsEditingServiceEmail(true);
-                                    setServiceEmailValue(company.customerServiceEmail || '');
-                                }}
-                                actionClassName="text-primary hover:text-primary/80 hover:bg-primary/5 h-6 w-6"
-                            />
-                        )}
-                        {isEditingAccountsEmail ? (
-                            <div className="space-y-1">
-                                <div className="flex items-center gap-2 text-muted-foreground">
-                                    <Mail className="h-4 w-4" />
-                                    <span className="text-[11px] font-medium uppercase tracking-wider">Accounts Email</span>
-                                </div>
-                                <div className="flex items-center gap-2 min-h-[1.5rem]">
-                                    <Input
-                                        type="email"
-                                        value={accountsEmailValue}
-                                        onChange={(e) => setAccountsEmailValue(e.target.value)}
-                                        placeholder="accounts@example.com"
-                                        className="h-8 flex-1 text-xs bg-white"
-                                        disabled={isSavingAccountsEmail}
-                                    />
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
-                                        onClick={handleSaveAccountsEmail}
-                                        disabled={isSavingAccountsEmail}
-                                    >
-                                        {isSavingAccountsEmail ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                                        onClick={() => {
-                                            setIsEditingAccountsEmail(false);
-                                            setAccountsEmailValue(company.customerEmail || '');
-                                        }}
-                                        disabled={isSavingAccountsEmail}
-                                    >
-                                        <XCircle className="h-3.5 w-3.5" />
-                                    </Button>
-                                </div>
-                            </div>
-                        ) : (
-                            <DetailItem
-                                icon={Mail}
-                                label="Accounts Email"
-                                value={company.customerEmail}
-                                copyable
-                                emailClickable
-                                actionIcon={Edit}
-                                onActionClick={() => {
-                                    setIsEditingAccountsEmail(true);
-                                    setAccountsEmailValue(company.customerEmail || '');
-                                }}
-                                actionClassName="text-primary hover:text-primary/80 hover:bg-primary/5 h-6 w-6"
-                            />
-                        )}
-                        <DetailItem icon={Phone} label="Phone" value={company.customerPhone} copyable callable leadId={company.id} />
-                        <DetailItem icon={User} label="Account Manager Assigned" value={company.accountManagerAssigned} />
-                        <DetailItem icon={Briefcase} label="Lead Source" value={company.campaign || company.customerSource} />
-                        <DetailItem icon={Tag} label="Sub-Industry" value={company.industrySubCategory || '- None -'} />
-                    </div>
+                  <div className="space-y-8">
+                    <DetailItem icon={Key} label="Customer ID" value={company.entityId} copyable />
+                    <DetailItem icon={Hash} label="NetSuite Internal ID" value={(company as any).internalid || company.salesRecordInternalId} copyable />
+                    <DetailItem icon={CalendarIcon} label={getLeadDisplayDateLabel(company)} value={formatDate(getLeadDisplayDateValue(company))} />
+                    {isEditingWebsite ? (
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 text-muted-foreground">
+                          <Globe className="h-4 w-4" />
+                          <span className="text-[11px] font-medium uppercase tracking-wider">Website URL</span>
+                        </div>
+                        <div className="flex items-center gap-2 min-h-[1.5rem]">
+                          <Input
+                            value={websiteValue}
+                            onChange={(e) => setWebsiteValue(e.target.value)}
+                            placeholder="https://example.com"
+                            className="h-8 flex-1 text-xs bg-white"
+                            disabled={isSavingWebsite}
+                          />
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
+                            onClick={() => handleSaveWebsite()}
+                            disabled={isSavingWebsite}
+                          >
+                            {isSavingWebsite ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                            onClick={() => {
+                              setIsEditingWebsite(false);
+                              setWebsiteValue(company.websiteUrl || '');
+                            }}
+                            disabled={isSavingWebsite}
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <DetailItem
+                        icon={Globe}
+                        label="Website"
+                        value={company.websiteUrl}
+                        isWebsite
+                        actionIcon={Edit}
+                        onActionClick={() => {
+                          setIsEditingWebsite(true);
+                          setWebsiteValue(company.websiteUrl || '');
+                        }}
+                        actionClassName="text-primary hover:text-primary/80 hover:bg-primary/5 h-6 w-6"
+                      />
+                    )}
+                    <DetailItem icon={Hash} label="ABN" value={company.abn || '- None -'} copyable />
+                    <DetailItem icon={Tag} label="Industry" value={company.industryCategory} />
+                  </div>
+                  <div className="space-y-8">
+                    {isEditingServiceEmail ? (
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 text-muted-foreground">
+                          <Mail className="h-4 w-4" />
+                          <span className="text-[11px] font-medium uppercase tracking-wider">Service Email</span>
+                        </div>
+                        <div className="flex items-center gap-2 min-h-[1.5rem]">
+                          <Input
+                            type="email"
+                            value={serviceEmailValue}
+                            onChange={(e) => setServiceEmailValue(e.target.value)}
+                            placeholder="service@example.com"
+                            className="h-8 flex-1 text-xs bg-white"
+                            disabled={isSavingServiceEmail}
+                          />
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
+                            onClick={handleSaveServiceEmail}
+                            disabled={isSavingServiceEmail}
+                          >
+                            {isSavingServiceEmail ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                            onClick={() => {
+                              setIsEditingServiceEmail(false);
+                              setServiceEmailValue(company.customerServiceEmail || '');
+                            }}
+                            disabled={isSavingServiceEmail}
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <DetailItem
+                        icon={Mail}
+                        label="Service Email"
+                        value={company.customerServiceEmail}
+                        copyable
+                        emailClickable
+                        actionIcon={Edit}
+                        onActionClick={() => {
+                          setIsEditingServiceEmail(true);
+                          setServiceEmailValue(company.customerServiceEmail || '');
+                        }}
+                        actionClassName="text-primary hover:text-primary/80 hover:bg-primary/5 h-6 w-6"
+                      />
+                    )}
+                    {isEditingAccountsEmail ? (
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 text-muted-foreground">
+                          <Mail className="h-4 w-4" />
+                          <span className="text-[11px] font-medium uppercase tracking-wider">Accounts Email</span>
+                        </div>
+                        <div className="flex items-center gap-2 min-h-[1.5rem]">
+                          <Input
+                            type="email"
+                            value={accountsEmailValue}
+                            onChange={(e) => setAccountsEmailValue(e.target.value)}
+                            placeholder="accounts@example.com"
+                            className="h-8 flex-1 text-xs bg-white"
+                            disabled={isSavingAccountsEmail}
+                          />
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
+                            onClick={handleSaveAccountsEmail}
+                            disabled={isSavingAccountsEmail}
+                          >
+                            {isSavingAccountsEmail ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                            onClick={() => {
+                              setIsEditingAccountsEmail(false);
+                              setAccountsEmailValue(company.customerEmail || '');
+                            }}
+                            disabled={isSavingAccountsEmail}
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <DetailItem
+                        icon={Mail}
+                        label="Accounts Email"
+                        value={company.customerEmail}
+                        copyable
+                        emailClickable
+                        actionIcon={Edit}
+                        onActionClick={() => {
+                          setIsEditingAccountsEmail(true);
+                          setAccountsEmailValue(company.customerEmail || '');
+                        }}
+                        actionClassName="text-primary hover:text-primary/80 hover:bg-primary/5 h-6 w-6"
+                      />
+                    )}
+                    <DetailItem icon={Phone} label="Phone" value={company.customerPhone} copyable callable leadId={company.id} />
+                    <DetailItem icon={User} label="Account Manager Assigned" value={company.accountManagerAssigned} />
+                    <DetailItem icon={Briefcase} label="Lead Source" value={company.campaign || company.customerSource} />
+                    <DetailItem icon={Tag} label="Sub-Industry" value={company.industrySubCategory || '- None -'} />
+                  </div>
                 </div>
 
                 {/* Special Customer Program Details */}
@@ -2672,547 +2886,547 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     </div>
                   );
                 })()}
-             </CardContent>
-           </Card>
+              </CardContent>
+            </Card>
 
-          <Card>
-             <CardHeader className="pb-4 border-b">
-                <CardTitle className="flex items-center gap-2">
-                    <Users className="w-5 h-5 text-muted-foreground" />
-                    Franchisee Details
-                </CardTitle>
-             </CardHeader>
-             <CardContent className="pt-6">
-                {loadingFranchisee ? (
-                    <div className="flex items-center justify-center py-6">
-                        <Loader className="h-6 w-6 animate-spin text-muted-foreground" />
-                        <span className="ml-2 text-sm text-muted-foreground">Loading franchisee details...</span>
-                    </div>
-                ) : (
-                    <div className="space-y-6">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-8">
-                            <div className="space-y-8">
-                                <DetailItem 
-                                    icon={Tag} 
-                                    label="Franchisee Name" 
-                                    value={franchiseeDetails?.name || company.franchisee || 'Unassigned'} 
-                                    actionIcon={canChangeFranchisee(company, userProfile, isSuperAdmin) ? Search : undefined}
-                                    onActionClick={canChangeFranchisee(company, userProfile, isSuperAdmin) ? handleFranchiseeLookup : undefined}
-                                    isActionLoading={isLookingUpFranchisee}
-                                    actionClassName="text-amber-600 hover:text-amber-700 hover:bg-amber-50"
-                                />
-                                <DetailItem icon={User} label="Main Contact" value={franchiseeDetails?.mainContact || '-'} />
-                            </div>
-                            <div className="space-y-8">
-                                <DetailItem icon={Mail} label="Email" value={franchiseeDetails?.email || '-'} copyable emailClickable />
-                                <DetailItem icon={Phone} label="Mobile" value={franchiseeDetails?.mobile || '-'} copyable callable leadId={company.id} />
-                            </div>
-                        </div>
-                        {(company.franchisee_id || company.franchisee) && (company.franchisee !== 'Unassigned') && (
-                            <div className="pt-4 border-t flex justify-end gap-2">
-                                <Button 
-                                    variant="outline" 
-                                    size="sm" 
-                                    onClick={() => setIsSuburbsModalOpen(true)}
-                                    className="flex items-center gap-2"
-                                >
-                                    <MapPin className="h-4 w-4" />
-                                    View Suburb Mappings
-                                </Button>
-                                <Button 
-                                    variant="outline" 
-                                    size="sm" 
-                                    onClick={handleViewOperators}
-                                    className="flex items-center gap-2"
-                                >
-                                    <Users className="h-4 w-4" />
-                                    View Linked Operators
-                                </Button>
-                            </div>
-                        )}
-                    </div>
-                )}
-             </CardContent>
-           </Card>
-
-           <CustomerRunScheduleCard
-             customer={company}
-             onScheduleUpdated={(updates) => setCompany((prev) => ({ ...prev, ...updates }))}
-           />
-          
-          {linkedVisitNote && (
             <Card>
+              <CardHeader className="pb-4 border-b">
+                <CardTitle className="flex items-center gap-2">
+                  <Users className="w-5 h-5 text-muted-foreground" />
+                  Franchisee Details
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-6">
+                {loadingFranchisee ? (
+                  <div className="flex items-center justify-center py-6">
+                    <Loader className="h-6 w-6 animate-spin text-muted-foreground" />
+                    <span className="ml-2 text-sm text-muted-foreground">Loading franchisee details...</span>
+                  </div>
+                ) : (
+                  <div className="space-y-6">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-8">
+                      <div className="space-y-8">
+                        <DetailItem
+                          icon={Tag}
+                          label="Franchisee Name"
+                          value={franchiseeDetails?.name || company.franchisee || 'Unassigned'}
+                          actionIcon={canChangeFranchisee(company, userProfile, isSuperAdmin) ? Search : undefined}
+                          onActionClick={canChangeFranchisee(company, userProfile, isSuperAdmin) ? handleFranchiseeLookup : undefined}
+                          isActionLoading={isLookingUpFranchisee}
+                          actionClassName="text-amber-600 hover:text-amber-700 hover:bg-amber-50"
+                        />
+                        <DetailItem icon={User} label="Main Contact" value={franchiseeDetails?.mainContact || '-'} />
+                      </div>
+                      <div className="space-y-8">
+                        <DetailItem icon={Mail} label="Email" value={franchiseeDetails?.email || '-'} copyable emailClickable />
+                        <DetailItem icon={Phone} label="Mobile" value={franchiseeDetails?.mobile || '-'} copyable callable leadId={company.id} />
+                      </div>
+                    </div>
+                    {(company.franchisee_id || company.franchisee) && (company.franchisee !== 'Unassigned') && (
+                      <div className="pt-4 border-t flex justify-end gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setIsSuburbsModalOpen(true)}
+                          className="flex items-center gap-2"
+                        >
+                          <MapPin className="h-4 w-4" />
+                          View Suburb Mappings
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={handleViewOperators}
+                          className="flex items-center gap-2"
+                        >
+                          <Users className="h-4 w-4" />
+                          View Linked Operators
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <CustomerRunScheduleCard
+              customer={company}
+              onScheduleUpdated={(updates) => setCompany((prev) => ({ ...prev, ...updates }))}
+            />
+
+            {linkedVisitNote && (
+              <Card>
                 <CardHeader>
-                    <CardTitle className="flex items-center gap-2"><Info className="w-5 h-5 text-muted-foreground" />Field Discovery from Visit Note</CardTitle>
+                  <CardTitle className="flex items-center gap-2"><Info className="w-5 h-5 text-muted-foreground" />Field Discovery from Visit Note</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                    {linkedVisitNote.outcome && (
-                        <div className="p-3 bg-muted rounded-md border text-sm font-semibold flex items-center justify-between">
-                            <span>Visit Outcome:</span>
-                            <Badge variant="secondary">{linkedVisitNote.outcome.type}</Badge>
-                        </div>
-                    )}
-                    {linkedVisitNote.scheduledDate && (
-                        <Alert className="bg-primary/5 border-primary/20">
-                            <CalendarIcon className="h-4 w-4 text-primary" />
-                            <AlertTitle>Scheduled Follow-up</AlertTitle>
-                            <AlertDescription>{formatInTimezone(linkedVisitNote.scheduledDate, linkedVisitNote.capturedTimezone || 'Australia/Sydney', 'PPP')} {linkedVisitNote.scheduledTime && `@ ${linkedVisitNote.scheduledTime}`}</AlertDescription>
-                        </Alert>
-                    )}
-                    <div className="flex items-center justify-center gap-6 p-4 rounded-lg bg-muted">
-                        <div className="text-center"><p className="text-xs text-muted-foreground">Score</p><p className="text-xl font-bold">{linkedVisitNote.discoveryData?.score ?? 'N/A'}</p></div>
-                        <div className="text-center"><p className="text-xs text-muted-foreground">Routing</p><Badge variant="outline">{linkedVisitNote.discoveryData?.routingTag ?? 'N/A'}</Badge></div>
+                  {linkedVisitNote.outcome && (
+                    <div className="p-3 bg-muted rounded-md border text-sm font-semibold flex items-center justify-between">
+                      <span>Visit Outcome:</span>
+                      <Badge variant="secondary">{linkedVisitNote.outcome.type}</Badge>
                     </div>
-                    {linkedVisitNote.discoveryData && <DiscoveryRadarChart discoveryData={linkedVisitNote.discoveryData as DiscoveryData} />}
-                    
-                    <div className="space-y-2 pt-4 border-t">
-                        <h4 className="font-semibold text-sm">Visit Note Content:</h4>
-                        <div className="p-3 bg-muted/50 rounded-md text-sm whitespace-pre-wrap italic text-muted-foreground">
-                            {linkedVisitNote.content}
-                        </div>
+                  )}
+                  {linkedVisitNote.scheduledDate && (
+                    <Alert className="bg-primary/5 border-primary/20">
+                      <CalendarIcon className="h-4 w-4 text-primary" />
+                      <AlertTitle>Scheduled Follow-up</AlertTitle>
+                      <AlertDescription>{formatInTimezone(linkedVisitNote.scheduledDate, linkedVisitNote.capturedTimezone || 'Australia/Sydney', 'PPP')} {linkedVisitNote.scheduledTime && `@ ${linkedVisitNote.scheduledTime}`}</AlertDescription>
+                    </Alert>
+                  )}
+                  <div className="flex items-center justify-center gap-6 p-4 rounded-lg bg-muted">
+                    <div className="text-center"><p className="text-xs text-muted-foreground">Score</p><p className="text-xl font-bold">{linkedVisitNote.discoveryData?.score ?? 'N/A'}</p></div>
+                    <div className="text-center"><p className="text-xs text-muted-foreground">Routing</p><Badge variant="outline">{linkedVisitNote.discoveryData?.routingTag ?? 'N/A'}</Badge></div>
+                  </div>
+                  {linkedVisitNote.discoveryData && <DiscoveryRadarChart discoveryData={linkedVisitNote.discoveryData as DiscoveryData} />}
+
+                  <div className="space-y-2 pt-4 border-t">
+                    <h4 className="font-semibold text-sm">Visit Note Content:</h4>
+                    <div className="p-3 bg-muted/50 rounded-md text-sm whitespace-pre-wrap italic text-muted-foreground">
+                      {linkedVisitNote.content}
                     </div>
+                  </div>
 
-                    <div className="text-sm space-y-3 pt-4 border-t">
-                        <h4 className="font-semibold text-primary">Captured Details:</h4>
-                        <div className="grid grid-cols-1 gap-y-3">
-                            <div className="flex flex-col gap-0.5">
-                                <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">Metadata</span>
-                                <p className="text-muted-foreground"><strong>By:</strong> {linkedVisitNote.capturedBy} &bull; <strong>Outcome:</strong> {linkedVisitNote.outcome?.type || 'N/A'}</p>
-                            </div>
-                            
-                            {linkedVisitNote.discoveryData?.personSpokenWithName && (
-                                <div className="flex flex-col gap-0.5">
-                                    <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">Contact Spoken With</span>
-                                    <p className="text-muted-foreground">{linkedVisitNote.discoveryData.personSpokenWithName} ({linkedVisitNote.discoveryData.personSpokenWithTitle || 'Contact'})</p>
-                                </div>
-                            )}
+                  <div className="text-sm space-y-3 pt-4 border-t">
+                    <h4 className="font-semibold text-primary">Captured Details:</h4>
+                    <div className="grid grid-cols-1 gap-y-3">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">Metadata</span>
+                        <p className="text-muted-foreground"><strong>By:</strong> {linkedVisitNote.capturedBy} &bull; <strong>Outcome:</strong> {linkedVisitNote.outcome?.type || 'N/A'}</p>
+                      </div>
 
-                            {linkedVisitNote.discoveryData?.discoveryAnswers && linkedVisitNote.discoveryData.discoveryAnswers.length > 0 && (
-                                <div className="flex flex-col gap-2 mt-1">
-                                    <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">Field Discovery Answers</span>
-                                    <div className="space-y-3">
-                                        {linkedVisitNote.discoveryData.discoveryAnswers.map((ans, idx) => (
-                                            <div key={idx} className="bg-muted/30 p-2 rounded-md border-l-2 border-primary/20">
-                                                <p className="text-[11px] font-semibold text-foreground/80 leading-tight">{ans.question}</p>
-                                                <p className="text-sm mt-1 text-foreground font-medium">{ans.answer}</p>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-
-                            {linkedVisitNote.discoveryData?.discoverySignals && linkedVisitNote.discoveryData.discoverySignals.length > 0 && (
-                                <div className="flex flex-col gap-1">
-                                    <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">Signals Observed</span>
-                                    <div className="flex flex-wrap gap-1.5">
-                                        {linkedVisitNote.discoveryData.discoverySignals.map(s => (
-                                            <Badge key={s} variant="secondary" className="text-[10px] px-1.5 py-0">{s}</Badge>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
+                      {linkedVisitNote.discoveryData?.personSpokenWithName && (
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">Contact Spoken With</span>
+                          <p className="text-muted-foreground">{linkedVisitNote.discoveryData.personSpokenWithName} ({linkedVisitNote.discoveryData.personSpokenWithTitle || 'Contact'})</p>
                         </div>
+                      )}
+
+                      {linkedVisitNote.discoveryData?.discoveryAnswers && linkedVisitNote.discoveryData.discoveryAnswers.length > 0 && (
+                        <div className="flex flex-col gap-2 mt-1">
+                          <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">Field Discovery Answers</span>
+                          <div className="space-y-3">
+                            {linkedVisitNote.discoveryData.discoveryAnswers.map((ans, idx) => (
+                              <div key={idx} className="bg-muted/30 p-2 rounded-md border-l-2 border-primary/20">
+                                <p className="text-[11px] font-semibold text-foreground/80 leading-tight">{ans.question}</p>
+                                <p className="text-sm mt-1 text-foreground font-medium">{ans.answer}</p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {linkedVisitNote.discoveryData?.discoverySignals && linkedVisitNote.discoveryData.discoverySignals.length > 0 && (
+                        <div className="flex flex-col gap-1">
+                          <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">Signals Observed</span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {linkedVisitNote.discoveryData.discoverySignals.map(s => (
+                              <Badge key={s} variant="secondary" className="text-[10px] px-1.5 py-0">{s}</Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
+                  </div>
                 </CardContent>
-            </Card>
-          )}
+              </Card>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                 <Card>
-                    <CardHeader><CardTitle className="flex items-center gap-2"><Users className="w-5 h-5 text-muted-foreground" />Contacts</CardTitle></CardHeader>
-                    <CardContent className="space-y-4">
-                        {company.contacts?.map(contact => (
-                            <div key={contact.id} className="p-3 border rounded-md text-sm space-y-2">
-                                <div className="flex items-start justify-between gap-2">
-                                    <div>
-                                        <p className="font-semibold">{contact.name}</p>
-                                        <p className="text-xs text-muted-foreground">{contact.title}</p>
-                                    </div>
-                                    {contact.email && (
-                                        <div className="flex items-center gap-1 shrink-0">
-                                            {contact.shipmateStatus !== 'Activated' && (
-                                                <Button
-                                                    variant="outline"
-                                                    size="sm"
-                                                    className="h-7 text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50 px-2 flex items-center gap-1"
-                                                    disabled={grantingShipmateId === contact.id || checkingShipmateId === contact.id}
-                                                    onClick={() => handleGrantShipmateAccess(contact)}
-                                                >
-                                                    {grantingShipmateId === contact.id ? (
-                                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                                    ) : (
-                                                        <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
-                                                    )}
-                                                    Grant ShipMate Access
-                                                </Button>
-                                            )}
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                className="h-7 text-xs text-blue-600 border-blue-200 hover:bg-blue-50 px-2 flex items-center gap-1"
-                                                disabled={checkingShipmateId === contact.id || grantingShipmateId === contact.id}
-                                                onClick={() => handleCheckShipmateStatus(contact)}
-                                            >
-                                                {checkingShipmateId === contact.id ? (
-                                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                                ) : (
-                                                    <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
-                                                )}
-                                                Check ShipMate
-                                            </Button>
-                                        </div>
-                                    )}
-                                </div>
-
-                                <div className="flex items-center gap-2 flex-wrap">
-                                    {contact.isPrimary && (
-                                        <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-200 py-0 h-4 font-bold">Primary</Badge>
-                                    )}
-                                    {contact.shipmateStatus === 'Activated' ? (
-                                        <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-300 py-0 h-4 font-semibold">ShipMate Activated</Badge>
-                                    ) : contact.shipmateStatus === 'Password Sent' ? (
-                                        <Badge variant="outline" className="text-[10px] bg-sky-50 text-sky-700 border-sky-300 py-0 h-4 font-semibold">ShipMate Password Sent (Not Activated)</Badge>
-                                    ) : contact.shipmateStatus === 'No Access' ? (
-                                        <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-300 py-0 h-4 font-semibold">ShipMate Not Activated & No Email</Badge>
-                                    ) : contact.accessToShipMate === 'yes' ? (
-                                        <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200 py-0 h-4">ShipMate Access</Badge>
-                                    ) : null}
-                                </div>
-
-                                <div className="space-y-1.5 pt-1 border-t text-xs">
-                                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                                        <div className="flex items-center gap-1.5">
-                                            <Mail className="w-3.5 h-3.5 text-muted-foreground" />
-                                            {contact.email ? (
-                                                <>
-                                                    <span>{contact.email}</span>
-                                                    <CopyButton 
-                                                        textToCopy={contact.email} 
-                                                        className="h-5 w-5 text-muted-foreground hover:text-foreground" 
-                                                        iconClassName="h-3 w-3" 
-                                                        toastTitle="Copied" 
-                                                        toastDescription="Email copied to clipboard." 
-                                                    />
-                                                </>
-                                            ) : (
-                                                <span className="text-muted-foreground">-</span>
-                                            )}
-                                        </div>
-                                        {contact.email && (
-                                            <EmailVerificationBadge
-                                                status={contact.verificationStatus}
-                                                score={contact.verificationScore}
-                                                verifiedAt={contact.verifiedAt}
-                                                onVerify={() => handleVerifySingleEmail(contact)}
-                                                loading={!!verifyingEmails[contact.email?.toLowerCase().trim()]}
-                                                size="sm"
-                                            />
-                                        )}
-                                    </div>
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                        <Phone className="w-3.5 h-3.5 text-muted-foreground" />
-                                        {contact.phone ? (
-                                            <>
-                                                <span>{contact.phone}</span>
-                                                <CopyButton 
-                                                    textToCopy={contact.phone} 
-                                                    className="h-5 w-5 text-muted-foreground hover:text-foreground" 
-                                                    iconClassName="h-3 w-3" 
-                                                    toastTitle="Copied" 
-                                                    toastDescription="Phone number copied to clipboard." 
-                                                />
-                                                <Button 
-                                                    variant="ghost" 
-                                                    size="icon" 
-                                                    className="h-6 w-6 ml-1 text-muted-foreground hover:text-foreground" 
-                                                    onClick={() => handleInitiateCall(contact.phone)}
-                                                    title="Call"
-                                                >
-                                                    <PhoneCall className="h-3 w-3" />
-                                                </Button>
-                                            </>
-                                        ) : (
-                                            <span className="text-muted-foreground">-</span>
-                                        )}
-                                    </div>
-                                    {(contact as any).mobile && (contact as any).mobile !== contact.phone && (
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                            <Phone className="w-3.5 h-3.5 text-muted-foreground" />
-                                            <span className="text-muted-foreground">Mobile:</span>
-                                            <span>{(contact as any).mobile}</span>
-                                            <CopyButton 
-                                                textToCopy={(contact as any).mobile} 
-                                                className="h-5 w-5 text-muted-foreground hover:text-foreground" 
-                                                iconClassName="h-3 w-3" 
-                                                toastTitle="Copied" 
-                                                toastDescription="Mobile number copied to clipboard." 
-                                            />
-                                            <Button 
-                                                variant="ghost" 
-                                                size="icon" 
-                                                className="h-6 w-6 ml-1 text-muted-foreground hover:text-foreground" 
-                                                onClick={() => handleInitiateCall((contact as any).mobile)}
-                                                title="Call"
-                                            >
-                                                <PhoneCall className="h-3 w-3" />
-                                            </Button>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        ))}
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="pb-3">
-                        <CardTitle className="flex items-center gap-2 text-xl font-bold">
-                            <MapPin className="w-6 h-6 text-muted-foreground" />
-                            Address
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                        <div className="space-y-2">
-                            <div className="flex items-start gap-2">
-                                <MapPin className="w-4 h-4 text-muted-foreground mt-1 shrink-0" />
-                                <p className="text-sm text-muted-foreground leading-relaxed">{fullAddressStr}</p>
-                            </div>
-                            <div className="flex items-center gap-3 pl-6">
-                                <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-foreground" onClick={() => setSelectedAddress(fullAddressStr)}>
-                                    <Search className="h-4 w-4" />
-                                </Button>
-                                <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-foreground" onClick={() => handleCopy(fullAddressStr, 'Address')}>
-                                    <Clipboard className="h-4 w-4" />
-                                </Button>
-                            </div>
+              <Card>
+                <CardHeader><CardTitle className="flex items-center gap-2"><Users className="w-5 h-5 text-muted-foreground" />Contacts</CardTitle></CardHeader>
+                <CardContent className="space-y-4">
+                  {company.contacts?.map(contact => (
+                    <div key={contact.id} className="p-3 border rounded-md text-sm space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-semibold">{contact.name}</p>
+                          <p className="text-xs text-muted-foreground">{contact.title}</p>
                         </div>
-                        
-                        {company.address?.lat && (
-                            <div className="h-48 rounded-xl border overflow-hidden shadow-inner bg-muted">
-                                <iframe 
-                                    width="100%" 
-                                    height="100%" 
-                                    frameBorder="0" 
-                                    style={{ border: 0 }} 
-                                    src={`https://maps.google.com/maps?q=${encodeURIComponent(fullAddressStr)}&t=&z=15&ie=UTF8&iwloc=&output=embed`}
-                                    allowFullScreen
-                                ></iframe>
-                            </div>
-                        )}
-                        
-                        <Button 
-                            variant="outline" 
-                            className="w-full bg-sidebar-accent/20 border-none hover:bg-sidebar-accent/30 text-foreground font-medium py-6 rounded-full" 
-                            onClick={() => {
-                                if (canEditSignedCustomerAddress(userProfile, isSuperAdmin)) {
-                                    setIsAddressDialogOpen(true);
-                                } else {
-                                    setIsReqAddressDialogOpen(true);
-                                }
-                            }}
-                        >
-                            <Edit className="mr-2 h-4 w-4" />
-                            {canEditSignedCustomerAddress(userProfile, isSuperAdmin) ? 'Edit Site Address' : 'Request Address Change'}
-                        </Button>
-
-                        {(() => {
-                            const lmAddr = localMileStatus?.address;
-                            const cleanCmp = (v?: string) => (v && v !== 'undefined' ? v.trim().toLowerCase() : '');
-                            const compAddrObj: any = typeof company.address === 'object' && company.address ? company.address : {};
-                            const isLmOutOfSync = Boolean(
-                                localMileStatus?.exists &&
-                                lmAddr &&
-                                (
-                                    cleanCmp(lmAddr.street) !== cleanCmp(compAddrObj.street || (company as any).street) ||
-                                    cleanCmp(lmAddr.address1) !== cleanCmp(compAddrObj.address1) ||
-                                    cleanCmp(lmAddr.city) !== cleanCmp(compAddrObj.city || (company as any).city) ||
-                                    cleanCmp(lmAddr.state) !== cleanCmp(compAddrObj.state || (company as any).state) ||
-                                    cleanCmp(lmAddr.zip) !== cleanCmp(compAddrObj.zip || (company as any).zip)
-                                )
-                            );
-                            const lmFormattedStr = lmAddr
-                                ? [lmAddr.address1, lmAddr.street, [lmAddr.city, lmAddr.state, lmAddr.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')
-                                : '';
-
-                            return (
-                                <div className="space-y-2 mt-2">
-                                    {isLmOutOfSync && (
-                                        <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50/80 dark:bg-amber-950/30 p-2.5 text-xs text-amber-800 dark:text-amber-300">
-                                            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
-                                            <div>
-                                                <span className="font-semibold">LocalMile address out of sync:</span>{' '}
-                                                <span>{lmFormattedStr || 'Blank'}</span>
-                                            </div>
-                                        </div>
-                                    )}
-                                    <Button
-                                        variant="outline"
-                                        disabled={isSyncingLocalMileAddress}
-                                        className={cn(
-                                            "w-full font-medium py-5 rounded-full transition-all",
-                                            isLmOutOfSync
-                                                ? "border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
-                                                : "bg-primary/5 hover:bg-primary/10 border-primary/20 text-primary"
-                                        )}
-                                        onClick={async () => {
-                                            setIsSyncingLocalMileAddress(true);
-                                            try {
-                                                const res = await fetch('/api/localmile/sync-address', {
-                                                    method: 'POST',
-                                                    headers: { 'Content-Type': 'application/json' },
-                                                    body: JSON.stringify({
-                                                        companyId: company.id,
-                                                        syncedBy: userProfile?.displayName || userProfile?.name || 'ProspectPlus Staff',
-                                                        address: company.address,
-                                                    }),
-                                                });
-                                                const data = await res.json();
-                                                if (!res.ok || !data.success) {
-                                                    throw new Error(data.message || 'Failed to sync address with LocalMile.');
-                                                }
-                                                toast({
-                                                    title: 'LocalMile Address Synced',
-                                                    description: data.message || 'Site address has been synced with the LocalMile database.',
-                                                });
-                                                await fetchLocalMileStatus();
-                                            } catch (err: any) {
-                                                toast({
-                                                    variant: 'destructive',
-                                                    title: 'Sync Error',
-                                                    description: err.message || 'Could not sync address with LocalMile database.',
-                                                });
-                                            } finally {
-                                                setIsSyncingLocalMileAddress(false);
-                                            }
-                                        }}
-                                    >
-                                        <RefreshCw className={cn("mr-2 h-4 w-4", isSyncingLocalMileAddress && "animate-spin")} />
-                                        {isSyncingLocalMileAddress ? 'Syncing with LocalMile...' : 'Sync Address with LocalMile'}
-                                    </Button>
-                                </div>
-                            );
-                        })()}
-
-                        {/* Additional Tagged Addresses */}
-                        {company.additionalAddresses && company.additionalAddresses.length > 0 && (
-                            <div className="space-y-3 pt-3 border-t mt-4">
-                                <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Additional Addresses</h4>
-                                <div className="space-y-2">
-                                    {company.additionalAddresses.map((addr) => {
-                                        const addrStr = formatAddressString(addr);
-                                        return (
-                                            <div key={addr.id} className="flex items-start justify-between gap-2 p-2 rounded-lg border bg-card text-card-foreground">
-                                                <div className="space-y-1 min-w-0 flex-1">
-                                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                                        <span className="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary ring-1 ring-inset ring-primary/20">
-                                                            {addr.tag}
-                                                        </span>
-                                                    </div>
-                                                    <p className="text-xs text-muted-foreground break-words">{addrStr}</p>
-                                                </div>
-                                                <div className="flex items-center gap-1 shrink-0">
-                                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => setSelectedAddress(addrStr)}>
-                                                        <Search className="h-3.5 w-3.5" />
-                                                    </Button>
-                                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => handleEditAdditionalAddress(addr)}>
-                                                        <Edit className="h-3.5 w-3.5" />
-                                                    </Button>
-                                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:bg-destructive/10" onClick={() => handleDeleteAdditionalAddress(addr.id!)}>
-                                                        <Trash2 className="h-3.5 w-3.5" />
-                                                    </Button>
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        )}
-
-                        <Button variant="outline" className="w-full bg-sidebar-accent/10 border border-dashed hover:bg-sidebar-accent/20 text-foreground font-medium py-3 rounded-xl mt-4 flex items-center justify-center gap-1.5" onClick={() => handleAddAdditionalAddress()}>
-                            <Plus className="h-4 w-4" />
-                            Add Tagged Address
-                        </Button>
-                    </CardContent>
-                </Card>
-            </div>
-            
-            <CompanyScanMetrics companyId={company.id} />
-        </div>
-        
-        {/* Right Sidebar */}
-        <div className="flex flex-col gap-6">
-            <Card className="border-primary bg-primary/5">
-                <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-lg">Quick Actions</CardTitle></CardHeader>
-                <CardContent className="space-y-2">
-                    {['user', 'Customer Success', 'customer success', 'Customer Service', 'customer service'].includes(userProfile?.activeRole || '') && company.bucket !== 'lpo_network' && (
-                        <Button className="w-full justify-start bg-background hover:bg-muted font-medium text-emerald-700 border-emerald-200" variant="outline" onClick={() => setIsNotifyUpsellDialogOpen(true)}>
-                            <TrendingUp className="mr-2 h-4 w-4" />Notify AM for Upsell
-                        </Button>
-                    )}
-                    <Button className="w-full justify-start bg-background hover:bg-muted font-medium text-primary border-primary/20" variant="outline" onClick={() => setIsOnboardingDialogOpen(true)}>
-                        <CalendarCheck className="mr-2 h-4 w-4 text-primary" />Organise Onboarding Request
-                    </Button>
-                    {activeCsRequest ? (
-                        <Button 
-                            className="w-full justify-between font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 hover:border-amber-400 shadow-sm transition-all" 
-                            variant="outline" 
-                            onClick={() => setIsActiveCsDialogOpen(true)}
-                            title="Click to view, edit, or cancel this active service change request"
-                        >
-                            <div className="flex items-center gap-2 truncate">
-                                <Wrench className="h-4 w-4 text-amber-700 shrink-0" />
-                                <span className="truncate">Service Change Request</span>
-                            </div>
-                            <Badge variant="outline" className="bg-amber-200/90 text-amber-900 border-amber-400 text-[10px] uppercase font-bold shrink-0">
-                                Pending
-                            </Badge>
-                        </Button>
-                    ) : (
-                        <Button 
-                            className="w-full justify-start font-medium bg-background hover:bg-sky-50 text-sky-800 border-sky-200 hover:border-sky-300" 
-                            variant="outline" 
-                            onClick={() => window.open(`/customer-request/${company.id}`, '_blank')}
-                        >
-                            <Wrench className="mr-2 h-4 w-4 text-[#095c7b]" />Request Service Change
-                        </Button>
-                    )}
-                    <Button className="w-full justify-start bg-background hover:bg-muted" variant="outline" onClick={() => setIsLogNoteOpen(true)}>
-                        <ClipboardEdit className="mr-2 h-4 w-4" />Log a Note
-                    </Button>
-                    {company.status !== 'Lost Customer' ? (
-                        <>
-                            {company.bucket !== 'lpo_network' && (
-                                <Button 
-                                    className="w-full justify-start bg-background hover:bg-amber-50 text-amber-700 border-amber-200 hover:border-amber-300 font-medium" 
-                                    variant="outline" 
-                                    onClick={() => {
-                                        setCancelMode('request');
-                                        setIsCancelDialogOpen(true);
-                                    }}
-                                >
-                                    <FileX className="mr-2 h-4 w-4 text-amber-600" />
-                                    Request Cancellation
-                                </Button>
+                        {contact.email && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            {contact.shipmateStatus !== 'Activated' && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50 px-2 flex items-center gap-1"
+                                disabled={grantingShipmateId === contact.id || checkingShipmateId === contact.id}
+                                onClick={() => handleGrantShipmateAccess(contact)}
+                              >
+                                {grantingShipmateId === contact.id ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
+                                )}
+                                Grant ShipMate Access
+                              </Button>
                             )}
-                            {isAdmin && (
-                                <Button 
-                                    className="w-full justify-start bg-background hover:bg-destructive/10 text-destructive border-destructive/20 hover:border-destructive/30 font-medium" 
-                                    variant="outline" 
-                                    onClick={() => {
-                                        setCancelMode('cancel');
-                                        setIsCancelDialogOpen(true);
-                                    }}
-                                >
-                                    <FileX className="mr-2 h-4 w-4 text-destructive" />
-                                    Cancel Customer Directly
-                                </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 text-xs text-blue-600 border-blue-200 hover:bg-blue-50 px-2 flex items-center gap-1"
+                              disabled={checkingShipmateId === contact.id || grantingShipmateId === contact.id}
+                              onClick={() => handleCheckShipmateStatus(contact)}
+                            >
+                              {checkingShipmateId === contact.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
+                              )}
+                              Check ShipMate
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {contact.isPrimary && (
+                          <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-200 py-0 h-4 font-bold">Primary</Badge>
+                        )}
+                        {contact.shipmateStatus === 'Activated' ? (
+                          <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-300 py-0 h-4 font-semibold">ShipMate Activated</Badge>
+                        ) : contact.shipmateStatus === 'Password Sent' ? (
+                          <Badge variant="outline" className="text-[10px] bg-sky-50 text-sky-700 border-sky-300 py-0 h-4 font-semibold">ShipMate Password Sent (Not Activated)</Badge>
+                        ) : contact.shipmateStatus === 'No Access' ? (
+                          <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-300 py-0 h-4 font-semibold">ShipMate Not Activated & No Email</Badge>
+                        ) : contact.accessToShipMate === 'yes' ? (
+                          <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200 py-0 h-4">ShipMate Access</Badge>
+                        ) : null}
+                      </div>
+
+                      <div className="space-y-1.5 pt-1 border-t text-xs">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-1.5">
+                            <Mail className="w-3.5 h-3.5 text-muted-foreground" />
+                            {contact.email ? (
+                              <>
+                                <span>{contact.email}</span>
+                                <CopyButton
+                                  textToCopy={contact.email}
+                                  className="h-5 w-5 text-muted-foreground hover:text-foreground"
+                                  iconClassName="h-3 w-3"
+                                  toastTitle="Copied"
+                                  toastDescription="Email copied to clipboard."
+                                />
+                              </>
+                            ) : (
+                              <span className="text-muted-foreground">-</span>
                             )}
-                        </>
-                    ) : (
-                        <div className="text-xs text-center py-1.5 px-3 bg-muted rounded-lg text-muted-foreground border">
-                            Customer status: Lost Customer
+                          </div>
+                          {contact.email && (
+                            <EmailVerificationBadge
+                              status={contact.verificationStatus}
+                              score={contact.verificationScore}
+                              verifiedAt={contact.verifiedAt}
+                              onVerify={() => handleVerifySingleEmail(contact)}
+                              loading={!!verifyingEmails[contact.email?.toLowerCase().trim()]}
+                              size="sm"
+                            />
+                          )}
                         </div>
-                    )}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Phone className="w-3.5 h-3.5 text-muted-foreground" />
+                          {contact.phone ? (
+                            <>
+                              <span>{contact.phone}</span>
+                              <CopyButton
+                                textToCopy={contact.phone}
+                                className="h-5 w-5 text-muted-foreground hover:text-foreground"
+                                iconClassName="h-3 w-3"
+                                toastTitle="Copied"
+                                toastDescription="Phone number copied to clipboard."
+                              />
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-6 w-6 ml-1 text-muted-foreground hover:text-foreground"
+                                onClick={() => handleInitiateCall(contact.phone)}
+                                title="Call"
+                              >
+                                <PhoneCall className="h-3 w-3" />
+                              </Button>
+                            </>
+                          ) : (
+                            <span className="text-muted-foreground">-</span>
+                          )}
+                        </div>
+                        {(contact as any).mobile && (contact as any).mobile !== contact.phone && (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <Phone className="w-3.5 h-3.5 text-muted-foreground" />
+                            <span className="text-muted-foreground">Mobile:</span>
+                            <span>{(contact as any).mobile}</span>
+                            <CopyButton
+                              textToCopy={(contact as any).mobile}
+                              className="h-5 w-5 text-muted-foreground hover:text-foreground"
+                              iconClassName="h-3 w-3"
+                              toastTitle="Copied"
+                              toastDescription="Mobile number copied to clipboard."
+                            />
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-6 w-6 ml-1 text-muted-foreground hover:text-foreground"
+                              onClick={() => handleInitiateCall((contact as any).mobile)}
+                              title="Call"
+                            >
+                              <PhoneCall className="h-3 w-3" />
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex items-center gap-2 text-xl font-bold">
+                    <MapPin className="w-6 h-6 text-muted-foreground" />
+                    Address
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-2">
+                    <div className="flex items-start gap-2">
+                      <MapPin className="w-4 h-4 text-muted-foreground mt-1 shrink-0" />
+                      <p className="text-sm text-muted-foreground leading-relaxed">{fullAddressStr}</p>
+                    </div>
+                    <div className="flex items-center gap-3 pl-6">
+                      <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-foreground" onClick={() => setSelectedAddress(fullAddressStr)}>
+                        <Search className="h-4 w-4" />
+                      </Button>
+                      <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-foreground" onClick={() => handleCopy(fullAddressStr, 'Address')}>
+                        <Clipboard className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+
+                  {company.address?.lat && (
+                    <div className="h-48 rounded-xl border overflow-hidden shadow-inner bg-muted">
+                      <iframe
+                        width="100%"
+                        height="100%"
+                        frameBorder="0"
+                        style={{ border: 0 }}
+                        src={`https://maps.google.com/maps?q=${encodeURIComponent(fullAddressStr)}&t=&z=15&ie=UTF8&iwloc=&output=embed`}
+                        allowFullScreen
+                      ></iframe>
+                    </div>
+                  )}
+
+                  <Button
+                    variant="outline"
+                    className="w-full bg-sidebar-accent/20 border-none hover:bg-sidebar-accent/30 text-foreground font-medium py-6 rounded-full"
+                    onClick={() => {
+                      if (canEditSignedCustomerAddress(userProfile, isSuperAdmin)) {
+                        setIsAddressDialogOpen(true);
+                      } else {
+                        setIsReqAddressDialogOpen(true);
+                      }
+                    }}
+                  >
+                    <Edit className="mr-2 h-4 w-4" />
+                    {canEditSignedCustomerAddress(userProfile, isSuperAdmin) ? 'Edit Site Address' : 'Request Address Change'}
+                  </Button>
+
+                  {(() => {
+                    const lmAddr = localMileStatus?.address;
+                    const cleanCmp = (v?: string) => (v && v !== 'undefined' ? v.trim().toLowerCase() : '');
+                    const compAddrObj: any = typeof company.address === 'object' && company.address ? company.address : {};
+                    const isLmOutOfSync = Boolean(
+                      localMileStatus?.exists &&
+                      lmAddr &&
+                      (
+                        cleanCmp(lmAddr.street) !== cleanCmp(compAddrObj.street || (company as any).street) ||
+                        cleanCmp(lmAddr.address1) !== cleanCmp(compAddrObj.address1) ||
+                        cleanCmp(lmAddr.city) !== cleanCmp(compAddrObj.city || (company as any).city) ||
+                        cleanCmp(lmAddr.state) !== cleanCmp(compAddrObj.state || (company as any).state) ||
+                        cleanCmp(lmAddr.zip) !== cleanCmp(compAddrObj.zip || (company as any).zip)
+                      )
+                    );
+                    const lmFormattedStr = lmAddr
+                      ? [lmAddr.address1, lmAddr.street, [lmAddr.city, lmAddr.state, lmAddr.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')
+                      : '';
+
+                    return (
+                      <div className="space-y-2 mt-2">
+                        {isLmOutOfSync && (
+                          <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50/80 dark:bg-amber-950/30 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+                            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+                            <div>
+                              <span className="font-semibold">LocalMile address out of sync:</span>{' '}
+                              <span>{lmFormattedStr || 'Blank'}</span>
+                            </div>
+                          </div>
+                        )}
+                        <Button
+                          variant="outline"
+                          disabled={isSyncingLocalMileAddress}
+                          className={cn(
+                            "w-full font-medium py-5 rounded-full transition-all",
+                            isLmOutOfSync
+                              ? "border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+                              : "bg-primary/5 hover:bg-primary/10 border-primary/20 text-primary"
+                          )}
+                          onClick={async () => {
+                            setIsSyncingLocalMileAddress(true);
+                            try {
+                              const res = await fetch('/api/localmile/sync-address', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  companyId: company.id,
+                                  syncedBy: userProfile?.displayName || userProfile?.name || 'ProspectPlus Staff',
+                                  address: company.address,
+                                }),
+                              });
+                              const data = await res.json();
+                              if (!res.ok || !data.success) {
+                                throw new Error(data.message || 'Failed to sync address with LocalMile.');
+                              }
+                              toast({
+                                title: 'LocalMile Address Synced',
+                                description: data.message || 'Site address has been synced with the LocalMile database.',
+                              });
+                              await fetchLocalMileStatus();
+                            } catch (err: any) {
+                              toast({
+                                variant: 'destructive',
+                                title: 'Sync Error',
+                                description: err.message || 'Could not sync address with LocalMile database.',
+                              });
+                            } finally {
+                              setIsSyncingLocalMileAddress(false);
+                            }
+                          }}
+                        >
+                          <RefreshCw className={cn("mr-2 h-4 w-4", isSyncingLocalMileAddress && "animate-spin")} />
+                          {isSyncingLocalMileAddress ? 'Syncing with LocalMile...' : 'Sync Address with LocalMile'}
+                        </Button>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Additional Tagged Addresses */}
+                  {company.additionalAddresses && company.additionalAddresses.length > 0 && (
+                    <div className="space-y-3 pt-3 border-t mt-4">
+                      <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Additional Addresses</h4>
+                      <div className="space-y-2">
+                        {company.additionalAddresses.map((addr) => {
+                          const addrStr = formatAddressString(addr);
+                          return (
+                            <div key={addr.id} className="flex items-start justify-between gap-2 p-2 rounded-lg border bg-card text-card-foreground">
+                              <div className="space-y-1 min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary ring-1 ring-inset ring-primary/20">
+                                    {addr.tag}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-muted-foreground break-words">{addrStr}</p>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => setSelectedAddress(addrStr)}>
+                                  <Search className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => handleEditAdditionalAddress(addr)}>
+                                  <Edit className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:bg-destructive/10" onClick={() => handleDeleteAdditionalAddress(addr.id!)}>
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <Button variant="outline" className="w-full bg-sidebar-accent/10 border border-dashed hover:bg-sidebar-accent/20 text-foreground font-medium py-3 rounded-xl mt-4 flex items-center justify-center gap-1.5" onClick={() => handleAddAdditionalAddress()}>
+                    <Plus className="h-4 w-4" />
+                    Add Tagged Address
+                  </Button>
+                </CardContent>
+              </Card>
+            </div>
+
+            <CompanyScanMetrics companyId={company.id} />
+          </div>
+
+          {/* Right Sidebar */}
+          <div className="flex flex-col gap-6">
+            <Card className="border-primary bg-primary/5">
+              <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-lg">Quick Actions</CardTitle></CardHeader>
+              <CardContent className="space-y-2">
+                {['user', 'Customer Success', 'customer success', 'Customer Service', 'customer service'].includes(userProfile?.activeRole || '') && company.bucket !== 'lpo_network' && (
+                  <Button className="w-full justify-start bg-background hover:bg-muted font-medium text-emerald-700 border-emerald-200" variant="outline" onClick={() => setIsNotifyUpsellDialogOpen(true)}>
+                    <TrendingUp className="mr-2 h-4 w-4" />Notify AM for Upsell
+                  </Button>
+                )}
+                <Button className="w-full justify-start bg-background hover:bg-muted font-medium text-primary border-primary/20" variant="outline" onClick={() => setIsOnboardingDialogOpen(true)}>
+                  <CalendarCheck className="mr-2 h-4 w-4 text-primary" />Organise Onboarding Request
+                </Button>
+                {activeCsRequest ? (
+                  <Button
+                    className="w-full justify-between font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 hover:border-amber-400 shadow-sm transition-all"
+                    variant="outline"
+                    onClick={() => setIsActiveCsDialogOpen(true)}
+                    title="Click to view, edit, or cancel this active service change request"
+                  >
+                    <div className="flex items-center gap-2 truncate">
+                      <Wrench className="h-4 w-4 text-amber-700 shrink-0" />
+                      <span className="truncate">Service Change Request</span>
+                    </div>
+                    <Badge variant="outline" className="bg-amber-200/90 text-amber-900 border-amber-400 text-[10px] uppercase font-bold shrink-0">
+                      Pending
+                    </Badge>
+                  </Button>
+                ) : (
+                  <Button
+                    className="w-full justify-start font-medium bg-background hover:bg-sky-50 text-sky-800 border-sky-200 hover:border-sky-300"
+                    variant="outline"
+                    onClick={() => window.open(`/customer-request/${company.id}`, '_blank')}
+                  >
+                    <Wrench className="mr-2 h-4 w-4 text-[#095c7b]" />Request Service Change
+                  </Button>
+                )}
+                <Button className="w-full justify-start bg-background hover:bg-muted" variant="outline" onClick={() => setIsLogNoteOpen(true)}>
+                  <ClipboardEdit className="mr-2 h-4 w-4" />Log a Note
+                </Button>
+                {company.status !== 'Lost Customer' ? (
+                  <>
+                    {company.bucket !== 'lpo_network' && (
+                      <Button
+                        className="w-full justify-start bg-background hover:bg-amber-50 text-amber-700 border-amber-200 hover:border-amber-300 font-medium"
+                        variant="outline"
+                        onClick={() => {
+                          setCancelMode('request');
+                          setIsCancelDialogOpen(true);
+                        }}
+                      >
+                        <FileX className="mr-2 h-4 w-4 text-amber-600" />
+                        Request Cancellation
+                      </Button>
+                    )}
+                    {isAdmin && (
+                      <Button
+                        className="w-full justify-start bg-background hover:bg-destructive/10 text-destructive border-destructive/20 hover:border-destructive/30 font-medium"
+                        variant="outline"
+                        onClick={() => {
+                          setCancelMode('cancel');
+                          setIsCancelDialogOpen(true);
+                        }}
+                      >
+                        <FileX className="mr-2 h-4 w-4 text-destructive" />
+                        Cancel Customer Directly
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <div className="text-xs text-center py-1.5 px-3 bg-muted rounded-lg text-muted-foreground border">
+                    Customer status: Lost Customer
+                  </div>
+                )}
+              </CardContent>
             </Card>
 
             {/* Invoicing, Fee & Surcharge Settings */}
@@ -3440,629 +3654,629 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
             </Dialog>
 
             <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
-                    <CardTitle className="flex items-center gap-2">
-                        <FileDigit className="w-5 h-5 text-muted-foreground" />
-                        Invoices {invoices.length > 0 && <span className="text-xs font-normal text-muted-foreground">({invoices.length})</span>}
-                    </CardTitle>
-                    {canCreateInvoice && (
-                        <Button
-                            size="sm"
-                            onClick={() => router.push(`/companies/${company.id}/invoices/create`)}
-                            className="h-8 text-xs bg-[#095c7b] hover:bg-[#07475f] text-white gap-1.5 shadow-sm font-medium"
-                        >
-                            <Plus className="w-3.5 h-3.5" /> Create Invoice
-                        </Button>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
+                <CardTitle className="flex items-center gap-2">
+                  <FileDigit className="w-5 h-5 text-muted-foreground" />
+                  Invoices {invoices.length > 0 && <span className="text-xs font-normal text-muted-foreground">({invoices.length})</span>}
+                </CardTitle>
+                {canCreateInvoice && (
+                  <Button
+                    size="sm"
+                    onClick={() => router.push(`/companies/${company.id}/invoices/create`)}
+                    className="h-8 text-xs bg-[#095c7b] hover:bg-[#07475f] text-white gap-1.5 shadow-sm font-medium"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Create Invoice
+                  </Button>
+                )}
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {!loadingInvoices && invoices.length > 0 && (
+                  <div className="flex flex-wrap items-end gap-3 p-3 rounded-xl border bg-muted/20">
+                    <div className="flex-1 min-w-[180px]">
+                      <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                        Filter by Invoice ID
+                      </Label>
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Input
+                          value={invoiceIdFilter}
+                          onChange={(e) => setInvoiceIdFilter(e.target.value)}
+                          placeholder="e.g. INV1368520 or 5514789..."
+                          className="h-8 pl-8 text-xs bg-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="w-full sm:w-[155px]">
+                      <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                        Status
+                      </Label>
+                      <Select value={invoiceStatusFilter} onValueChange={setInvoiceStatusFilter}>
+                        <SelectTrigger className="h-8 text-xs bg-white">
+                          <SelectValue placeholder="All Statuses" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All Statuses</SelectItem>
+                          {availableInvoiceStatuses.map((statusOption) => (
+                            <SelectItem key={statusOption} value={statusOption}>
+                              {statusOption}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="w-[140px]">
+                      <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                        From Date
+                      </Label>
+                      <Input
+                        type="date"
+                        value={invoiceDateFrom}
+                        onChange={(e) => setInvoiceDateFrom(e.target.value)}
+                        className="h-8 text-xs bg-white"
+                      />
+                    </div>
+
+                    <div className="w-[140px]">
+                      <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                        To Date
+                      </Label>
+                      <Input
+                        type="date"
+                        value={invoiceDateTo}
+                        onChange={(e) => setInvoiceDateTo(e.target.value)}
+                        className="h-8 text-xs bg-white"
+                      />
+                    </div>
+
+                    <div className="w-full sm:w-[195px]">
+                      <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                        Sort By
+                      </Label>
+                      <Select
+                        value={`${invoiceSortBy}:${invoiceSortOrder}`}
+                        onValueChange={(val) => {
+                          const [by, order] = val.split(':') as ['date' | 'invoiceId', 'desc' | 'asc'];
+                          setInvoiceSortBy(by);
+                          setInvoiceSortOrder(order);
+                        }}
+                      >
+                        <SelectTrigger className="h-8 text-xs bg-white">
+                          <SelectValue placeholder="Sort invoices" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="date:desc">Date: Latest First</SelectItem>
+                          <SelectItem value="date:asc">Date: Oldest First</SelectItem>
+                          <SelectItem value="invoiceId:desc">Invoice ID: High → Low</SelectItem>
+                          <SelectItem value="invoiceId:asc">Invoice ID: Low → High</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {hasActiveInvoiceFilters && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setInvoiceIdFilter('');
+                          setInvoiceStatusFilter('all');
+                          setInvoiceDateFrom('');
+                          setInvoiceDateTo('');
+                        }}
+                        className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1 px-2.5"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        Clear
+                      </Button>
                     )}
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    {!loadingInvoices && invoices.length > 0 && (
-                        <div className="flex flex-wrap items-end gap-3 p-3 rounded-xl border bg-muted/20">
-                            <div className="flex-1 min-w-[180px]">
-                                <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
-                                    Filter by Invoice ID
-                                </Label>
-                                <div className="relative">
-                                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                                    <Input
-                                        value={invoiceIdFilter}
-                                        onChange={(e) => setInvoiceIdFilter(e.target.value)}
-                                        placeholder="e.g. INV1368520 or 5514789..."
-                                        className="h-8 pl-8 text-xs bg-white"
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="w-full sm:w-[155px]">
-                                <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
-                                    Status
-                                </Label>
-                                <Select value={invoiceStatusFilter} onValueChange={setInvoiceStatusFilter}>
-                                    <SelectTrigger className="h-8 text-xs bg-white">
-                                        <SelectValue placeholder="All Statuses" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">All Statuses</SelectItem>
-                                        {availableInvoiceStatuses.map((statusOption) => (
-                                            <SelectItem key={statusOption} value={statusOption}>
-                                                {statusOption}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            <div className="w-[140px]">
-                                <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
-                                    From Date
-                                </Label>
-                                <Input
-                                    type="date"
-                                    value={invoiceDateFrom}
-                                    onChange={(e) => setInvoiceDateFrom(e.target.value)}
-                                    className="h-8 text-xs bg-white"
-                                />
-                            </div>
-
-                            <div className="w-[140px]">
-                                <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
-                                    To Date
-                                </Label>
-                                <Input
-                                    type="date"
-                                    value={invoiceDateTo}
-                                    onChange={(e) => setInvoiceDateTo(e.target.value)}
-                                    className="h-8 text-xs bg-white"
-                                />
-                            </div>
-
-                            <div className="w-full sm:w-[195px]">
-                                <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
-                                    Sort By
-                                </Label>
-                                <Select
-                                    value={`${invoiceSortBy}:${invoiceSortOrder}`}
-                                    onValueChange={(val) => {
-                                        const [by, order] = val.split(':') as ['date' | 'invoiceId', 'desc' | 'asc'];
-                                        setInvoiceSortBy(by);
-                                        setInvoiceSortOrder(order);
-                                    }}
-                                >
-                                    <SelectTrigger className="h-8 text-xs bg-white">
-                                        <SelectValue placeholder="Sort invoices" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="date:desc">Date: Latest First</SelectItem>
-                                        <SelectItem value="date:asc">Date: Oldest First</SelectItem>
-                                        <SelectItem value="invoiceId:desc">Invoice ID: High → Low</SelectItem>
-                                        <SelectItem value="invoiceId:asc">Invoice ID: Low → High</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            {hasActiveInvoiceFilters && (
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => {
-                                        setInvoiceIdFilter('');
-                                        setInvoiceStatusFilter('all');
-                                        setInvoiceDateFrom('');
-                                        setInvoiceDateTo('');
-                                    }}
-                                    className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1 px-2.5"
-                                >
-                                    <X className="w-3.5 h-3.5" />
-                                    Clear
-                                </Button>
-                            )}
-                        </div>
-                    )}
-                    {loadingInvoices ? <Loader /> : displayedInvoices.length > 0 ? (
-                        <div className="space-y-4">
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    if (invoiceSortBy === 'date') {
-                                                        setInvoiceSortOrder(prev => (prev === 'desc' ? 'asc' : 'desc'));
-                                                    } else {
-                                                        setInvoiceSortBy('date');
-                                                        setInvoiceSortOrder('desc');
-                                                    }
-                                                }}
-                                                className="inline-flex items-center gap-1.5 font-semibold hover:text-foreground transition-colors cursor-pointer"
-                                            >
-                                                <span>Date</span>
-                                                {invoiceSortBy === 'date' ? (
-                                                    invoiceSortOrder === 'desc' ? (
-                                                        <ArrowDown className="h-3.5 w-3.5 text-primary" />
-                                                    ) : (
-                                                        <ArrowUp className="h-3.5 w-3.5 text-primary" />
-                                                    )
-                                                ) : (
-                                                    <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
-                                                )}
-                                            </button>
-                                        </TableHead>
-                                        <TableHead>
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    if (invoiceSortBy === 'invoiceId') {
-                                                        setInvoiceSortOrder(prev => (prev === 'desc' ? 'asc' : 'desc'));
-                                                    } else {
-                                                        setInvoiceSortBy('invoiceId');
-                                                        setInvoiceSortOrder('desc');
-                                                    }
-                                                }}
-                                                className="inline-flex items-center gap-1.5 font-semibold hover:text-foreground transition-colors cursor-pointer"
-                                            >
-                                                <span>Invoice ID</span>
-                                                {invoiceSortBy === 'invoiceId' ? (
-                                                    invoiceSortOrder === 'desc' ? (
-                                                        <ArrowDown className="h-3.5 w-3.5 text-primary" />
-                                                    ) : (
-                                                        <ArrowUp className="h-3.5 w-3.5 text-primary" />
-                                                    )
-                                                ) : (
-                                                    <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
-                                                )}
-                                            </button>
-                                        </TableHead>
-                                        <TableHead>Invoice Type</TableHead>
-                                        <TableHead>Status</TableHead>
-                                        <TableHead className="text-right">Total</TableHead>
-                                        <TableHead className="text-right">Action</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {displayedInvoices.map(inv => {
-                                        const rawInvoiceType = String(inv.invoiceType || (inv as any).type || (inv as any).invoice_type || '').trim();
-                                        const lowerInvoiceType = rawInvoiceType.toLowerCase();
-                                        const invoiceTypeStr =
-                                          !rawInvoiceType ||
-                                          rawInvoiceType === '- None -' ||
-                                          lowerInvoiceType === 'service invoice' ||
-                                          lowerInvoiceType === 'serivce invoice' ||
-                                          lowerInvoiceType === 'serivce' ||
-                                          lowerInvoiceType === 'standard service'
-                                            ? 'Service'
-                                            : rawInvoiceType;
-                                        return (
-                                        <React.Fragment key={inv.id}>
-                                            <TableRow>
-                                                <TableCell>{inv.invoiceDate ? safeFormatDate(inv.invoiceDate, 'PP') : 'N/A'}</TableCell>
-                                                <TableCell className="font-medium">{inv.invoiceDocumentID || inv.documentId}</TableCell>
-                                                <TableCell>
-                                                    <Badge variant="outline" className="text-[11px] font-medium bg-slate-50 text-slate-700 border-slate-200">
-                                                        {invoiceTypeStr}
-                                                    </Badge>
-                                                </TableCell>
-                                                <TableCell>
-                                                    {(() => {
-                                                        const statusStr = inv.invoiceStatus || inv.status;
-                                                        if (!statusStr) return <span className="text-xs text-muted-foreground">-</span>;
-                                                        const lower = statusStr.toLowerCase();
-                                                        let badgeClass = "bg-slate-50 text-slate-700 border-slate-200";
-                                                        if (lower.includes('paid')) {
-                                                            badgeClass = "bg-emerald-50 text-emerald-700 border-emerald-200";
-                                                        } else if (lower.includes('overdue')) {
-                                                            badgeClass = "bg-rose-50 text-rose-700 border-rose-200";
-                                                        } else if (lower.includes('open') || lower.includes('unpaid') || lower.includes('pending')) {
-                                                            badgeClass = "bg-amber-50 text-amber-700 border-amber-200";
-                                                        }
-                                                        return (
-                                                            <Badge variant="outline" className={`text-[11px] font-medium ${badgeClass}`}>
-                                                                {statusStr}
-                                                            </Badge>
-                                                        );
-                                                    })()}
-                                                </TableCell>
-                                                <TableCell className="text-right">${Number(inv.invoiceTotal).toFixed(2)}</TableCell>
-                                                <TableCell className="text-right">
-                                                    <div className="flex items-center justify-end gap-1.5">
-                                                        <Button
-                                                            size="sm"
-                                                            variant="outline"
-                                                            onClick={() => setSelectedInvoice(inv)}
-                                                            className="h-7 text-xs font-semibold gap-1 text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/5"
-                                                        >
-                                                            <FileText className="h-3.5 w-3.5" />
-                                                            Tax Invoice
-                                                        </Button>
-                                                        {inv.invoiceURL && (
-                                                            <Button size="sm" variant="ghost" asChild className="h-7 w-7 p-0 text-slate-500" title="Open NetSuite Invoice">
-                                                                <a href={inv.invoiceURL} target="_blank" rel="noopener noreferrer">
-                                                                    <ExternalLink className="h-3.5 w-3.5" />
-                                                                </a>
-                                                            </Button>
-                                                        )}
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                            {(() => {
-                                                const lineItems = getInvoiceLineItems(inv);
-                                                if (lineItems.length === 0) return null;
-                                                return (
-                                                    <TableRow key={`${inv.id}-items`} className="bg-slate-50/50 hover:bg-slate-50/50">
-                                                        <TableCell colSpan={6} className="py-2 pl-8 pr-4">
-                                                            <div className="text-xs font-semibold text-slate-700 mb-1">Line Items ({lineItems.length}):</div>
-                                                            <div className="rounded-md border border-slate-200 overflow-hidden bg-white">
-                                                                <Table className="text-xs">
-                                                                    <TableHeader className="bg-slate-100/70">
-                                                                        <TableRow>
-                                                                            <TableHead className="h-7 text-xs font-semibold text-slate-600">Service / Item</TableHead>
-                                                                            <TableHead className="h-7 text-xs font-semibold text-slate-600 text-right">Rate</TableHead>
-                                                                            <TableHead className="h-7 text-xs font-semibold text-slate-600 text-center">Qty</TableHead>
-                                                                            <TableHead className="h-7 text-xs font-semibold text-slate-600 text-right">Amount</TableHead>
-                                                                        </TableRow>
-                                                                    </TableHeader>
-                                                                    <TableBody>
-                                                                        {lineItems.map((item, idx) => (
-                                                                            <TableRow key={idx} className="h-7 border-slate-100">
-                                                                                <TableCell className="py-1 font-medium">{item.service}</TableCell>
-                                                                                <TableCell className="py-1 text-right">${item.rate.toFixed(2)}</TableCell>
-                                                                                <TableCell className="py-1 text-center">{item.qty}</TableCell>
-                                                                                <TableCell className="py-1 text-right font-medium">${item.totalAmount.toFixed(2)}</TableCell>
-                                                                            </TableRow>
-                                                                        ))}
-                                                                    </TableBody>
-                                                                </Table>
-                                                            </div>
-                                                        </TableCell>
-                                                    </TableRow>
-                                                );
-                                            })()}
-                                        </React.Fragment>
-                                        );
-                                    })}
-                                </TableBody>
-                            </Table>
-                            {olderInvoices.length > 0 && !hasActiveInvoiceFilters && (
-                                <div className="pt-2 flex justify-center">
+                  </div>
+                )}
+                {loadingInvoices ? <Loader /> : displayedInvoices.length > 0 ? (
+                  <div className="space-y-4">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (invoiceSortBy === 'date') {
+                                  setInvoiceSortOrder(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                                } else {
+                                  setInvoiceSortBy('date');
+                                  setInvoiceSortOrder('desc');
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 font-semibold hover:text-foreground transition-colors cursor-pointer"
+                            >
+                              <span>Date</span>
+                              {invoiceSortBy === 'date' ? (
+                                invoiceSortOrder === 'desc' ? (
+                                  <ArrowDown className="h-3.5 w-3.5 text-primary" />
+                                ) : (
+                                  <ArrowUp className="h-3.5 w-3.5 text-primary" />
+                                )
+                              ) : (
+                                <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
+                              )}
+                            </button>
+                          </TableHead>
+                          <TableHead>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (invoiceSortBy === 'invoiceId') {
+                                  setInvoiceSortOrder(prev => (prev === 'desc' ? 'asc' : 'desc'));
+                                } else {
+                                  setInvoiceSortBy('invoiceId');
+                                  setInvoiceSortOrder('desc');
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 font-semibold hover:text-foreground transition-colors cursor-pointer"
+                            >
+                              <span>Invoice ID</span>
+                              {invoiceSortBy === 'invoiceId' ? (
+                                invoiceSortOrder === 'desc' ? (
+                                  <ArrowDown className="h-3.5 w-3.5 text-primary" />
+                                ) : (
+                                  <ArrowUp className="h-3.5 w-3.5 text-primary" />
+                                )
+                              ) : (
+                                <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
+                              )}
+                            </button>
+                          </TableHead>
+                          <TableHead>Invoice Type</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead className="text-right">Total</TableHead>
+                          <TableHead className="text-right">Action</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {displayedInvoices.map(inv => {
+                          const rawInvoiceType = String(inv.invoiceType || (inv as any).type || (inv as any).invoice_type || '').trim();
+                          const lowerInvoiceType = rawInvoiceType.toLowerCase();
+                          const invoiceTypeStr =
+                            !rawInvoiceType ||
+                              rawInvoiceType === '- None -' ||
+                              lowerInvoiceType === 'service invoice' ||
+                              lowerInvoiceType === 'serivce invoice' ||
+                              lowerInvoiceType === 'serivce' ||
+                              lowerInvoiceType === 'standard service'
+                              ? 'Service'
+                              : rawInvoiceType;
+                          return (
+                            <React.Fragment key={inv.id}>
+                              <TableRow>
+                                <TableCell>{inv.invoiceDate ? safeFormatDate(inv.invoiceDate, 'PP') : 'N/A'}</TableCell>
+                                <TableCell className="font-medium">{inv.invoiceDocumentID || inv.documentId}</TableCell>
+                                <TableCell>
+                                  <Badge variant="outline" className="text-[11px] font-medium bg-slate-50 text-slate-700 border-slate-200">
+                                    {invoiceTypeStr}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell>
+                                  {(() => {
+                                    const statusStr = inv.invoiceStatus || inv.status;
+                                    if (!statusStr) return <span className="text-xs text-muted-foreground">-</span>;
+                                    const lower = statusStr.toLowerCase();
+                                    let badgeClass = "bg-slate-50 text-slate-700 border-slate-200";
+                                    if (lower.includes('paid')) {
+                                      badgeClass = "bg-emerald-50 text-emerald-700 border-emerald-200";
+                                    } else if (lower.includes('overdue')) {
+                                      badgeClass = "bg-rose-50 text-rose-700 border-rose-200";
+                                    } else if (lower.includes('open') || lower.includes('unpaid') || lower.includes('pending')) {
+                                      badgeClass = "bg-amber-50 text-amber-700 border-amber-200";
+                                    }
+                                    return (
+                                      <Badge variant="outline" className={`text-[11px] font-medium ${badgeClass}`}>
+                                        {statusStr}
+                                      </Badge>
+                                    );
+                                  })()}
+                                </TableCell>
+                                <TableCell className="text-right">${Number(inv.invoiceTotal).toFixed(2)}</TableCell>
+                                <TableCell className="text-right">
+                                  <div className="flex items-center justify-end gap-1.5">
                                     <Button
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => setShowAllInvoices(!showAllInvoices)}
-                                        className="text-xs font-medium gap-1.5"
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => setSelectedInvoice(inv)}
+                                      className="h-7 text-xs font-semibold gap-1 text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/5"
                                     >
-                                        <History className="h-3.5 w-3.5" />
-                                        {showAllInvoices ? 'Show Last 1 Year Only' : `Show Older Invoices (${olderInvoices.length})`}
+                                      <FileText className="h-3.5 w-3.5" />
+                                      Tax Invoice
                                     </Button>
-                                </div>
-                            )}
-                        </div>
-                    ) : (
-                        <div className="text-center py-10 text-muted-foreground">
-                            {hasActiveInvoiceFilters ? 'No invoices match your active filters.' : 'No invoices found.'}
-                        </div>
+                                    {inv.invoiceURL && (
+                                      <Button size="sm" variant="ghost" asChild className="h-7 w-7 p-0 text-slate-500" title="Open NetSuite Invoice">
+                                        <a href={inv.invoiceURL} target="_blank" rel="noopener noreferrer">
+                                          <ExternalLink className="h-3.5 w-3.5" />
+                                        </a>
+                                      </Button>
+                                    )}
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                              {(() => {
+                                const lineItems = getInvoiceLineItems(inv);
+                                if (lineItems.length === 0) return null;
+                                return (
+                                  <TableRow key={`${inv.id}-items`} className="bg-slate-50/50 hover:bg-slate-50/50">
+                                    <TableCell colSpan={6} className="py-2 pl-8 pr-4">
+                                      <div className="text-xs font-semibold text-slate-700 mb-1">Line Items ({lineItems.length}):</div>
+                                      <div className="rounded-md border border-slate-200 overflow-hidden bg-white">
+                                        <Table className="text-xs">
+                                          <TableHeader className="bg-slate-100/70">
+                                            <TableRow>
+                                              <TableHead className="h-7 text-xs font-semibold text-slate-600">Service / Item</TableHead>
+                                              <TableHead className="h-7 text-xs font-semibold text-slate-600 text-right">Rate</TableHead>
+                                              <TableHead className="h-7 text-xs font-semibold text-slate-600 text-center">Qty</TableHead>
+                                              <TableHead className="h-7 text-xs font-semibold text-slate-600 text-right">Amount</TableHead>
+                                            </TableRow>
+                                          </TableHeader>
+                                          <TableBody>
+                                            {lineItems.map((item, idx) => (
+                                              <TableRow key={idx} className="h-7 border-slate-100">
+                                                <TableCell className="py-1 font-medium">{item.service}</TableCell>
+                                                <TableCell className="py-1 text-right">${item.rate.toFixed(2)}</TableCell>
+                                                <TableCell className="py-1 text-center">{item.qty}</TableCell>
+                                                <TableCell className="py-1 text-right font-medium">${item.totalAmount.toFixed(2)}</TableCell>
+                                              </TableRow>
+                                            ))}
+                                          </TableBody>
+                                        </Table>
+                                      </div>
+                                    </TableCell>
+                                  </TableRow>
+                                );
+                              })()}
+                            </React.Fragment>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                    {olderInvoices.length > 0 && !hasActiveInvoiceFilters && (
+                      <div className="pt-2 flex justify-center">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setShowAllInvoices(!showAllInvoices)}
+                          className="text-xs font-medium gap-1.5"
+                        >
+                          <History className="h-3.5 w-3.5" />
+                          {showAllInvoices ? 'Show Last 1 Year Only' : `Show Older Invoices (${olderInvoices.length})`}
+                        </Button>
+                      </div>
                     )}
-                </CardContent>
+                  </div>
+                ) : (
+                  <div className="text-center py-10 text-muted-foreground">
+                    {hasActiveInvoiceFilters ? 'No invoices match your active filters.' : 'No invoices found.'}
+                  </div>
+                )}
+              </CardContent>
             </Card>
 
             {isCreateInvoiceOpen && (
-                <CreateInvoiceDialog
-                    open={isCreateInvoiceOpen}
-                    onOpenChange={setIsCreateInvoiceOpen}
-                    company={company}
-                    onInvoiceCreated={() => {
-                        const invoicesRef = collection(firestore, 'companies', company.id, 'invoices');
-                        getDocs(query(invoicesRef)).then(snapshot => {
-                            const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Invoice));
-                            list.sort(compareInvoicesByDateDesc);
-                            setInvoices(list);
-                        });
-                    }}
-                />
+              <CreateInvoiceDialog
+                open={isCreateInvoiceOpen}
+                onOpenChange={setIsCreateInvoiceOpen}
+                company={company}
+                onInvoiceCreated={() => {
+                  const invoicesRef = collection(firestore, 'companies', company.id, 'invoices');
+                  getDocs(query(invoicesRef)).then(snapshot => {
+                    const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Invoice));
+                    list.sort(compareInvoicesByDateDesc);
+                    setInvoices(list);
+                  });
+                }}
+              />
             )}
 
             {selectedInvoice && (
-                <InvoiceDetailsDialog
-                    isOpen={!!selectedInvoice}
-                    onOpenChange={(open) => !open && setSelectedInvoice(null)}
-                    invoice={selectedInvoice}
-                    companyId={company.id}
-                    companyName={company.companyName}
-                    companyAbn={company.abn}
-                    maapBankAcctNo={company.maapBankAcctNo || (company as any).maap_bank_acct_no || (company as any).maapBankAccountNo}
-                    companyAddress={company.address || (company as any).customerAddress}
-                    franchiseeName={company.franchisee || (company as any).franchiseeName}
-                    onInvoiceDeleted={(deletedId) => {
-                        const clean = String(deletedId || '').trim().replace(/^#/, '');
-                        setInvoices(prev => prev.filter(inv => {
-                            const candidates = [inv.id, inv.documentId, inv.invoiceDocumentID, inv.invoiceInternalID]
-                                .map(v => String(v || '').trim().replace(/^#/, ''));
-                            return !candidates.includes(clean);
-                        }));
-                    }}
-                    onInvoiceUpdated={(updatedInv) => {
-                        setSelectedInvoice(updatedInv);
-                        const targetId = String(updatedInv.id || updatedInv.documentId || updatedInv.invoiceDocumentID || '').trim().replace(/^#/, '');
-                        setInvoices(prev => prev.map(inv => {
-                            const candidates = [inv.id, inv.documentId, inv.invoiceDocumentID, inv.invoiceInternalID]
-                                .map(v => String(v || '').trim().replace(/^#/, ''));
-                            return candidates.includes(targetId) ? { ...inv, ...updatedInv } : inv;
-                        }));
-                    }}
-                />
+              <InvoiceDetailsDialog
+                isOpen={!!selectedInvoice}
+                onOpenChange={(open) => !open && setSelectedInvoice(null)}
+                invoice={selectedInvoice}
+                companyId={company.id}
+                companyName={company.companyName}
+                companyAbn={company.abn}
+                maapBankAcctNo={company.maapBankAcctNo || (company as any).maap_bank_acct_no || (company as any).maapBankAccountNo}
+                companyAddress={company.address || (company as any).customerAddress}
+                franchiseeName={company.franchisee || (company as any).franchiseeName}
+                onInvoiceDeleted={(deletedId) => {
+                  const clean = String(deletedId || '').trim().replace(/^#/, '');
+                  setInvoices(prev => prev.filter(inv => {
+                    const candidates = [inv.id, inv.documentId, inv.invoiceDocumentID, inv.invoiceInternalID]
+                      .map(v => String(v || '').trim().replace(/^#/, ''));
+                    return !candidates.includes(clean);
+                  }));
+                }}
+                onInvoiceUpdated={(updatedInv) => {
+                  setSelectedInvoice(updatedInv);
+                  const targetId = String(updatedInv.id || updatedInv.documentId || updatedInv.invoiceDocumentID || '').trim().replace(/^#/, '');
+                  setInvoices(prev => prev.map(inv => {
+                    const candidates = [inv.id, inv.documentId, inv.invoiceDocumentID, inv.invoiceInternalID]
+                      .map(v => String(v || '').trim().replace(/^#/, ''));
+                    return candidates.includes(targetId) ? { ...inv, ...updatedInv } : inv;
+                  }));
+                }}
+              />
             )}
 
             <Card>
-                <CardHeader className="pb-3 border-b flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                    <div>
-                        <CardTitle className="flex items-center gap-2 text-lg font-bold">
-                            <Package className="w-5 h-5 text-sky-600" />
-                            ShipMate Jobs ({shipMateJobs.length})
-                        </CardTitle>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Jobs recorded from ShipMate platform for this customer.
-                        </p>
-                    </div>
-                </CardHeader>
-                <CardContent className="pt-6">
-                    {loadingShipMateJobs ? (
-                        <div className="flex flex-col items-center justify-center py-8 text-center">
-                            <Loader className="w-6 h-6 text-primary animate-spin mb-2" />
-                            <p className="text-xs text-muted-foreground">Loading ShipMate jobs...</p>
-                        </div>
-                    ) : shipMateJobs.length > 0 ? (
-                        <div className="rounded-xl border overflow-hidden bg-card">
-                            <Table>
-                                <TableHeader className="bg-muted/50">
-                                    <TableRow>
-                                        <TableHead>Job ID</TableHead>
-                                        <TableHead>Date Created</TableHead>
-                                        <TableHead>Scheduled Date</TableHead>
-                                        <TableHead>Status</TableHead>
-                                        <TableHead>Platform</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {shipMateJobs.map((job) => {
-                                        const statusLower = (job.status || 'created').toLowerCase();
-                                        let statusBadgeStyle = "bg-sky-50 text-sky-700 border-sky-200";
-                                        if (['completed', 'delivered'].includes(statusLower)) {
-                                            statusBadgeStyle = "bg-emerald-50 text-emerald-700 border-emerald-200";
-                                        } else if (['cancelled', 'failed'].includes(statusLower)) {
-                                            statusBadgeStyle = "bg-rose-50 text-rose-700 border-rose-200";
-                                        } else if (['in-transit', 'scheduled'].includes(statusLower)) {
-                                            statusBadgeStyle = "bg-amber-50 text-amber-700 border-amber-200";
-                                        }
+              <CardHeader className="pb-3 border-b flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-lg font-bold">
+                    <Package className="w-5 h-5 text-sky-600" />
+                    ShipMate Jobs ({shipMateJobs.length})
+                  </CardTitle>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Jobs recorded from ShipMate platform for this customer.
+                  </p>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-6">
+                {loadingShipMateJobs ? (
+                  <div className="flex flex-col items-center justify-center py-8 text-center">
+                    <Loader className="w-6 h-6 text-primary animate-spin mb-2" />
+                    <p className="text-xs text-muted-foreground">Loading ShipMate jobs...</p>
+                  </div>
+                ) : shipMateJobs.length > 0 ? (
+                  <div className="rounded-xl border overflow-hidden bg-card">
+                    <Table>
+                      <TableHeader className="bg-muted/50">
+                        <TableRow>
+                          <TableHead>Job ID</TableHead>
+                          <TableHead>Date Created</TableHead>
+                          <TableHead>Scheduled Date</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead>Platform</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {shipMateJobs.map((job) => {
+                          const statusLower = (job.status || 'created').toLowerCase();
+                          let statusBadgeStyle = "bg-sky-50 text-sky-700 border-sky-200";
+                          if (['completed', 'delivered'].includes(statusLower)) {
+                            statusBadgeStyle = "bg-emerald-50 text-emerald-700 border-emerald-200";
+                          } else if (['cancelled', 'failed'].includes(statusLower)) {
+                            statusBadgeStyle = "bg-rose-50 text-rose-700 border-rose-200";
+                          } else if (['in-transit', 'scheduled'].includes(statusLower)) {
+                            statusBadgeStyle = "bg-amber-50 text-amber-700 border-amber-200";
+                          }
 
-                                        return (
-                                            <TableRow key={job.id || job.jobId}>
-                                                <TableCell className="font-mono font-medium text-xs">
-                                                    <div className="flex items-center gap-1.5">
-                                                        <span>{job.jobId}</span>
-                                                        <CopyButton textToCopy={job.jobId} className="h-6 w-6" />
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell className="text-xs text-muted-foreground">
-                                                    {safeFormatDate(job.dateCreated, 'MMM d, yyyy')}
-                                                </TableCell>
-                                                <TableCell className="text-xs text-muted-foreground">
-                                                    {safeFormatDate(job.dateScheduled, 'MMM d, yyyy')}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Badge variant="outline" className={`font-semibold capitalize text-[11px] ${statusBadgeStyle}`}>
-                                                        {job.status || 'created'}
-                                                    </Badge>
-                                                </TableCell>
-                                                <TableCell className="text-xs">
-                                                    <Badge variant="secondary" className="bg-slate-100 text-slate-700 font-mono text-[10px]">
-                                                        {job.platform || 'ShipMate'}
-                                                    </Badge>
-                                                </TableCell>
-                                            </TableRow>
-                                        );
-                                    })}
-                                </TableBody>
-                            </Table>
-                        </div>
-                    ) : (
-                        <div className="text-center py-8 text-xs text-muted-foreground border border-dashed rounded-lg">
-                            No ShipMate jobs recorded for this company yet.
-                        </div>
-                    )}
-                </CardContent>
+                          return (
+                            <TableRow key={job.id || job.jobId}>
+                              <TableCell className="font-mono font-medium text-xs">
+                                <div className="flex items-center gap-1.5">
+                                  <span>{job.jobId}</span>
+                                  <CopyButton textToCopy={job.jobId} className="h-6 w-6" />
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-xs text-muted-foreground">
+                                {safeFormatDate(job.dateCreated, 'MMM d, yyyy')}
+                              </TableCell>
+                              <TableCell className="text-xs text-muted-foreground">
+                                {safeFormatDate(job.dateScheduled, 'MMM d, yyyy')}
+                              </TableCell>
+                              <TableCell>
+                                <Badge variant="outline" className={`font-semibold capitalize text-[11px] ${statusBadgeStyle}`}>
+                                  {job.status || 'created'}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-xs">
+                                <Badge variant="secondary" className="bg-slate-100 text-slate-700 font-mono text-[10px]">
+                                  {job.platform || 'ShipMate'}
+                                </Badge>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </div>
+                ) : (
+                  <div className="text-center py-8 text-xs text-muted-foreground border border-dashed rounded-lg">
+                    No ShipMate jobs recorded for this company yet.
+                  </div>
+                )}
+              </CardContent>
             </Card>
 
             <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><History className="w-5 h-5 text-muted-foreground" />History</CardTitle></CardHeader>
-                <CardContent>
-                    <Tabs defaultValue="notes">
-                        <TabsList>
-                            <TabsTrigger value="notes">Notes ({sortedNotes.length})</TabsTrigger>
-                            <TabsTrigger value="calls">Calls ({sortedCalls.length})</TabsTrigger>
-                            <TabsTrigger value="activity">Activity ({sortedActivities.length})</TabsTrigger>
-                            <TabsTrigger value="emails">Emails ({sortedEmails.length})</TabsTrigger>
-                        </TabsList>
-                        <TabsContent value="notes" className="space-y-4 pt-4">
-                            {sortedNotes.map(note => (
-                                <div key={note.id} className="text-sm border-l-2 pl-4 py-1 border-primary/40">
-                                    <p className="whitespace-pre-wrap">{note.content}</p>
-                                    <p className="text-xs text-muted-foreground mt-1">{safeFormatDate(note.date, 'PPpp')} by {note.author}</p>
-                                </div>
-                            ))}
-                            {sortedNotes.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No notes found.</p>}
-                        </TabsContent>
-                        <TabsContent value="calls" className="space-y-3 pt-4">
-                            {sortedCalls.map(call => (
-                                <div key={call.id} className="text-sm border-b pb-3 last:border-b-0 space-y-1">
-                                    <div className="flex justify-between items-start gap-4">
-                                        <div>
-                                            <p className="font-medium text-foreground">{call.notes}</p>
-                                            <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground mt-0.5">
-                                                {call.author && <span>By: {call.author}</span>}
-                                                {call.callId && <span>• {(call.telephonyProvider === 'dialpad' || call.notes?.toLowerCase().includes('dialpad')) ? 'Dialpad' : 'AirCall'} ID: <code className="bg-muted px-1 rounded font-mono text-[10px]">{call.callId}</code></span>}
-                                                {call.duration && <span>• Duration: {call.duration}</span>}
-                                            </div>
-                                        </div>
-                                        <span className="text-xs text-muted-foreground shrink-0 text-right">
-                                            {safeFormatDate(call.date, 'PPpp')}
-                                        </span>
-                                    </div>
-                                </div>
-                            ))}
-                            {sortedCalls.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No calls found.</p>}
-                        </TabsContent>
-                        <TabsContent value="activity" className="space-y-2 pt-4">
-                            {sortedActivities.map(a => (
-                                <div key={a.id} className="text-xs flex justify-between border-b pb-2 last:border-b-0 gap-4">
-                                    <span className="font-medium text-foreground">{a.notes}</span>
-                                    <span className="text-muted-foreground shrink-0">{safeFormatDate(a.date, 'PPpp')}</span>
-                                </div>
-                            ))}
-                            {sortedActivities.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No activity found.</p>}
-                        </TabsContent>
-                        <TabsContent value="emails" className="space-y-4 pt-4">
-                            {sortedEmails.map(email => {
-                                const isReceived = email.status === 'received';
-                                return (
-                                    <div key={email.id} className="text-sm border-b pb-2 flex justify-between items-start gap-4">
-                                        <div className="space-y-1">
-                                            <div className="flex items-center gap-2 flex-wrap">
-                                                <p className="font-medium text-slate-800 dark:text-slate-100">{email.subject}</p>
-                                                {isReceived ? (
-                                                    <Badge variant="outline" className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border-emerald-300">
-                                                        Inbound Reply
-                                                    </Badge>
-                                                ) : (
-                                                    <Badge variant="outline" className="text-[10px] font-semibold text-blue-700 bg-blue-50 border-blue-200">
-                                                        Outbound
-                                                    </Badge>
-                                                )}
-                                                {(email as any).intent && (
-                                                    <Badge variant="secondary" className="text-[10px] font-medium bg-slate-100 text-slate-700">
-                                                        {(email as any).intent}
-                                                    </Badge>
-                                                )}
-                                            </div>
-                                            <p className="text-xs text-muted-foreground">
-                                                {safeFormatDate(email.sentAt || (email as any).date, 'PPpp')} {isReceived ? `from ${email.sender || 'Lead'}` : `to ${email.recipient}`}
-                                            </p>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                            {sortedEmails.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No emails sent yet.</p>}
-                        </TabsContent>
-                    </Tabs>
-                </CardContent>
+              <CardHeader><CardTitle className="flex items-center gap-2"><History className="w-5 h-5 text-muted-foreground" />History</CardTitle></CardHeader>
+              <CardContent>
+                <Tabs defaultValue="notes">
+                  <TabsList>
+                    <TabsTrigger value="notes">Notes ({sortedNotes.length})</TabsTrigger>
+                    <TabsTrigger value="calls">Calls ({sortedCalls.length})</TabsTrigger>
+                    <TabsTrigger value="activity">Activity ({sortedActivities.length})</TabsTrigger>
+                    <TabsTrigger value="emails">Emails ({sortedEmails.length})</TabsTrigger>
+                  </TabsList>
+                  <TabsContent value="notes" className="space-y-4 pt-4">
+                    {sortedNotes.map(note => (
+                      <div key={note.id} className="text-sm border-l-2 pl-4 py-1 border-primary/40">
+                        <p className="whitespace-pre-wrap">{note.content}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{safeFormatDate(note.date, 'PPpp')} by {note.author}</p>
+                      </div>
+                    ))}
+                    {sortedNotes.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No notes found.</p>}
+                  </TabsContent>
+                  <TabsContent value="calls" className="space-y-3 pt-4">
+                    {sortedCalls.map(call => (
+                      <div key={call.id} className="text-sm border-b pb-3 last:border-b-0 space-y-1">
+                        <div className="flex justify-between items-start gap-4">
+                          <div>
+                            <p className="font-medium text-foreground">{call.notes}</p>
+                            <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground mt-0.5">
+                              {call.author && <span>By: {call.author}</span>}
+                              {call.callId && <span>• {(call.telephonyProvider === 'dialpad' || call.notes?.toLowerCase().includes('dialpad')) ? 'Dialpad' : 'AirCall'} ID: <code className="bg-muted px-1 rounded font-mono text-[10px]">{call.callId}</code></span>}
+                              {call.duration && <span>• Duration: {call.duration}</span>}
+                            </div>
+                          </div>
+                          <span className="text-xs text-muted-foreground shrink-0 text-right">
+                            {safeFormatDate(call.date, 'PPpp')}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                    {sortedCalls.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No calls found.</p>}
+                  </TabsContent>
+                  <TabsContent value="activity" className="space-y-2 pt-4">
+                    {sortedActivities.map(a => (
+                      <div key={a.id} className="text-xs flex justify-between border-b pb-2 last:border-b-0 gap-4">
+                        <span className="font-medium text-foreground">{a.notes}</span>
+                        <span className="text-muted-foreground shrink-0">{safeFormatDate(a.date, 'PPpp')}</span>
+                      </div>
+                    ))}
+                    {sortedActivities.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No activity found.</p>}
+                  </TabsContent>
+                  <TabsContent value="emails" className="space-y-4 pt-4">
+                    {sortedEmails.map(email => {
+                      const isReceived = email.status === 'received';
+                      return (
+                        <div key={email.id} className="text-sm border-b pb-2 flex justify-between items-start gap-4">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="font-medium text-slate-800 dark:text-slate-100">{email.subject}</p>
+                              {isReceived ? (
+                                <Badge variant="outline" className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border-emerald-300">
+                                  Inbound Reply
+                                </Badge>
+                              ) : (
+                                <Badge variant="outline" className="text-[10px] font-semibold text-blue-700 bg-blue-50 border-blue-200">
+                                  Outbound
+                                </Badge>
+                              )}
+                              {(email as any).intent && (
+                                <Badge variant="secondary" className="text-[10px] font-medium bg-slate-100 text-slate-700">
+                                  {(email as any).intent}
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              {safeFormatDate(email.sentAt || (email as any).date, 'PPpp')} {isReceived ? `from ${email.sender || 'Lead'}` : `to ${email.recipient}`}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {sortedEmails.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No emails sent yet.</p>}
+                  </TabsContent>
+                </Tabs>
+              </CardContent>
             </Card>
-        </div>
-      </main>
-    </div>
-    
+          </div>
+        </main>
+      </div>
 
 
-    <CancelCustomerDialog
+
+      <CancelCustomerDialog
         isOpen={isCancelDialogOpen}
         onOpenChange={setIsCancelDialogOpen}
         lead={company}
         mode={cancelMode}
         onSuccess={(updates) => {
-            if (updates) {
-                setCompany(prev => ({ ...prev, ...updates }));
-            }
+          if (updates) {
+            setCompany(prev => ({ ...prev, ...updates }));
+          }
         }}
-    />
+      />
 
-    <ReactivateLocalMileDialog
+      <ReactivateLocalMileDialog
         isOpen={isReactivateLocalMileOpen}
         onOpenChange={setIsReactivateLocalMileOpen}
         lead={company}
         localMileStatus={localMileStatus}
         onSuccess={async () => {
-            await fetchLocalMileStatus();
+          await fetchLocalMileStatus();
         }}
-    />
-    <TransferLocalMileDialog
+      />
+      <TransferLocalMileDialog
         isOpen={isTransferLocalMileOpen}
         onOpenChange={setIsTransferLocalMileOpen}
         lead={company}
         onSuccess={async () => {
-            await fetchLocalMileStatus();
+          await fetchLocalMileStatus();
         }}
-    />
+      />
 
-    <MapModal isOpen={!!selectedAddress} onClose={() => setSelectedAddress(null)} address={selectedAddress || ''} />
-    <LogNoteDialog lead={company} onNoteLogged={handleNoteLoggedAndClose} isOpen={isLogNoteOpen} onOpenChange={setIsLogNoteOpen} collectionName="companies" />
-    <EditAddressDialog lead={company} isOpen={isAddressDialogOpen} onOpenChange={setIsAddressDialogOpen} onLeadUpdated={(updates) => setCompany(prev => ({ ...prev, ...updates }))} />
-    <RequestAddressChangeDialog company={company} isOpen={isReqAddressDialogOpen} onOpenChange={setIsReqAddressDialogOpen} />
-    <NotifyUpsellDialog company={company} isOpen={isNotifyUpsellDialogOpen} onOpenChange={setIsNotifyUpsellDialogOpen} />
-    
-    <Dialog open={isResetPasswordDialogOpen} onOpenChange={setIsResetPasswordDialogOpen}>
-      <DialogContent className="max-w-md p-6">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-slate-900">
-            <Key className="w-5 h-5 text-[#095c7b]" />
-            Reset LPO.Plus Password
-          </DialogTitle>
-          <DialogDescription className="text-xs text-slate-600 mt-1">
-            Set a new password for <strong>{company.contacts?.[0]?.email || company.customerServiceEmail || 'this user'}</strong>. This will update their login password and send a reset notification email.
-          </DialogDescription>
-        </DialogHeader>
+      <MapModal isOpen={!!selectedAddress} onClose={() => setSelectedAddress(null)} address={selectedAddress || ''} />
+      <LogNoteDialog lead={company} onNoteLogged={handleNoteLoggedAndClose} isOpen={isLogNoteOpen} onOpenChange={setIsLogNoteOpen} collectionName="companies" />
+      <EditAddressDialog lead={company} isOpen={isAddressDialogOpen} onOpenChange={setIsAddressDialogOpen} onLeadUpdated={(updates) => setCompany(prev => ({ ...prev, ...updates }))} />
+      <RequestAddressChangeDialog company={company} isOpen={isReqAddressDialogOpen} onOpenChange={setIsReqAddressDialogOpen} />
+      <NotifyUpsellDialog company={company} isOpen={isNotifyUpsellDialogOpen} onOpenChange={setIsNotifyUpsellDialogOpen} />
 
-        <div className="space-y-4 py-3">
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-slate-700">Account Email (Username)</Label>
-            <Input
-              value={company.contacts?.[0]?.email || company.customerServiceEmail || ''}
-              disabled
-              className="bg-slate-100 font-mono text-xs"
-            />
+      <Dialog open={isResetPasswordDialogOpen} onOpenChange={setIsResetPasswordDialogOpen}>
+        <DialogContent className="max-w-md p-6">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <Key className="w-5 h-5 text-[#095c7b]" />
+              Reset LPO.Plus Password
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600 mt-1">
+              Set a new password for <strong>{company.contacts?.[0]?.email || company.customerServiceEmail || 'this user'}</strong>. This will update their login password and send a reset notification email.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-3">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">Account Email (Username)</Label>
+              <Input
+                value={company.contacts?.[0]?.email || company.customerServiceEmail || ''}
+                disabled
+                className="bg-slate-100 font-mono text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">New Password</Label>
+              <Input
+                value={resetPasswordInput}
+                onChange={(e) => setResetPasswordInput(e.target.value)}
+                placeholder="e.g. MailPlus2026!"
+                className="font-mono text-xs"
+              />
+              <p className="text-[11px] text-muted-foreground">Default recommended format: <code>MailPlus2026!</code></p>
+            </div>
           </div>
 
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-slate-700">New Password</Label>
-            <Input
-              value={resetPasswordInput}
-              onChange={(e) => setResetPasswordInput(e.target.value)}
-              placeholder="e.g. MailPlus2026!"
-              className="font-mono text-xs"
-            />
-            <p className="text-[11px] text-muted-foreground">Default recommended format: <code>MailPlus2026!</code></p>
-          </div>
-        </div>
-
-        <DialogFooter className="pt-3 border-t flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={() => setIsResetPasswordDialogOpen(false)}>
-            Cancel
-          </Button>
-          <Button
-            size="sm"
-            onClick={handleResetLpoPlusPassword}
-            disabled={isResettingLpoPassword || !resetPasswordInput.trim()}
-            className="bg-[#095c7b] hover:bg-[#053647] text-white font-bold text-xs"
-          >
-            {isResettingLpoPassword ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Updating & Emailing...
-              </>
-            ) : (
-              'Reset Password & Send Email'
-            )}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    <ManageAdditionalAddressesDialog
+          <DialogFooter className="pt-3 border-t flex justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setIsResetPasswordDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleResetLpoPlusPassword}
+              disabled={isResettingLpoPassword || !resetPasswordInput.trim()}
+              className="bg-[#095c7b] hover:bg-[#053647] text-white font-bold text-xs"
+            >
+              {isResettingLpoPassword ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  Updating & Emailing...
+                </>
+              ) : (
+                'Reset Password & Send Email'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <ManageAdditionalAddressesDialog
         leadId={company.id}
         isCompany={true}
         addressToEdit={additionalAddressToEdit}
         isOpen={isAdditionalAddressDialogOpen}
         onOpenChange={setIsAdditionalAddressDialogOpen}
         onAddressSaved={handleAddressSaved}
-    />
+      />
 
-    <Dialog open={isOperatorsModalOpen} onOpenChange={setIsOperatorsModalOpen}>
+      <Dialog open={isOperatorsModalOpen} onOpenChange={setIsOperatorsModalOpen}>
         <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col p-6">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -4142,7 +4356,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
               View mapped suburbs, post codes, and operators by delivery network.
             </DialogDescription>
           </DialogHeader>
-          
+
           <div className="flex-1 overflow-hidden py-4 flex flex-col min-h-0">
             <Tabs defaultValue="ausPost" className="flex-1 flex flex-col min-h-0">
               <TabsList className="grid w-full grid-cols-3 mb-4">
@@ -4150,14 +4364,14 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                 <TabsTrigger value="territory">Territory ({franchiseeDetails?.territoryJson?.length || 0})</TabsTrigger>
                 <TabsTrigger value="starTrack">StarTrack ({franchiseeDetails?.starTrackSuburbsJson?.length || 0})</TabsTrigger>
               </TabsList>
-              
+
               {['ausPost', 'territory', 'starTrack'].map((tabKey) => {
-                const jsonField = 
-                  tabKey === 'ausPost' ? 'ausPostSuburbsJson' : 
-                  tabKey === 'territory' ? 'territoryJson' : 
-                  'starTrackSuburbsJson';
+                const jsonField =
+                  tabKey === 'ausPost' ? 'ausPostSuburbsJson' :
+                    tabKey === 'territory' ? 'territoryJson' :
+                      'starTrackSuburbsJson';
                 const list = franchiseeDetails?.[jsonField] || [];
-                
+
                 return (
                   <TabsContent key={tabKey} value={tabKey} className="flex-1 overflow-hidden flex flex-col min-h-0">
                     {list.length === 0 ? (
@@ -4185,8 +4399,8 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                                 <TableCell className="uppercase">{item.state || '-'}</TableCell>
                                 <TableCell>
                                   {(() => {
-                                    const ops = Array.isArray(item.primary_op) 
-                                      ? item.primary_op 
+                                    const ops = Array.isArray(item.primary_op)
+                                      ? item.primary_op
                                       : item.primary_op ? [item.primary_op] : [];
                                     return ops.map((opId: any) => operatorMap[String(opId)] || opId).join(', ') || '-';
                                   })()}
@@ -4216,7 +4430,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
               })}
             </Tabs>
           </div>
-          
+
           <DialogFooter className="mt-auto pt-4 border-t">
             <Button variant="secondary" onClick={() => setIsSuburbsModalOpen(false)}>
               Close
@@ -4235,149 +4449,149 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         }}
       />
 
-    <Dialog open={isFranchiseeLookupOpen} onOpenChange={setIsFranchiseeLookupOpen}>
+      <Dialog open={isFranchiseeLookupOpen} onOpenChange={setIsFranchiseeLookupOpen}>
         <DialogContent className="max-w-md">
-            <DialogHeader>
-                <DialogTitle className="flex items-center gap-2">
-                    <Search className="h-5 w-5 text-primary" />
-                    Territory Franchisee Lookup
-                </DialogTitle>
-                <DialogDescription>
-                    Automated territory lookup based on company site address ({company.address?.city || 'No City'}, {company.address?.state || 'No State'} {company.address?.zip || 'No Zip'}).
-                </DialogDescription>
-            </DialogHeader>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Search className="h-5 w-5 text-primary" />
+              Territory Franchisee Lookup
+            </DialogTitle>
+            <DialogDescription>
+              Automated territory lookup based on company site address ({company.address?.city || 'No City'}, {company.address?.state || 'No State'} {company.address?.zip || 'No Zip'}).
+            </DialogDescription>
+          </DialogHeader>
 
-            <div className="space-y-4 py-2">
-                {isLookingUpFranchisee ? (
-                    <div className="flex items-center justify-center py-8">
-                        <Loader className="h-6 w-6 animate-spin text-primary" />
-                        <span className="ml-2 text-sm text-muted-foreground">Matching territory...</span>
-                    </div>
-                ) : (
-                    <>
-                        {franchiseeMatches.length > 0 && !showAllFranchiseesInLookup && (
-                            <div className="space-y-3">
-                                <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                                    Matched Territory Franchisee(s)
-                                </Label>
-                                <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
-                                    {franchiseeMatches.map((f: any) => (
-                                        <div 
-                                            key={f.id} 
-                                            className="flex items-center justify-between p-3 border rounded-lg hover:border-primary/50 hover:bg-muted/50 cursor-pointer transition-colors"
-                                            onClick={() => handleFranchiseeSelection(f)}
-                                        >
-                                            <div>
-                                                <div className="font-semibold text-sm">{f.name}</div>
-                                                <div className="text-xs text-muted-foreground">ID: {f.internalId || f.id} • {f.mainContact || 'No contact'}</div>
-                                            </div>
-                                            <Button size="sm" variant="secondary">Select</Button>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-
-                        {franchiseeMatches.length === 0 && !showAllFranchiseesInLookup && (
-                            <div className="text-center py-6 border rounded-lg bg-muted/20 space-y-2">
-                                <p className="text-sm font-medium text-destructive">No exact territory match found</p>
-                                <p className="text-xs text-muted-foreground max-w-xs mx-auto">
-                                    No franchisee territory matched postcode {company.address?.zip || 'N/A'}. You can browse all franchisees below.
-                                </p>
-                            </div>
-                        )}
-
-                        <div className="pt-2 border-t flex flex-col gap-2">
-                            <Button 
-                                type="button"
-                                variant="outline" 
-                                size="sm"
-                                className="w-full text-xs"
-                                onClick={async () => {
-                                    if (!showAllFranchiseesInLookup) {
-                                        setShowAllFranchiseesInLookup(true);
-                                        if (franchiseeMatches.length === 0) {
-                                            const snap = await getDocs(collection(firestore, 'franchisees'));
-                                            setFranchiseeMatches(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as any)));
-                                        }
-                                    } else {
-                                        setShowAllFranchiseesInLookup(false);
-                                    }
-                                }}
-                            >
-                                {showAllFranchiseesInLookup ? 'Show Matched Territory Only' : 'Search / Select From All Franchisees'}
-                            </Button>
-
-                            {showAllFranchiseesInLookup && (
-                                <div className="space-y-3 pt-2">
-                                    <Input
-                                        placeholder="Search franchisee by name or ID..."
-                                        value={lookupSearchQuery}
-                                        onChange={(e) => setLookupSearchQuery(e.target.value)}
-                                        className="h-8 text-xs"
-                                    />
-                                    <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
-                                        {franchiseeMatches
-                                            .filter(f => !lookupSearchQuery || f.name?.toLowerCase().includes(lookupSearchQuery.toLowerCase()) || String(f.internalId || f.id).includes(lookupSearchQuery))
-                                            .map((f: any) => (
-                                                <div 
-                                                    key={f.id} 
-                                                    className="flex items-center justify-between p-2.5 border rounded-lg hover:border-primary/50 hover:bg-muted/50 cursor-pointer transition-colors text-xs"
-                                                    onClick={() => handleFranchiseeSelection(f)}
-                                                >
-                                                    <div>
-                                                        <div className="font-semibold">{f.name}</div>
-                                                        <div className="text-[11px] text-muted-foreground">ID: {f.internalId || f.id}</div>
-                                                    </div>
-                                                    <Button size="sm" variant="ghost" className="h-7 text-xs">Assign</Button>
-                                                </div>
-                                            ))}
-                                    </div>
-                                </div>
-                            )}
+          <div className="space-y-4 py-2">
+            {isLookingUpFranchisee ? (
+              <div className="flex items-center justify-center py-8">
+                <Loader className="h-6 w-6 animate-spin text-primary" />
+                <span className="ml-2 text-sm text-muted-foreground">Matching territory...</span>
+              </div>
+            ) : (
+              <>
+                {franchiseeMatches.length > 0 && !showAllFranchiseesInLookup && (
+                  <div className="space-y-3">
+                    <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      Matched Territory Franchisee(s)
+                    </Label>
+                    <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
+                      {franchiseeMatches.map((f: any) => (
+                        <div
+                          key={f.id}
+                          className="flex items-center justify-between p-3 border rounded-lg hover:border-primary/50 hover:bg-muted/50 cursor-pointer transition-colors"
+                          onClick={() => handleFranchiseeSelection(f)}
+                        >
+                          <div>
+                            <div className="font-semibold text-sm">{f.name}</div>
+                            <div className="text-xs text-muted-foreground">ID: {f.internalId || f.id} • {f.mainContact || 'No contact'}</div>
+                          </div>
+                          <Button size="sm" variant="secondary">Select</Button>
                         </div>
-                    </>
+                      ))}
+                    </div>
+                  </div>
                 )}
-            </div>
 
-            <DialogFooter>
-                <Button variant="outline" size="sm" onClick={() => setIsFranchiseeLookupOpen(false)}>Cancel</Button>
-            </DialogFooter>
+                {franchiseeMatches.length === 0 && !showAllFranchiseesInLookup && (
+                  <div className="text-center py-6 border rounded-lg bg-muted/20 space-y-2">
+                    <p className="text-sm font-medium text-destructive">No exact territory match found</p>
+                    <p className="text-xs text-muted-foreground max-w-xs mx-auto">
+                      No franchisee territory matched postcode {company.address?.zip || 'N/A'}. You can browse all franchisees below.
+                    </p>
+                  </div>
+                )}
+
+                <div className="pt-2 border-t flex flex-col gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full text-xs"
+                    onClick={async () => {
+                      if (!showAllFranchiseesInLookup) {
+                        setShowAllFranchiseesInLookup(true);
+                        if (franchiseeMatches.length === 0) {
+                          const snap = await getDocs(collection(firestore, 'franchisees'));
+                          setFranchiseeMatches(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as any)));
+                        }
+                      } else {
+                        setShowAllFranchiseesInLookup(false);
+                      }
+                    }}
+                  >
+                    {showAllFranchiseesInLookup ? 'Show Matched Territory Only' : 'Search / Select From All Franchisees'}
+                  </Button>
+
+                  {showAllFranchiseesInLookup && (
+                    <div className="space-y-3 pt-2">
+                      <Input
+                        placeholder="Search franchisee by name or ID..."
+                        value={lookupSearchQuery}
+                        onChange={(e) => setLookupSearchQuery(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                      <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
+                        {franchiseeMatches
+                          .filter(f => !lookupSearchQuery || f.name?.toLowerCase().includes(lookupSearchQuery.toLowerCase()) || String(f.internalId || f.id).includes(lookupSearchQuery))
+                          .map((f: any) => (
+                            <div
+                              key={f.id}
+                              className="flex items-center justify-between p-2.5 border rounded-lg hover:border-primary/50 hover:bg-muted/50 cursor-pointer transition-colors text-xs"
+                              onClick={() => handleFranchiseeSelection(f)}
+                            >
+                              <div>
+                                <div className="font-semibold">{f.name}</div>
+                                <div className="text-[11px] text-muted-foreground">ID: {f.internalId || f.id}</div>
+                              </div>
+                              <Button size="sm" variant="ghost" className="h-7 text-xs">Assign</Button>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setIsFranchiseeLookupOpen(false)}>Cancel</Button>
+          </DialogFooter>
         </DialogContent>
-    </Dialog>
-    <DialerInsightsDialog
-      open={dialerInsightsOpen}
-      onOpenChange={setDialerInsightsOpen}
-      data={pendingDialData}
-      onConfirmDial={() => {
-        if (pendingDialData) {
-          executeCall(pendingDialData.phoneNumber || '');
-        }
-      }}
-    />
-
-    {activeCsRequest && (
-      <ActiveServiceChangeDialog
-        open={isActiveCsDialogOpen}
-        onOpenChange={setIsActiveCsDialogOpen}
-        request={activeCsRequest}
-        leadId={company.id}
-        companyName={company.companyName}
-        userDisplayName={userProfile?.displayName || userProfile?.email || 'Staff User'}
-        onRequestCancelled={() => {
-          setActiveCsRequest(null);
-          setCompany(prev => ({
-            ...prev,
-            serviceChangeRequested: false,
-            customerStatus: prev.customerStatus === 'Service Change Requested' ? 'Signed' : prev.customerStatus,
-            status: (prev.status as string) === 'Service Change Requested' ? ('Signed' as any) : prev.status,
-          }));
-        }}
-        onRequestUpdated={(updatedReq) => {
-          setActiveCsRequest(updatedReq);
+      </Dialog>
+      <DialerInsightsDialog
+        open={dialerInsightsOpen}
+        onOpenChange={setDialerInsightsOpen}
+        data={pendingDialData}
+        onConfirmDial={() => {
+          if (pendingDialData) {
+            executeCall(pendingDialData.phoneNumber || '');
+          }
         }}
       />
-    )}
+
+      {activeCsRequest && (
+        <ActiveServiceChangeDialog
+          open={isActiveCsDialogOpen}
+          onOpenChange={setIsActiveCsDialogOpen}
+          request={activeCsRequest}
+          leadId={company.id}
+          companyName={company.companyName}
+          userDisplayName={userProfile?.displayName || userProfile?.email || 'Staff User'}
+          onRequestCancelled={() => {
+            setActiveCsRequest(null);
+            setCompany(prev => ({
+              ...prev,
+              serviceChangeRequested: false,
+              customerStatus: prev.customerStatus === 'Service Change Requested' ? 'Signed' : prev.customerStatus,
+              status: (prev.status as string) === 'Service Change Requested' ? ('Signed' as any) : prev.status,
+            }));
+          }}
+          onRequestUpdated={(updatedReq) => {
+            setActiveCsRequest(updatedReq);
+          }}
+        />
+      )}
     </>
   )
 }

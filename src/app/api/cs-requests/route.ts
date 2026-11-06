@@ -156,21 +156,27 @@ export async function POST(request: Request) {
     const cleanOriginalServices = cleanServices(originalServices || []);
 
     // 4. Update Document in correct collection (companies or leads)
+    // Keep signed customer status as 'Signed' rather than overwriting with 'Cancellation Requested' or 'Service Change Requested'
     if (leadId) {
       const targetDocRef = db.collection(collectionName).doc(leadId);
+      const existingRawStatus = String((existingLead as any)?.customerStatus || existingLead?.status || '').trim();
+      const shouldNormalizeToSigned =
+        collectionName === 'companies' ||
+        ['Signed', 'Won', 'Customer', 'Signed Customer', 'Cancellation Requested', 'Service Change Requested', 'Cancellation Pending'].includes(existingRawStatus);
+
       const updateData: any = {
         bucket: 'customer_success',
+        ...(shouldNormalizeToSigned ? { customerStatus: 'Signed' } : {}),
         ...(isCancellation ? {
-          customerStatus: 'Cancellation Requested',
           cancellationRequested: true,
           cancellationReason: validated.cancellationReason || 'Other',
           cancellationTheme: validated.cancellationTheme || 'Customer Portal Request',
           cancellationWhy: validated.cancellationWhy || '',
           cancellationNotes: validated.notes || '',
           cancellationdate: validated.cancellationDate || requestedDate.split('T')[0],
-          cancellationCategory: 'External Request',
+          cancellationDate: validated.cancellationDate || requestedDate.split('T')[0],
+          cancellationCategory: validated.cancellationWhy || 'External Request',
         } : {
-          customerStatus: 'Service Change Requested',
           serviceChangeRequested: true,
           lastServiceChangeRequestDate: requestedDate,
         })
@@ -381,29 +387,109 @@ export async function GET(request: Request) {
     }
 
     const candidateIds = Array.from(new Set([leadId, prospectPlusId].filter(Boolean))) as string[];
-    const queries = [];
+    const csQueries = [];
+    const cancelQueries = [];
     for (const id of candidateIds) {
-      queries.push(db.collection('cs_requests').where('leadId', '==', id).get());
-      queries.push(db.collection('cs_requests').where('prospectPlusId', '==', id).get());
+      csQueries.push(db.collection('cs_requests').where('leadId', '==', id).get());
+      csQueries.push(db.collection('cs_requests').where('prospectPlusId', '==', id).get());
+      cancelQueries.push(db.collection('cancellations').where('leadId', '==', id).get());
+      cancelQueries.push(db.collection('cancellations').where('prospectPlusId', '==', id).get());
     }
 
-    const snapshots = await Promise.all(queries);
+    const primaryId = leadId || prospectPlusId || '';
+    const [csSnapshots, cancelSnapshots, compSnap, leadSnap] = await Promise.all([
+      Promise.all(csQueries),
+      Promise.all(cancelQueries),
+      primaryId ? db.collection('companies').doc(primaryId).get() : Promise.resolve(null),
+      primaryId ? db.collection('leads').doc(primaryId).get() : Promise.resolve(null),
+    ]);
+
+    // Auto-heal signed customer documents where customerStatus was previously set to 'Cancellation Requested' or 'Service Change Requested'
+    let docDataForFallback: any = null;
+    for (const snap of [compSnap, leadSnap]) {
+      if (snap && snap.exists) {
+        const d = snap.data() || {};
+        if (!docDataForFallback) docDataForFallback = { id: snap.id, ...d };
+        const rawCustStatus = String(d.customerStatus || '').trim();
+        const rawStatus = String(d.status || '').trim();
+        const isCancelStatus = rawCustStatus === 'Cancellation Requested' || rawStatus === 'Cancellation Requested';
+        const isSvcStatus = rawCustStatus === 'Service Change Requested' || rawStatus === 'Service Change Requested';
+        if (isCancelStatus || isSvcStatus) {
+          const healUpdates: any = {
+            customerStatus: 'Signed',
+          };
+          if (rawStatus === 'Cancellation Requested' || rawStatus === 'Service Change Requested') {
+            healUpdates.status = 'Signed';
+          }
+          if (isCancelStatus) healUpdates.cancellationRequested = true;
+          if (isSvcStatus) healUpdates.serviceChangeRequested = true;
+          await snap.ref.update(healUpdates).catch(e => console.warn('[CS Requests GET] Auto-heal warning:', e));
+          docDataForFallback = { ...docDataForFallback, ...healUpdates };
+        }
+      }
+    }
+
     const map = new Map<string, any>();
-    for (const snap of snapshots) {
+    for (const snap of csSnapshots) {
       for (const d of snap.docs) {
         map.set(d.id, { id: d.id, ...d.data() });
       }
     }
 
-    const allRequests = Array.from(map.values());
+    const cancelMap = new Map<string, any>();
+    for (const snap of cancelSnapshots) {
+      for (const d of snap.docs) {
+        cancelMap.set(d.id, { id: d.id, _collection: 'cancellations', ...d.data() });
+      }
+    }
+
+    const sortByNewest = (a: any, b: any) => {
+      const tA = new Date(a.requestedDate || a.createdAt?._seconds ? a.createdAt._seconds * 1000 : a.createdAt || 0).getTime() || 0;
+      const tB = new Date(b.requestedDate || b.createdAt?._seconds ? b.createdAt._seconds * 1000 : b.createdAt || 0).getTime() || 0;
+      return tB - tA;
+    };
+
+    const allRequests = Array.from(map.values()).sort(sortByNewest);
     const activeRequests = allRequests.filter(r => 
       r.requestType === 'change_of_service' && 
       (!r.status || r.status === 'Pending' || r.status === 'In Progress')
     );
 
+    const activeCsCancellations = allRequests.filter(r =>
+      r.requestType === 'cancellation' &&
+      (!r.status || r.status === 'Pending' || r.status === 'In Progress' || r.status === 'Save Stage')
+    );
+    const activeLegacyCancellations = Array.from(cancelMap.values())
+      .sort(sortByNewest)
+      .filter(r => !r.status || r.status === 'Pending' || r.status === 'In Progress' || r.status === 'Save Stage');
+
+    let activeCancellationRequest = activeCsCancellations[0] || activeLegacyCancellations[0] || null;
+    if (!activeCancellationRequest && docDataForFallback?.cancellationRequested) {
+      const rawSt = String(docDataForFallback.customerStatus || docDataForFallback.status || '').toLowerCase();
+      if (!rawSt.includes('lost')) {
+        activeCancellationRequest = {
+          id: `doc-${primaryId}`,
+          requestType: 'cancellation',
+          leadId: primaryId,
+          companyName: docDataForFallback.companyName || '',
+          cancellationTheme: docDataForFallback.cancellationTheme || '',
+          cancellationThemeId: docDataForFallback.cancellationThemeId || '',
+          cancellationWhy: docDataForFallback.cancellationWhy || docDataForFallback.cancellationCategory || '',
+          cancellationWhyId: docDataForFallback.cancellationWhyId || '',
+          cancellationReason: docDataForFallback.cancellationReason || '',
+          cancellationReasonId: docDataForFallback.cancellationReasonId || '',
+          cancellationDate: docDataForFallback.cancellationdate || docDataForFallback.cancellationDate || '',
+          notes: docDataForFallback.cancellationNotes || '',
+          processedBy: docDataForFallback.cancellationProcessedBy || '',
+          status: 'Pending',
+        };
+      }
+    }
+
     return NextResponse.json({
       success: true,
       activeRequest: activeRequests[0] || null,
+      activeCancellationRequest,
       requests: allRequests,
     });
   } catch (error: any) {
@@ -415,55 +501,100 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
-    const { requestId, action, notes, requestedServices, effectiveDate, serviceChangeCategories, userDisplayName = 'Staff User' } = body;
+    const { requestId, leadId: bodyLeadId, requestType: bodyRequestType, action, notes, requestedServices, effectiveDate, serviceChangeCategories, userDisplayName = 'Staff User' } = body;
 
     if (!requestId) {
       return NextResponse.json({ success: false, error: 'requestId is required' }, { status: 400 });
     }
 
-    const reqRef = db.collection('cs_requests').doc(requestId);
-    const reqSnap = await reqRef.get();
-    if (!reqSnap.exists) {
+    const isDocFallback = String(requestId).startsWith('doc-');
+    let reqRef = db.collection('cs_requests').doc(requestId);
+    let reqSnap = !isDocFallback ? await reqRef.get() : null;
+
+    if (!isDocFallback && (!reqSnap || !reqSnap.exists)) {
+      const cancelRef = db.collection('cancellations').doc(requestId);
+      const cancelSnap = await cancelRef.get();
+      if (cancelSnap.exists) {
+        reqRef = cancelRef;
+        reqSnap = cancelSnap;
+      }
+    }
+
+    if (!isDocFallback && (!reqSnap || !reqSnap.exists)) {
       return NextResponse.json({ success: false, error: 'CS request not found' }, { status: 404 });
     }
 
-    const reqData = reqSnap.data() || {};
-    const leadId = reqData.leadId || '';
+    const reqData = reqSnap?.exists ? (reqSnap.data() || {}) : {};
+    const leadId = reqData.leadId || bodyLeadId || (isDocFallback ? String(requestId).replace(/^doc-/, '') : '');
     const collectionName = reqData.collectionName || 'companies';
+    const isCancelRequestType =
+      reqData.requestType === 'cancellation' ||
+      bodyRequestType === 'cancellation' ||
+      reqRef.parent.id === 'cancellations' ||
+      isDocFallback;
     const nowIso = new Date().toISOString();
 
     if (action === 'cancel') {
-      // 1. Mark cs_request as Cancelled
-      const currentNotes = reqData.notes || '';
-      const cancelReasonNote = notes ? `\n[Cancellation Reason]: ${notes}` : '';
-      await reqRef.update({
-        status: 'Cancelled',
-        cancelledAt: nowIso,
-        cancelledBy: userDisplayName,
-        notes: `${currentNotes}${cancelReasonNote}`.trim(),
-        updatedAt: FieldValue.serverTimestamp(),
-      });
+      // 1. Mark cs_request / cancellation doc as Cancelled
+      if (reqSnap?.exists) {
+        const currentNotes = reqData.notes || reqData.cancellationNotes || '';
+        const cancelReasonNote = notes ? `\n[Cancellation Reason]: ${notes}` : '';
+        await reqRef.update({
+          status: 'Cancelled',
+          cancelledAt: nowIso,
+          cancelledBy: userDisplayName,
+          notes: `${currentNotes}${cancelReasonNote}`.trim(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
 
-      // 2. Update company / lead doc in both collections if present: remove serviceChangeRequested flag
+      // If cancelling a cancellation request, also mark any matching pending docs in cs_requests / cancellations as Cancelled
       const targetId = leadId || reqData.prospectPlusId || '';
+      if (isCancelRequestType && targetId) {
+        const [pendingCsSnap, pendingCancelSnap] = await Promise.all([
+          db.collection('cs_requests').where('leadId', '==', targetId).get(),
+          db.collection('cancellations').where('leadId', '==', targetId).get(),
+        ]);
+        for (const d of [...pendingCsSnap.docs, ...pendingCancelSnap.docs]) {
+          const dData = d.data();
+          const dType = dData.requestType || (d.ref.parent.id === 'cancellations' ? 'cancellation' : '');
+          if (dType === 'cancellation' && (!dData.status || dData.status === 'Pending' || dData.status === 'In Review')) {
+            await d.ref.update({
+              status: 'Cancelled',
+              cancelledAt: nowIso,
+              cancelledBy: userDisplayName,
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          }
+        }
+      }
+
+      // 2. Update company / lead doc in both collections if present: remove flag and normalize status
       if (targetId) {
         const compRef = db.collection('companies').doc(targetId);
         const leadRef = db.collection('leads').doc(targetId);
         const [compSnap, leadSnap] = await Promise.all([compRef.get(), leadRef.get()]);
 
-        const actNote = `Active Change of Service request (#${requestId}) was cancelled by ${userDisplayName}.${notes ? `\nReason: ${notes}` : ''}`;
+        const label = isCancelRequestType ? 'Cancellation' : 'Change of Service';
+        const actNote = `Active ${label} request (#${requestId}) was cancelled by ${userDisplayName}.${notes ? `\nReason: ${notes}` : ''}`;
 
         for (const snap of [compSnap, leadSnap]) {
           if (snap.exists) {
             const docData = snap.data();
             const docUpdates: any = {
-              serviceChangeRequested: false,
+              ...(isCancelRequestType ? { cancellationRequested: false } : { serviceChangeRequested: false }),
               updatedAt: FieldValue.serverTimestamp(),
             };
-            if (docData?.customerStatus === 'Service Change Requested') {
+            if (
+              docData?.customerStatus === 'Service Change Requested' ||
+              docData?.customerStatus === 'Cancellation Requested'
+            ) {
               docUpdates.customerStatus = 'Signed';
             }
-            if (docData?.status === 'Service Change Requested') {
+            if (
+              docData?.status === 'Service Change Requested' ||
+              docData?.status === 'Cancellation Requested'
+            ) {
               docUpdates.status = 'Signed';
             }
             await snap.ref.update(docUpdates);
@@ -484,7 +615,7 @@ export async function PATCH(request: Request) {
 
       return NextResponse.json({
         success: true,
-        message: 'Service change request cancelled successfully'
+        message: isCancelRequestType ? 'Cancellation request withdrawn successfully' : 'Service change request cancelled successfully'
       });
     }
 

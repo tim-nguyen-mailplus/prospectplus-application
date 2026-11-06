@@ -244,7 +244,12 @@ function mapDocToCompanyLead(id: string, rawDocData: any, fullSanitize = false):
     rawData.name ||
     rawData.customerName ||
     'Unknown Company';
-  const rawStatus = rawData.customerStatus || rawData.status;
+  const rawStatusValue = rawData.customerStatus || rawData.status;
+  const isCancelOrChangeReqStatus =
+    rawStatusValue === 'Cancellation Requested' ||
+    rawStatusValue === 'Service Change Requested' ||
+    rawStatusValue === 'Cancellation Pending';
+  const rawStatus = isCancelOrChangeReqStatus ? 'Signed' : rawStatusValue;
 
   return {
     id,
@@ -265,7 +270,7 @@ function mapDocToCompanyLead(id: string, rawDocData: any, fullSanitize = false):
     salesRecordInternalId: rawData.salesRecordInternalId,
     companyName,
     status: safeGetStatus(rawStatus),
-    customerStatus: rawStatus,
+    customerStatus: rawStatus || 'Signed',
     profile: `A company profile for ${companyName}.`,
     address,
     postalAddress: fullSanitize ? rawData.postalAddress : sanitizeData(rawData.postalAddress),
@@ -358,7 +363,8 @@ function mapDocToCompanyLead(id: string, rawDocData: any, fullSanitize = false):
     serviceFuelSurcharge: rawData.serviceFuelSurcharge,
     serviceFuelSurchargeValue: rawData.serviceFuelSurchargeValue,
     hasInvoiceTemplate: rawData.hasInvoiceTemplate,
-    cancellationRequested: rawData.cancellationRequested,
+    cancellationRequested: Boolean(rawData.cancellationRequested || rawStatusValue === 'Cancellation Requested' || rawStatusValue === 'Cancellation Pending'),
+    serviceChangeRequested: Boolean(rawData.serviceChangeRequested || rawStatusValue === 'Service Change Requested'),
     pricingNotes: rawData.pricingNotes || rawData.pricing_notes || '',
     multiSiteLocations: fullSanitize ? rawData.multiSiteLocations : sanitizeData(rawData.multiSiteLocations),
     parentLeadId: rawData.parentLeadId,

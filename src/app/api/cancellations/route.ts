@@ -33,43 +33,79 @@ export async function POST(request: Request) {
     const lookupId = validated.leadId || validated.netsuiteId;
     let leadId = lookupId;
     let existingLead: Lead | null = null;
+    let targetCollection: 'companies' | 'leads' = 'companies';
 
-    // 1. Lookup by document ID (leadId / netsuiteId)
+    // 1. Lookup by document ID (leadId / netsuiteId) in companies first, then leads
     if (lookupId) {
-      const leadSnap = await db.collection('leads').doc(lookupId).get();
-      if (leadSnap.exists) {
-        existingLead = { id: leadSnap.id, ...leadSnap.data() } as Lead;
-        leadId = leadSnap.id;
+      const compSnap = await db.collection('companies').doc(lookupId).get();
+      if (compSnap.exists) {
+        existingLead = { id: compSnap.id, ...compSnap.data() } as Lead;
+        leadId = compSnap.id;
+        targetCollection = 'companies';
+      } else {
+        const leadSnap = await db.collection('leads').doc(lookupId).get();
+        if (leadSnap.exists) {
+          existingLead = { id: leadSnap.id, ...leadSnap.data() } as Lead;
+          leadId = leadSnap.id;
+          targetCollection = 'leads';
+        }
       }
     }
 
     // 2. Lookup by netsuiteId field if not found by doc ID
     if (!existingLead && validated.netsuiteId) {
-      const qNs = await db.collection('leads').where('netsuiteId', '==', validated.netsuiteId).limit(1).get();
-      if (!qNs.empty) {
-        const leadDoc = qNs.docs[0];
-        existingLead = { id: leadDoc.id, ...leadDoc.data() } as Lead;
-        leadId = leadDoc.id;
+      const qCompNs = await db.collection('companies').where('netsuiteId', '==', validated.netsuiteId).limit(1).get();
+      if (!qCompNs.empty) {
+        const compDoc = qCompNs.docs[0];
+        existingLead = { id: compDoc.id, ...compDoc.data() } as Lead;
+        leadId = compDoc.id;
+        targetCollection = 'companies';
+      } else {
+        const qNs = await db.collection('leads').where('netsuiteId', '==', validated.netsuiteId).limit(1).get();
+        if (!qNs.empty) {
+          const leadDoc = qNs.docs[0];
+          existingLead = { id: leadDoc.id, ...leadDoc.data() } as Lead;
+          leadId = leadDoc.id;
+          targetCollection = 'leads';
+        }
       }
     }
 
     // 3. Lookup by companyName if still not found
     if (!existingLead && validated.companyName) {
-      const companySnap = await db.collection('leads').where('companyName', '==', validated.companyName).limit(1).get();
-      if (!companySnap.empty) {
-        const leadDoc = companySnap.docs[0];
-        existingLead = { id: leadDoc.id, ...leadDoc.data() } as Lead;
-        leadId = leadDoc.id;
+      const compNameSnap = await db.collection('companies').where('companyName', '==', validated.companyName).limit(1).get();
+      if (!compNameSnap.empty) {
+        const compDoc = compNameSnap.docs[0];
+        existingLead = { id: compDoc.id, ...compDoc.data() } as Lead;
+        leadId = compDoc.id;
+        targetCollection = 'companies';
+      } else {
+        const companySnap = await db.collection('leads').where('companyName', '==', validated.companyName).limit(1).get();
+        if (!companySnap.empty) {
+          const leadDoc = companySnap.docs[0];
+          existingLead = { id: leadDoc.id, ...leadDoc.data() } as Lead;
+          leadId = leadDoc.id;
+          targetCollection = 'leads';
+        }
       }
     }
 
     // 4. Lookup by contactEmail if still not found
     if (!existingLead && validated.contactEmail) {
-      const emailSnap = await db.collection('leads').where('customerServiceEmail', '==', validated.contactEmail).limit(1).get();
-      if (!emailSnap.empty) {
-        const leadDoc = emailSnap.docs[0];
-        existingLead = { id: leadDoc.id, ...leadDoc.data() } as Lead;
-        leadId = leadDoc.id;
+      const compEmailSnap = await db.collection('companies').where('customerServiceEmail', '==', validated.contactEmail).limit(1).get();
+      if (!compEmailSnap.empty) {
+        const compDoc = compEmailSnap.docs[0];
+        existingLead = { id: compDoc.id, ...compDoc.data() } as Lead;
+        leadId = compDoc.id;
+        targetCollection = 'companies';
+      } else {
+        const emailSnap = await db.collection('leads').where('customerServiceEmail', '==', validated.contactEmail).limit(1).get();
+        if (!emailSnap.empty) {
+          const leadDoc = emailSnap.docs[0];
+          existingLead = { id: leadDoc.id, ...leadDoc.data() } as Lead;
+          leadId = leadDoc.id;
+          targetCollection = 'leads';
+        }
       }
     }
 
@@ -81,11 +117,14 @@ export async function POST(request: Request) {
     let originalServices = existingLead?.services || [];
 
     if (existingLead && leadId) {
-      // Update existing lead status and bucket to customer success / cancellation requested
-      const leadRef = db.collection('leads').doc(leadId);
-      await leadRef.update({
+      // Update existing record to track cancellation request separately while keeping Signed status
+      const docRef = db.collection(targetCollection).doc(leadId);
+      const currentCustStatus = (existingLead as any).customerStatus;
+      await docRef.update({
         bucket: 'customer_success',
-        customerStatus: 'Cancellation Requested',
+        ...(currentCustStatus === 'Cancellation Requested' || currentCustStatus === 'Service Change Requested' || !currentCustStatus
+          ? { customerStatus: 'Signed' }
+          : {}),
         cancellationRequested: true,
         cancellationReason: validated.cancellationReason,
         cancellationTheme: validated.cancellationTheme || 'NetSuite Request',
@@ -104,7 +143,7 @@ export async function POST(request: Request) {
         customerServiceEmail: validated.contactEmail || '',
         customerPhone: validated.contactPhone || '',
         bucket: 'customer_success',
-        customerStatus: 'Cancellation Requested',
+        customerStatus: 'Signed',
         cancellationRequested: true,
         cancellationReason: validated.cancellationReason,
         cancellationTheme: validated.cancellationTheme || 'NetSuite Request',

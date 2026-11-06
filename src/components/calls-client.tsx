@@ -62,7 +62,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 
 
-type CallActivity = Activity & { leadId: string; leadName: string, leadStatus: LeadStatus, dialerAssigned?: string; accountManagerAssigned?: string; leadBucket?: string; movedFromBucket?: string; movedToBucket?: string; movedFromStatus?: LeadStatus; movedToStatus?: LeadStatus };
+type CallActivity = Activity & { leadId: string; isCompany?: boolean; leadName: string, leadStatus: LeadStatus, dialerAssigned?: string; accountManagerAssigned?: string; leadBucket?: string; movedFromBucket?: string; movedToBucket?: string; movedFromStatus?: LeadStatus; movedToStatus?: LeadStatus };
 const reviewCategories: ReviewCategory[] = ['Good Example', 'Coaching Opportunity', 'Needs Improvement'];
 
 type SortableCallKeys = 'leadName' | 'dialerAssigned' | 'accountManagerAssigned' | 'leadStatus' | 'leadBucket' | 'date' | 'duration';
@@ -260,7 +260,11 @@ export default function CallsClientPage() {
         };
 
         const leadNameMatch = appliedFilters.leadName ? call.leadName.toLowerCase().includes(appliedFilters.leadName.toLowerCase()) : true;
-        const statusMatch = appliedFilters.status.length === 0 || appliedFilters.status.includes(call.leadStatus);
+        const statusMatch =
+            appliedFilters.status.length === 0 ||
+            appliedFilters.status.includes(call.leadStatus) ||
+            ((appliedFilters.status.includes('Won') || appliedFilters.status.includes('Signed')) &&
+             (call.leadStatus === 'Won' || (call.leadStatus as string) === 'Signed'));
         const bucketMatch = appliedFilters.bucket.length === 0 || (call.leadBucket && appliedFilters.bucket.includes(call.leadBucket));
         
         const reviewedMatch = appliedFilters.reviewed === 'all' || 
@@ -510,7 +514,7 @@ export default function CallsClientPage() {
       return Array.from(reviewers).map(r => ({ value: r, label: r })).sort((a, b) => a.label.localeCompare(b.label));
   }, [allCalls]);
   
-  const leadStatusOptions: Option[] = leadStatuses.map(s => ({ value: s, label: s })).sort((a,b) => a.label.localeCompare(b.label));
+  const leadStatusOptions: Option[] = leadStatuses.map(s => ({ value: s, label: s === 'Won' ? 'Signed' : s })).sort((a,b) => a.label.localeCompare(b.label));
   const reviewCategoryOptions: Option[] = reviewCategories.map(c => ({ value: c, label: c })).sort((a,b) => a.label.localeCompare(b.label));
   const bucketOptions: Option[] = Object.entries(bucketNames).map(([value, label]) => ({ value, label })).sort((a,b) => a.label.localeCompare(b.label));
 
@@ -691,7 +695,18 @@ export default function CallsClientPage() {
                 </DropdownMenu>
             </TableCell>
             <TableCell className="max-w-[12rem] whitespace-normal break-words">
-                <Button variant="link" className="p-0 h-auto whitespace-normal text-left break-words" onClick={() => window.open(`/leads/${call.leadId}`, '_blank')}>
+                <Button
+                    variant="link"
+                    className="p-0 h-auto whitespace-normal text-left break-words"
+                    onClick={() => {
+                        const isCompRoute =
+                            call.isCompany ||
+                            call.leadStatus === 'Won' ||
+                            (call.leadStatus as string) === 'Signed' ||
+                            call.leadStatus === 'Lost Customer';
+                        window.open(isCompRoute ? `/companies/${call.leadId}` : `/leads/${call.leadId}`, '_blank');
+                    }}
+                >
                 {call.leadName}
                 </Button>
             </TableCell>
@@ -715,9 +730,9 @@ export default function CallsClientPage() {
                     {call.movedFromStatus && call.movedToStatus && (
                         <div className="flex items-center gap-1 text-[10px] text-muted-foreground whitespace-nowrap bg-indigo-50/50 border border-indigo-100 rounded px-1.5 py-0.5 w-fit">
                             <span className="font-semibold text-indigo-700">Moved:</span>
-                            <span>{call.movedFromStatus}</span>
+                            <span>{call.movedFromStatus === 'Won' || (call.movedFromStatus as string) === 'Cancellation Requested' ? 'Signed' : call.movedFromStatus}</span>
                             <span>➔</span>
-                            <span>{call.movedToStatus}</span>
+                            <span>{call.movedToStatus === 'Won' || (call.movedToStatus as string) === 'Cancellation Requested' ? 'Signed' : call.movedToStatus}</span>
                         </div>
                     )}
                 </div>
