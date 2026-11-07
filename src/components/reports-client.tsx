@@ -7,6 +7,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { usePerformance } from '@/hooks/use-performance';
 import type { Lead, Activity, LeadStatus, UserProfile, Appointment, DiscoveryData, ReviewCategory, VisitNote } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 import { Loader } from '@/components/ui/loader';
 import { PercentageLoader } from '@/components/ui/percentage-loader';
 import { PieChart, Pie, Cell, Tooltip, Legend, BarChart, Bar, LineChart, Line, AreaChart, Area, ResponsiveContainer, XAxis, YAxis, CartesianGrid, LabelList } from 'recharts';
@@ -264,7 +265,9 @@ const StatCard = ({ title, value, icon: Icon, description, onClick, helpContent 
       </div>
     </CardHeader>
     <CardContent className="pb-4">
-      <div className="text-2xl font-extrabold tabular-nums tracking-tight text-slate-900">{value}</div>
+      <div className="text-2xl font-extrabold tabular-nums tracking-tight text-slate-900">
+        {typeof value === 'string' || typeof value === 'number' ? <AnimatedMetric value={value} /> : value}
+      </div>
       {description && <p className="text-[11px] text-slate-500 mt-1 font-medium">{description}</p>}
     </CardContent>
   </Card>

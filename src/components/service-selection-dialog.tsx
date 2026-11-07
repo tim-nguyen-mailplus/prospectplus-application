@@ -385,7 +385,12 @@ export function ServiceSelectionDialog({
           }
         }
 
-        await updateLeadStatus(childId, targetStatus);
+        await updateLeadStatus(childId, targetStatus, undefined, {
+          source: targetStatus === 'Won' ? 'signup' : undefined,
+          author: userProfile?.displayName || user?.displayName || user?.email || undefined,
+          authorEmail: user?.email || userProfile?.email || undefined,
+          authorUid: user?.uid || userProfile?.uid || undefined,
+        });
 
         await logActivity(childId, {
           type: 'Update',
@@ -1534,7 +1539,12 @@ export function ServiceSelectionDialog({
         if (!result.success) throw new Error(result.message);
 
         if (mode === 'Signup') {
-          await updateLeadStatus(lead.id, 'Won');
+          await updateLeadStatus(lead.id, 'Won', undefined, {
+            source: 'signup',
+            author: userProfile?.displayName || user?.displayName || user?.email || undefined,
+            authorEmail: user?.email || userProfile?.email || undefined,
+            authorUid: user?.uid || userProfile?.uid || undefined,
+          });
         }
 
         if (selectedChildLeadIds.size > 0 && mode === 'Signup') {
@@ -1598,7 +1608,12 @@ export function ServiceSelectionDialog({
         toast({ title: 'Success!', description: selectedChildLeadIds.size > 0 ? `${actionLabel} saved for active lead and ${selectedChildLeadIds.size} child account(s).` : `The ${actionLabel.toLowerCase()} process has been completed without sending an email.` });
       } else if (mode === 'Signup' || mode === 'Resend SCF' || mode === 'Confirm Signup') {
         if (mode === 'Signup' || mode === 'Confirm Signup') {
-          await updateLeadStatus(lead.id, 'Won');
+          await updateLeadStatus(lead.id, 'Won', undefined, {
+            source: mode === 'Signup' ? 'signup' : undefined,
+            author: userProfile?.displayName || user?.displayName || user?.email || undefined,
+            authorEmail: user?.email || userProfile?.email || undefined,
+            authorUid: user?.uid || userProfile?.uid || undefined,
+          });
         }
         if (selectedChildLeadIds.size > 0 && (mode === 'Signup' || mode === 'Confirm Signup')) {
           await processMultiSiteChildLeads('Won', preparedChildScfPayload, preparedServiceSelections);
@@ -1703,7 +1718,11 @@ export function ServiceSelectionDialog({
        try {
            if (skipEmail) {
                if (mode === 'Confirm Signup') {
-                 await updateLeadStatus(lead.id, 'Won');
+                 await updateLeadStatus(lead.id, 'Won', undefined, {
+                   author: userProfile?.displayName || user?.displayName || user?.email || undefined,
+                   authorEmail: user?.email || userProfile?.email || undefined,
+                   authorUid: user?.uid || userProfile?.uid || undefined,
+                 });
                }
                await logActivity(lead.id, {
                    type: 'Update',
@@ -2537,8 +2556,15 @@ export function ServiceSelectionDialog({
              }
            }
 
-           // 2. Update services AFTER NetSuite API calls complete
+           // 2. Update services & signup metadata AFTER NetSuite API calls complete
            await updateLeadServices(lead.id, serviceSelections);
+           await updateLeadDetails(lead.id, lead, {
+             ...(values.startDate ? { startDate: values.startDate.toISOString() } : {}),
+             ...(scfProducts && scfProducts.length > 0 ? { products: scfProducts } : {}),
+             createShipMateAccount: shouldCreateShipMate,
+             createLocalMileAccount: shouldCreateLocalMile,
+             ...(selectionType ? { lastSelectionType: selectionType } : {}),
+           });
 
            if (selectedBank) {
              const bankLocId = selectedBank.id || selectedBank.internalId || selectedBankId;
@@ -2637,7 +2663,12 @@ export function ServiceSelectionDialog({
             }
 
             if (skipEmail) {
-              await updateLeadStatus(lead.id, 'Won');
+              await updateLeadStatus(lead.id, 'Won', undefined, {
+                source: 'signup',
+                author: userProfile?.displayName || user?.displayName || user?.email || undefined,
+                authorEmail: user?.email || userProfile?.email || undefined,
+                authorUid: user?.uid || userProfile?.uid || undefined,
+              });
               if (selectedChildLeadIds.size > 0) {
                 await processMultiSiteChildLeads('Won', preparedChildScfPayload, serviceSelections);
               }
@@ -4430,31 +4461,40 @@ export function ServiceSelectionDialog({
           )}
 
           <AlertDialog open={isConfirmReviseQuoteOpen} onOpenChange={setIsConfirmReviseQuoteOpen}>
-            <AlertDialogContent className="w-[calc(100vw-32px)] sm:max-w-lg">
-              <AlertDialogHeader>
-                <div className="flex items-center gap-2.5 text-[#095c7b]">
-                  <div className="p-2 bg-amber-100 dark:bg-amber-950/50 rounded-full shrink-0">
-                    <AlertTriangle className="h-5 w-5 text-amber-600" />
+            <AlertDialogContent className="w-[calc(100vw-32px)] sm:max-w-xl bg-white dark:bg-slate-900 rounded-2xl border-slate-200/80 dark:border-slate-800 p-6 shadow-2xl gap-5">
+              <AlertDialogHeader className="space-y-3 text-left">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 border border-amber-200/70 dark:bg-amber-950/50 dark:border-amber-800/60 shrink-0">
+                    <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                   </div>
-                  <AlertDialogTitle className="text-lg">Existing Accepted Agreement Detected</AlertDialogTitle>
+                  <AlertDialogTitle className="text-lg font-semibold text-[#095c7b] dark:text-sky-400 leading-snug">
+                    Existing Accepted Agreement Detected
+                  </AlertDialogTitle>
                 </div>
-                <AlertDialogDescription className="space-y-3 pt-2 text-sm text-slate-600 dark:text-slate-400">
-                  <p>
-                    <strong className="text-slate-900 dark:text-slate-100">{lead?.companyName || 'This lead'}</strong> already accepted an SCF{' '}
-                    {acceptedScf?.acceptedAt ? (
-                      <>on <strong>{format(new Date(acceptedScf.acceptedAt), 'PPp')}</strong></>
-                    ) : 'on file'}.
-                  </p>
-                  <p>
-                    Creating a new quote will generate a <strong>new Pending SCF</strong> and mark this proposal as a revision.
-                  </p>
-                  <div className="text-xs text-blue-900 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/50 p-3 rounded border border-blue-200 dark:border-blue-800">
-                    💡 If you are completing customer onboarding or sending next steps/welcome emails, please click <strong>Switch to Signup</strong> to finalize services without creating a duplicate agreement.
+                <AlertDialogDescription asChild>
+                  <div className="space-y-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                    <p>
+                      <strong className="font-semibold text-slate-900 dark:text-slate-100">{lead?.companyName || 'This lead'}</strong> already accepted an SCF{' '}
+                      {acceptedScf?.acceptedAt ? (
+                        <>on <strong className="font-semibold text-slate-800 dark:text-slate-200">{format(new Date(acceptedScf.acceptedAt), 'PPp')}</strong></>
+                      ) : 'on file'}.
+                    </p>
+                    <p>
+                      Creating a new quote will generate a <strong className="font-semibold text-slate-800 dark:text-slate-200">new Pending SCF</strong> and mark this proposal as a revision.
+                    </p>
                   </div>
                 </AlertDialogDescription>
               </AlertDialogHeader>
-              <AlertDialogFooter className="flex flex-col sm:flex-row gap-2 pt-2 sm:justify-end">
-                <AlertDialogCancel onClick={() => { setIsConfirmReviseQuoteOpen(false); setPendingValuesForConfirm(null); }}>
+
+              <div className="rounded-xl border border-sky-200/80 bg-sky-50/70 dark:border-sky-800/60 dark:bg-sky-950/40 p-3.5 text-xs leading-relaxed text-sky-900 dark:text-sky-200">
+                If you are completing customer onboarding or sending next steps/welcome emails, click <strong className="font-semibold">Switch to Signup</strong> to finalize services without creating a duplicate agreement.
+              </div>
+
+              <AlertDialogFooter className="flex flex-col-reverse sm:flex-row sm:flex-wrap sm:justify-end gap-2.5 pt-1">
+                <AlertDialogCancel
+                  onClick={() => { setIsConfirmReviseQuoteOpen(false); setPendingValuesForConfirm(null); }}
+                  className="w-full sm:w-auto mt-0 bg-white text-slate-700 border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+                >
                   Cancel
                 </AlertDialogCancel>
                 <Button
@@ -4467,7 +4507,7 @@ export function ServiceSelectionDialog({
                       handleConfirm(pendingValuesForConfirm);
                     }
                   }}
-                  className="w-full sm:w-auto border-amber-300 text-amber-800 hover:bg-amber-50"
+                  className="w-full sm:w-auto bg-white border-amber-300 text-amber-800 hover:bg-amber-50"
                 >
                   Issue Revised Quote
                 </Button>
@@ -4478,9 +4518,9 @@ export function ServiceSelectionDialog({
                     setPendingValuesForConfirm(null);
                     setMode('Signup');
                   }}
-                  className="w-full sm:w-auto bg-[#095c7b] hover:bg-[#064258] text-white"
+                  className="w-full sm:w-auto bg-[#095c7b] hover:bg-[#064258] text-white shadow-sm"
                 >
-                  <Briefcase className="mr-2 h-4 w-4" />
+                  <Briefcase className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />
                   Switch to Signup
                 </Button>
               </AlertDialogFooter>

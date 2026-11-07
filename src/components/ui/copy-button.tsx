@@ -76,9 +76,9 @@ export function CopyButton({
       onClick={handleCopy}
       title={copied ? "Copied!" : "Copy to clipboard"}
       className={cn(
-        "inline-flex items-center justify-center rounded-md p-1 transition-all duration-300 active:scale-75 cursor-pointer shrink-0 select-none",
+        "inline-flex items-center justify-center rounded-md p-1 transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-90 cursor-pointer shrink-0 select-none",
         copied
-          ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-500/40 scale-110"
+          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-500/35"
           : "text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800",
         className
       )}
@@ -86,14 +86,14 @@ export function CopyButton({
       {copied ? (
         <Check
           className={cn(
-            "text-emerald-600 dark:text-emerald-400 animate-in zoom-in-75 duration-200 shrink-0 stroke-[2.5]",
+            "text-emerald-600 dark:text-emerald-400 animate-in zoom-in-75 fade-in-0 duration-150 shrink-0 stroke-[2.5]",
             iconClassName
           )}
         />
       ) : (
         <Clipboard
           className={cn(
-            "transition-transform duration-200 hover:scale-110 shrink-0",
+            "transition-transform duration-150 shrink-0",
             iconClassName
           )}
         />

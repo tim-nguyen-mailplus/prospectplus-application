@@ -7,6 +7,7 @@ import { usePerformance } from '@/hooks/use-performance';
 import { usePermissions } from '@/hooks/use-permissions';
 import type { Lead, Activity, LeadStatus, UserProfile, Appointment, DiscoveryData, ReviewCategory, VisitNote } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 
 import { Loader } from '@/components/ui/loader';
@@ -177,7 +178,9 @@ const StatCard = ({ title, value, icon: Icon, description, onClick, helpContent 
       </div>
     </CardHeader>
     <CardContent className="pb-4">
-      <div className="text-2xl font-extrabold tabular-nums tracking-tight text-slate-900">{value}</div>
+      <div className="text-2xl font-extrabold tabular-nums tracking-tight text-slate-900">
+        {typeof value === 'string' || typeof value === 'number' ? <AnimatedMetric value={value} /> : value}
+      </div>
       {description && <p className="text-[11px] text-slate-500 mt-1 font-medium">{description}</p>}
     </CardContent>
   </Card>

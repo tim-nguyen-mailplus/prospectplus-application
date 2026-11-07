@@ -456,6 +456,9 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
 
         if (senderEmail && finalSender.toLowerCase() !== senderEmail.toLowerCase()) {
           console.log(`[Email Dispatcher] Retrying dispatch from primary integration sender: ${senderEmail}`);
+          if (cleanSender) {
+            mailPayload.message.replyTo = [{ emailAddress: { address: cleanSender } }];
+          }
           const fallbackMailUrl = `https://graph.microsoft.com/v1.0/users/${senderEmail}/sendMail`;
           const fallbackRes = await fetch(fallbackMailUrl, {
             method: 'POST',

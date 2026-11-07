@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { sendCancellationNotificationEmail } from '@/lib/cancellation-email';
 import { sendFranchiseeCancellationOutcomeEmail } from '@/lib/cancellation-franchisee-email';
+import { sendLeadSignupItNotificationEmail } from '@/lib/signup-it-email';
 
 export async function POST(request: Request) {
   try {
@@ -10,6 +11,14 @@ export async function POST(request: Request) {
 
     const origin = request.headers.get('origin') || request.headers.get('referer') || 'https://prospect.mailplus.com.au';
     const baseUrl = origin.replace(/\/$/, '');
+
+    if (type === 'lead_signed_up_it_notification') {
+      const res = await sendLeadSignupItNotificationEmail({
+        ...(payload || {}),
+        baseUrl,
+      });
+      return NextResponse.json({ ...res });
+    }
 
     if (
       type === 'franchisee_cancellation_outcome' ||

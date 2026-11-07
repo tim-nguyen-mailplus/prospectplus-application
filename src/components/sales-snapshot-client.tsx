@@ -44,6 +44,7 @@ import Link from 'next/link';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { AnimatedNumber } from '@/components/ui/animated-number';
 import * as XLSX from 'xlsx';
 
 const COLORS = ['#095c7b', '#38bdf8', '#fbbf24', '#f87171', '#a78bfa', '#f472b6', '#34d399', '#2dd4bf'];
@@ -2192,7 +2193,7 @@ export default function SalesSnapshotClient() {
                   <SectionHelp content="High-level stages grouping all lead statuses with embedded milestone counts, quoting rates, and MRR financial values." />
                 </div>
               </CardHeader>
-              <CardContent className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3.5 min-w-0 max-w-full overflow-hidden">
+              <CardContent className="stagger-grid p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3.5 min-w-0 max-w-full overflow-hidden">
                 {metrics.pipelineStagesData.map((stage, idx) => {
                   const style = STAGE_COLOR_STYLES[stage.name] || {
                     cardBg: 'bg-white hover:bg-slate-50/80',
@@ -2222,13 +2223,15 @@ export default function SalesSnapshotClient() {
                           </div>
                           <ExternalLink className={cn("h-3 w-3 opacity-50 group-hover:opacity-100 transition-opacity shrink-0", style.titleColor)} />
                         </div>
-                        <span className={cn("text-2xl font-extrabold tabular-nums tracking-tight block", style.countColor)}>{stage.count}</span>
+                        <span className={cn("text-2xl font-extrabold tabular-nums tracking-tight block", style.countColor)}>
+                          <AnimatedNumber value={stage.count} />
+                        </span>
 
                         {/* Stage Specific Embedded Milestones & Financials */}
                         <div className="mt-2 space-y-1">
                           {stage.name === 'New / Prospecting' && (
                             <div className="text-[10px] font-medium text-sky-900 bg-sky-100/70 p-1.5 rounded border border-sky-200/60 flex items-center justify-between">
-                              <span><span className="font-semibold">Total Sourced:</span> {metrics.totalLeads}</span>
+                              <span><span className="font-semibold">Total Sourced:</span> <AnimatedNumber value={metrics.totalLeads} /></span>
                               <SectionHelp content={
                                 <div className="space-y-1.5">
                                   <p className="font-bold text-slate-900 border-b pb-1">Total Sourced vs. Stage Count</p>
@@ -2251,7 +2254,7 @@ export default function SalesSnapshotClient() {
                               onClick={(e) => { e.stopPropagation(); setDrilldownType('appointments'); }}
                             >
                               <span>Appointments:</span>
-                              <span className="font-extrabold flex items-center gap-0.5">{metrics.uniqueLeadsWithAppointments} <ExternalLink className="h-2.5 w-2.5" /></span>
+                              <span className="font-extrabold flex items-center gap-0.5"><AnimatedNumber value={metrics.uniqueLeadsWithAppointments} /> <ExternalLink className="h-2.5 w-2.5" /></span>
                             </div>
                           )}
 
@@ -2262,28 +2265,28 @@ export default function SalesSnapshotClient() {
                                 onClick={(e) => { e.stopPropagation(); setDrilldownType('quotes'); }}
                               >
                                 <span>Quotes Sent:</span>
-                                <span className="font-extrabold flex items-center gap-0.5">{metrics.quotesCount} ({metrics.quoteRate.toFixed(1)}%) <ExternalLink className="h-2.5 w-2.5" /></span>
+                                <span className="font-extrabold flex items-center gap-0.5"><AnimatedNumber value={metrics.quotesCount} /> (<AnimatedNumber value={metrics.quoteRate} decimals={1} suffix="%" />) <ExternalLink className="h-2.5 w-2.5" /></span>
                               </div>
                               <div 
                                 className="bg-purple-100/80 text-purple-900 p-1.5 rounded border border-purple-200/70 hover:bg-purple-200 flex items-center justify-between font-semibold transition-colors cursor-pointer"
                                 onClick={(e) => { e.stopPropagation(); setDrilldownType('scfs'); }}
                               >
                                 <span>Quotes Accepted:</span>
-                                <span className="font-extrabold flex items-center gap-0.5">{metrics.scfsCount} <ExternalLink className="h-2.5 w-2.5" /></span>
+                                <span className="font-extrabold flex items-center gap-0.5"><AnimatedNumber value={metrics.scfsCount} /> <ExternalLink className="h-2.5 w-2.5" /></span>
                               </div>
                               <div 
                                 className="bg-purple-100/80 text-purple-900 p-1.5 rounded border border-purple-200/70 hover:bg-purple-200 flex items-center justify-between font-semibold transition-colors cursor-pointer"
                                 onClick={(e) => { e.stopPropagation(); setDrilldownType('trials'); }}
                               >
                                 <span>Free Trials:</span>
-                                <span className="font-extrabold flex items-center gap-0.5">{metrics.trialsCount} <ExternalLink className="h-2.5 w-2.5" /></span>
+                                <span className="font-extrabold flex items-center gap-0.5"><AnimatedNumber value={metrics.trialsCount} /> <ExternalLink className="h-2.5 w-2.5" /></span>
                               </div>
                               <div 
                                 className="bg-purple-200/90 text-purple-950 p-1.5 rounded border border-purple-300 hover:bg-purple-300 flex items-center justify-between font-bold transition-colors cursor-pointer"
                                 onClick={(e) => { e.stopPropagation(); setDrilldownType('mrr'); }}
                               >
                                 <span>Pipeline MRR:</span>
-                                <span className="text-purple-900 flex items-center gap-0.5">${metrics.totalPipelineMRR.toLocaleString(undefined, { maximumFractionDigits: 0 })} <ExternalLink className="h-2.5 w-2.5" /></span>
+                                <span className="text-purple-900 flex items-center gap-0.5"><AnimatedNumber value={metrics.totalPipelineMRR} prefix="$" decimals={0} /> <ExternalLink className="h-2.5 w-2.5" /></span>
                               </div>
                             </div>
                           )}
@@ -2295,14 +2298,14 @@ export default function SalesSnapshotClient() {
                                 onClick={(e) => { e.stopPropagation(); setDrilldownType('signed'); }}
                               >
                                 <span>Signed Win Rate:</span>
-                                <span className="font-extrabold flex items-center gap-0.5">{metrics.winRate.toFixed(1)}% <ExternalLink className="h-2.5 w-2.5" /></span>
+                                <span className="font-extrabold flex items-center gap-0.5"><AnimatedNumber value={metrics.winRate} decimals={1} suffix="%" /> <ExternalLink className="h-2.5 w-2.5" /></span>
                               </div>
                               <div 
                                 className="bg-emerald-200/90 text-emerald-950 p-1.5 rounded border border-emerald-300 hover:bg-emerald-300 flex items-center justify-between font-bold transition-colors cursor-pointer"
                                 onClick={(e) => { e.stopPropagation(); setDrilldownType('signed_mrr'); }}
                               >
                                 <span>Signed MRR:</span>
-                                <span className="text-emerald-900 flex items-center gap-0.5">${metrics.totalSignedMRR.toLocaleString(undefined, { maximumFractionDigits: 0 })} <ExternalLink className="h-2.5 w-2.5" /></span>
+                                <span className="text-emerald-900 flex items-center gap-0.5"><AnimatedNumber value={metrics.totalSignedMRR} prefix="$" decimals={0} /> <ExternalLink className="h-2.5 w-2.5" /></span>
                               </div>
                             </div>
                           )}

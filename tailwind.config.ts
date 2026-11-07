@@ -80,23 +80,42 @@ export default {
         'accordion-down': {
           from: {
             height: '0',
+            opacity: '0',
           },
           to: {
             height: 'var(--radix-accordion-content-height)',
+            opacity: '1',
           },
         },
         'accordion-up': {
           from: {
             height: 'var(--radix-accordion-content-height)',
+            opacity: '1',
           },
           to: {
             height: '0',
+            opacity: '0',
+          },
+        },
+        'enter-fade-up': {
+          from: {
+            opacity: '0',
+            transform: 'translateY(4px)',
+          },
+          to: {
+            opacity: '1',
+            transform: 'translateY(0)',
           },
         },
       },
+      transitionTimingFunction: {
+        'enterprise': 'cubic-bezier(0.22, 1, 0.36, 1)',
+        'spring-snappy': 'cubic-bezier(0.16, 1, 0.3, 1)',
+      },
       animation: {
-        'accordion-down': 'accordion-down 0.2s ease-out',
-        'accordion-up': 'accordion-up 0.2s ease-out',
+        'accordion-down': 'accordion-down 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
+        'accordion-up': 'accordion-up 0.18s cubic-bezier(0.22, 1, 0.36, 1)',
+        'enter-fade-up': 'enter-fade-up 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
       },
     },
   },

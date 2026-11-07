@@ -31,7 +31,7 @@ import { AccountTypeBreakdownBar, AccountTypeBadge } from '@/components/account-
 import { StatusOutcomeBanner } from '@/components/status-outcome-guide';
 import { getLeadCampaigns, LeadCampaign } from '@/services/lead-campaigns';
 import { getLeadInitialBucket } from '@/lib/lead-stage-analytics';
-import { AnimatedNumber } from '@/components/ui/animated-number';
+import { AnimatedNumber, AnimatedMetric } from '@/components/ui/animated-number';
 import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, subMonths, startOfWeek, endOfWeek, startOfYear, endOfYear, subWeeks, subDays } from 'date-fns';
 import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, Cell, LabelList } from 'recharts';
 
@@ -519,13 +519,7 @@ const StatCard = ({
       </CardHeader>
       <CardContent className="pb-4">
         <div className={cn("text-2xl font-extrabold tabular-nums tracking-tight", styles.value)}>
-          {typeof value === 'number' ? (
-            <AnimatedNumber value={value} />
-          ) : typeof value === 'string' && !isNaN(Number(value)) ? (
-            <AnimatedNumber value={Number(value)} />
-          ) : (
-            value
-          )}
+          <AnimatedMetric value={value} />
         </div>
         {description && <p className={cn("text-[11px] mt-1", styles.description)}>{description}</p>}
       </CardContent>
@@ -2124,7 +2118,7 @@ export default function RevenueAnalysisClient() {
       </Card>
 
       {/* KPI Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+      <div className="stagger-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         {/* Total Analyzed MRR (Signed + Pipeline) */}
         <StatCard 
           variant="primary"

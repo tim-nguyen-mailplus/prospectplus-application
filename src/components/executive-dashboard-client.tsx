@@ -22,17 +22,20 @@ import { Calendar } from '@/components/ui/calendar';
 import { getStatusColor } from '@/lib/status-colors';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PercentageLoader } from '@/components/ui/percentage-loader';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 
 const COLORS = ['#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#6366f1'];
 
 const StatCard = ({ title, value, icon: Icon, description }: { title: string; value: string | number; icon: React.ElementType; description?: string }) => (
-  <Card className="shadow-sm">
+  <Card className="shadow-sm hover:-translate-y-0.5 hover:shadow-md">
     <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
       <CardTitle className="text-sm font-medium">{title}</CardTitle>
       <Icon className="h-4 w-4 text-muted-foreground" />
     </CardHeader>
     <CardContent>
-      <div className="text-2xl font-bold">{value}</div>
+      <div className="text-2xl font-bold tabular-nums">
+        <AnimatedMetric value={value} />
+      </div>
       {description && <p className="text-xs text-muted-foreground">{description}</p>}
     </CardContent>
   </Card>
@@ -363,7 +366,7 @@ export default function ExecutiveDashboardClient() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="stagger-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard title="Total Visits" value={fieldStats.total} icon={CalendarIcon} />
           <StatCard title="Pending Processing" value={fieldStats.pending} icon={Clock} />
           <StatCard title="Converted Leads" value={fieldStats.converted} icon={CheckCircle2} />

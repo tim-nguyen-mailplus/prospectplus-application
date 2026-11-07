@@ -489,7 +489,17 @@ function SelectServicesContent() {
         });
       }
 
-      await updateLeadStatus(lead.id, newStatus);
+      if (mode === 'signup') {
+        await updateLeadDetails(lead.id, lead, {
+          ...(values.startDate ? { startDate: values.startDate.toISOString() } : {}),
+          createShipMateAccount: !isLpoNetworkBucket && Boolean(values.shipmateAccess),
+          createLocalMileAccount: !isLpoNetworkBucket && Boolean(values.localmileAccess),
+        });
+      }
+
+      await updateLeadStatus(lead.id, newStatus, undefined, {
+        source: mode === 'signup' ? 'signup' : undefined,
+      });
 
       toast({ title: 'Success!', description: successDescription });
       

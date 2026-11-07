@@ -1,3 +1,5 @@
+"use client"
+
 import * as React from "react"
 
 import { cn } from "@/lib/utils"
@@ -5,22 +7,79 @@ import { cn } from "@/lib/utils"
 const Table = React.forwardRef<
   HTMLTableElement,
   React.HTMLAttributes<HTMLTableElement>
->(({ className, ...props }, ref) => (
-  <div className="relative w-full overflow-auto">
-    <table
-      ref={ref}
-      className={cn("w-full caption-bottom text-sm", className)}
-      {...props}
-    />
-  </div>
-))
+>(({ className, ...props }, ref) => {
+  const wrapperRef = React.useRef<HTMLDivElement>(null)
+  const [isScrolledY, setIsScrolledY] = React.useState(false)
+  const [isScrolledXLeft, setIsScrolledXLeft] = React.useState(false)
+  const [isScrolledXRight, setIsScrolledXRight] = React.useState(false)
+
+  const updateScrollState = React.useCallback((el: HTMLElement | null) => {
+    if (!el) return
+    setIsScrolledY(el.scrollTop > 2)
+    setIsScrolledXLeft(el.scrollLeft > 2)
+    setIsScrolledXRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 2)
+  }, [])
+
+  React.useEffect(() => {
+    const wrapper = wrapperRef.current
+    if (!wrapper) return
+
+    const scrollParent = wrapper.closest(
+      '[data-radix-scroll-area-viewport], .overflow-y-auto, .overflow-auto, .max-h-\\[90vh\\]'
+    ) as HTMLElement | null
+
+    const handleScroll = () => {
+      const yScrolled =
+        wrapper.scrollTop > 2 || (scrollParent ? scrollParent.scrollTop > 2 : false)
+      setIsScrolledY(yScrolled)
+      setIsScrolledXLeft(wrapper.scrollLeft > 2)
+      setIsScrolledXRight(
+        wrapper.scrollWidth - wrapper.clientWidth - wrapper.scrollLeft > 2
+      )
+    }
+
+    handleScroll()
+    wrapper.addEventListener("scroll", handleScroll, { passive: true })
+    scrollParent?.addEventListener("scroll", handleScroll, { passive: true })
+    window.addEventListener("resize", handleScroll, { passive: true })
+
+    return () => {
+      wrapper.removeEventListener("scroll", handleScroll)
+      scrollParent?.removeEventListener("scroll", handleScroll)
+      window.removeEventListener("resize", handleScroll)
+    }
+  }, [updateScrollState])
+
+  return (
+    <div
+      ref={wrapperRef}
+      data-scrolled-y={isScrolledY ? "true" : "false"}
+      data-scrolled-x-left={isScrolledXLeft ? "true" : "false"}
+      data-scrolled-x-right={isScrolledXRight ? "true" : "false"}
+      className="group/table-wrapper relative w-full overflow-auto scroll-smooth"
+    >
+      <table
+        ref={ref}
+        className={cn("w-full caption-bottom text-sm", className)}
+        {...props}
+      />
+    </div>
+  )
+})
 Table.displayName = "Table"
 
 const TableHeader = React.forwardRef<
   HTMLTableSectionElement,
   React.HTMLAttributes<HTMLTableSectionElement>
 >(({ className, ...props }, ref) => (
-  <thead ref={ref} className={cn("[&_tr]:border-b", className)} {...props} />
+  <thead
+    ref={ref}
+    className={cn(
+      "sticky top-0 z-10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs [&_tr]:border-b transition-[box-shadow,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-data-[scrolled-y=true]/table-wrapper:shadow-[0_4px_12px_-2px_rgba(15,23,42,0.08)] group-data-[scrolled-y=true]/table-wrapper:[&_tr]:border-b-slate-300/90",
+      className
+    )}
+    {...props}
+  />
 ))
 TableHeader.displayName = "TableHeader"
 
@@ -30,7 +89,7 @@ const TableBody = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <tbody
     ref={ref}
-    className={cn("[&_tr:last-child]:border-0", className)}
+    className={cn("stagger-rows [&_tr:last-child]:border-0", className)}
     {...props}
   />
 ))
@@ -58,7 +117,7 @@ const TableRow = React.forwardRef<
   <tr
     ref={ref}
     className={cn(
-      "border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted",
+      "border-b transition-colors duration-150 ease-out hover:bg-muted/50 data-[state=selected]:bg-muted",
       className
     )}
     {...props}

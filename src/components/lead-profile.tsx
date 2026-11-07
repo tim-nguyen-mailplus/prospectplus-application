@@ -12653,39 +12653,57 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         }}
       />
       <AlertDialog open={isAcceptedQuoteWarningOpen} onOpenChange={setIsAcceptedQuoteWarningOpen}>
-        <AlertDialogContent className="w-[calc(100vw-32px)] sm:max-w-lg">
-          <AlertDialogHeader>
-            <div className="flex items-center gap-2.5 text-[#095c7b]">
-              <div className="p-2 bg-emerald-100 rounded-full shrink-0">
-                <CheckCircle2 className="h-5 w-5 text-emerald-700" />
+        <AlertDialogContent className="w-[calc(100vw-32px)] sm:max-w-xl bg-white dark:bg-slate-900 rounded-2xl border-slate-200/80 dark:border-slate-800 p-6 shadow-2xl gap-5">
+          <AlertDialogHeader className="space-y-3 text-left">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 border border-emerald-200/70 dark:bg-emerald-950/50 dark:border-emerald-800/60 shrink-0">
+                <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               </div>
-              <AlertDialogTitle className="text-lg">Quote Already Accepted</AlertDialogTitle>
+              <AlertDialogTitle className="text-lg font-semibold text-[#095c7b] dark:text-sky-400 leading-snug">
+                Quote Already Accepted
+              </AlertDialogTitle>
             </div>
-            <AlertDialogDescription className="space-y-3 pt-2 text-sm text-slate-600 dark:text-slate-400">
-              <span>
-                <strong className="text-slate-900 dark:text-slate-100">{lead.companyName || (lead as any).name || 'This lead'}</strong> already has an accepted Service Commencement Form (SCF){' '}
-                {lead.scfAcceptedAt || scfLinks.some(s => s.status === 'Accepted') ? (
-                  <>on <strong>{safeFormatDate(lead.scfAcceptedAt || scfLinks.find(s => s.status === 'Accepted')?.acceptedAt, 'PPp')}</strong></>
-                ) : ''}.
-              </span>
-              <div className="bg-slate-50 dark:bg-slate-900/50 p-3.5 rounded-lg border text-xs text-slate-700 dark:text-slate-300 space-y-2 mt-2">
-                <p className="font-semibold text-slate-900 dark:text-slate-100">Recommended Next Steps:</p>
-                <ul className="list-disc list-inside space-y-1.5 text-slate-600 dark:text-slate-400">
-                  <li>
-                    <strong>Proceed to Signup:</strong> Finalize customer onboarding in NetSuite / ShipMate and mark the lead as Won without creating a duplicate SCF.
-                  </li>
-                  <li>
-                    <strong>Send Direct Email:</strong> To send next steps or onboarding emails without generating new contracts, click on the contact&apos;s email address.
-                  </li>
-                  <li>
-                    <strong>Create Revised Quote:</strong> If the customer requested different rates or services and requires a brand-new proposal.
-                  </li>
-                </ul>
-              </div>
+            <AlertDialogDescription className="text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+              <strong className="font-semibold text-slate-900 dark:text-slate-100">{lead.companyName || (lead as any).name || 'This lead'}</strong> already has an accepted Service Commencement Form (SCF){' '}
+              {lead.scfAcceptedAt || scfLinks.some(s => s.status === 'Accepted') ? (
+                <>on <strong className="font-semibold text-slate-800 dark:text-slate-200">{safeFormatDate(lead.scfAcceptedAt || scfLinks.find(s => s.status === 'Accepted')?.acceptedAt, 'PPp')}</strong></>
+              ) : ''}.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter className="flex flex-col sm:flex-row gap-2 pt-2 sm:justify-end">
-            <AlertDialogCancel onClick={() => setIsAcceptedQuoteWarningOpen(false)}>Cancel</AlertDialogCancel>
+
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-950/50 p-4 space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
+            <p className="font-semibold text-slate-900 dark:text-slate-100 text-xs tracking-tight">
+              Recommended Next Steps:
+            </p>
+            <ul className="space-y-2 text-slate-600 dark:text-slate-400 leading-relaxed">
+              <li className="flex items-start gap-2.5">
+                <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-[#095c7b] shrink-0" aria-hidden="true" />
+                <span>
+                  <strong className="font-semibold text-slate-800 dark:text-slate-200">Proceed to Signup:</strong> Finalize customer onboarding in NetSuite / ShipMate and mark the lead as Won without creating a duplicate SCF.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0" aria-hidden="true" />
+                <span>
+                  <strong className="font-semibold text-slate-800 dark:text-slate-200">Send Direct Email:</strong> To send next steps or onboarding emails without generating new contracts, click on the contact&apos;s email address.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0" aria-hidden="true" />
+                <span>
+                  <strong className="font-semibold text-slate-800 dark:text-slate-200">Create Revised Quote:</strong> If the customer requested different rates or services and requires a brand-new proposal.
+                </span>
+              </li>
+            </ul>
+          </div>
+
+          <AlertDialogFooter className="flex flex-col-reverse sm:flex-row sm:flex-wrap sm:justify-end gap-2.5 pt-1">
+            <AlertDialogCancel
+              onClick={() => setIsAcceptedQuoteWarningOpen(false)}
+              className="w-full sm:w-auto mt-0 bg-white text-slate-700 border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+            >
+              Cancel
+            </AlertDialogCancel>
             <Button
               type="button"
               variant="outline"
@@ -12695,7 +12713,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 setServiceSelectionMode('Quote');
                 setIsServiceSelectionOpen(true);
               }}
-              className="w-full sm:w-auto text-slate-700 border-slate-300 hover:bg-slate-50"
+              className="w-full sm:w-auto bg-white text-slate-700 border-slate-300 hover:bg-slate-50 hover:text-slate-900"
             >
               Create Revised Quote
             </Button>
@@ -12706,9 +12724,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 setServiceSelectionMode('Signup');
                 setIsServiceSelectionOpen(true);
               }}
-              className="w-full sm:w-auto bg-[#095c7b] hover:bg-[#064258] text-white"
+              className="w-full sm:w-auto bg-[#095c7b] hover:bg-[#064258] text-white shadow-sm"
             >
-              <Briefcase className="mr-2 h-4 w-4" />
+              <Briefcase className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />
               Proceed to Signup
             </AlertDialogAction>
           </AlertDialogFooter>

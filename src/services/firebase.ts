@@ -24,77 +24,77 @@ import { calculateMonthlyValue } from '@/lib/mrr';
  * Server Components/Actions to Client Components. Converts Timestamps and Dates to ISO strings.
  */
 function sanitizeData(data: any): any {
-  if (data === null || data === undefined || typeof data !== 'object') return data;
+    if (data === null || data === undefined || typeof data !== 'object') return data;
 
-  if ('seconds' in data && 'nanoseconds' in data) {
-    try {
-      const date = new Date(data.seconds * 1000 + data.nanoseconds / 1000000);
-      return date.toISOString();
-    } catch (e) {
-      return data;
+    if ('seconds' in data && 'nanoseconds' in data) {
+        try {
+            const date = new Date(data.seconds * 1000 + data.nanoseconds / 1000000);
+            return date.toISOString();
+        } catch (e) {
+            return data;
+        }
     }
-  }
 
-  if (data instanceof Date) {
-    return data.toISOString();
-  }
-
-  if (Array.isArray(data)) {
-    return data.map(sanitizeData);
-  }
-
-  if (typeof data === 'object') {
-    const sanitized: any = {};
-    for (const [key, value] of Object.entries(data)) {
-      sanitized[key] = sanitizeData(value);
+    if (data instanceof Date) {
+        return data.toISOString();
     }
-    return sanitized;
-  }
 
-  return data;
+    if (Array.isArray(data)) {
+        return data.map(sanitizeData);
+    }
+
+    if (typeof data === 'object') {
+        const sanitized: any = {};
+        for (const [key, value] of Object.entries(data)) {
+            sanitized[key] = sanitizeData(value);
+        }
+        return sanitized;
+    }
+
+    return data;
 }
 
 /**
  * Removes undefined values from an object recursively to prevent Firestore errors.
  */
 export function prepareForFirestore(obj: any): any {
-  if (obj === undefined) return null;
-  if (obj === null || typeof obj !== 'object') return obj;
+    if (obj === undefined) return null;
+    if (obj === null || typeof obj !== 'object') return obj;
 
-  if (Array.isArray(obj)) {
-    return obj.map(prepareForFirestore);
-  }
-
-  const cleaned: any = {};
-  for (const [key, value] of Object.entries(obj)) {
-    if (value !== undefined) {
-      const cleanedValue = prepareForFirestore(value);
-      if (cleanedValue !== undefined) {
-        cleaned[key] = cleanedValue;
-      }
+    if (Array.isArray(obj)) {
+        return obj.map(prepareForFirestore);
     }
-  }
-  return cleaned;
+
+    const cleaned: any = {};
+    for (const [key, value] of Object.entries(obj)) {
+        if (value !== undefined) {
+            const cleanedValue = prepareForFirestore(value);
+            if (cleanedValue !== undefined) {
+                cleaned[key] = cleanedValue;
+            }
+        }
+    }
+    return cleaned;
 }
 
 async function generateProspectPlusIdClient(): Promise<string> {
-  let unique = false;
-  let candidate = '';
-  let attempts = 0;
-  while (!unique && attempts < 20) {
-    attempts++;
-    candidate = `MP${generateRandomAlphanumeric(6)}`;
-    const qLeads = query(collection(firestore, 'leads'), where('prospectPlusId', '==', candidate));
-    const snapLeads = await getDocs(qLeads);
-    if (!snapLeads.empty) continue;
-    
-    const qCompanies = query(collection(firestore, 'companies'), where('prospectPlusId', '==', candidate));
-    const snapCompanies = await getDocs(qCompanies);
-    if (!snapCompanies.empty) continue;
-    
-    unique = true;
-  }
-  return candidate;
+    let unique = false;
+    let candidate = '';
+    let attempts = 0;
+    while (!unique && attempts < 20) {
+        attempts++;
+        candidate = `MP${generateRandomAlphanumeric(6)}`;
+        const qLeads = query(collection(firestore, 'leads'), where('prospectPlusId', '==', candidate));
+        const snapLeads = await getDocs(qLeads);
+        if (!snapLeads.empty) continue;
+
+        const qCompanies = query(collection(firestore, 'companies'), where('prospectPlusId', '==', candidate));
+        const snapCompanies = await getDocs(qCompanies);
+        if (!snapCompanies.empty) continue;
+
+        unique = true;
+    }
+    return candidate;
 }
 
 
@@ -115,14 +115,14 @@ export async function getLeadOrCompanyCollection(id: string, leadObject?: any): 
 }
 
 async function logActivity(
-  leadId: string,
-  activity: Partial<Omit<Activity, 'id' | 'date'>> & { date?: string },
-  collectionName?: 'leads' | 'companies' | 'lpo_leads' | string
+    leadId: string,
+    activity: Partial<Omit<Activity, 'id' | 'date'>> & { date?: string },
+    collectionName?: 'leads' | 'companies' | 'lpo_leads' | string
 ): Promise<string> {
     try {
         const colName = collectionName || await getLeadOrCompanyCollection(leadId);
         const activityRef = collection(firestore, colName, leadId, 'activity');
-        
+
         const auth = getAuth(app);
         const currentUser = auth.currentUser;
         const author = activity.author || currentUser?.displayName || currentUser?.email || 'System';
@@ -171,7 +171,7 @@ async function findActivityByCallId(leadId: string, callId: string): Promise<{ i
         if (querySnapshot.empty) {
             return null;
         }
-        
+
         const doc = querySnapshot.docs[0];
         return {
             id: doc.id,
@@ -316,176 +316,176 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
 
         const data = sanitizeData(docSnapshot.data() || {});
         const companyName = data.companyName || 'Unknown Company';
-        
+
         let address: Address | undefined;
         if (data.address && typeof data.address === 'object') {
             address = data.address;
         } else if (data.street || data.city || data.state || data.zip || data.country) {
-          address = {
-            address1: data.address1 || '',
-            street: data.street || '',
-            city: data.city || '',
-            state: data.state || '',
-            zip: data.zip || '',
-            country: data.country || ''
-          };
+            address = {
+                address1: data.address1 || '',
+                street: data.street || '',
+                city: data.city || '',
+                state: data.state || '',
+                zip: data.zip || '',
+                country: data.country || ''
+            };
         }
 
         const transformedLead: Lead = {
-          id: docSnapshot.id,
-          internalid: data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.salesRecordInternalId || '')),
-          internalId: data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.salesRecordInternalId || '')),
-          entityId: data['customerEntityId'] || data['entityId'] || '',
-          salesRecordInternalId: data.salesRecordInternalId,
-          companyName: companyName,
-          status: safeGetStatus(data.customerStatus),
-          customerStatus: normalizeCustomerStatusValue(data.customerStatus, false),
-          statusReason: data.statusReason,
-          profile: `A lead for ${companyName}. Industry: ${data.industryCategory || 'N/A'}.`,
-          address: address,
-          postalAddress: data.postalAddress,
-          billingAddressType: data.billingAddressType,
-          billingAddress: data.billingAddress,
-          sofLink: data.sofLink,
-          sofDetails: data.sofDetails,
-          latitude: data.latitude,
-          longitude: data.longitude,
-          franchisee: data.franchisee,
-          franchisee_id: data.franchisee_id || data.franchiseeInternalId || data.franchiseeId,
-          potentialFranchisees: data.potentialFranchisees,
-          websiteUrl: data.websiteUrl === 'null' ? undefined : data.websiteUrl,
-          industryCategory: data.industryCategory,
-          industrySubCategory: data.industrySubCategory,
-          salesRepAssigned: data.salesRepAssigned,
-          salesRepAssignedCalendlyLink: data.salesRepAssignedCalendlyLink,
-          dialerAssigned: data.dialerAssigned,
-          assignedToDialerAt: data.assignedToDialerAt,
-          accountManagerAssigned: data.accountManagerAssigned,
-          customerSuccessAssigned: data.customerSuccessAssigned,
-          fieldRepAssigned: data.fieldRepAssigned,
-          campaign: resolveLeadCampaign(data),
-          customerEmail: data.customerEmail,
-          customerServiceEmail: data.customerServiceEmail,
-          customerPhone: data.customerPhone,
-          abn: data.abn,
-          aiScore: data.aiScore,
-          aiReason: data.aiReason,
-          discoveryData: data.discoveryData,
-          companyDescription: data.companyDescription,
-          // Enrichment Fields (BR - BZ)
-          lodgementEvidence: data.lodgementEvidence || data.discoveryData?.lodgementEvidence,
-          prospectSummary: data.prospectSummary || data.discoveryData?.prospectSummary,
-          shipperEvidence: data.shipperEvidence || data.discoveryData?.shipperEvidence,
-          shopifyDetected: data.shopifyDetected || data.discoveryData?.shopifyDetected,
-          ecommercePlatform: data.ecommercePlatform || data.discoveryData?.ecommercePlatform || data.shopifyDetected || data.discoveryData?.shopifyDetected,
-          xeroDetected: data.xeroDetected || data.discoveryData?.xeroDetected,
-          apRelationship: data.apRelationship || data.discoveryData?.apRelationship,
-          suggestedProduct: data.suggestedProduct || data.discoveryData?.suggestedProduct,
-          suggestedOpener: data.suggestedOpener || data.discoveryData?.suggestedOpener,
-          suggestedPersonalisation: data.suggestedPersonalisation || data.discoveryData?.suggestedPersonalisation,
-          similarSignedCustomers: data.similarSignedCustomers || data.discoveryData?.similarSignedCustomers || [],
-          hasParcelShipping: data.hasParcelShipping ?? data.discoveryData?.hasParcelShipping,
-          hasMultipleBranches: data.hasMultipleBranches ?? data.discoveryData?.hasMultipleBranches,
-          totalBranchCount: data.totalBranchCount || data.discoveryData?.totalBranchCount,
-          branchLocations: data.branchLocations || data.discoveryData?.branchLocations || [],
-          hasPoBox: data.hasPoBox ?? data.discoveryData?.hasPoBox,
-          postalAddresses: data.postalAddresses || data.discoveryData?.postalAddresses || [],
-          hasSeparateEcommerceEntity: data.hasSeparateEcommerceEntity ?? data.discoveryData?.hasSeparateEcommerceEntity,
-          linkedEcommerceEntities: data.linkedEcommerceEntities || data.discoveryData?.linkedEcommerceEntities || [],
-          mainEntityRole: data.mainEntityRole || data.discoveryData?.mainEntityRole,
-          fulfilmentModel: data.fulfilmentModel || data.discoveryData?.fulfilmentModel,
-          isAiEnriched: computeIsAiEnriched(data),
-          enrichedAt: data.enrichedAt || data.discoveryData?.enrichedAt || data.discoveryData?.lastEnriched,
-          enrichedBy: data.enrichedBy || data.discoveryData?.enrichedBy || (computeIsAiEnriched(data) ? 'AI Lead Intelligence' : undefined),
-          decisionMakerName: data.decisionMakerName,
-          decisionMakerTitle: data.decisionMakerTitle,
-          agentReachDossier: data.agentReachDossier || data.discoveryData?.agentReachDossier,
-          decisionMakerCandidates: data.decisionMakerCandidates || data.discoveryData?.decisionMakerCandidates || [],
-          socialIntelligence: data.socialIntelligence || data.discoveryData?.socialIntelligence,
-          leadType: data.leadType,
-          demoCompleted: data.demoCompleted,
-          fieldSales: data.fieldSales,
-          services: data.services || [],
-          runSchedule: data.runSchedule,
-          lastProspected: data.lastProspected,
-          dateLeadEntered: data.dateLeadEntered,
-          dateRegistrationSent: data.dateRegistrationSent,
-          registrationSentAt: data.registrationSentAt,
-          localMileRegistrationSentAt: data.localMileRegistrationSentAt,
-          dateLocalmileAccepted: data.dateLocalmileAccepted,
-          localMileAcceptedAt: data.localMileAcceptedAt,
-          customerSource: data.customerSource || data.source || data.leadSource,
-          visitNoteID: data.visitNoteID,
-          cancellationTheme: data.cancellationTheme,
-          cancellationThemeId: data.cancellationThemeId,
-          cancellationCategory: data.cancellationCategory || data.cancellationWhy,
-          cancellationWhyId: data.cancellationWhyId,
-          cancellationReason: data.cancellationReason,
-          cancellationReasonId: data.cancellationReasonId,
-          cancellationdate: data.cancellationdate || data.cancellationDate,
-          cancellationDate: data.cancellationDate || data.cancellationdate,
-          cancellationNotes: data.cancellationNotes,
-          cancellationRequested: resolveCancellationRequestedFlag(data),
-          serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
-          scheduledCancellation: data.scheduledCancellation,
-          netsuiteLeadStatus: data.netsuiteLeadStatus,
-          territoryAudit: data.territoryAudit,
-          bucket: data.bucket || (data.fieldSales ? 'field_sales' : 'outbound'),
-          inboundDetails: data.inboundDetails,
-          attribution: data.attribution,
-          marketingChannel: data.marketingChannel || data.attribution?.channel,
-          posthogSessionUrl: data.posthogSessionUrl || data.attribution?.posthogSessionUrl || (data.attribution?.posthogSessionId ? `https://us.posthog.com/project/108577/replay/${data.attribution.posthogSessionId}` : undefined),
-          isDuplicate: data.isDuplicate,
-          ignoreDuplicateWarning: data.ignoreDuplicateWarning,
-          similarLeads: data.similarLeads,
-          hasMyPostBusinessAccount: data.hasMyPostBusinessAccount,
-          parcelVolumeGreaterThan20: data.parcelVolumeGreaterThan20,
-          currentCarrier: data.currentCarrier,
-          marketingLists: data.marketingLists,
-          hasCreatedJob: data.hasCreatedJob,
-          jobCount: data.jobCount,
-          lastLocalMileJobCreatedAt: data.lastLocalMileJobCreatedAt,
-          localMileTrialsRemaining: data.localMileTrialsRemaining,
-          localMileTermsAccepted: data.localMileTermsAccepted,
-          localMileTermsAcceptedAt: data.localMileTermsAcceptedAt,
-          localMileTnCAcceptedAt: data.localMileTnCAcceptedAt,
-          activeJourneys: data.activeJourneys || [],
-          bookingUrlId: data.bookingUrlId,
-          generalBookingUrlId: data.generalBookingUrlId,
-          bookingContactId: data.bookingContactId,
-          followUpDate: data.followUpDate,
-          parentLeadId: data.parentLeadId,
-          multiSiteLocations: data.multiSiteLocations,
-          weeklyParcels: data.weeklyParcels,
-          prospectPlusId: data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || data.customerEntityId || data.entityId || data.internalid || data.salesRecordInternalId,
-          quoteSentAt: data.quoteSentAt,
-          signedUpAt: data.signedUpAt,
-          scfAcceptedAt: data.scfAcceptedAt,
-          trialStartedAt: data.trialStartedAt,
-          selectedServiceOption: data.selectedServiceOption || data.selectedService || data.interestedIn,
-          inboundPageUrl: data.inboundPageUrl || data.pageUrl || data.pageURL || data.inboundDetails?.landingPage || data.attribution?.landingPage || data.sourcePageUrl,
-          pageURL: data.pageURL || data.inboundPageUrl || data.pageUrl,
-          lpoPlusStatus: data.lpoPlusStatus,
-          lpoPlusProvisionedAt: data.lpoPlusProvisionedAt,
-          lpoPlusPasswordResetAt: data.lpoPlusPasswordResetAt,
-          defaultPassword: data.defaultPassword,
-          pricingNotes: data.pricingNotes || data.pricing_notes || '',
-          specialCustomerType: data.specialCustomerType,
-          specialBillingRole: data.specialBillingRole,
-          linkedSpecialAccountId: data.linkedSpecialAccountId !== undefined && data.linkedSpecialAccountId !== null ? String(data.linkedSpecialAccountId) : undefined,
-          linkedSpecialAccountCollection: data.linkedSpecialAccountCollection,
-          linkedSpecialAccountName: data.linkedSpecialAccountName,
-          specialCustomerGroupId: data.specialCustomerGroupId,
-          accountAdminFee: data.accountAdminFee,
-          accountAdminFeeNotApplicable: data.accountAdminFeeNotApplicable,
-          customerInvoiceTerms: data.customerInvoiceTerms,
-          invoiceTerms: data.invoiceTerms,
-          maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
-          customerPO: data.customerPO || data.customerPo || data.poNumber || data.purchaseOrderNumber,
-          customerPo: data.customerPo || data.customerPO || data.poNumber || data.purchaseOrderNumber,
-          poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
-          serviceFuelSurcharge: data.serviceFuelSurcharge,
-          serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
+            id: docSnapshot.id,
+            internalid: data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.salesRecordInternalId || '')),
+            internalId: data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.salesRecordInternalId || '')),
+            entityId: data['customerEntityId'] || data['entityId'] || '',
+            salesRecordInternalId: data.salesRecordInternalId,
+            companyName: companyName,
+            status: safeGetStatus(data.customerStatus),
+            customerStatus: normalizeCustomerStatusValue(data.customerStatus, false),
+            statusReason: data.statusReason,
+            profile: `A lead for ${companyName}. Industry: ${data.industryCategory || 'N/A'}.`,
+            address: address,
+            postalAddress: data.postalAddress,
+            billingAddressType: data.billingAddressType,
+            billingAddress: data.billingAddress,
+            sofLink: data.sofLink,
+            sofDetails: data.sofDetails,
+            latitude: data.latitude,
+            longitude: data.longitude,
+            franchisee: data.franchisee,
+            franchisee_id: data.franchisee_id || data.franchiseeInternalId || data.franchiseeId,
+            potentialFranchisees: data.potentialFranchisees,
+            websiteUrl: data.websiteUrl === 'null' ? undefined : data.websiteUrl,
+            industryCategory: data.industryCategory,
+            industrySubCategory: data.industrySubCategory,
+            salesRepAssigned: data.salesRepAssigned,
+            salesRepAssignedCalendlyLink: data.salesRepAssignedCalendlyLink,
+            dialerAssigned: data.dialerAssigned,
+            assignedToDialerAt: data.assignedToDialerAt,
+            accountManagerAssigned: data.accountManagerAssigned,
+            customerSuccessAssigned: data.customerSuccessAssigned,
+            fieldRepAssigned: data.fieldRepAssigned,
+            campaign: resolveLeadCampaign(data),
+            customerEmail: data.customerEmail,
+            customerServiceEmail: data.customerServiceEmail,
+            customerPhone: data.customerPhone,
+            abn: data.abn,
+            aiScore: data.aiScore,
+            aiReason: data.aiReason,
+            discoveryData: data.discoveryData,
+            companyDescription: data.companyDescription,
+            // Enrichment Fields (BR - BZ)
+            lodgementEvidence: data.lodgementEvidence || data.discoveryData?.lodgementEvidence,
+            prospectSummary: data.prospectSummary || data.discoveryData?.prospectSummary,
+            shipperEvidence: data.shipperEvidence || data.discoveryData?.shipperEvidence,
+            shopifyDetected: data.shopifyDetected || data.discoveryData?.shopifyDetected,
+            ecommercePlatform: data.ecommercePlatform || data.discoveryData?.ecommercePlatform || data.shopifyDetected || data.discoveryData?.shopifyDetected,
+            xeroDetected: data.xeroDetected || data.discoveryData?.xeroDetected,
+            apRelationship: data.apRelationship || data.discoveryData?.apRelationship,
+            suggestedProduct: data.suggestedProduct || data.discoveryData?.suggestedProduct,
+            suggestedOpener: data.suggestedOpener || data.discoveryData?.suggestedOpener,
+            suggestedPersonalisation: data.suggestedPersonalisation || data.discoveryData?.suggestedPersonalisation,
+            similarSignedCustomers: data.similarSignedCustomers || data.discoveryData?.similarSignedCustomers || [],
+            hasParcelShipping: data.hasParcelShipping ?? data.discoveryData?.hasParcelShipping,
+            hasMultipleBranches: data.hasMultipleBranches ?? data.discoveryData?.hasMultipleBranches,
+            totalBranchCount: data.totalBranchCount || data.discoveryData?.totalBranchCount,
+            branchLocations: data.branchLocations || data.discoveryData?.branchLocations || [],
+            hasPoBox: data.hasPoBox ?? data.discoveryData?.hasPoBox,
+            postalAddresses: data.postalAddresses || data.discoveryData?.postalAddresses || [],
+            hasSeparateEcommerceEntity: data.hasSeparateEcommerceEntity ?? data.discoveryData?.hasSeparateEcommerceEntity,
+            linkedEcommerceEntities: data.linkedEcommerceEntities || data.discoveryData?.linkedEcommerceEntities || [],
+            mainEntityRole: data.mainEntityRole || data.discoveryData?.mainEntityRole,
+            fulfilmentModel: data.fulfilmentModel || data.discoveryData?.fulfilmentModel,
+            isAiEnriched: computeIsAiEnriched(data),
+            enrichedAt: data.enrichedAt || data.discoveryData?.enrichedAt || data.discoveryData?.lastEnriched,
+            enrichedBy: data.enrichedBy || data.discoveryData?.enrichedBy || (computeIsAiEnriched(data) ? 'AI Lead Intelligence' : undefined),
+            decisionMakerName: data.decisionMakerName,
+            decisionMakerTitle: data.decisionMakerTitle,
+            agentReachDossier: data.agentReachDossier || data.discoveryData?.agentReachDossier,
+            decisionMakerCandidates: data.decisionMakerCandidates || data.discoveryData?.decisionMakerCandidates || [],
+            socialIntelligence: data.socialIntelligence || data.discoveryData?.socialIntelligence,
+            leadType: data.leadType,
+            demoCompleted: data.demoCompleted,
+            fieldSales: data.fieldSales,
+            services: data.services || [],
+            runSchedule: data.runSchedule,
+            lastProspected: data.lastProspected,
+            dateLeadEntered: data.dateLeadEntered,
+            dateRegistrationSent: data.dateRegistrationSent,
+            registrationSentAt: data.registrationSentAt,
+            localMileRegistrationSentAt: data.localMileRegistrationSentAt,
+            dateLocalmileAccepted: data.dateLocalmileAccepted,
+            localMileAcceptedAt: data.localMileAcceptedAt,
+            customerSource: data.customerSource || data.source || data.leadSource,
+            visitNoteID: data.visitNoteID,
+            cancellationTheme: data.cancellationTheme,
+            cancellationThemeId: data.cancellationThemeId,
+            cancellationCategory: data.cancellationCategory || data.cancellationWhy,
+            cancellationWhyId: data.cancellationWhyId,
+            cancellationReason: data.cancellationReason,
+            cancellationReasonId: data.cancellationReasonId,
+            cancellationdate: data.cancellationdate || data.cancellationDate,
+            cancellationDate: data.cancellationDate || data.cancellationdate,
+            cancellationNotes: data.cancellationNotes,
+            cancellationRequested: resolveCancellationRequestedFlag(data),
+            serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
+            scheduledCancellation: data.scheduledCancellation,
+            netsuiteLeadStatus: data.netsuiteLeadStatus,
+            territoryAudit: data.territoryAudit,
+            bucket: data.bucket || (data.fieldSales ? 'field_sales' : 'outbound'),
+            inboundDetails: data.inboundDetails,
+            attribution: data.attribution,
+            marketingChannel: data.marketingChannel || data.attribution?.channel,
+            posthogSessionUrl: data.posthogSessionUrl || data.attribution?.posthogSessionUrl || (data.attribution?.posthogSessionId ? `https://us.posthog.com/project/108577/replay/${data.attribution.posthogSessionId}` : undefined),
+            isDuplicate: data.isDuplicate,
+            ignoreDuplicateWarning: data.ignoreDuplicateWarning,
+            similarLeads: data.similarLeads,
+            hasMyPostBusinessAccount: data.hasMyPostBusinessAccount,
+            parcelVolumeGreaterThan20: data.parcelVolumeGreaterThan20,
+            currentCarrier: data.currentCarrier,
+            marketingLists: data.marketingLists,
+            hasCreatedJob: data.hasCreatedJob,
+            jobCount: data.jobCount,
+            lastLocalMileJobCreatedAt: data.lastLocalMileJobCreatedAt,
+            localMileTrialsRemaining: data.localMileTrialsRemaining,
+            localMileTermsAccepted: data.localMileTermsAccepted,
+            localMileTermsAcceptedAt: data.localMileTermsAcceptedAt,
+            localMileTnCAcceptedAt: data.localMileTnCAcceptedAt,
+            activeJourneys: data.activeJourneys || [],
+            bookingUrlId: data.bookingUrlId,
+            generalBookingUrlId: data.generalBookingUrlId,
+            bookingContactId: data.bookingContactId,
+            followUpDate: data.followUpDate,
+            parentLeadId: data.parentLeadId,
+            multiSiteLocations: data.multiSiteLocations,
+            weeklyParcels: data.weeklyParcels,
+            prospectPlusId: data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || data.customerEntityId || data.entityId || data.internalid || data.salesRecordInternalId,
+            quoteSentAt: data.quoteSentAt,
+            signedUpAt: data.signedUpAt,
+            scfAcceptedAt: data.scfAcceptedAt,
+            trialStartedAt: data.trialStartedAt,
+            selectedServiceOption: data.selectedServiceOption || data.selectedService || data.interestedIn,
+            inboundPageUrl: data.inboundPageUrl || data.pageUrl || data.pageURL || data.inboundDetails?.landingPage || data.attribution?.landingPage || data.sourcePageUrl,
+            pageURL: data.pageURL || data.inboundPageUrl || data.pageUrl,
+            lpoPlusStatus: data.lpoPlusStatus,
+            lpoPlusProvisionedAt: data.lpoPlusProvisionedAt,
+            lpoPlusPasswordResetAt: data.lpoPlusPasswordResetAt,
+            defaultPassword: data.defaultPassword,
+            pricingNotes: data.pricingNotes || data.pricing_notes || '',
+            specialCustomerType: data.specialCustomerType,
+            specialBillingRole: data.specialBillingRole,
+            linkedSpecialAccountId: data.linkedSpecialAccountId !== undefined && data.linkedSpecialAccountId !== null ? String(data.linkedSpecialAccountId) : undefined,
+            linkedSpecialAccountCollection: data.linkedSpecialAccountCollection,
+            linkedSpecialAccountName: data.linkedSpecialAccountName,
+            specialCustomerGroupId: data.specialCustomerGroupId,
+            accountAdminFee: data.accountAdminFee,
+            accountAdminFeeNotApplicable: data.accountAdminFeeNotApplicable,
+            customerInvoiceTerms: data.customerInvoiceTerms,
+            invoiceTerms: data.invoiceTerms,
+            maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
+            customerPO: data.customerPO || data.customerPo || data.poNumber || data.purchaseOrderNumber,
+            customerPo: data.customerPo || data.customerPO || data.poNumber || data.purchaseOrderNumber,
+            poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
+            serviceFuelSurcharge: data.serviceFuelSurcharge,
+            serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
         };
 
         if (includeSubCollections) {
@@ -564,173 +564,173 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
 
         const data = sanitizeData(docSnapshot.data() || {});
         const companyName = data.companyName || 'Unknown Company';
-        
+
         let address: Address | undefined;
         if (data.address && typeof data.address === 'object') {
             address = data.address;
         } else if (data.street || data.city || data.state || data.zip || data.country) {
-          address = {
-            address1: data.address1,
-            street: data.street || '',
-            city: data.city || '',
-            state: data.state || '',
-            zip: data.zip || '',
-            country: data.country || ''
-          };
+            address = {
+                address1: data.address1,
+                street: data.street || '',
+                city: data.city || '',
+                state: data.state || '',
+                zip: data.zip || '',
+                country: data.country || ''
+            };
         }
 
         const transformedCompany: Lead = {
-          id: docSnapshot.id,
-          isCompany: true,
-          internalid: data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.salesRecordInternalId || '')),
-          internalId: data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.salesRecordInternalId || '')),
-          entityId: data['customerEntityId'] || data['entityId'] || '',
-          salesRecordInternalId: data.salesRecordInternalId,
-          companyName: companyName,
-          status: safeGetStatus(data.customerStatus || data.status || 'Signed'),
-          customerStatus: normalizeCustomerStatusValue(data.customerStatus || data.status, true),
-          statusReason: data.statusReason,
-          profile: `A company profile for ${data.companyName || 'Unknown Company'}.`,
-          address: address,
-          postalAddress: data.postalAddress,
-          billingAddressType: data.billingAddressType,
-          billingAddress: data.billingAddress,
-          sofLink: data.sofLink,
-          sofDetails: data.sofDetails,
-          latitude: data.latitude,
-          longitude: data.longitude,
-          franchisee: data.franchisee,
-          franchisee_id: data.franchisee_id || data.franchiseeInternalId || data.franchiseeId,
-          potentialFranchisees: data.potentialFranchisees,
-          websiteUrl: data.websiteUrl === 'null' ? undefined : data.websiteUrl,
-          industryCategory: data.industryCategory,
-          industrySubCategory: data.industrySubCategory,
-          salesRepAssigned: data.salesRepAssigned,
-          salesRepAssignedCalendlyLink: data.salesRepAssignedCalendlyLink,
-          dialerAssigned: data.dialerAssigned,
-          assignedToDialerAt: data.assignedToDialerAt,
-          accountManagerAssigned: data.accountManagerAssigned,
-          customerSuccessAssigned: data.customerSuccessAssigned,
-          fieldRepAssigned: data.fieldRepAssigned,
-          campaign: resolveLeadCampaign(data),
-          customerEmail: data.customerEmail,
-          customerServiceEmail: data.customerServiceEmail,
-          customerPhone: data.customerPhone,
-          abn: data.abn,
-          aiScore: data.aiScore,
-          aiReason: data.aiReason,
-          discoveryData: data.discoveryData,
-          companyDescription: data.companyDescription,
-          // Enrichment Fields (BR - BZ)
-          lodgementEvidence: data.lodgementEvidence || data.discoveryData?.lodgementEvidence,
-          prospectSummary: data.prospectSummary || data.discoveryData?.prospectSummary,
-          shipperEvidence: data.shipperEvidence || data.discoveryData?.shipperEvidence,
-          shopifyDetected: data.shopifyDetected || data.discoveryData?.shopifyDetected,
-          ecommercePlatform: data.ecommercePlatform || data.discoveryData?.ecommercePlatform || data.shopifyDetected || data.discoveryData?.shopifyDetected,
-          xeroDetected: data.xeroDetected || data.discoveryData?.xeroDetected,
-          apRelationship: data.apRelationship || data.discoveryData?.apRelationship,
-          suggestedProduct: data.suggestedProduct || data.discoveryData?.suggestedProduct,
-          suggestedOpener: data.suggestedOpener || data.discoveryData?.suggestedOpener,
-          suggestedPersonalisation: data.suggestedPersonalisation || data.discoveryData?.suggestedPersonalisation,
-          similarSignedCustomers: data.similarSignedCustomers || data.discoveryData?.similarSignedCustomers || [],
-          hasParcelShipping: data.hasParcelShipping ?? data.discoveryData?.hasParcelShipping,
-          hasMultipleBranches: data.hasMultipleBranches ?? data.discoveryData?.hasMultipleBranches,
-          totalBranchCount: data.totalBranchCount || data.discoveryData?.totalBranchCount,
-          branchLocations: data.branchLocations || data.discoveryData?.branchLocations || [],
-          hasPoBox: data.hasPoBox ?? data.discoveryData?.hasPoBox,
-          postalAddresses: data.postalAddresses || data.discoveryData?.postalAddresses || [],
-          hasSeparateEcommerceEntity: data.hasSeparateEcommerceEntity ?? data.discoveryData?.hasSeparateEcommerceEntity,
-          linkedEcommerceEntities: data.linkedEcommerceEntities || data.discoveryData?.linkedEcommerceEntities || [],
-          mainEntityRole: data.mainEntityRole || data.discoveryData?.mainEntityRole,
-          fulfilmentModel: data.fulfilmentModel || data.discoveryData?.fulfilmentModel,
-          isAiEnriched: computeIsAiEnriched(data),
-          enrichedAt: data.enrichedAt || data.discoveryData?.enrichedAt || data.discoveryData?.lastEnriched,
-          enrichedBy: data.enrichedBy || data.discoveryData?.enrichedBy || (computeIsAiEnriched(data) ? 'AI Lead Intelligence' : undefined),
-          leadType: data.leadType,
-          demoCompleted: data.demoCompleted,
-          fieldSales: data.fieldSales,
-          services: data.services || [],
-          runSchedule: data.runSchedule,
-          lastProspected: data.lastProspected,
-          dateLeadEntered: data.dateLeadEntered,
-          dateRegistrationSent: data.dateRegistrationSent,
-          registrationSentAt: data.registrationSentAt,
-          localMileRegistrationSentAt: data.localMileRegistrationSentAt,
-          dateLocalmileAccepted: data.dateLocalmileAccepted,
-          localMileAcceptedAt: data.localMileAcceptedAt,
-          customerSource: data.customerSource || data.source || data.leadSource,
-          visitNoteID: data.visitNoteID,
-          cancellationTheme: data.cancellationTheme,
-          cancellationThemeId: data.cancellationThemeId,
-          cancellationCategory: data.cancellationCategory || data.cancellationWhy,
-          cancellationWhyId: data.cancellationWhyId,
-          cancellationReason: data.cancellationReason,
-          cancellationReasonId: data.cancellationReasonId,
-          cancellationdate: data.cancellationdate || data.cancellationDate,
-          cancellationDate: data.cancellationDate || data.cancellationdate,
-          cancellationNotes: data.cancellationNotes,
-          cancellationRequested: resolveCancellationRequestedFlag(data),
-          serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
-          scheduledCancellation: data.scheduledCancellation,
-          netsuiteLeadStatus: data.netsuiteLeadStatus,
-          territoryAudit: data.territoryAudit,
-          bucket: data.bucket || (data.fieldSales ? 'field_sales' : (data.accountManagerAssigned ? 'account_manager' : 'account_manager')),
-          inboundDetails: data.inboundDetails,
-          attribution: data.attribution,
-          marketingChannel: data.marketingChannel || data.attribution?.channel,
-          posthogSessionUrl: data.posthogSessionUrl || data.attribution?.posthogSessionUrl || (data.attribution?.posthogSessionId ? `https://us.posthog.com/project/108577/replay/${data.attribution.posthogSessionId}` : undefined),
-          isDuplicate: data.isDuplicate,
-          ignoreDuplicateWarning: data.ignoreDuplicateWarning,
-          similarLeads: data.similarLeads,
-          hasMyPostBusinessAccount: data.hasMyPostBusinessAccount,
-          parcelVolumeGreaterThan20: data.parcelVolumeGreaterThan20,
-          currentCarrier: data.currentCarrier,
-          marketingLists: data.marketingLists,
-          hasCreatedJob: data.hasCreatedJob,
-          jobCount: data.jobCount,
-          lastLocalMileJobCreatedAt: data.lastLocalMileJobCreatedAt,
-          localMileTrialsRemaining: data.localMileTrialsRemaining,
-          localMileTermsAccepted: data.localMileTermsAccepted,
-          localMileTermsAcceptedAt: data.localMileTermsAcceptedAt,
-          localMileTnCAcceptedAt: data.localMileTnCAcceptedAt,
-          activeJourneys: data.activeJourneys || [],
-          parentLeadId: data.parentLeadId,
-          multiSiteLocations: data.multiSiteLocations,
-          weeklyParcels: data.weeklyParcels,
-          prospectPlusId: data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || data.customerEntityId || data.entityId || data.internalid || data.salesRecordInternalId,
-          quoteSentAt: data.quoteSentAt,
-          signedUpAt: data.signedUpAt,
-          scfAcceptedAt: data.scfAcceptedAt,
-          trialStartedAt: data.trialStartedAt,
-          isExported: data.isExported || false,
-          exportedAt: data.exportedAt,
-          exportedBy: data.exportedBy,
-          exportedToCompany: data.exportedToCompany,
-          exportBatchId: data.exportBatchId,
-          exportHistory: data.exportHistory || [],
-          lpoPlusStatus: data.lpoPlusStatus,
-          lpoPlusProvisionedAt: data.lpoPlusProvisionedAt,
-          lpoPlusPasswordResetAt: data.lpoPlusPasswordResetAt,
-          defaultPassword: data.defaultPassword,
-          pricingNotes: data.pricingNotes || data.pricing_notes || '',
-          specialCustomerType: data.specialCustomerType,
-          specialBillingRole: data.specialBillingRole,
-          linkedSpecialAccountId: data.linkedSpecialAccountId !== undefined && data.linkedSpecialAccountId !== null ? String(data.linkedSpecialAccountId) : undefined,
-          linkedSpecialAccountCollection: data.linkedSpecialAccountCollection,
-          linkedSpecialAccountName: data.linkedSpecialAccountName,
-          specialCustomerGroupId: data.specialCustomerGroupId,
-          accountAdminFee: data.accountAdminFee,
-          accountAdminFeeNotApplicable: data.accountAdminFeeNotApplicable,
-          customerInvoiceTerms: data.customerInvoiceTerms,
-          invoiceTerms: data.invoiceTerms,
-          maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
-          customerPO: data.customerPO || data.customerPo || data.poNumber || data.purchaseOrderNumber,
-          customerPo: data.customerPo || data.customerPO || data.poNumber || data.purchaseOrderNumber,
-          poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
-          serviceFuelSurcharge: data.serviceFuelSurcharge,
-          serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
+            id: docSnapshot.id,
+            isCompany: true,
+            internalid: data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.salesRecordInternalId || '')),
+            internalId: data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.salesRecordInternalId || '')),
+            entityId: data['customerEntityId'] || data['entityId'] || '',
+            salesRecordInternalId: data.salesRecordInternalId,
+            companyName: companyName,
+            status: safeGetStatus(data.customerStatus || data.status || 'Signed'),
+            customerStatus: normalizeCustomerStatusValue(data.customerStatus || data.status, true),
+            statusReason: data.statusReason,
+            profile: `A company profile for ${data.companyName || 'Unknown Company'}.`,
+            address: address,
+            postalAddress: data.postalAddress,
+            billingAddressType: data.billingAddressType,
+            billingAddress: data.billingAddress,
+            sofLink: data.sofLink,
+            sofDetails: data.sofDetails,
+            latitude: data.latitude,
+            longitude: data.longitude,
+            franchisee: data.franchisee,
+            franchisee_id: data.franchisee_id || data.franchiseeInternalId || data.franchiseeId,
+            potentialFranchisees: data.potentialFranchisees,
+            websiteUrl: data.websiteUrl === 'null' ? undefined : data.websiteUrl,
+            industryCategory: data.industryCategory,
+            industrySubCategory: data.industrySubCategory,
+            salesRepAssigned: data.salesRepAssigned,
+            salesRepAssignedCalendlyLink: data.salesRepAssignedCalendlyLink,
+            dialerAssigned: data.dialerAssigned,
+            assignedToDialerAt: data.assignedToDialerAt,
+            accountManagerAssigned: data.accountManagerAssigned,
+            customerSuccessAssigned: data.customerSuccessAssigned,
+            fieldRepAssigned: data.fieldRepAssigned,
+            campaign: resolveLeadCampaign(data),
+            customerEmail: data.customerEmail,
+            customerServiceEmail: data.customerServiceEmail,
+            customerPhone: data.customerPhone,
+            abn: data.abn,
+            aiScore: data.aiScore,
+            aiReason: data.aiReason,
+            discoveryData: data.discoveryData,
+            companyDescription: data.companyDescription,
+            // Enrichment Fields (BR - BZ)
+            lodgementEvidence: data.lodgementEvidence || data.discoveryData?.lodgementEvidence,
+            prospectSummary: data.prospectSummary || data.discoveryData?.prospectSummary,
+            shipperEvidence: data.shipperEvidence || data.discoveryData?.shipperEvidence,
+            shopifyDetected: data.shopifyDetected || data.discoveryData?.shopifyDetected,
+            ecommercePlatform: data.ecommercePlatform || data.discoveryData?.ecommercePlatform || data.shopifyDetected || data.discoveryData?.shopifyDetected,
+            xeroDetected: data.xeroDetected || data.discoveryData?.xeroDetected,
+            apRelationship: data.apRelationship || data.discoveryData?.apRelationship,
+            suggestedProduct: data.suggestedProduct || data.discoveryData?.suggestedProduct,
+            suggestedOpener: data.suggestedOpener || data.discoveryData?.suggestedOpener,
+            suggestedPersonalisation: data.suggestedPersonalisation || data.discoveryData?.suggestedPersonalisation,
+            similarSignedCustomers: data.similarSignedCustomers || data.discoveryData?.similarSignedCustomers || [],
+            hasParcelShipping: data.hasParcelShipping ?? data.discoveryData?.hasParcelShipping,
+            hasMultipleBranches: data.hasMultipleBranches ?? data.discoveryData?.hasMultipleBranches,
+            totalBranchCount: data.totalBranchCount || data.discoveryData?.totalBranchCount,
+            branchLocations: data.branchLocations || data.discoveryData?.branchLocations || [],
+            hasPoBox: data.hasPoBox ?? data.discoveryData?.hasPoBox,
+            postalAddresses: data.postalAddresses || data.discoveryData?.postalAddresses || [],
+            hasSeparateEcommerceEntity: data.hasSeparateEcommerceEntity ?? data.discoveryData?.hasSeparateEcommerceEntity,
+            linkedEcommerceEntities: data.linkedEcommerceEntities || data.discoveryData?.linkedEcommerceEntities || [],
+            mainEntityRole: data.mainEntityRole || data.discoveryData?.mainEntityRole,
+            fulfilmentModel: data.fulfilmentModel || data.discoveryData?.fulfilmentModel,
+            isAiEnriched: computeIsAiEnriched(data),
+            enrichedAt: data.enrichedAt || data.discoveryData?.enrichedAt || data.discoveryData?.lastEnriched,
+            enrichedBy: data.enrichedBy || data.discoveryData?.enrichedBy || (computeIsAiEnriched(data) ? 'AI Lead Intelligence' : undefined),
+            leadType: data.leadType,
+            demoCompleted: data.demoCompleted,
+            fieldSales: data.fieldSales,
+            services: data.services || [],
+            runSchedule: data.runSchedule,
+            lastProspected: data.lastProspected,
+            dateLeadEntered: data.dateLeadEntered,
+            dateRegistrationSent: data.dateRegistrationSent,
+            registrationSentAt: data.registrationSentAt,
+            localMileRegistrationSentAt: data.localMileRegistrationSentAt,
+            dateLocalmileAccepted: data.dateLocalmileAccepted,
+            localMileAcceptedAt: data.localMileAcceptedAt,
+            customerSource: data.customerSource || data.source || data.leadSource,
+            visitNoteID: data.visitNoteID,
+            cancellationTheme: data.cancellationTheme,
+            cancellationThemeId: data.cancellationThemeId,
+            cancellationCategory: data.cancellationCategory || data.cancellationWhy,
+            cancellationWhyId: data.cancellationWhyId,
+            cancellationReason: data.cancellationReason,
+            cancellationReasonId: data.cancellationReasonId,
+            cancellationdate: data.cancellationdate || data.cancellationDate,
+            cancellationDate: data.cancellationDate || data.cancellationdate,
+            cancellationNotes: data.cancellationNotes,
+            cancellationRequested: resolveCancellationRequestedFlag(data),
+            serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
+            scheduledCancellation: data.scheduledCancellation,
+            netsuiteLeadStatus: data.netsuiteLeadStatus,
+            territoryAudit: data.territoryAudit,
+            bucket: data.bucket || (data.fieldSales ? 'field_sales' : (data.accountManagerAssigned ? 'account_manager' : 'account_manager')),
+            inboundDetails: data.inboundDetails,
+            attribution: data.attribution,
+            marketingChannel: data.marketingChannel || data.attribution?.channel,
+            posthogSessionUrl: data.posthogSessionUrl || data.attribution?.posthogSessionUrl || (data.attribution?.posthogSessionId ? `https://us.posthog.com/project/108577/replay/${data.attribution.posthogSessionId}` : undefined),
+            isDuplicate: data.isDuplicate,
+            ignoreDuplicateWarning: data.ignoreDuplicateWarning,
+            similarLeads: data.similarLeads,
+            hasMyPostBusinessAccount: data.hasMyPostBusinessAccount,
+            parcelVolumeGreaterThan20: data.parcelVolumeGreaterThan20,
+            currentCarrier: data.currentCarrier,
+            marketingLists: data.marketingLists,
+            hasCreatedJob: data.hasCreatedJob,
+            jobCount: data.jobCount,
+            lastLocalMileJobCreatedAt: data.lastLocalMileJobCreatedAt,
+            localMileTrialsRemaining: data.localMileTrialsRemaining,
+            localMileTermsAccepted: data.localMileTermsAccepted,
+            localMileTermsAcceptedAt: data.localMileTermsAcceptedAt,
+            localMileTnCAcceptedAt: data.localMileTnCAcceptedAt,
+            activeJourneys: data.activeJourneys || [],
+            parentLeadId: data.parentLeadId,
+            multiSiteLocations: data.multiSiteLocations,
+            weeklyParcels: data.weeklyParcels,
+            prospectPlusId: data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || data.customerEntityId || data.entityId || data.internalid || data.salesRecordInternalId,
+            quoteSentAt: data.quoteSentAt,
+            signedUpAt: data.signedUpAt,
+            scfAcceptedAt: data.scfAcceptedAt,
+            trialStartedAt: data.trialStartedAt,
+            isExported: data.isExported || false,
+            exportedAt: data.exportedAt,
+            exportedBy: data.exportedBy,
+            exportedToCompany: data.exportedToCompany,
+            exportBatchId: data.exportBatchId,
+            exportHistory: data.exportHistory || [],
+            lpoPlusStatus: data.lpoPlusStatus,
+            lpoPlusProvisionedAt: data.lpoPlusProvisionedAt,
+            lpoPlusPasswordResetAt: data.lpoPlusPasswordResetAt,
+            defaultPassword: data.defaultPassword,
+            pricingNotes: data.pricingNotes || data.pricing_notes || '',
+            specialCustomerType: data.specialCustomerType,
+            specialBillingRole: data.specialBillingRole,
+            linkedSpecialAccountId: data.linkedSpecialAccountId !== undefined && data.linkedSpecialAccountId !== null ? String(data.linkedSpecialAccountId) : undefined,
+            linkedSpecialAccountCollection: data.linkedSpecialAccountCollection,
+            linkedSpecialAccountName: data.linkedSpecialAccountName,
+            specialCustomerGroupId: data.specialCustomerGroupId,
+            accountAdminFee: data.accountAdminFee,
+            accountAdminFeeNotApplicable: data.accountAdminFeeNotApplicable,
+            customerInvoiceTerms: data.customerInvoiceTerms,
+            invoiceTerms: data.invoiceTerms,
+            maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
+            customerPO: data.customerPO || data.customerPo || data.poNumber || data.purchaseOrderNumber,
+            customerPo: data.customerPo || data.customerPO || data.poNumber || data.purchaseOrderNumber,
+            poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
+            serviceFuelSurcharge: data.serviceFuelSurcharge,
+            serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
         };
-        
+
         if (includeSubCollections) {
             const [contacts, activities, emails, notes, transcripts, tasks, appointments, invoices, bucketHistory, companyInsights, additionalAddresses, scfs] = await Promise.all([
                 getSubCollection<Contact>('companies', companyId, 'contacts', documentId()),
@@ -786,396 +786,396 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
 }
 
 async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: string[], summary?: boolean, dialerAssigned?: string, franchisee?: string, includeDuplicates?: boolean }): Promise<Lead[]> {
-  const { leadId, leadIds, summary = false, dialerAssigned, franchisee, includeDuplicates = false } = options || {};
-  
-  if (leadId) {
-      const lead = await getLeadFromFirebase(leadId, !summary);
-      return lead ? [lead] : [];
-  }
+    const { leadId, leadIds, summary = false, dialerAssigned, franchisee, includeDuplicates = false } = options || {};
 
-  if (leadIds && leadIds.length > 0) {
-      const leads = await Promise.all(leadIds.map(id => getLeadFromFirebase(id, !summary)));
-      return leads.filter((l): l is Lead => l !== null);
-  }
+    if (leadId) {
+        const lead = await getLeadFromFirebase(leadId, !summary);
+        return lead ? [lead] : [];
+    }
 
-  try {
-    let leadsQuery = query(collection(firestore, 'leads'));
-    if (dialerAssigned) leadsQuery = query(leadsQuery, where('dialerAssigned', '==', dialerAssigned));
-    if (franchisee) leadsQuery = query(leadsQuery, where('franchisee', '==', franchisee));
+    if (leadIds && leadIds.length > 0) {
+        const leads = await Promise.all(leadIds.map(id => getLeadFromFirebase(id, !summary)));
+        return leads.filter((l): l is Lead => l !== null);
+    }
 
-    const snapshot = await getDocs(leadsQuery);
-    const leads = snapshot.docs
-        .filter((doc) => !doc.id.startsWith('fran-training-') && (includeDuplicates || !doc.data().isDuplicate))
-        .map((doc) => {
-        const data = sanitizeData(doc.data() || {});
-        let address: Address | undefined;
-        if (data.address && typeof data.address === 'object') {
-            address = data.address;
-        } else if (data.street || data.city || data.state || data.zip || data.country) {
-          address = {
-            address1: data.address1 || '',
-            street: data.street || '',
-            city: data.city || '',
-            state: data.state || '',
-            zip: data.zip || '',
-            country: data.country || ''
-          };
+    try {
+        let leadsQuery = query(collection(firestore, 'leads'));
+        if (dialerAssigned) leadsQuery = query(leadsQuery, where('dialerAssigned', '==', dialerAssigned));
+        if (franchisee) leadsQuery = query(leadsQuery, where('franchisee', '==', franchisee));
+
+        const snapshot = await getDocs(leadsQuery);
+        const leads = snapshot.docs
+            .filter((doc) => !doc.id.startsWith('fran-training-') && (includeDuplicates || !doc.data().isDuplicate))
+            .map((doc) => {
+                const data = sanitizeData(doc.data() || {});
+                let address: Address | undefined;
+                if (data.address && typeof data.address === 'object') {
+                    address = data.address;
+                } else if (data.street || data.city || data.state || data.zip || data.country) {
+                    address = {
+                        address1: data.address1 || '',
+                        street: data.street || '',
+                        city: data.city || '',
+                        state: data.state || '',
+                        zip: data.zip || '',
+                        country: data.country || ''
+                    };
+                }
+
+                return {
+                    id: doc.id,
+                    internalid: data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.salesRecordInternalId || '')),
+                    internalId: data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.salesRecordInternalId || '')),
+                    entityId: data['customerEntityId'] || data['entityId'] || '',
+                    salesRecordInternalId: data.salesRecordInternalId,
+                    companyName: data.companyName || data.company || data.name || data.customerName || 'Unknown Company',
+                    status: safeGetStatus(data.customerStatus),
+                    customerStatus: normalizeCustomerStatusValue(data.customerStatus, false),
+                    statusReason: data.statusReason,
+                    profile: `A lead for ${data.companyName}.`,
+                    address: address,
+                    postalAddress: data.postalAddress,
+                    billingAddressType: data.billingAddressType,
+                    billingAddress: data.billingAddress,
+                    sofLink: data.sofLink,
+                    sofDetails: data.sofDetails,
+                    latitude: data.latitude,
+                    longitude: data.longitude,
+                    franchisee: data.franchisee,
+                    franchisee_id: data.franchisee_id || data.franchiseeInternalId || data.franchiseeId,
+                    potentialFranchisees: data.potentialFranchisees,
+                    websiteUrl: data.websiteUrl === 'null' ? undefined : data.websiteUrl,
+                    industryCategory: data.industryCategory,
+                    industrySubCategory: data.industrySubCategory,
+                    salesRepAssigned: data.salesRepAssigned,
+                    salesRepAssignedCalendlyLink: data.salesRepAssignedCalendlyLink,
+                    dialerAssigned: data.dialerAssigned,
+                    assignedToDialerAt: data.assignedToDialerAt,
+                    accountManagerAssigned: data.accountManagerAssigned,
+                    customerSuccessAssigned: data.customerSuccessAssigned,
+                    fieldRepAssigned: data.fieldRepAssigned,
+                    campaign: resolveLeadCampaign(data),
+                    customerEmail: data.customerEmail,
+                    customerServiceEmail: data.customerServiceEmail,
+                    customerPhone: data.customerPhone,
+                    abn: data.abn,
+                    contactCount: data.contactCount || 0,
+                    aiScore: data.aiScore,
+                    aiReason: data.aiReason,
+                    discoveryData: data.discoveryData,
+                    companyDescription: data.companyDescription,
+                    // Enrichment Fields (BR - BZ)
+                    lodgementEvidence: data.lodgementEvidence || data.discoveryData?.lodgementEvidence,
+                    prospectSummary: data.prospectSummary || data.discoveryData?.prospectSummary,
+                    shipperEvidence: data.shipperEvidence || data.discoveryData?.shipperEvidence,
+                    shopifyDetected: data.shopifyDetected || data.discoveryData?.shopifyDetected,
+                    ecommercePlatform: data.ecommercePlatform || data.discoveryData?.ecommercePlatform || data.shopifyDetected || data.discoveryData?.shopifyDetected,
+                    xeroDetected: data.xeroDetected || data.discoveryData?.xeroDetected,
+                    apRelationship: data.apRelationship || data.discoveryData?.apRelationship,
+                    suggestedProduct: data.suggestedProduct || data.discoveryData?.suggestedProduct,
+                    suggestedOpener: data.suggestedOpener || data.discoveryData?.suggestedOpener,
+                    suggestedPersonalisation: data.suggestedPersonalisation || data.discoveryData?.suggestedPersonalisation,
+                    similarSignedCustomers: data.similarSignedCustomers || data.discoveryData?.similarSignedCustomers || [],
+                    hasParcelShipping: data.hasParcelShipping ?? data.discoveryData?.hasParcelShipping,
+                    hasMultipleBranches: data.hasMultipleBranches ?? data.discoveryData?.hasMultipleBranches,
+                    totalBranchCount: data.totalBranchCount || data.discoveryData?.totalBranchCount,
+                    branchLocations: data.branchLocations || data.discoveryData?.branchLocations || [],
+                    hasPoBox: data.hasPoBox ?? data.discoveryData?.hasPoBox,
+                    postalAddresses: data.postalAddresses || data.discoveryData?.postalAddresses || [],
+                    hasSeparateEcommerceEntity: data.hasSeparateEcommerceEntity ?? data.discoveryData?.hasSeparateEcommerceEntity,
+                    linkedEcommerceEntities: data.linkedEcommerceEntities || data.discoveryData?.linkedEcommerceEntities || [],
+                    mainEntityRole: data.mainEntityRole || data.discoveryData?.mainEntityRole,
+                    fulfilmentModel: data.fulfilmentModel || data.discoveryData?.fulfilmentModel,
+                    isAiEnriched: computeIsAiEnriched(data),
+                    enrichedAt: data.enrichedAt || data.discoveryData?.enrichedAt || data.discoveryData?.lastEnriched,
+                    enrichedBy: data.enrichedBy || data.discoveryData?.enrichedBy || (computeIsAiEnriched(data) ? 'AI Lead Intelligence' : undefined),
+                    decisionMakerName: data.decisionMakerName,
+                    decisionMakerTitle: data.decisionMakerTitle,
+                    agentReachDossier: data.agentReachDossier || data.discoveryData?.agentReachDossier,
+                    decisionMakerCandidates: data.decisionMakerCandidates || data.discoveryData?.decisionMakerCandidates || [],
+                    socialIntelligence: data.socialIntelligence || data.discoveryData?.socialIntelligence,
+                    leadType: data.leadType,
+                    demoCompleted: data.demoCompleted,
+                    fieldSales: data.fieldSales,
+                    services: data.services || [],
+                    runSchedule: data.runSchedule,
+                    lastProspected: data.lastProspected,
+                    dateLeadEntered: data.dateLeadEntered,
+                    dateRegistrationSent: data.dateRegistrationSent,
+                    registrationSentAt: data.registrationSentAt,
+                    localMileRegistrationSentAt: data.localMileRegistrationSentAt,
+                    dateLocalmileAccepted: data.dateLocalmileAccepted,
+                    localMileAcceptedAt: data.localMileAcceptedAt,
+                    customerSource: data.customerSource || data.source || data.leadSource,
+                    visitNoteID: data.visitNoteID,
+                    netsuiteLeadStatus: data.netsuiteLeadStatus,
+                    bucket: data.bucket || (data.fieldSales ? 'field_sales' : (data.accountManagerAssigned ? 'account_manager' : 'account_manager')),
+                    inboundDetails: data.inboundDetails,
+                    attribution: data.attribution,
+                    marketingChannel: data.marketingChannel || data.attribution?.channel,
+                    posthogSessionUrl: data.posthogSessionUrl || data.attribution?.posthogSessionUrl || (data.attribution?.posthogSessionId ? `https://us.posthog.com/project/108577/replay/${data.attribution.posthogSessionId}` : undefined),
+                    isDuplicate: data.isDuplicate,
+                    ignoreDuplicateWarning: data.ignoreDuplicateWarning,
+                    similarLeads: data.similarLeads,
+                    hasMyPostBusinessAccount: data.hasMyPostBusinessAccount,
+                    parcelVolumeGreaterThan20: data.parcelVolumeGreaterThan20,
+                    currentCarrier: data.currentCarrier,
+                    marketingLists: data.marketingLists,
+                    hasCreatedJob: data.hasCreatedJob,
+                    jobCount: data.jobCount,
+                    lastLocalMileJobCreatedAt: data.lastLocalMileJobCreatedAt,
+                    localMileTrialsRemaining: data.localMileTrialsRemaining,
+                    localMileTermsAccepted: data.localMileTermsAccepted,
+                    localMileTermsAcceptedAt: data.localMileTermsAcceptedAt,
+                    localMileTnCAcceptedAt: data.localMileTnCAcceptedAt,
+                    activeJourneys: data.activeJourneys || [],
+                    bookingUrlId: data.bookingUrlId,
+                    bookingContactId: data.bookingContactId,
+                    followUpDate: data.followUpDate,
+                    selectedServiceOption: data.selectedServiceOption || data.selectedService || data.interestedIn,
+                    inboundPageUrl: data.inboundPageUrl || data.pageUrl || data.pageURL || data.inboundDetails?.landingPage || data.attribution?.landingPage || data.sourcePageUrl,
+                    pageURL: data.pageURL || data.inboundPageUrl || data.pageUrl,
+                    prospectPlusId: data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || data.customerEntityId || data.entityId || data.internalid || data.salesRecordInternalId,
+                    cancellationTheme: data.cancellationTheme,
+                    cancellationThemeId: data.cancellationThemeId,
+                    cancellationCategory: data.cancellationCategory || data.cancellationWhy,
+                    cancellationWhyId: data.cancellationWhyId,
+                    cancellationReason: data.cancellationReason,
+                    cancellationReasonId: data.cancellationReasonId,
+                    cancellationdate: data.cancellationdate || data.cancellationDate,
+                    cancellationDate: data.cancellationDate || data.cancellationdate,
+                    cancellationNotes: data.cancellationNotes,
+                    cancellationRequested: resolveCancellationRequestedFlag(data),
+                    serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
+                    scheduledCancellation: data.scheduledCancellation,
+                    serviceCancelledOnDate: data.serviceCancelledOnDate,
+                    serviceCancelledBy: data.serviceCancelledBy,
+                    territoryAudit: data.territoryAudit,
+                    pricingNotes: data.pricingNotes || data.pricing_notes || '',
+                    specialCustomerType: data.specialCustomerType,
+                    specialBillingRole: data.specialBillingRole,
+                    linkedSpecialAccountId: data.linkedSpecialAccountId !== undefined && data.linkedSpecialAccountId !== null ? String(data.linkedSpecialAccountId) : undefined,
+                    linkedSpecialAccountCollection: data.linkedSpecialAccountCollection,
+                    linkedSpecialAccountName: data.linkedSpecialAccountName,
+                    specialCustomerGroupId: data.specialCustomerGroupId,
+                    accountAdminFee: data.accountAdminFee,
+                    accountAdminFeeNotApplicable: data.accountAdminFeeNotApplicable,
+                    customerInvoiceTerms: data.customerInvoiceTerms,
+                    invoiceTerms: data.invoiceTerms,
+                    maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
+                    customerPO: data.customerPO || data.customerPo || data.poNumber || data.purchaseOrderNumber,
+                    customerPo: data.customerPo || data.customerPO || data.poNumber || data.purchaseOrderNumber,
+                    poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
+                    serviceFuelSurcharge: data.serviceFuelSurcharge,
+                    serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
+                } as Lead;
+            });
+
+        if (!summary) {
+            const BATCH_SIZE = 15;
+            const leadsWithContacts: Lead[] = [];
+            for (let i = 0; i < leads.length; i += BATCH_SIZE) {
+                const batch = leads.slice(i, i + BATCH_SIZE);
+                const batchResults = await Promise.all(
+                    batch.map(async (lead) => {
+                        try {
+                            const contacts = await getSubCollection<Contact>('leads', lead.id, 'contacts', documentId());
+                            return { ...lead, contacts, contactCount: contacts.length };
+                        } catch (err) {
+                            console.warn(`Failed to fetch contacts for lead ${lead.id}:`, err);
+                            return lead;
+                        }
+                    })
+                );
+                leadsWithContacts.push(...batchResults);
+            }
+            return leadsWithContacts;
         }
 
-        return {
-          id: doc.id,
-          internalid: data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.salesRecordInternalId || '')),
-          internalId: data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.salesRecordInternalId || '')),
-          entityId: data['customerEntityId'] || data['entityId'] || '',
-          salesRecordInternalId: data.salesRecordInternalId,
-          companyName: data.companyName || data.company || data.name || data.customerName || 'Unknown Company',
-          status: safeGetStatus(data.customerStatus),
-          customerStatus: normalizeCustomerStatusValue(data.customerStatus, false),
-          statusReason: data.statusReason,
-          profile: `A lead for ${data.companyName}.`,
-          address: address,
-          postalAddress: data.postalAddress,
-          billingAddressType: data.billingAddressType,
-          billingAddress: data.billingAddress,
-          sofLink: data.sofLink,
-          sofDetails: data.sofDetails,
-          latitude: data.latitude,
-          longitude: data.longitude,
-          franchisee: data.franchisee,
-          franchisee_id: data.franchisee_id || data.franchiseeInternalId || data.franchiseeId,
-          potentialFranchisees: data.potentialFranchisees,
-          websiteUrl: data.websiteUrl === 'null' ? undefined : data.websiteUrl,
-          industryCategory: data.industryCategory,
-          industrySubCategory: data.industrySubCategory,
-          salesRepAssigned: data.salesRepAssigned,
-          salesRepAssignedCalendlyLink: data.salesRepAssignedCalendlyLink,
-          dialerAssigned: data.dialerAssigned,
-          assignedToDialerAt: data.assignedToDialerAt,
-          accountManagerAssigned: data.accountManagerAssigned,
-          customerSuccessAssigned: data.customerSuccessAssigned,
-          fieldRepAssigned: data.fieldRepAssigned,
-          campaign: resolveLeadCampaign(data),
-          customerEmail: data.customerEmail,
-          customerServiceEmail: data.customerServiceEmail,
-          customerPhone: data.customerPhone,
-          abn: data.abn,
-          contactCount: data.contactCount || 0,
-          aiScore: data.aiScore,
-          aiReason: data.aiReason,
-          discoveryData: data.discoveryData,
-          companyDescription: data.companyDescription,
-          // Enrichment Fields (BR - BZ)
-          lodgementEvidence: data.lodgementEvidence || data.discoveryData?.lodgementEvidence,
-          prospectSummary: data.prospectSummary || data.discoveryData?.prospectSummary,
-          shipperEvidence: data.shipperEvidence || data.discoveryData?.shipperEvidence,
-          shopifyDetected: data.shopifyDetected || data.discoveryData?.shopifyDetected,
-          ecommercePlatform: data.ecommercePlatform || data.discoveryData?.ecommercePlatform || data.shopifyDetected || data.discoveryData?.shopifyDetected,
-          xeroDetected: data.xeroDetected || data.discoveryData?.xeroDetected,
-          apRelationship: data.apRelationship || data.discoveryData?.apRelationship,
-          suggestedProduct: data.suggestedProduct || data.discoveryData?.suggestedProduct,
-          suggestedOpener: data.suggestedOpener || data.discoveryData?.suggestedOpener,
-          suggestedPersonalisation: data.suggestedPersonalisation || data.discoveryData?.suggestedPersonalisation,
-          similarSignedCustomers: data.similarSignedCustomers || data.discoveryData?.similarSignedCustomers || [],
-          hasParcelShipping: data.hasParcelShipping ?? data.discoveryData?.hasParcelShipping,
-          hasMultipleBranches: data.hasMultipleBranches ?? data.discoveryData?.hasMultipleBranches,
-          totalBranchCount: data.totalBranchCount || data.discoveryData?.totalBranchCount,
-          branchLocations: data.branchLocations || data.discoveryData?.branchLocations || [],
-          hasPoBox: data.hasPoBox ?? data.discoveryData?.hasPoBox,
-          postalAddresses: data.postalAddresses || data.discoveryData?.postalAddresses || [],
-          hasSeparateEcommerceEntity: data.hasSeparateEcommerceEntity ?? data.discoveryData?.hasSeparateEcommerceEntity,
-          linkedEcommerceEntities: data.linkedEcommerceEntities || data.discoveryData?.linkedEcommerceEntities || [],
-          mainEntityRole: data.mainEntityRole || data.discoveryData?.mainEntityRole,
-          fulfilmentModel: data.fulfilmentModel || data.discoveryData?.fulfilmentModel,
-          isAiEnriched: computeIsAiEnriched(data),
-          enrichedAt: data.enrichedAt || data.discoveryData?.enrichedAt || data.discoveryData?.lastEnriched,
-          enrichedBy: data.enrichedBy || data.discoveryData?.enrichedBy || (computeIsAiEnriched(data) ? 'AI Lead Intelligence' : undefined),
-          decisionMakerName: data.decisionMakerName,
-          decisionMakerTitle: data.decisionMakerTitle,
-          agentReachDossier: data.agentReachDossier || data.discoveryData?.agentReachDossier,
-          decisionMakerCandidates: data.decisionMakerCandidates || data.discoveryData?.decisionMakerCandidates || [],
-          socialIntelligence: data.socialIntelligence || data.discoveryData?.socialIntelligence,
-          leadType: data.leadType,
-          demoCompleted: data.demoCompleted,
-          fieldSales: data.fieldSales,
-          services: data.services || [],
-          runSchedule: data.runSchedule,
-          lastProspected: data.lastProspected,
-          dateLeadEntered: data.dateLeadEntered,
-          dateRegistrationSent: data.dateRegistrationSent,
-          registrationSentAt: data.registrationSentAt,
-          localMileRegistrationSentAt: data.localMileRegistrationSentAt,
-          dateLocalmileAccepted: data.dateLocalmileAccepted,
-          localMileAcceptedAt: data.localMileAcceptedAt,
-          customerSource: data.customerSource || data.source || data.leadSource,
-          visitNoteID: data.visitNoteID,
-          netsuiteLeadStatus: data.netsuiteLeadStatus,
-          bucket: data.bucket || (data.fieldSales ? 'field_sales' : (data.accountManagerAssigned ? 'account_manager' : 'account_manager')),
-          inboundDetails: data.inboundDetails,
-          attribution: data.attribution,
-          marketingChannel: data.marketingChannel || data.attribution?.channel,
-          posthogSessionUrl: data.posthogSessionUrl || data.attribution?.posthogSessionUrl || (data.attribution?.posthogSessionId ? `https://us.posthog.com/project/108577/replay/${data.attribution.posthogSessionId}` : undefined),
-          isDuplicate: data.isDuplicate,
-          ignoreDuplicateWarning: data.ignoreDuplicateWarning,
-          similarLeads: data.similarLeads,
-          hasMyPostBusinessAccount: data.hasMyPostBusinessAccount,
-          parcelVolumeGreaterThan20: data.parcelVolumeGreaterThan20,
-          currentCarrier: data.currentCarrier,
-          marketingLists: data.marketingLists,
-          hasCreatedJob: data.hasCreatedJob,
-          jobCount: data.jobCount,
-          lastLocalMileJobCreatedAt: data.lastLocalMileJobCreatedAt,
-          localMileTrialsRemaining: data.localMileTrialsRemaining,
-          localMileTermsAccepted: data.localMileTermsAccepted,
-          localMileTermsAcceptedAt: data.localMileTermsAcceptedAt,
-          localMileTnCAcceptedAt: data.localMileTnCAcceptedAt,
-          activeJourneys: data.activeJourneys || [],
-          bookingUrlId: data.bookingUrlId,
-          bookingContactId: data.bookingContactId,
-          followUpDate: data.followUpDate,
-          selectedServiceOption: data.selectedServiceOption || data.selectedService || data.interestedIn,
-          inboundPageUrl: data.inboundPageUrl || data.pageUrl || data.pageURL || data.inboundDetails?.landingPage || data.attribution?.landingPage || data.sourcePageUrl,
-          pageURL: data.pageURL || data.inboundPageUrl || data.pageUrl,
-          prospectPlusId: data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || data.customerEntityId || data.entityId || data.internalid || data.salesRecordInternalId,
-          cancellationTheme: data.cancellationTheme,
-          cancellationThemeId: data.cancellationThemeId,
-          cancellationCategory: data.cancellationCategory || data.cancellationWhy,
-          cancellationWhyId: data.cancellationWhyId,
-          cancellationReason: data.cancellationReason,
-          cancellationReasonId: data.cancellationReasonId,
-          cancellationdate: data.cancellationdate || data.cancellationDate,
-          cancellationDate: data.cancellationDate || data.cancellationdate,
-          cancellationNotes: data.cancellationNotes,
-          cancellationRequested: resolveCancellationRequestedFlag(data),
-          serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
-          scheduledCancellation: data.scheduledCancellation,
-          serviceCancelledOnDate: data.serviceCancelledOnDate,
-          serviceCancelledBy: data.serviceCancelledBy,
-          territoryAudit: data.territoryAudit,
-          pricingNotes: data.pricingNotes || data.pricing_notes || '',
-          specialCustomerType: data.specialCustomerType,
-          specialBillingRole: data.specialBillingRole,
-          linkedSpecialAccountId: data.linkedSpecialAccountId !== undefined && data.linkedSpecialAccountId !== null ? String(data.linkedSpecialAccountId) : undefined,
-          linkedSpecialAccountCollection: data.linkedSpecialAccountCollection,
-          linkedSpecialAccountName: data.linkedSpecialAccountName,
-          specialCustomerGroupId: data.specialCustomerGroupId,
-          accountAdminFee: data.accountAdminFee,
-          accountAdminFeeNotApplicable: data.accountAdminFeeNotApplicable,
-          customerInvoiceTerms: data.customerInvoiceTerms,
-          invoiceTerms: data.invoiceTerms,
-          maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
-          customerPO: data.customerPO || data.customerPo || data.poNumber || data.purchaseOrderNumber,
-          customerPo: data.customerPo || data.customerPO || data.poNumber || data.purchaseOrderNumber,
-          poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
-          serviceFuelSurcharge: data.serviceFuelSurcharge,
-          serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
-        } as Lead;
-      });
-
-      if (!summary) {
-          const BATCH_SIZE = 15;
-          const leadsWithContacts: Lead[] = [];
-          for (let i = 0; i < leads.length; i += BATCH_SIZE) {
-              const batch = leads.slice(i, i + BATCH_SIZE);
-              const batchResults = await Promise.all(
-                  batch.map(async (lead) => {
-                      try {
-                          const contacts = await getSubCollection<Contact>('leads', lead.id, 'contacts', documentId());
-                          return { ...lead, contacts, contactCount: contacts.length };
-                      } catch (err) {
-                          console.warn(`Failed to fetch contacts for lead ${lead.id}:`, err);
-                          return lead;
-                      }
-                  })
-              );
-              leadsWithContacts.push(...batchResults);
-          }
-          return leadsWithContacts;
-      }
-
-      return leads;
-  } catch (error) {
-    console.error("Firebase fetch failed:", error);
-    return [];
-  }
+        return leads;
+    } catch (error) {
+        console.error("Firebase fetch failed:", error);
+        return [];
+    }
 }
 
 function subscribeLeadsFromFirebase(
-  callback: (leads: Lead[]) => void,
-  options?: { dialerAssigned?: string, franchisee?: string, bucket?: string }
+    callback: (leads: Lead[]) => void,
+    options?: { dialerAssigned?: string, franchisee?: string, bucket?: string }
 ): () => void {
-  const { dialerAssigned, franchisee, bucket } = options || {};
+    const { dialerAssigned, franchisee, bucket } = options || {};
 
-  let leadsQuery = query(collection(firestore, 'leads'));
-  if (dialerAssigned) leadsQuery = query(leadsQuery, where('dialerAssigned', '==', dialerAssigned));
-  if (franchisee) leadsQuery = query(leadsQuery, where('franchisee', '==', franchisee));
-  if (bucket) leadsQuery = query(leadsQuery, where('bucket', '==', bucket));
+    let leadsQuery = query(collection(firestore, 'leads'));
+    if (dialerAssigned) leadsQuery = query(leadsQuery, where('dialerAssigned', '==', dialerAssigned));
+    if (franchisee) leadsQuery = query(leadsQuery, where('franchisee', '==', franchisee));
+    if (bucket) leadsQuery = query(leadsQuery, where('bucket', '==', bucket));
 
-  return onSnapshot(leadsQuery, (snapshot) => {
-    const leads = snapshot.docs
-      .filter((doc) => !doc.data().isDuplicate)
-      .map((doc) => {
-        const data = sanitizeData(doc.data() || {});
-        let address: Address | undefined;
-        if (data.address && typeof data.address === 'object') {
-            address = data.address;
-        } else if (data.street || data.city || data.state || data.zip || data.country) {
-          address = {
-            address1: data.address1 || '',
-            street: data.street || '',
-            city: data.city || '',
-            state: data.state || '',
-            zip: data.zip || '',
-            country: data.country || ''
-          };
-        }
+    return onSnapshot(leadsQuery, (snapshot) => {
+        const leads = snapshot.docs
+            .filter((doc) => !doc.data().isDuplicate)
+            .map((doc) => {
+                const data = sanitizeData(doc.data() || {});
+                let address: Address | undefined;
+                if (data.address && typeof data.address === 'object') {
+                    address = data.address;
+                } else if (data.street || data.city || data.state || data.zip || data.country) {
+                    address = {
+                        address1: data.address1 || '',
+                        street: data.street || '',
+                        city: data.city || '',
+                        state: data.state || '',
+                        zip: data.zip || '',
+                        country: data.country || ''
+                    };
+                }
 
-        return {
-          id: doc.id,
-          internalid: data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.salesRecordInternalId || '')),
-          internalId: data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.salesRecordInternalId || '')),
-          entityId: data['customerEntityId'] || data['entityId'] || '',
-          salesRecordInternalId: data.salesRecordInternalId,
-          companyName: data.companyName || 'Unknown Company',
-          status: safeGetStatus(data.customerStatus),
-          customerStatus: normalizeCustomerStatusValue(data.customerStatus, false),
-          statusReason: data.statusReason,
-          profile: `A lead for ${data.companyName}.`,
-          address: address,
-          postalAddress: data.postalAddress,
-          sofLink: data.sofLink,
-          sofDetails: data.sofDetails,
-          latitude: data.latitude,
-          longitude: data.longitude,
-          franchisee: data.franchisee,
-          websiteUrl: data.websiteUrl === 'null' ? undefined : data.websiteUrl,
-          industryCategory: data.industryCategory,
-          industrySubCategory: data.industrySubCategory,
-          salesRepAssigned: data.salesRepAssigned,
-          salesRepAssignedCalendlyLink: data.salesRepAssignedCalendlyLink,
-          dialerAssigned: data.dialerAssigned,
-          assignedToDialerAt: data.assignedToDialerAt,
-          accountManagerAssigned: data.accountManagerAssigned,
-          customerSuccessAssigned: data.customerSuccessAssigned,
-          fieldRepAssigned: data.fieldRepAssigned,
-          campaign: resolveLeadCampaign(data),
-          customerEmail: data.customerEmail,
-          customerServiceEmail: data.customerServiceEmail,
-          customerPhone: data.customerPhone,
-          abn: data.abn,
-          contactCount: data.contactCount || 0,
-          aiScore: data.aiScore,
-          aiReason: data.aiReason,
-          discoveryData: data.discoveryData,
-          companyDescription: data.companyDescription,
-          // Enrichment Fields
-          lodgementEvidence: data.lodgementEvidence || data.discoveryData?.lodgementEvidence,
-          prospectSummary: data.prospectSummary || data.discoveryData?.prospectSummary,
-          shipperEvidence: data.shipperEvidence || data.discoveryData?.shipperEvidence,
-          shopifyDetected: data.shopifyDetected || data.discoveryData?.shopifyDetected,
-          ecommercePlatform: data.ecommercePlatform || data.discoveryData?.ecommercePlatform || data.shopifyDetected || data.discoveryData?.shopifyDetected,
-          xeroDetected: data.xeroDetected || data.discoveryData?.xeroDetected,
-          apRelationship: data.apRelationship || data.discoveryData?.apRelationship,
-          suggestedProduct: data.suggestedProduct || data.discoveryData?.suggestedProduct,
-          suggestedOpener: data.suggestedOpener || data.discoveryData?.suggestedOpener,
-          suggestedPersonalisation: data.suggestedPersonalisation || data.discoveryData?.suggestedPersonalisation,
-          similarSignedCustomers: data.similarSignedCustomers || data.discoveryData?.similarSignedCustomers || [],
-          hasParcelShipping: data.hasParcelShipping ?? data.discoveryData?.hasParcelShipping,
-          hasMultipleBranches: data.hasMultipleBranches ?? data.discoveryData?.hasMultipleBranches,
-          totalBranchCount: data.totalBranchCount || data.discoveryData?.totalBranchCount,
-          branchLocations: data.branchLocations || data.discoveryData?.branchLocations || [],
-          hasPoBox: data.hasPoBox ?? data.discoveryData?.hasPoBox,
-          postalAddresses: data.postalAddresses || data.discoveryData?.postalAddresses || [],
-          hasSeparateEcommerceEntity: data.hasSeparateEcommerceEntity ?? data.discoveryData?.hasSeparateEcommerceEntity,
-          linkedEcommerceEntities: data.linkedEcommerceEntities || data.discoveryData?.linkedEcommerceEntities || [],
-          mainEntityRole: data.mainEntityRole || data.discoveryData?.mainEntityRole,
-          fulfilmentModel: data.fulfilmentModel || data.discoveryData?.fulfilmentModel,
-          isAiEnriched: computeIsAiEnriched(data),
-          enrichedAt: data.enrichedAt || data.discoveryData?.enrichedAt || data.discoveryData?.lastEnriched,
-          enrichedBy: data.enrichedBy || data.discoveryData?.enrichedBy || (computeIsAiEnriched(data) ? 'AI Lead Intelligence' : undefined),
-          decisionMakerName: data.decisionMakerName,
-          decisionMakerTitle: data.decisionMakerTitle,
-          agentReachDossier: data.agentReachDossier || data.discoveryData?.agentReachDossier,
-          decisionMakerCandidates: data.decisionMakerCandidates || data.discoveryData?.decisionMakerCandidates || [],
-          socialIntelligence: data.socialIntelligence || data.discoveryData?.socialIntelligence,
-          leadType: data.leadType,
-          demoCompleted: data.demoCompleted,
-          fieldSales: data.fieldSales,
-          services: data.services || [],
-          runSchedule: data.runSchedule,
-          lastProspected: data.lastProspected,
-          dateLeadEntered: data.dateLeadEntered,
-          dateRegistrationSent: data.dateRegistrationSent,
-          registrationSentAt: data.registrationSentAt,
-          localMileRegistrationSentAt: data.localMileRegistrationSentAt,
-          dateLocalmileAccepted: data.dateLocalmileAccepted,
-          localMileAcceptedAt: data.localMileAcceptedAt,
-          customerSource: data.customerSource || data.source,
-          visitNoteID: data.visitNoteID,
-          netsuiteLeadStatus: data.netsuiteLeadStatus,
-          bucket: data.bucket || (data.fieldSales ? 'field_sales' : 'outbound'),
-          inboundDetails: data.inboundDetails,
-          attribution: data.attribution,
-          marketingChannel: data.marketingChannel || data.attribution?.channel,
-          posthogSessionUrl: data.posthogSessionUrl || data.attribution?.posthogSessionUrl || (data.attribution?.posthogSessionId ? `https://us.posthog.com/project/108577/replay/${data.attribution.posthogSessionId}` : undefined),
-          isDuplicate: data.isDuplicate,
-          ignoreDuplicateWarning: data.ignoreDuplicateWarning,
-          similarLeads: data.similarLeads,
-          hasMyPostBusinessAccount: data.hasMyPostBusinessAccount,
-          parcelVolumeGreaterThan20: data.parcelVolumeGreaterThan20,
-          currentCarrier: data.currentCarrier,
-          marketingLists: data.marketingLists,
-          hasCreatedJob: data.hasCreatedJob,
-          jobCount: data.jobCount,
-          lastLocalMileJobCreatedAt: data.lastLocalMileJobCreatedAt,
-          localMileTrialsRemaining: data.localMileTrialsRemaining,
-          localMileTermsAccepted: data.localMileTermsAccepted,
-          localMileTermsAcceptedAt: data.localMileTermsAcceptedAt,
-          localMileTnCAcceptedAt: data.localMileTnCAcceptedAt,
-          activeJourneys: data.activeJourneys || [],
-          bookingUrlId: data.bookingUrlId,
-          followUpDate: data.followUpDate,
-          selectedServiceOption: data.selectedServiceOption || data.selectedService || data.interestedIn,
-          inboundPageUrl: data.inboundPageUrl || data.pageUrl || data.pageURL || data.inboundDetails?.landingPage || data.attribution?.landingPage || data.sourcePageUrl,
-          pageURL: data.pageURL || data.inboundPageUrl || data.pageUrl,
-          prospectPlusId: data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || data.customerEntityId || data.entityId || data.internalid || data.salesRecordInternalId,
-          cancellationTheme: data.cancellationTheme,
-          cancellationThemeId: data.cancellationThemeId,
-          cancellationCategory: data.cancellationCategory || data.cancellationWhy,
-          cancellationWhyId: data.cancellationWhyId,
-          cancellationReason: data.cancellationReason,
-          cancellationReasonId: data.cancellationReasonId,
-          cancellationdate: data.cancellationdate || data.cancellationDate,
-          cancellationDate: data.cancellationDate || data.cancellationdate,
-          cancellationNotes: data.cancellationNotes,
-          cancellationRequested: resolveCancellationRequestedFlag(data),
-          serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
-          scheduledCancellation: data.scheduledCancellation,
-          serviceCancelledOnDate: data.serviceCancelledOnDate,
-          serviceCancelledBy: data.serviceCancelledBy,
-          territoryAudit: data.territoryAudit,
-          pricingNotes: data.pricingNotes || data.pricing_notes || '',
-          specialCustomerType: data.specialCustomerType,
-          specialBillingRole: data.specialBillingRole,
-          linkedSpecialAccountId: data.linkedSpecialAccountId !== undefined && data.linkedSpecialAccountId !== null ? String(data.linkedSpecialAccountId) : undefined,
-          linkedSpecialAccountCollection: data.linkedSpecialAccountCollection,
-          linkedSpecialAccountName: data.linkedSpecialAccountName,
-          specialCustomerGroupId: data.specialCustomerGroupId,
-          accountAdminFee: data.accountAdminFee,
-          accountAdminFeeNotApplicable: data.accountAdminFeeNotApplicable,
-          customerInvoiceTerms: data.customerInvoiceTerms,
-          invoiceTerms: data.invoiceTerms,
-          maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
-          customerPO: data.customerPO || data.customerPo || data.poNumber || data.purchaseOrderNumber,
-          customerPo: data.customerPo || data.customerPO || data.poNumber || data.purchaseOrderNumber,
-          poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
-          serviceFuelSurcharge: data.serviceFuelSurcharge,
-          serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
-        } as Lead;
-      });
-    callback(leads);
-  }, (error) => {
-    console.error("Firestore onSnapshot subscription failed:", error);
-  });
+                return {
+                    id: doc.id,
+                    internalid: data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.salesRecordInternalId || '')),
+                    internalId: data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : (data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : (data.salesRecordInternalId || '')),
+                    entityId: data['customerEntityId'] || data['entityId'] || '',
+                    salesRecordInternalId: data.salesRecordInternalId,
+                    companyName: data.companyName || 'Unknown Company',
+                    status: safeGetStatus(data.customerStatus),
+                    customerStatus: normalizeCustomerStatusValue(data.customerStatus, false),
+                    statusReason: data.statusReason,
+                    profile: `A lead for ${data.companyName}.`,
+                    address: address,
+                    postalAddress: data.postalAddress,
+                    sofLink: data.sofLink,
+                    sofDetails: data.sofDetails,
+                    latitude: data.latitude,
+                    longitude: data.longitude,
+                    franchisee: data.franchisee,
+                    websiteUrl: data.websiteUrl === 'null' ? undefined : data.websiteUrl,
+                    industryCategory: data.industryCategory,
+                    industrySubCategory: data.industrySubCategory,
+                    salesRepAssigned: data.salesRepAssigned,
+                    salesRepAssignedCalendlyLink: data.salesRepAssignedCalendlyLink,
+                    dialerAssigned: data.dialerAssigned,
+                    assignedToDialerAt: data.assignedToDialerAt,
+                    accountManagerAssigned: data.accountManagerAssigned,
+                    customerSuccessAssigned: data.customerSuccessAssigned,
+                    fieldRepAssigned: data.fieldRepAssigned,
+                    campaign: resolveLeadCampaign(data),
+                    customerEmail: data.customerEmail,
+                    customerServiceEmail: data.customerServiceEmail,
+                    customerPhone: data.customerPhone,
+                    abn: data.abn,
+                    contactCount: data.contactCount || 0,
+                    aiScore: data.aiScore,
+                    aiReason: data.aiReason,
+                    discoveryData: data.discoveryData,
+                    companyDescription: data.companyDescription,
+                    // Enrichment Fields
+                    lodgementEvidence: data.lodgementEvidence || data.discoveryData?.lodgementEvidence,
+                    prospectSummary: data.prospectSummary || data.discoveryData?.prospectSummary,
+                    shipperEvidence: data.shipperEvidence || data.discoveryData?.shipperEvidence,
+                    shopifyDetected: data.shopifyDetected || data.discoveryData?.shopifyDetected,
+                    ecommercePlatform: data.ecommercePlatform || data.discoveryData?.ecommercePlatform || data.shopifyDetected || data.discoveryData?.shopifyDetected,
+                    xeroDetected: data.xeroDetected || data.discoveryData?.xeroDetected,
+                    apRelationship: data.apRelationship || data.discoveryData?.apRelationship,
+                    suggestedProduct: data.suggestedProduct || data.discoveryData?.suggestedProduct,
+                    suggestedOpener: data.suggestedOpener || data.discoveryData?.suggestedOpener,
+                    suggestedPersonalisation: data.suggestedPersonalisation || data.discoveryData?.suggestedPersonalisation,
+                    similarSignedCustomers: data.similarSignedCustomers || data.discoveryData?.similarSignedCustomers || [],
+                    hasParcelShipping: data.hasParcelShipping ?? data.discoveryData?.hasParcelShipping,
+                    hasMultipleBranches: data.hasMultipleBranches ?? data.discoveryData?.hasMultipleBranches,
+                    totalBranchCount: data.totalBranchCount || data.discoveryData?.totalBranchCount,
+                    branchLocations: data.branchLocations || data.discoveryData?.branchLocations || [],
+                    hasPoBox: data.hasPoBox ?? data.discoveryData?.hasPoBox,
+                    postalAddresses: data.postalAddresses || data.discoveryData?.postalAddresses || [],
+                    hasSeparateEcommerceEntity: data.hasSeparateEcommerceEntity ?? data.discoveryData?.hasSeparateEcommerceEntity,
+                    linkedEcommerceEntities: data.linkedEcommerceEntities || data.discoveryData?.linkedEcommerceEntities || [],
+                    mainEntityRole: data.mainEntityRole || data.discoveryData?.mainEntityRole,
+                    fulfilmentModel: data.fulfilmentModel || data.discoveryData?.fulfilmentModel,
+                    isAiEnriched: computeIsAiEnriched(data),
+                    enrichedAt: data.enrichedAt || data.discoveryData?.enrichedAt || data.discoveryData?.lastEnriched,
+                    enrichedBy: data.enrichedBy || data.discoveryData?.enrichedBy || (computeIsAiEnriched(data) ? 'AI Lead Intelligence' : undefined),
+                    decisionMakerName: data.decisionMakerName,
+                    decisionMakerTitle: data.decisionMakerTitle,
+                    agentReachDossier: data.agentReachDossier || data.discoveryData?.agentReachDossier,
+                    decisionMakerCandidates: data.decisionMakerCandidates || data.discoveryData?.decisionMakerCandidates || [],
+                    socialIntelligence: data.socialIntelligence || data.discoveryData?.socialIntelligence,
+                    leadType: data.leadType,
+                    demoCompleted: data.demoCompleted,
+                    fieldSales: data.fieldSales,
+                    services: data.services || [],
+                    runSchedule: data.runSchedule,
+                    lastProspected: data.lastProspected,
+                    dateLeadEntered: data.dateLeadEntered,
+                    dateRegistrationSent: data.dateRegistrationSent,
+                    registrationSentAt: data.registrationSentAt,
+                    localMileRegistrationSentAt: data.localMileRegistrationSentAt,
+                    dateLocalmileAccepted: data.dateLocalmileAccepted,
+                    localMileAcceptedAt: data.localMileAcceptedAt,
+                    customerSource: data.customerSource || data.source,
+                    visitNoteID: data.visitNoteID,
+                    netsuiteLeadStatus: data.netsuiteLeadStatus,
+                    bucket: data.bucket || (data.fieldSales ? 'field_sales' : 'outbound'),
+                    inboundDetails: data.inboundDetails,
+                    attribution: data.attribution,
+                    marketingChannel: data.marketingChannel || data.attribution?.channel,
+                    posthogSessionUrl: data.posthogSessionUrl || data.attribution?.posthogSessionUrl || (data.attribution?.posthogSessionId ? `https://us.posthog.com/project/108577/replay/${data.attribution.posthogSessionId}` : undefined),
+                    isDuplicate: data.isDuplicate,
+                    ignoreDuplicateWarning: data.ignoreDuplicateWarning,
+                    similarLeads: data.similarLeads,
+                    hasMyPostBusinessAccount: data.hasMyPostBusinessAccount,
+                    parcelVolumeGreaterThan20: data.parcelVolumeGreaterThan20,
+                    currentCarrier: data.currentCarrier,
+                    marketingLists: data.marketingLists,
+                    hasCreatedJob: data.hasCreatedJob,
+                    jobCount: data.jobCount,
+                    lastLocalMileJobCreatedAt: data.lastLocalMileJobCreatedAt,
+                    localMileTrialsRemaining: data.localMileTrialsRemaining,
+                    localMileTermsAccepted: data.localMileTermsAccepted,
+                    localMileTermsAcceptedAt: data.localMileTermsAcceptedAt,
+                    localMileTnCAcceptedAt: data.localMileTnCAcceptedAt,
+                    activeJourneys: data.activeJourneys || [],
+                    bookingUrlId: data.bookingUrlId,
+                    followUpDate: data.followUpDate,
+                    selectedServiceOption: data.selectedServiceOption || data.selectedService || data.interestedIn,
+                    inboundPageUrl: data.inboundPageUrl || data.pageUrl || data.pageURL || data.inboundDetails?.landingPage || data.attribution?.landingPage || data.sourcePageUrl,
+                    pageURL: data.pageURL || data.inboundPageUrl || data.pageUrl,
+                    prospectPlusId: data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || data.customerEntityId || data.entityId || data.internalid || data.salesRecordInternalId,
+                    cancellationTheme: data.cancellationTheme,
+                    cancellationThemeId: data.cancellationThemeId,
+                    cancellationCategory: data.cancellationCategory || data.cancellationWhy,
+                    cancellationWhyId: data.cancellationWhyId,
+                    cancellationReason: data.cancellationReason,
+                    cancellationReasonId: data.cancellationReasonId,
+                    cancellationdate: data.cancellationdate || data.cancellationDate,
+                    cancellationDate: data.cancellationDate || data.cancellationdate,
+                    cancellationNotes: data.cancellationNotes,
+                    cancellationRequested: resolveCancellationRequestedFlag(data),
+                    serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
+                    scheduledCancellation: data.scheduledCancellation,
+                    serviceCancelledOnDate: data.serviceCancelledOnDate,
+                    serviceCancelledBy: data.serviceCancelledBy,
+                    territoryAudit: data.territoryAudit,
+                    pricingNotes: data.pricingNotes || data.pricing_notes || '',
+                    specialCustomerType: data.specialCustomerType,
+                    specialBillingRole: data.specialBillingRole,
+                    linkedSpecialAccountId: data.linkedSpecialAccountId !== undefined && data.linkedSpecialAccountId !== null ? String(data.linkedSpecialAccountId) : undefined,
+                    linkedSpecialAccountCollection: data.linkedSpecialAccountCollection,
+                    linkedSpecialAccountName: data.linkedSpecialAccountName,
+                    specialCustomerGroupId: data.specialCustomerGroupId,
+                    accountAdminFee: data.accountAdminFee,
+                    accountAdminFeeNotApplicable: data.accountAdminFeeNotApplicable,
+                    customerInvoiceTerms: data.customerInvoiceTerms,
+                    invoiceTerms: data.invoiceTerms,
+                    maapBankAcctNo: data.maapBankAcctNo || data.maap_bank_acct_no || data.maapBankAccountNo,
+                    customerPO: data.customerPO || data.customerPo || data.poNumber || data.purchaseOrderNumber,
+                    customerPo: data.customerPo || data.customerPO || data.poNumber || data.purchaseOrderNumber,
+                    poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
+                    serviceFuelSurcharge: data.serviceFuelSurcharge,
+                    serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
+                } as Lead;
+            });
+        callback(leads);
+    }, (error) => {
+        console.error("Firestore onSnapshot subscription failed:", error);
+    });
 }
 
 async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoordinateCheck?: boolean }): Promise<Lead[]> {
@@ -1186,129 +1186,129 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
         const snapshot = await getDocs(companiesQuery);
 
         return snapshot.docs.map((doc): Lead | null => {
-                const rawData = doc.data() || {};
-                const lat = parseFloat(rawData.latitude);
-                const lng = parseFloat(rawData.longitude);
+            const rawData = doc.data() || {};
+            const lat = parseFloat(rawData.latitude);
+            const lng = parseFloat(rawData.longitude);
 
-                if (!skipCoordinateCheck && (isNaN(lat) || isNaN(lng))) return null;
+            if (!skipCoordinateCheck && (isNaN(lat) || isNaN(lng))) return null;
 
-                let address: Address | undefined;
-                if (rawData.address && typeof rawData.address === 'object') {
-                    address = sanitizeData(rawData.address);
-                } else if (rawData.street || rawData.city || rawData.state || rawData.zip || rawData.country) {
-                    address = {
-                        address1: rawData.address1,
-                        street: rawData.street || '',
-                        city: rawData.city || '',
-                        state: rawData.state || '',
-                        zip: rawData.zip || '',
-                        country: rawData.country || ''
-                    };
-                }
+            let address: Address | undefined;
+            if (rawData.address && typeof rawData.address === 'object') {
+                address = sanitizeData(rawData.address);
+            } else if (rawData.street || rawData.city || rawData.state || rawData.zip || rawData.country) {
+                address = {
+                    address1: rawData.address1,
+                    street: rawData.street || '',
+                    city: rawData.city || '',
+                    state: rawData.state || '',
+                    zip: rawData.zip || '',
+                    country: rawData.country || ''
+                };
+            }
 
-                const companyName = rawData.companyName || rawData.company || rawData.name || rawData.customerName || 'Unknown Company';
-                const rawStatus = rawData.customerStatus || rawData.status;
-                const normalizedStatus = normalizeCustomerStatusValue(rawStatus, true);
+            const companyName = rawData.companyName || rawData.company || rawData.name || rawData.customerName || 'Unknown Company';
+            const rawStatus = rawData.customerStatus || rawData.status;
+            const normalizedStatus = normalizeCustomerStatusValue(rawStatus, true);
 
-                return {
-                    id: doc.id,
-                    isCompany: true,
-                    internalid: rawData.internalid !== undefined && rawData.internalid !== null ? String(rawData.internalid) : (rawData.internalId !== undefined && rawData.internalId !== null ? String(rawData.internalId) : (rawData.salesRecordInternalId || '')),
-                    internalId: rawData.internalId !== undefined && rawData.internalId !== null ? String(rawData.internalId) : (rawData.internalid !== undefined && rawData.internalid !== null ? String(rawData.internalid) : (rawData.salesRecordInternalId || '')),
-                    entityId: rawData['customerEntityId'] || rawData['entityId'] || '',
-                    salesRecordInternalId: rawData.salesRecordInternalId,
-                    companyName,
-                    status: safeGetStatus(normalizedStatus),
-                    customerStatus: normalizedStatus,
-                    profile: `A company profile for ${companyName}.`,
-                    address: address,
-                    postalAddress: sanitizeData(rawData.postalAddress),
-                    sofLink: rawData.sofLink,
-                    sofDetails: sanitizeData(rawData.sofDetails),
-                    latitude: isNaN(lat) ? undefined : lat,
-                    longitude: isNaN(lng) ? undefined : lng,
-                    franchisee: rawData.franchisee,
-                    franchisee_id: rawData.franchisee_id || rawData.franchiseeInternalId || rawData.franchiseeId,
-                    websiteUrl: rawData.websiteUrl === 'null' ? undefined : rawData.websiteUrl,
-                    industryCategory: rawData.industryCategory,
-                    customerEmail: rawData.customerEmail,
-                    customerServiceEmail: rawData.customerServiceEmail,
-                    customerPhone: rawData.customerPhone,
-                    abn: rawData.abn,
-                    salesRepAssigned: rawData.salesRepAssigned,
-                    dialerAssigned: rawData.dialerAssigned,
-                    assignedToDialerAt: sanitizeData(rawData.assignedToDialerAt),
-                    accountManagerAssigned: rawData.accountManagerAssigned,
-                    customerSuccessAssigned: rawData.customerSuccessAssigned,
-                    fieldRepAssigned: rawData.fieldRepAssigned,
-                    campaign: resolveLeadCampaign(rawData),
-                    fieldSales: rawData.fieldSales,
-                    services: sanitizeData(rawData.services) || [],
-                    runSchedule: sanitizeData(rawData.runSchedule),
-                    ampoRate: rawData.ampoRate,
-                    pmpoRate: rawData.pmpoRate,
-                    packageRate: rawData.packageRate,
-                    lastProspected: sanitizeData(rawData.lastProspected),
-                    dateLeadEntered: sanitizeData(rawData.dateLeadEntered),
-                    dateRegistrationSent: sanitizeData(rawData.dateRegistrationSent),
-                    registrationSentAt: sanitizeData(rawData.registrationSentAt),
-                    localMileRegistrationSentAt: sanitizeData(rawData.localMileRegistrationSentAt),
-                    dateLocalmileAccepted: sanitizeData(rawData.dateLocalmileAccepted),
-                    localMileAcceptedAt: sanitizeData(rawData.localMileAcceptedAt),
-                    customerSource: rawData.customerSource || rawData.source || rawData.leadSource,
-                    visitNoteID: rawData.visitNoteID,
-                    netsuiteLeadStatus: rawData.netsuiteLeadStatus,
-                    bucket: rawData.bucket || (rawData.fieldSales ? 'field_sales' : 'outbound'),
-                    inboundDetails: sanitizeData(rawData.inboundDetails),
-                    attribution: sanitizeData(rawData.attribution),
-                    marketingChannel: rawData.marketingChannel || rawData.attribution?.channel,
-                    posthogSessionUrl: rawData.posthogSessionUrl || rawData.attribution?.posthogSessionUrl || (rawData.attribution?.posthogSessionId ? `https://us.posthog.com/project/108577/replay/${rawData.attribution.posthogSessionId}` : undefined),
-                    isDuplicate: rawData.isDuplicate,
-                    ignoreDuplicateWarning: rawData.ignoreDuplicateWarning,
-                    similarLeads: sanitizeData(rawData.similarLeads),
-                    hasMyPostBusinessAccount: rawData.hasMyPostBusinessAccount,
-                    parcelVolumeGreaterThan20: rawData.parcelVolumeGreaterThan20,
-                    currentCarrier: rawData.currentCarrier,
-                    marketingLists: sanitizeData(rawData.marketingLists),
-                    activeJourneys: sanitizeData(rawData.activeJourneys) || [],
-                    selectedServiceOption: rawData.selectedServiceOption || rawData.selectedService || rawData.interestedIn,
-                    inboundPageUrl: rawData.inboundPageUrl || rawData.pageUrl || rawData.pageURL || rawData.inboundDetails?.landingPage || rawData.attribution?.landingPage || rawData.sourcePageUrl,
-                    pageURL: rawData.pageURL || rawData.inboundPageUrl || rawData.pageUrl,
-                    prospectPlusId: rawData.prospectPlusId || rawData.prospectplusId || rawData.prospect_plus_id || rawData.customerEntityId || rawData.entityId || rawData.internalid || rawData.salesRecordInternalId,
-                    cancellationTheme: rawData.cancellationTheme,
-                    cancellationThemeId: rawData.cancellationThemeId,
-                    cancellationCategory: rawData.cancellationCategory || rawData.cancellationWhy,
-                    cancellationWhyId: rawData.cancellationWhyId,
-                    cancellationReason: rawData.cancellationReason,
-                    cancellationReasonId: rawData.cancellationReasonId,
-                    cancellationdate: sanitizeData(rawData.cancellationdate || rawData.cancellationDate),
-                    cancellationDate: sanitizeData(rawData.cancellationDate || rawData.cancellationdate),
-                    cancellationNotes: rawData.cancellationNotes,
-                    serviceCancelledOnDate: sanitizeData(rawData.serviceCancelledOnDate),
-                    serviceCancelledBy: rawData.serviceCancelledBy,
-                    territoryAudit: sanitizeData(rawData.territoryAudit),
-                    specialCustomerType: rawData.specialCustomerType,
-                    specialBillingRole: rawData.specialBillingRole,
-                    linkedSpecialAccountId: rawData.linkedSpecialAccountId !== undefined && rawData.linkedSpecialAccountId !== null ? String(rawData.linkedSpecialAccountId) : undefined,
-                    linkedSpecialAccountCollection: rawData.linkedSpecialAccountCollection,
-                    linkedSpecialAccountName: rawData.linkedSpecialAccountName,
-                    specialCustomerGroupId: rawData.specialCustomerGroupId,
-                    accountAdminFee: rawData.accountAdminFee,
-                    accountAdminFeeNotApplicable: rawData.accountAdminFeeNotApplicable,
-                    customerInvoiceTerms: rawData.customerInvoiceTerms,
-                    invoiceTerms: rawData.invoiceTerms,
-                    maapBankAcctNo: rawData.maapBankAcctNo || rawData.maap_bank_acct_no || rawData.maapBankAccountNo,
-                    customerPO: rawData.customerPO || rawData.customerPo || rawData.poNumber || rawData.purchaseOrderNumber,
-                    customerPo: rawData.customerPo || rawData.customerPO || rawData.poNumber || rawData.purchaseOrderNumber,
-                    poNumber: rawData.poNumber || rawData.customerPO || rawData.customerPo || rawData.purchaseOrderNumber,
-                    serviceFuelSurcharge: rawData.serviceFuelSurcharge,
-                    serviceFuelSurchargeValue: rawData.serviceFuelSurchargeValue,
-                    hasInvoiceTemplate: rawData.hasInvoiceTemplate,
-                    cancellationRequested: resolveCancellationRequestedFlag(rawData),
-                    serviceChangeRequested: resolveServiceChangeRequestedFlag(rawData),
-                    scheduledCancellation: sanitizeData(rawData.scheduledCancellation),
-                } as Lead;
-            })
+            return {
+                id: doc.id,
+                isCompany: true,
+                internalid: rawData.internalid !== undefined && rawData.internalid !== null ? String(rawData.internalid) : (rawData.internalId !== undefined && rawData.internalId !== null ? String(rawData.internalId) : (rawData.salesRecordInternalId || '')),
+                internalId: rawData.internalId !== undefined && rawData.internalId !== null ? String(rawData.internalId) : (rawData.internalid !== undefined && rawData.internalid !== null ? String(rawData.internalid) : (rawData.salesRecordInternalId || '')),
+                entityId: rawData['customerEntityId'] || rawData['entityId'] || '',
+                salesRecordInternalId: rawData.salesRecordInternalId,
+                companyName,
+                status: safeGetStatus(normalizedStatus),
+                customerStatus: normalizedStatus,
+                profile: `A company profile for ${companyName}.`,
+                address: address,
+                postalAddress: sanitizeData(rawData.postalAddress),
+                sofLink: rawData.sofLink,
+                sofDetails: sanitizeData(rawData.sofDetails),
+                latitude: isNaN(lat) ? undefined : lat,
+                longitude: isNaN(lng) ? undefined : lng,
+                franchisee: rawData.franchisee,
+                franchisee_id: rawData.franchisee_id || rawData.franchiseeInternalId || rawData.franchiseeId,
+                websiteUrl: rawData.websiteUrl === 'null' ? undefined : rawData.websiteUrl,
+                industryCategory: rawData.industryCategory,
+                customerEmail: rawData.customerEmail,
+                customerServiceEmail: rawData.customerServiceEmail,
+                customerPhone: rawData.customerPhone,
+                abn: rawData.abn,
+                salesRepAssigned: rawData.salesRepAssigned,
+                dialerAssigned: rawData.dialerAssigned,
+                assignedToDialerAt: sanitizeData(rawData.assignedToDialerAt),
+                accountManagerAssigned: rawData.accountManagerAssigned,
+                customerSuccessAssigned: rawData.customerSuccessAssigned,
+                fieldRepAssigned: rawData.fieldRepAssigned,
+                campaign: resolveLeadCampaign(rawData),
+                fieldSales: rawData.fieldSales,
+                services: sanitizeData(rawData.services) || [],
+                runSchedule: sanitizeData(rawData.runSchedule),
+                ampoRate: rawData.ampoRate,
+                pmpoRate: rawData.pmpoRate,
+                packageRate: rawData.packageRate,
+                lastProspected: sanitizeData(rawData.lastProspected),
+                dateLeadEntered: sanitizeData(rawData.dateLeadEntered),
+                dateRegistrationSent: sanitizeData(rawData.dateRegistrationSent),
+                registrationSentAt: sanitizeData(rawData.registrationSentAt),
+                localMileRegistrationSentAt: sanitizeData(rawData.localMileRegistrationSentAt),
+                dateLocalmileAccepted: sanitizeData(rawData.dateLocalmileAccepted),
+                localMileAcceptedAt: sanitizeData(rawData.localMileAcceptedAt),
+                customerSource: rawData.customerSource || rawData.source || rawData.leadSource,
+                visitNoteID: rawData.visitNoteID,
+                netsuiteLeadStatus: rawData.netsuiteLeadStatus,
+                bucket: rawData.bucket || (rawData.fieldSales ? 'field_sales' : 'outbound'),
+                inboundDetails: sanitizeData(rawData.inboundDetails),
+                attribution: sanitizeData(rawData.attribution),
+                marketingChannel: rawData.marketingChannel || rawData.attribution?.channel,
+                posthogSessionUrl: rawData.posthogSessionUrl || rawData.attribution?.posthogSessionUrl || (rawData.attribution?.posthogSessionId ? `https://us.posthog.com/project/108577/replay/${rawData.attribution.posthogSessionId}` : undefined),
+                isDuplicate: rawData.isDuplicate,
+                ignoreDuplicateWarning: rawData.ignoreDuplicateWarning,
+                similarLeads: sanitizeData(rawData.similarLeads),
+                hasMyPostBusinessAccount: rawData.hasMyPostBusinessAccount,
+                parcelVolumeGreaterThan20: rawData.parcelVolumeGreaterThan20,
+                currentCarrier: rawData.currentCarrier,
+                marketingLists: sanitizeData(rawData.marketingLists),
+                activeJourneys: sanitizeData(rawData.activeJourneys) || [],
+                selectedServiceOption: rawData.selectedServiceOption || rawData.selectedService || rawData.interestedIn,
+                inboundPageUrl: rawData.inboundPageUrl || rawData.pageUrl || rawData.pageURL || rawData.inboundDetails?.landingPage || rawData.attribution?.landingPage || rawData.sourcePageUrl,
+                pageURL: rawData.pageURL || rawData.inboundPageUrl || rawData.pageUrl,
+                prospectPlusId: rawData.prospectPlusId || rawData.prospectplusId || rawData.prospect_plus_id || rawData.customerEntityId || rawData.entityId || rawData.internalid || rawData.salesRecordInternalId,
+                cancellationTheme: rawData.cancellationTheme,
+                cancellationThemeId: rawData.cancellationThemeId,
+                cancellationCategory: rawData.cancellationCategory || rawData.cancellationWhy,
+                cancellationWhyId: rawData.cancellationWhyId,
+                cancellationReason: rawData.cancellationReason,
+                cancellationReasonId: rawData.cancellationReasonId,
+                cancellationdate: sanitizeData(rawData.cancellationdate || rawData.cancellationDate),
+                cancellationDate: sanitizeData(rawData.cancellationDate || rawData.cancellationdate),
+                cancellationNotes: rawData.cancellationNotes,
+                serviceCancelledOnDate: sanitizeData(rawData.serviceCancelledOnDate),
+                serviceCancelledBy: rawData.serviceCancelledBy,
+                territoryAudit: sanitizeData(rawData.territoryAudit),
+                specialCustomerType: rawData.specialCustomerType,
+                specialBillingRole: rawData.specialBillingRole,
+                linkedSpecialAccountId: rawData.linkedSpecialAccountId !== undefined && rawData.linkedSpecialAccountId !== null ? String(rawData.linkedSpecialAccountId) : undefined,
+                linkedSpecialAccountCollection: rawData.linkedSpecialAccountCollection,
+                linkedSpecialAccountName: rawData.linkedSpecialAccountName,
+                specialCustomerGroupId: rawData.specialCustomerGroupId,
+                accountAdminFee: rawData.accountAdminFee,
+                accountAdminFeeNotApplicable: rawData.accountAdminFeeNotApplicable,
+                customerInvoiceTerms: rawData.customerInvoiceTerms,
+                invoiceTerms: rawData.invoiceTerms,
+                maapBankAcctNo: rawData.maapBankAcctNo || rawData.maap_bank_acct_no || rawData.maapBankAccountNo,
+                customerPO: rawData.customerPO || rawData.customerPo || rawData.poNumber || rawData.purchaseOrderNumber,
+                customerPo: rawData.customerPo || rawData.customerPO || rawData.poNumber || rawData.purchaseOrderNumber,
+                poNumber: rawData.poNumber || rawData.customerPO || rawData.customerPo || rawData.purchaseOrderNumber,
+                serviceFuelSurcharge: rawData.serviceFuelSurcharge,
+                serviceFuelSurchargeValue: rawData.serviceFuelSurchargeValue,
+                hasInvoiceTemplate: rawData.hasInvoiceTemplate,
+                cancellationRequested: resolveCancellationRequestedFlag(rawData),
+                serviceChangeRequested: resolveServiceChangeRequestedFlag(rawData),
+                scheduledCancellation: sanitizeData(rawData.scheduledCancellation),
+            } as Lead;
+        })
             .filter((company): company is Lead => company !== null);
     } catch (error) {
         console.error("Firebase fetch for companies failed:", error);
@@ -1319,10 +1319,10 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
 async function getArchivedLeads(franchisee?: string): Promise<Lead[]> {
     try {
         const archivedStatusesForQuery: (LeadStatus | 'Signed')[] = ['Lost', 'Qualified', 'Won', 'LPO Review', 'LPO Opportunity', 'Pre Qualified', 'Unqualified', 'Trialing ShipMate', 'Signed', 'LocalMile Pending', 'LocalMile Opportunity', 'Free Trial', 'Prospect Opportunity', 'Customer Opportunity', 'Email Brush Off', 'Lost Customer', 'In Qualification', 'Quote Sent', 'Quote Accepted', 'Future Follow-up', 'Appointment Booked', 'LocalMile Trial Stopped', 'ShipMate Trial Stopped'];
-        
+
         let q = query(collection(firestore, 'leads'), where('customerStatus', 'in', archivedStatusesForQuery));
         if (franchisee) q = query(q, where('franchisee', '==', franchisee));
-        
+
         const snapshot = await getDocs(q);
         const leads: Lead[] = snapshot.docs.map((doc) => {
             const data = sanitizeData(doc.data() || {});
@@ -1458,10 +1458,10 @@ async function getAllLeadsForReport(franchisee?: string): Promise<Lead[]> {
 }
 
 async function getSubCollection<T>(
-    parentCollection: string, 
-    docId: string, 
-    subCollectionName: string, 
-    orderByField: string | FieldPath, 
+    parentCollection: string,
+    docId: string,
+    subCollectionName: string,
+    orderByField: string | FieldPath,
     orderDirection: 'asc' | 'desc' = 'desc'
 ): Promise<T[]> {
     try {
@@ -1558,7 +1558,7 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
                 .map(doc => doc.ref.parent.parent!.id)
         );
         const leadsData: Record<string, Lead> = {};
-        
+
         // Fetch from companies collection first for known company IDs
         const knownCompanyIds = leadIds.filter(id => companyIdSet.has(id));
         if (knownCompanyIds.length > 0) {
@@ -1596,7 +1596,7 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
                 });
             }
         }
-        
+
         // Fetch bucket history and activities for each lead/company in parallel
         const bucketHistories: Record<string, any[]> = {};
         const leadActivities: Record<string, any[]> = {};
@@ -1606,7 +1606,7 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
             const isComp = companyIdSet.has(leadId) || Boolean(leadsData[leadId]?.isCompany);
             const primaryCol = isComp ? 'companies' : 'leads';
             const secondaryCol = isComp ? 'leads' : 'companies';
-            
+
             // Bucket history fetch
             try {
                 let historySnap = await getDocs(query(
@@ -1641,7 +1641,7 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
                 // Ignore
             }
         }));
-        
+
         const rawCalls = callActivityDocs.map(activityDoc => {
             const activityData = sanitizeData(activityDoc.data()) as Activity;
             const leadId = activityDoc.ref.parent.parent?.id;
@@ -1653,15 +1653,15 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
             const isSignedCustomer =
                 !isLostCustomerStatus &&
                 (isComp ||
-                 rawDocStatus === 'Signed' ||
-                 rawDocStatus === 'Won' ||
-                 rawDocStatus === 'Customer' ||
-                 rawDocStatus === 'Signed Customer' ||
-                 rawDocStatus === 'Cancellation Requested' ||
-                 rawDocStatus === 'Service Change Requested' ||
-                 rawDocStatus === 'Cancellation Pending' ||
-                 Boolean((leadsData[leadId] as any).cancellationRequested) ||
-                 Boolean((leadsData[leadId] as any).serviceChangeRequested));
+                    rawDocStatus === 'Signed' ||
+                    rawDocStatus === 'Won' ||
+                    rawDocStatus === 'Customer' ||
+                    rawDocStatus === 'Signed Customer' ||
+                    rawDocStatus === 'Cancellation Requested' ||
+                    rawDocStatus === 'Service Change Requested' ||
+                    rawDocStatus === 'Cancellation Pending' ||
+                    Boolean((leadsData[leadId] as any).cancellationRequested) ||
+                    Boolean((leadsData[leadId] as any).serviceChangeRequested));
 
             const normalizeTimelineStatus = (st: string): LeadStatus | null => {
                 const s = st.trim();
@@ -1686,7 +1686,7 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
             const transitions = history
                 .filter((h: any) => h.date && new Date(h.date).getTime() > new Date(activityData.date).getTime())
                 .sort((a: any, b: any) => new Date(a.date).getTime() - new Date(b.date).getTime());
-            
+
             const nextTransition = transitions[0];
 
             // Resolve status transitions
@@ -1708,7 +1708,7 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
                 ? ('Signed' as unknown as LeadStatus)
                 : 'New';
             timeline.push({ status: initialStatus, date: enteredDate });
-            
+
             statusChanges.forEach(sc => {
                 if (timeline.length === 0 || timeline[timeline.length - 1].status !== sc.status) {
                     timeline.push({ status: sc.status, date: new Date(sc.date) });
@@ -1909,94 +1909,100 @@ async function getAllAppointments(startDate?: string, endDate?: string): Promise
 }
 
 async function addContactToLead(leadId: string, contact: Omit<Contact, 'id'>, collectionName: 'leads' | 'companies' = 'leads'): Promise<string> {
-  try {
-    if (contact.isPrimary) {
-      const contactsRef = collection(firestore, collectionName, leadId, 'contacts');
-      const q = query(contactsRef, where('isPrimary', '==', true));
-      const snap = await getDocs(q);
-      const batch = writeBatch(firestore);
-      snap.docs.forEach(docSnap => {
-        batch.update(docSnap.ref, { isPrimary: false });
-      });
-      await batch.commit();
-    }
+    try {
+        if (contact.isPrimary) {
+            const contactsRef = collection(firestore, collectionName, leadId, 'contacts');
+            const q = query(contactsRef, where('isPrimary', '==', true));
+            const snap = await getDocs(q);
+            const batch = writeBatch(firestore);
+            snap.docs.forEach(docSnap => {
+                batch.update(docSnap.ref, { isPrimary: false });
+            });
+            await batch.commit();
+        }
 
-    const contactsRef = collection(firestore, collectionName, leadId, 'contacts');
-    const docRef = await addDoc(contactsRef, prepareForFirestore({ ...contact, syncedWithNetSuite: false }));
-    
-    await logActivity(leadId, { type: 'Update', notes: `New contact added: ${contact.name}${contact.isPrimary ? ' (Primary Contact)' : ''}` }, collectionName);
-    const parentRef = doc(firestore, collectionName, leadId);
-    const parentDoc = await getDoc(parentRef);
-    await updateDoc(parentRef, { contactCount: (parentDoc.data()?.contactCount || 0) + 1 });
-    
-    return docRef.id;
-  } catch (error) {
-    console.error(`Failed to add contact to ${collectionName}/${leadId}:`, error);
-    throw new Error('Failed to add contact');
-  }
+        const contactsRef = collection(firestore, collectionName, leadId, 'contacts');
+        const docRef = await addDoc(contactsRef, prepareForFirestore({ ...contact, syncedWithNetSuite: false }));
+
+        await logActivity(leadId, { type: 'Update', notes: `New contact added: ${contact.name}${contact.isPrimary ? ' (Primary Contact)' : ''}` }, collectionName);
+        const parentRef = doc(firestore, collectionName, leadId);
+        const parentDoc = await getDoc(parentRef);
+        await updateDoc(parentRef, { contactCount: (parentDoc.data()?.contactCount || 0) + 1 });
+
+        return docRef.id;
+    } catch (error) {
+        console.error(`Failed to add contact to ${collectionName}/${leadId}:`, error);
+        throw new Error('Failed to add contact');
+    }
 }
 
 async function updateLeadSalesRep(leadId: string, salesRep: string | null, calendlyLink: string | null): Promise<void> {
-  try {
-    await updateDoc(doc(firestore, 'leads', leadId), { salesRepAssigned: salesRep, salesRepAssignedCalendlyLink: calendlyLink });
-    await logActivity(leadId, { type: 'Update', notes: salesRep ? `Lead assigned to sales rep ${salesRep}` : `Lead unassigned` });
-  } catch (error) {
-    throw new Error('Failed to update sales rep');
-  }
+    try {
+        await updateDoc(doc(firestore, 'leads', leadId), { salesRepAssigned: salesRep, salesRepAssignedCalendlyLink: calendlyLink });
+        await logActivity(leadId, { type: 'Update', notes: salesRep ? `Lead assigned to sales rep ${salesRep}` : `Lead unassigned` });
+    } catch (error) {
+        throw new Error('Failed to update sales rep');
+    }
 }
 
 async function updateLeadDialerRep(leadId: string, dialerRep: string | null, isInbound: boolean = false): Promise<void> {
-  try {
-    const updateField = isInbound ? 'salesRepAssigned' : 'dialerAssigned';
-    const now = new Date().toISOString();
-    const updateData: any = { [updateField]: dialerRep === null ? deleteField() : dialerRep };
-    if (!isInbound && dialerRep !== null) {
-      updateData.assignedToDialerAt = now;
+    try {
+        const updateField = isInbound ? 'salesRepAssigned' : 'dialerAssigned';
+        const now = new Date().toISOString();
+        const updateData: any = { [updateField]: dialerRep === null ? deleteField() : dialerRep };
+        if (!isInbound && dialerRep !== null) {
+            updateData.assignedToDialerAt = now;
+        }
+        await updateDoc(doc(firestore, 'leads', leadId), updateData);
+        await logActivity(leadId, { type: 'Update', notes: dialerRep ? `Lead assigned to ${isInbound ? 'sales rep' : 'dialer'} ${dialerRep}` : `Lead unassigned` });
+    } catch (error) {
+        throw new Error(`Failed to update ${isInbound ? 'sales rep' : 'dialer'}`);
     }
-    await updateDoc(doc(firestore, 'leads', leadId), updateData);
-    await logActivity(leadId, { type: 'Update', notes: dialerRep ? `Lead assigned to ${isInbound ? 'sales rep' : 'dialer'} ${dialerRep}` : `Lead unassigned` });
-  } catch (error) {
-    throw new Error(`Failed to update ${isInbound ? 'sales rep' : 'dialer'}`);
-  }
 }
 
 async function updateLeadAccountManager(leadId: string, accountManager: string | null): Promise<void> {
-  try {
-    const colName = await getLeadOrCompanyCollection(leadId);
-    const leadRef = doc(firestore, colName, leadId);
-    const updateData: any = {
-      accountManagerAssigned: (!accountManager || accountManager === 'Unassigned' || accountManager === 'none') ? deleteField() : accountManager,
-      updatedAt: new Date().toISOString()
-    };
-    await updateDoc(leadRef, updateData);
-    await logActivity(leadId, { 
-      type: 'Update', 
-      notes: accountManager && accountManager !== 'Unassigned' && accountManager !== 'none' 
-        ? `Account Manager updated to ${accountManager}` 
-        : `Account Manager unassigned` 
-    });
-  } catch (error) {
-    console.error(`Failed to update Account Manager for ${leadId}:`, error);
-    throw new Error('Failed to update Account Manager');
-  }
+    try {
+        const colName = await getLeadOrCompanyCollection(leadId);
+        const leadRef = doc(firestore, colName, leadId);
+        const updateData: any = {
+            accountManagerAssigned: (!accountManager || accountManager === 'Unassigned' || accountManager === 'none') ? deleteField() : accountManager,
+            updatedAt: new Date().toISOString()
+        };
+        await updateDoc(leadRef, updateData);
+        await logActivity(leadId, {
+            type: 'Update',
+            notes: accountManager && accountManager !== 'Unassigned' && accountManager !== 'none'
+                ? `Account Manager updated to ${accountManager}`
+                : `Account Manager unassigned`
+        });
+    } catch (error) {
+        console.error(`Failed to update Account Manager for ${leadId}:`, error);
+        throw new Error('Failed to update Account Manager');
+    }
 }
 
 async function updateLeadAvatar(leadId: string, avatarUrl: string): Promise<void> {
-  try {
-    await updateDoc(doc(firestore, 'leads', leadId), { avatarUrl });
-    await logActivity(leadId, { type: 'Update', notes: `Lead avatar updated.` });
-  } catch (error) {
-    throw new Error('Failed to update avatar');
-  }
+    try {
+        await updateDoc(doc(firestore, 'leads', leadId), { avatarUrl });
+        await logActivity(leadId, { type: 'Update', notes: `Lead avatar updated.` });
+    } catch (error) {
+        throw new Error('Failed to update avatar');
+    }
 }
 
 async function updateLeadStatus(
-    leadId: string, 
-    status: LeadStatus, 
+    leadId: string,
+    status: LeadStatus,
     reason?: string,
-    options?: { source?: string; isDataManagement?: boolean; author?: string }
+    options?: { source?: string; isDataManagement?: boolean; author?: string; authorEmail?: string; authorUid?: string }
 ): Promise<void> {
     try {
+        const auth = getAuth(app);
+        const currentUser = auth.currentUser;
+        const resolvedAuthorName = options?.author || currentUser?.displayName || '';
+        const resolvedAuthorEmail = options?.authorEmail || currentUser?.email || '';
+        const resolvedAuthorUid = options?.authorUid || currentUser?.uid || '';
+
         const updates: any = { customerStatus: status, statusReason: reason || '' };
         const now = new Date().toISOString();
         const colName = await getLeadOrCompanyCollection(leadId);
@@ -2012,8 +2018,11 @@ async function updateLeadStatus(
 
         if (status === 'Quote Sent') {
             updates.quoteSentAt = now;
-        } else if (status === 'Won') {
+        } else if (status === 'Won' || (status as string) === 'Signed') {
             updates.signedUpAt = now;
+            if (resolvedAuthorName) updates.convertedBy = resolvedAuthorName;
+            if (resolvedAuthorEmail) updates.convertedByEmail = resolvedAuthorEmail;
+            if (resolvedAuthorUid) updates.convertedByUid = resolvedAuthorUid;
         } else if (['Trialing ShipMate', 'Trialing LocalMile', 'Free Trial'].includes(status)) {
             updates.trialStartedAt = now;
         } else if (status === 'LocalMile Opportunity') {
@@ -2038,7 +2047,7 @@ async function updateLeadStatus(
         );
 
         const isChildLeadOrCompany = Boolean(
-            leadData?.isChildLead || 
+            leadData?.isChildLead ||
             (leadData?.parentLeadId && leadData?.parentLeadId !== leadId)
         );
         const isLostStatus = isLostLeadStatus(status) || status === 'Lost' || (status as string) === 'Lost Customer';
@@ -2060,7 +2069,7 @@ async function updateLeadStatus(
                 if (updates.trialStartedAt) syncPayload.trialStartedAt = updates.trialStartedAt;
 
                 let parentIdToSync = leadData?.isParentLead ? leadId : leadData?.parentLeadId;
-                
+
                 if (!parentIdToSync && !leadData?.isParentLead) {
                     const qFindParent = query(collection(firestore, 'leads'), where('createdChildLeadIds', 'array-contains', leadId));
                     const pSnap = await getDocs(qFindParent);
@@ -2105,7 +2114,7 @@ async function updateLeadStatus(
                 const qLpo1 = query(collection(firestore, 'lpo_leads'), where('createdParentLeadId', '==', targetParentId));
                 const qLpo2 = query(collection(firestore, 'lpo_leads'), where('linkedLeadId', '==', targetParentId));
                 const qLpo3 = query(collection(firestore, 'lpo_leads'), where('createdChildLeadIds', 'array-contains', leadId));
-                
+
                 const [snap1, snap2, snap3] = await Promise.all([
                     getDocs(qLpo1).catch(() => ({ docs: [] as any[] })),
                     getDocs(qLpo2).catch(() => ({ docs: [] as any[] })),
@@ -2126,15 +2135,15 @@ async function updateLeadStatus(
             console.warn('Error syncing linked lpo_leads status:', lpoSyncErr);
         }
 
-        const isDataMgmt = options?.isDataManagement || options?.source === 'data_management' || (reason && reason.toLowerCase().includes('data management'));
+        const isDataMgmt = Boolean(options?.isDataManagement || options?.source === 'data_management' || (reason && reason.toLowerCase().includes('data management')));
         let logNotes = reason ? `Status changed to ${status} (Reason: ${reason})` : `Status changed to ${status}`;
         if (isDataMgmt) {
             logNotes = `Status changed to ${status} via Data Management${reason ? ` (${reason})` : ''}`;
         } else if (status === 'LocalMile Pending') {
             logNotes += ' - Moved to Account Manager';
         }
-        await logActivity(leadId, { 
-            type: 'Update', 
+        await logActivity(leadId, {
+            type: 'Update',
             notes: logNotes,
             author: options?.author,
             ...(isDataMgmt ? { source: 'data_management', isDataManagement: true, isAutomated: true } : {})
@@ -2142,7 +2151,13 @@ async function updateLeadStatus(
 
         if (status === 'Won' || (status as string) === 'Signed') {
             try {
-                await duplicateLeadToCompanies(leadId);
+                await duplicateLeadToCompanies(leadId, {
+                    source: options?.source,
+                    isDataManagement: isDataMgmt,
+                    author: resolvedAuthorName,
+                    authorEmail: resolvedAuthorEmail,
+                    authorUid: resolvedAuthorUid,
+                });
             } catch (err) {
                 console.error("Failed to duplicate lead to companies on status Won/Signed:", err);
             }
@@ -2172,9 +2187,9 @@ async function updateLeadSingleBucket(
     leadId: string,
     newBucket: string,
     reason?: string,
-    options?: { 
-        source?: string; 
-        isDataManagement?: boolean; 
+    options?: {
+        source?: string;
+        isDataManagement?: boolean;
         author?: string;
         assignee?: string;
         assigneeField?: 'dialerAssigned' | 'accountManagerAssigned' | 'fieldRepAssigned' | 'salesRepAssigned' | 'customerSuccessAssigned';
@@ -2227,14 +2242,14 @@ async function updateLeadSingleBucket(
         });
 
         // Log activity note
-        const isDataMgmt = options?.isDataManagement || options?.source === 'data_management' || (reason && reason.toLowerCase().includes('data management'));
+        const isDataMgmt = Boolean(options?.isDataManagement || options?.source === 'data_management' || (reason && reason.toLowerCase().includes('data management')));
         let logNotes = `Bucket changed from ${oldBucket || 'unassigned'} to ${newBucket} via Data Management${reason ? ` (${reason})` : ''}`;
         if (options?.assignee) {
             logNotes = `Bucket changed to ${newBucket} and assigned to ${options.assignee} via Data Management${reason ? ` (${reason})` : ''}`;
         }
-        
-        await logActivity(leadId, { 
-            type: 'Update', 
+
+        await logActivity(leadId, {
+            type: 'Update',
             notes: logNotes,
             ...(isDataMgmt ? { source: 'data_management', isDataManagement: true, isAutomated: true } : {})
         });
@@ -2267,13 +2282,13 @@ async function updateLeadFieldSales(leadId: string, isFieldSales: boolean): Prom
         const oldBucket = leadSnap.exists() ? (leadSnap.data()?.bucket || (leadSnap.data()?.fieldSales ? 'field_sales' : 'outbound')) : 'unknown';
         const newBucket = isFieldSales ? 'field_sales' : 'outbound';
 
-        await updateDoc(leadRef, { 
+        await updateDoc(leadRef, {
             fieldSales: isFieldSales,
             bucket: newBucket
         });
-        await logActivity(leadId, { 
-            type: 'Update', 
-            notes: `Lead moved to ${isFieldSales ? 'Field Sales' : 'Outbound'} bucket.` 
+        await logActivity(leadId, {
+            type: 'Update',
+            notes: `Lead moved to ${isFieldSales ? 'Field Sales' : 'Outbound'} bucket.`
         });
         await logBucketChange(leadId, oldBucket, newBucket, 'System');
     } catch (error) {
@@ -2283,7 +2298,7 @@ async function updateLeadFieldSales(leadId: string, isFieldSales: boolean): Prom
 }
 
 async function logCallActivity(
-    leadId: string, 
+    leadId: string,
     callData: { outcome: string; notes: string; author: string; salesRecordInternalId?: string; userRole?: string; }
 ): Promise<LeadStatus | undefined> {
     const { status, reason: outcomeReason } = REVERSE_OUTCOME_TO_STATUS_MAP[callData.outcome] || {};
@@ -2313,28 +2328,28 @@ async function logCallActivity(
                 const noteRef = doc(firestore, 'visitnotes', leadData.visitNoteID);
                 const noteSnap = await getDoc(noteRef);
                 const noteData = noteSnap.data();
-                
+
                 if (noteData?.capturedByUid) {
                     const userRef = doc(firestore, 'users', noteData.capturedByUid);
                     const userSnap = await getDoc(userRef);
                     const capturer = userSnap.data();
-                    
+
                     const updateData: any = {
                         customerStatus: 'New',
                         fieldSales: false,
                         dialerAssigned: capturer?.linkedBDR || ''
                     };
-                    
+
                     await updateDoc(leadRef, updateData);
-                    
-                    const assignMsg = capturer?.linkedBDR 
+
+                    const assignMsg = capturer?.linkedBDR
                         ? `assigned to ${capturer.linkedBDR} (Linked BDR for ${noteData.capturedBy})`
                         : `Unassigned`;
 
                     await Promise.all([
                         logActivity(leadId, { type: 'Update', notes: notesToLog, author: callData.author }),
-                        logActivity(leadId, { 
-                            type: 'Update', 
+                        logActivity(leadId, {
+                            type: 'Update',
                             notes: `Moved to Outbound and ${assignMsg}.`,
                             author: callData.author
                         })
@@ -2355,12 +2370,12 @@ async function logCallActivity(
                 const noteRef = doc(firestore, 'visitnotes', leadData.visitNoteID);
                 const noteSnap = await getDoc(noteRef);
                 const noteData = noteSnap.data();
-                
+
                 if (noteData?.capturedByUid) {
                     const userRef = doc(firestore, 'users', noteData.capturedByUid);
                     const userSnap = await getDoc(userRef);
                     const capturer = userSnap.data();
-                    
+
                     if (capturer?.linkedBDR) {
                         await updateDoc(leadRef, {
                             customerStatus: 'Priority Field Lead',
@@ -2370,8 +2385,8 @@ async function logCallActivity(
                         });
                         await Promise.all([
                             logActivity(leadId, { type: 'Update', notes: notesToLog, author: callData.author }),
-                            logActivity(leadId, { 
-                                type: 'Update', 
+                            logActivity(leadId, {
+                                type: 'Update',
                                 notes: `Moved to Outbound and assigned to ${capturer.linkedBDR} (Linked BDR for ${noteData.capturedBy}).`,
                                 author: callData.author
                             })
@@ -2422,18 +2437,18 @@ async function logCallActivity(
         updateDoc(leadRef, { attemptCount: increment(1), totalCalls: increment(1) }).catch(err => console.warn('Could not increment attemptCount on lead:', err)),
         shouldUpdateStatus ? updateLeadStatus(leadId, status, outcomeReason) : Promise.resolve()
     ]);
-    
+
     return shouldUpdateStatus ? status : currentStatus;
 }
 
 async function logCsCallActivity(
-    leadId: string, 
+    leadId: string,
     callData: { outcome: string; notes: string; author: string; salesRecordInternalId?: string; },
     collectionName: 'leads' | 'companies' = 'leads'
 ): Promise<void> {
     const nowStr = new Date().toISOString();
     const leadRef = doc(firestore, collectionName, leadId);
-    
+
     const csCallEntry = {
         outcome: callData.outcome,
         notes: callData.notes || '',
@@ -2489,7 +2504,7 @@ async function logNoteActivity(leadId: string, noteData: { content: string; auth
                     noteAuthorId: '1952193',
                 });
                 if (netSuiteRes && netSuiteRes.success && noteDocRef?.id) {
-                    await updateDoc(doc(firestore, 'companies', leadId, 'notes', noteDocRef.id), { syncedWithNetSuite: true }).catch(() => {});
+                    await updateDoc(doc(firestore, 'companies', leadId, 'notes', noteDocRef.id), { syncedWithNetSuite: true }).catch(() => { });
                 }
             }
         } catch (nsErr) {
@@ -2560,16 +2575,16 @@ async function logTranscriptActivity(leadId: string, transcriptData: { content: 
 
 async function updateContactInLead(leadId: string, contactId: string, contactData: Partial<Omit<Contact, 'id'>>, collectionName: 'leads' | 'companies' = 'leads'): Promise<void> {
     if (contactData.isPrimary) {
-      const contactsRef = collection(firestore, collectionName, leadId, 'contacts');
-      const q = query(contactsRef, where('isPrimary', '==', true));
-      const snap = await getDocs(q);
-      const batch = writeBatch(firestore);
-      snap.docs.forEach(docSnap => {
-        if (docSnap.id !== contactId) {
-          batch.update(docSnap.ref, { isPrimary: false });
-        }
-      });
-      await batch.commit();
+        const contactsRef = collection(firestore, collectionName, leadId, 'contacts');
+        const q = query(contactsRef, where('isPrimary', '==', true));
+        const snap = await getDocs(q);
+        const batch = writeBatch(firestore);
+        snap.docs.forEach(docSnap => {
+            if (docSnap.id !== contactId) {
+                batch.update(docSnap.ref, { isPrimary: false });
+            }
+        });
+        await batch.commit();
     }
     await updateDoc(doc(firestore, collectionName, leadId, 'contacts', contactId), prepareForFirestore({ ...contactData, syncedWithNetSuite: false }));
     await logActivity(leadId, { type: 'Update', notes: `Contact updated: ${contactData.name || ''}` }, collectionName);
@@ -2986,11 +3001,11 @@ async function addLeadsToMarketingList(leadIds: string[], listName: string, auth
     leadIds.forEach(id => {
         const leadRef = doc(firestore, 'leads', id);
         if (keepBucket) {
-            batch.update(leadRef, { 
+            batch.update(leadRef, {
                 marketingLists: arrayUnion(listName)
             });
         } else {
-            batch.update(leadRef, { 
+            batch.update(leadRef, {
                 marketingLists: arrayUnion(listName),
                 bucket: 'marketing'
             });
@@ -3029,7 +3044,7 @@ async function removeLeadsFromMarketingList(leadIds: string[], listName: string)
 async function renameMarketingList(oldName: string, newName: string): Promise<void> {
     const q = query(collection(firestore, 'leads'), where('marketingLists', 'array-contains', oldName));
     const snapshot = await getDocs(q);
-    
+
     if (snapshot.empty) return;
 
     const batch = writeBatch(firestore);
@@ -3043,7 +3058,7 @@ async function renameMarketingList(oldName: string, newName: string): Promise<vo
     await batch.commit();
 }
 
-async function bulkUpdateFieldSales(updates: {id: string, type: 'leads' | 'companies', data?: any}[], fieldSales?: boolean): Promise<void> {
+async function bulkUpdateFieldSales(updates: { id: string, type: 'leads' | 'companies', data?: any }[], fieldSales?: boolean): Promise<void> {
     const batch = writeBatch(firestore);
     updates.forEach(update => {
         const updateData = update.data || { fieldSales };
@@ -3260,10 +3275,10 @@ async function updateLeadServices(id: string, s: ServiceSelection[]): Promise<vo
 async function updateLeadCommReg(id: string, commRegId: string, dynamicScfUrl: string): Promise<void> {
     const colName = await getLeadOrCompanyCollection(id);
     const leadRef = doc(firestore, colName, id);
-    await updateDoc(leadRef, { 
-        commRegId, 
-        dynamicScfUrl, 
-        updatedAt: new Date() 
+    await updateDoc(leadRef, {
+        commRegId,
+        dynamicScfUrl,
+        updatedAt: new Date()
     });
 }
 
@@ -3271,102 +3286,102 @@ async function updateLeadCommReg(id: string, commRegId: string, dynamicScfUrl: s
  * Saves territory analysis results for a single lead in the database.
  */
 async function saveLeadTerritoryAudit(
-  leadId: string,
-  audit: Partial<LeadTerritoryAudit>,
-  author?: string
+    leadId: string,
+    audit: Partial<LeadTerritoryAudit>,
+    author?: string
 ): Promise<void> {
-  if (!leadId) return;
-  const colName = await getLeadOrCompanyCollection(leadId);
-  const leadRef = doc(firestore, colName, leadId);
-  const auditData: LeadTerritoryAudit = {
-    matchType: audit.matchType || 'missing_address',
-    distanceOutsideKm: Number(audit.distanceOutsideKm || 0),
-    distanceTier: audit.distanceTier || 'unknown',
-    matchedFranchisees: (audit.matchedFranchisees || []).map((f) => ({
-      id: String(f.id || ''),
-      internalId: String(f.internalId || ''),
-      name: String(f.name || ''),
-    })),
-    nearestFranchisee: audit.nearestFranchisee
-      ? {
-          id: String(audit.nearestFranchisee.id || ''),
-          internalId: String(audit.nearestFranchisee.internalId || ''),
-          name: String(audit.nearestFranchisee.name || ''),
-        }
-      : null,
-    nearestSuburb: audit.nearestSuburb
-      ? {
-          suburb: String(audit.nearestSuburb.suburb || ''),
-          postcode: String(audit.nearestSuburb.postcode || ''),
-          state: String(audit.nearestSuburb.state || ''),
-          ...(audit.nearestSuburb.lat !== undefined ? { lat: audit.nearestSuburb.lat } : {}),
-          ...(audit.nearestSuburb.lng !== undefined ? { lng: audit.nearestSuburb.lng } : {}),
-        }
-      : null,
-    ...(audit.coordinates ? { coordinates: audit.coordinates } : {}),
-    analyzedAt: audit.analyzedAt || new Date().toISOString(),
-    ...(author || audit.analyzedBy ? { analyzedBy: author || audit.analyzedBy } : {}),
-  };
+    if (!leadId) return;
+    const colName = await getLeadOrCompanyCollection(leadId);
+    const leadRef = doc(firestore, colName, leadId);
+    const auditData: LeadTerritoryAudit = {
+        matchType: audit.matchType || 'missing_address',
+        distanceOutsideKm: Number(audit.distanceOutsideKm || 0),
+        distanceTier: audit.distanceTier || 'unknown',
+        matchedFranchisees: (audit.matchedFranchisees || []).map((f) => ({
+            id: String(f.id || ''),
+            internalId: String(f.internalId || ''),
+            name: String(f.name || ''),
+        })),
+        nearestFranchisee: audit.nearestFranchisee
+            ? {
+                id: String(audit.nearestFranchisee.id || ''),
+                internalId: String(audit.nearestFranchisee.internalId || ''),
+                name: String(audit.nearestFranchisee.name || ''),
+            }
+            : null,
+        nearestSuburb: audit.nearestSuburb
+            ? {
+                suburb: String(audit.nearestSuburb.suburb || ''),
+                postcode: String(audit.nearestSuburb.postcode || ''),
+                state: String(audit.nearestSuburb.state || ''),
+                ...(audit.nearestSuburb.lat !== undefined ? { lat: audit.nearestSuburb.lat } : {}),
+                ...(audit.nearestSuburb.lng !== undefined ? { lng: audit.nearestSuburb.lng } : {}),
+            }
+            : null,
+        ...(audit.coordinates ? { coordinates: audit.coordinates } : {}),
+        analyzedAt: audit.analyzedAt || new Date().toISOString(),
+        ...(author || audit.analyzedBy ? { analyzedBy: author || audit.analyzedBy } : {}),
+    };
 
-  await updateDoc(leadRef, {
-    territoryAudit: auditData,
-  });
+    await updateDoc(leadRef, {
+        territoryAudit: auditData,
+    });
 }
 
 /**
  * Saves territory analysis results for multiple leads in chunks using batch writes.
  */
 async function saveBulkLeadTerritoryAudits(
-  items: Array<{ leadId: string; audit: Partial<LeadTerritoryAudit> }>,
-  author?: string
+    items: Array<{ leadId: string; audit: Partial<LeadTerritoryAudit> }>,
+    author?: string
 ): Promise<void> {
-  if (!items || items.length === 0) return;
-  const CHUNK_SIZE = 400;
-  const now = new Date().toISOString();
+    if (!items || items.length === 0) return;
+    const CHUNK_SIZE = 400;
+    const now = new Date().toISOString();
 
-  for (let i = 0; i < items.length; i += CHUNK_SIZE) {
-    const chunk = items.slice(i, i + CHUNK_SIZE);
-    const batch = writeBatch(firestore);
+    for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+        const chunk = items.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(firestore);
 
-    for (const item of chunk) {
-      if (!item.leadId) continue;
-      const audit = item.audit;
-      const auditData: LeadTerritoryAudit = {
-        matchType: audit.matchType || 'missing_address',
-        distanceOutsideKm: Number(audit.distanceOutsideKm || 0),
-        distanceTier: audit.distanceTier || 'unknown',
-        matchedFranchisees: (audit.matchedFranchisees || []).map((f) => ({
-          id: String(f.id || ''),
-          internalId: String(f.internalId || ''),
-          name: String(f.name || ''),
-        })),
-        nearestFranchisee: audit.nearestFranchisee
-          ? {
-              id: String(audit.nearestFranchisee.id || ''),
-              internalId: String(audit.nearestFranchisee.internalId || ''),
-              name: String(audit.nearestFranchisee.name || ''),
-            }
-          : null,
-        nearestSuburb: audit.nearestSuburb
-          ? {
-              suburb: String(audit.nearestSuburb.suburb || ''),
-              postcode: String(audit.nearestSuburb.postcode || ''),
-              state: String(audit.nearestSuburb.state || ''),
-              ...(audit.nearestSuburb.lat !== undefined ? { lat: audit.nearestSuburb.lat } : {}),
-              ...(audit.nearestSuburb.lng !== undefined ? { lng: audit.nearestSuburb.lng } : {}),
-            }
-          : null,
-        ...(audit.coordinates ? { coordinates: audit.coordinates } : {}),
-        analyzedAt: audit.analyzedAt || now,
-        ...(author || audit.analyzedBy ? { analyzedBy: author || audit.analyzedBy } : {}),
-      };
+        for (const item of chunk) {
+            if (!item.leadId) continue;
+            const audit = item.audit;
+            const auditData: LeadTerritoryAudit = {
+                matchType: audit.matchType || 'missing_address',
+                distanceOutsideKm: Number(audit.distanceOutsideKm || 0),
+                distanceTier: audit.distanceTier || 'unknown',
+                matchedFranchisees: (audit.matchedFranchisees || []).map((f) => ({
+                    id: String(f.id || ''),
+                    internalId: String(f.internalId || ''),
+                    name: String(f.name || ''),
+                })),
+                nearestFranchisee: audit.nearestFranchisee
+                    ? {
+                        id: String(audit.nearestFranchisee.id || ''),
+                        internalId: String(audit.nearestFranchisee.internalId || ''),
+                        name: String(audit.nearestFranchisee.name || ''),
+                    }
+                    : null,
+                nearestSuburb: audit.nearestSuburb
+                    ? {
+                        suburb: String(audit.nearestSuburb.suburb || ''),
+                        postcode: String(audit.nearestSuburb.postcode || ''),
+                        state: String(audit.nearestSuburb.state || ''),
+                        ...(audit.nearestSuburb.lat !== undefined ? { lat: audit.nearestSuburb.lat } : {}),
+                        ...(audit.nearestSuburb.lng !== undefined ? { lng: audit.nearestSuburb.lng } : {}),
+                    }
+                    : null,
+                ...(audit.coordinates ? { coordinates: audit.coordinates } : {}),
+                analyzedAt: audit.analyzedAt || now,
+                ...(author || audit.analyzedBy ? { analyzedBy: author || audit.analyzedBy } : {}),
+            };
 
-      const ref = doc(firestore, 'leads', item.leadId);
-      batch.update(ref, { territoryAudit: auditData });
+            const ref = doc(firestore, 'leads', item.leadId);
+            batch.update(ref, { territoryAudit: auditData });
+        }
+
+        await batch.commit();
     }
-
-    await batch.commit();
-  }
 }
 
 async function updateUserRoute(uid: string, rid: string, data: any): Promise<void> {
@@ -3374,9 +3389,9 @@ async function updateUserRoute(uid: string, rid: string, data: any): Promise<voi
 }
 
 async function bulkMoveLeadsToNurtureCampaign(
-    leadIds: string[], 
-    journeyId: string, 
-    author: string, 
+    leadIds: string[],
+    journeyId: string,
+    author: string,
     noteText: string,
     keepBucket: boolean = false
 ): Promise<void> {
@@ -3408,7 +3423,7 @@ async function bulkMoveLeadsToNurtureCampaign(
 
     leadIds.forEach((leadId: string) => {
         const leadRef = doc(firestore, 'leads', leadId);
-        
+
         if (keepBucket) {
             batch.update(leadRef, {
                 activeJourneys: arrayUnion(journeyId)
@@ -3520,8 +3535,8 @@ async function bulkMoveLeadsToBucket(data: any): Promise<void> {
     }
 
     data.leadIds.forEach((id: string) => {
-        const updatePayload: any = { 
-            fieldSales: data.fieldSales || newBucket === 'field_sales', 
+        const updatePayload: any = {
+            fieldSales: data.fieldSales || newBucket === 'field_sales',
             dialerAssigned: data.assigneeDisplayName,
             bucket: newBucket
         };
@@ -3551,7 +3566,7 @@ async function bulkAssignUnassignedLeads(leadIds: string[], newBucket: string, a
         if (newBucket === 'account_manager') updateData.accountManagerAssigned = assignmentMap[id];
         if (newBucket === 'customer_success') updateData.customerSuccessAssigned = assignmentMap[id];
         if (newBucket === 'lpo_network') updateData.accountManagerAssigned = assignmentMap[id] || "Kerry O'Neill";
-        
+
         batch.update(doc(firestore, 'leads', id), updateData);
         addBucketChangeToBatch(batch, id, 'unassigned', newBucket, author);
     });
@@ -3569,7 +3584,7 @@ async function bulkReassignLeads(
     for (let i = 0; i < leadIds.length; i += chunkSize) {
         const chunk = leadIds.slice(i, i + chunkSize);
         const batch = writeBatch(firestore);
-        
+
         chunk.forEach(id => {
             const updateData: any = { bucket: newBucket };
             if (newBucket === 'outbound') updateData.dialerAssigned = assignmentMap[id] || '';
@@ -3578,7 +3593,7 @@ async function bulkReassignLeads(
             if (newBucket === 'account_manager') updateData.accountManagerAssigned = assignmentMap[id] || '';
             if (newBucket === 'customer_success') updateData.customerSuccessAssigned = assignmentMap[id] || '';
             if (newBucket === 'lpo_network') updateData.accountManagerAssigned = assignmentMap[id] || "Kerry O'Neill";
-            
+
             batch.update(doc(firestore, 'leads', id), updateData);
             const oldBucket = leadCurrentBuckets?.[id] || 'unassigned';
             addBucketChangeToBatch(batch, id, oldBucket, newBucket, author);
@@ -3601,7 +3616,7 @@ async function markLeadsAsExported(
     for (let i = 0; i < leadIds.length; i += chunkSize) {
         const chunk = leadIds.slice(i, i + chunkSize);
         const batch = writeBatch(firestore);
-        
+
         for (const id of chunk) {
             const leadRef = doc(firestore, 'leads', id);
             const entry = { exportedAt, exportedBy: authorName, exportedToCompany, batchId };
@@ -3655,10 +3670,10 @@ async function updateContactSendEmail(id: string, cid: string): Promise<void> {
 }
 
 async function addVisitNote(note: any): Promise<string> {
-    const docRef = await addDoc(collection(firestore, 'visitnotes'), { 
+    const docRef = await addDoc(collection(firestore, 'visitnotes'), {
         status: 'New',
-        ...prepareForFirestore(note), 
-        createdAt: new Date().toISOString() 
+        ...prepareForFirestore(note),
+        createdAt: new Date().toISOString()
     });
     return docRef.id;
 }
@@ -3771,12 +3786,12 @@ async function mergeMultipleLeads(targetLeadId: string, sourceLeadIds: string[])
     if (validSourceLeadIds.length === 0) {
         return { success: true, localMileMerged: false };
     }
-    
+
     for (const sourceLeadId of validSourceLeadIds) {
         const sourceRef = doc(firestore, 'leads', sourceLeadId);
         const sourceSnap = await getDoc(sourceRef);
         if (!sourceSnap.exists()) continue;
-        
+
         // Fetch subcollections from source
         const [
             contacts,
@@ -3813,64 +3828,64 @@ async function mergeMultipleLeads(targetLeadId: string, sourceLeadIds: string[])
             getSubCollection<any>('leads', sourceLeadId, 'scheduledServices', documentId()),
             getSubCollection<any>('leads', sourceLeadId, 'documents', documentId())
         ]);
-        
+
         totalContactsCount += contacts.length;
-        
+
         contacts.forEach(c => {
             const { id, ...data } = c;
             batch.set(doc(firestore, 'leads', targetLeadId, 'contacts', `${id}-${sourceLeadId}`), prepareForFirestore(data));
         });
-        
+
         activity.forEach(a => {
             const { id, ...data } = a;
             batch.set(doc(firestore, 'leads', targetLeadId, 'activity', `${id}-${sourceLeadId}`), prepareForFirestore(data));
         });
-        
+
         emails.forEach(e => {
             const { id, ...data } = e;
             batch.set(doc(firestore, 'leads', targetLeadId, 'emails', `${id}-${sourceLeadId}`), prepareForFirestore(data));
         });
-        
+
         notes.forEach(n => {
             const { id, ...data } = n;
             batch.set(doc(firestore, 'leads', targetLeadId, 'notes', `${id}-${sourceLeadId}`), prepareForFirestore(data));
         });
-        
+
         transcripts.forEach(t => {
             const { id, ...data } = t;
             batch.set(doc(firestore, 'leads', targetLeadId, 'transcripts', `${id}-${sourceLeadId}`), prepareForFirestore(data));
         });
-        
+
         tasks.forEach(t => {
             const { id, ...data } = t;
             batch.set(doc(firestore, 'leads', targetLeadId, 'tasks', `${id}-${sourceLeadId}`), prepareForFirestore(data));
         });
-        
+
         appointments.forEach(ap => {
             const { id, ...data } = ap;
             batch.set(doc(firestore, 'leads', targetLeadId, 'appointments', `${id}-${sourceLeadId}`), prepareForFirestore(data));
         });
-        
+
         invoices.forEach(i => {
             const { id, ...data } = i;
             batch.set(doc(firestore, 'leads', targetLeadId, 'invoices', `${id}-${sourceLeadId}`), prepareForFirestore(data));
         });
-        
+
         bucketHistory.forEach(bh => {
             const { id, ...data } = bh;
             batch.set(doc(firestore, 'leads', targetLeadId, 'bucket_history', `${id}-${sourceLeadId}`), prepareForFirestore(data));
         });
-        
+
         companyInsights.forEach(ci => {
             const { id, ...data } = ci;
             batch.set(doc(firestore, 'leads', targetLeadId, 'company_insights', `${id}-${sourceLeadId}`), prepareForFirestore(data));
         });
-        
+
         addresses.forEach(ad => {
             const { id, ...data } = ad;
             batch.set(doc(firestore, 'leads', targetLeadId, 'addresses', `${id}-${sourceLeadId}`), prepareForFirestore(data));
         });
-        
+
         scorecards.forEach(sc => {
             const { id, ...data } = sc;
             batch.set(doc(firestore, 'leads', targetLeadId, 'scorecards', `${id}-${sourceLeadId}`), prepareForFirestore(data));
@@ -3895,24 +3910,24 @@ async function mergeMultipleLeads(targetLeadId: string, sourceLeadIds: string[])
             const { id, ...data } = d;
             batch.set(doc(firestore, 'leads', targetLeadId, 'documents', `${id}-${sourceLeadId}`), prepareForFirestore(data));
         });
-        
+
         batch.delete(sourceRef);
     }
-    
+
     // Master main collection fields remain unchanged; update only duplicate metadata flags and contact count
     batch.update(doc(firestore, 'leads', targetLeadId), {
         isDuplicate: false,
         similarLeads: [],
         contactCount: increment(totalContactsCount)
     });
-    
+
     const mergeLog = {
         type: 'Update',
         notes: `Leads merged. Transferred subcollections from duplicate leads: ${validSourceLeadIds.join(', ')}. Master main lead fields preserved.`,
         date: new Date().toISOString()
     };
     batch.set(doc(firestore, 'leads', targetLeadId, 'activity', `merge-${Date.now()}`), prepareForFirestore(mergeLog));
-    
+
     await batch.commit();
 
     // Trigger LocalMile Plus database merge for associated accounts
@@ -3974,19 +3989,19 @@ async function getOperatorsForFranchisee(franchiseeId: string): Promise<import('
     try {
         const qMain = query(collection(firestore, 'operators'), where('mainFranchiseeId', '==', franchiseeId));
         const qLinked = query(collection(firestore, 'operators'), where('linkedFranchiseeIds', 'array-contains', franchiseeId));
-        
+
         const [mainSnap, linkedSnap] = await Promise.all([getDocs(qMain), getDocs(qLinked)]);
-        
+
         const operatorsMap = new Map<string, import('@/lib/types').Operator>();
-        
+
         mainSnap.docs.forEach(doc => {
             operatorsMap.set(doc.id, { internalId: doc.id, ...sanitizeData(doc.data()) } as import('@/lib/types').Operator);
         });
-        
+
         linkedSnap.docs.forEach(doc => {
             operatorsMap.set(doc.id, { internalId: doc.id, ...sanitizeData(doc.data()) } as import('@/lib/types').Operator);
         });
-        
+
         return Array.from(operatorsMap.values());
     } catch (error) {
         console.error("Failed to fetch operators:", error);
@@ -4000,7 +4015,7 @@ async function getFranchiseeByName(name: string): Promise<import('@/lib/types').
         const q = query(collection(firestore, 'franchisees'), where('name', '==', name), limit(1));
         const snapshot = await getDocs(q);
         if (snapshot.empty) return null;
-        
+
         const doc = snapshot.docs[0];
         return {
             internalId: doc.id,
@@ -4019,7 +4034,7 @@ export async function findFranchiseeForAddress(city: string, state: string, zip:
         const leadCity = city?.toLowerCase().trim();
         const leadState = state?.toLowerCase().trim();
         const leadZip = zip?.toLowerCase().trim();
-        
+
         if (!leadCity && !leadZip) return { name: 'MailPlus Pty Ltd', internalId: '435' };
 
         const matches = franchisees.filter(f => {
@@ -4086,7 +4101,7 @@ async function createChildSiteLead(
         : await findFranchiseeForAddress(siteAddress.city, siteAddress.state, siteAddress.zip);
     const franchiseeName = franchiseeInfo.name;
     const franchiseeInternalId = franchiseeInfo.internalId;
-    
+
     // 2. Fetch Parent Lead Data for NetSuite Sync
     let parentLeadData: any = {};
     try {
@@ -4140,17 +4155,17 @@ async function createChildSiteLead(
         accountManagerUid: MULTISITE_ACCOUNT_MANAGER_UID,
         assignedTo: MULTISITE_ACCOUNT_MANAGER_UID,
     };
-    
+
     const nsResult = await sendNewLeadToNetSuite(netSuitePayload);
-    
+
     if (!nsResult || !nsResult.success || !nsResult.leadId) {
         throw new Error(nsResult?.message || "Failed to create child lead in NetSuite.");
     }
-    
+
     const newLeadId = String(nsResult.leadId);
 
     // 4. Link the child lead to the parent lead using setDoc with merge
-    const childLeadPayload: any = { 
+    const childLeadPayload: any = {
         parentLeadId: parentLeadId,
         franchisee: franchiseeName || 'MailPlus Pty Ltd',
         franchiseeName: franchiseeName || 'MailPlus Pty Ltd',
@@ -4179,10 +4194,10 @@ async function createChildSiteLead(
     // 5. Log Activity on the new child lead
     const activityRef = collection(firestore, 'leads', newLeadId, 'activity');
     await addDoc(activityRef, prepareForFirestore({
-      type: 'Update',
-      date: new Date().toISOString(),
-      notes: `Lead created as a multi-site child from parent lead ${parentLeadId}.`,
-      author: authorName || 'System'
+        type: 'Update',
+        date: new Date().toISOString(),
+        notes: `Lead created as a multi-site child from parent lead ${parentLeadId}.`,
+        author: authorName || 'System'
     }));
 
     // 8. Log initial notes if provided
@@ -4251,9 +4266,9 @@ async function updateScfStatus(leadId: string, scfId: string, status: 'Pending' 
     const docRef = doc(firestore, colName, leadId, 'scfs', scfId);
     const docSnap = await getDoc(docRef);
     const targetRef = docSnap.exists() ? docRef : doc(firestore, colName === 'companies' ? 'leads' : 'companies', leadId, 'scfs', scfId);
-    await updateDoc(targetRef, { 
+    await updateDoc(targetRef, {
         status,
-        updatedAt: new Date().toISOString() 
+        updatedAt: new Date().toISOString()
     });
 }
 
@@ -4324,12 +4339,12 @@ async function createMultiFranchiseeChildLead(parentLeadId: string, franchiseeNa
         franchiseeName: franchiseeName,
         dialerAssigned: parentLeadData.dialerAssigned || '',
     };
-    
+
     const nsResult = await sendNewLeadToNetSuite(netSuitePayload);
     if (!nsResult || !nsResult.success || !nsResult.leadId) {
         throw new Error(nsResult?.message || "Failed to create child lead in NetSuite.");
     }
-    
+
     const newLeadId = String(nsResult.leadId);
 
     // 4. Create child lead in Firestore
@@ -4380,7 +4395,7 @@ async function createMultiFranchiseeChildLead(parentLeadId: string, franchiseeNa
 
 async function setupMultiFranchiseeArchitecture(leadId: string, selectedFranchisees: { name: string; id: string }[]): Promise<void> {
     const parentLeadRef = doc(firestore, 'leads', leadId);
-    
+
     // 1. Update the parent lead in Firestore to MailPlus Pty. Ltd (435)
     await updateDoc(parentLeadRef, {
         franchisee: 'MailPlus Pty. Ltd',
@@ -4426,7 +4441,7 @@ async function getSiblingLeads(parentLeadId: string): Promise<Lead[]> {
         getDocs(qCompanies1),
         getDocs(qCompanies2)
     ]);
-    
+
     const seenLeadIds = new Set<string>();
     const allLeadDocs = [...snapLeads1.docs, ...snapLeads2.docs].filter(d => {
         if (seenLeadIds.has(d.id)) return false;
@@ -4475,11 +4490,20 @@ async function getSiblingLeads(parentLeadId: string): Promise<Lead[]> {
             profile: data.profile || `A lead for ${data.companyName || 'Unknown Company'}.`
         } as unknown as Lead;
     });
-    
+
     return [...leads, ...companies];
 }
 
-async function duplicateLeadToCompanies(leadId: string): Promise<void> {
+async function duplicateLeadToCompanies(
+    leadId: string,
+    options?: {
+        source?: string;
+        isDataManagement?: boolean;
+        author?: string;
+        authorEmail?: string;
+        authorUid?: string;
+    }
+): Promise<void> {
     try {
         const leadRef = doc(firestore, 'leads', leadId);
         const leadSnap = await getDoc(leadRef);
@@ -4487,13 +4511,18 @@ async function duplicateLeadToCompanies(leadId: string): Promise<void> {
             console.error(`Lead with ID ${leadId} not found for duplication.`);
             return;
         }
-        
+
         const leadData = leadSnap.data();
-        
-        // 1. Copy the main document to companies
         const companyRef = doc(firestore, 'companies', leadId);
+        const existingCompanySnap = await getDoc(companyRef);
+        const isNewCompanyDoc = !existingCompanySnap.exists();
+        const alreadyNotified = Boolean(
+            existingCompanySnap.exists() && existingCompanySnap.data()?.signupItNotificationSentAt
+        );
+
+        // 1. Copy the main document to companies
         await setDoc(companyRef, prepareForFirestore(leadData));
-        
+
         // 2. Define the subcollections to copy
         const subcollections = [
             'contacts',
@@ -4512,12 +4541,12 @@ async function duplicateLeadToCompanies(leadId: string): Promise<void> {
             'company_insights',
             'bucket_history'
         ];
-        
+
         // 3. For each subcollection, read all docs from leads and write them to companies
         for (const subName of subcollections) {
             const sourceColRef = collection(firestore, 'leads', leadId, subName);
             const sourceSnap = await getDocs(sourceColRef);
-            
+
             if (!sourceSnap.empty) {
                 const destColRef = collection(firestore, 'companies', leadId, subName);
                 const batch = writeBatch(firestore);
@@ -4529,6 +4558,33 @@ async function duplicateLeadToCompanies(leadId: string): Promise<void> {
             }
         }
         console.log(`Successfully duplicated lead ${leadId} to companies collection.`);
+
+        // 4. Send onboarding notification email to mailplusit@mailplus.com.au from the converting user
+        if (!options?.isDataManagement && (isNewCompanyDoc || (options?.source === 'signup' && !alreadyNotified))) {
+            try {
+                const auth = getAuth(app);
+                const currentUser = auth.currentUser;
+                const converterUid = options?.authorUid || currentUser?.uid || leadData?.convertedByUid || '';
+                const converterEmail = options?.authorEmail || currentUser?.email || leadData?.convertedByEmail || '';
+                const converterName = options?.author || currentUser?.displayName || leadData?.convertedBy || '';
+
+                await fetch('/api/notifications/email', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        type: 'lead_signed_up_it_notification',
+                        payload: {
+                            leadId,
+                            converterUid,
+                            converterEmail,
+                            converterName,
+                        },
+                    }),
+                });
+            } catch (notifyErr) {
+                console.error(`Failed to send IT signup notification email for ${leadId}:`, notifyErr);
+            }
+        }
     } catch (error) {
         console.error('Error duplicating lead to companies:', error);
         throw error;
@@ -4701,11 +4757,11 @@ function mapDocToInvoice(docSnap: { id: string; data: () => any }): Invoice {
     const lowerInvoiceType = rawInvoiceType.toLowerCase();
     const resolvedInvoiceType =
         !rawInvoiceType ||
-        rawInvoiceType === '- None -' ||
-        lowerInvoiceType === 'service invoice' ||
-        lowerInvoiceType === 'serivce invoice' ||
-        lowerInvoiceType === 'serivce' ||
-        lowerInvoiceType === 'standard service'
+            rawInvoiceType === '- None -' ||
+            lowerInvoiceType === 'service invoice' ||
+            lowerInvoiceType === 'serivce invoice' ||
+            lowerInvoiceType === 'serivce' ||
+            lowerInvoiceType === 'standard service'
             ? 'Service'
             : rawInvoiceType;
     return {
@@ -5024,7 +5080,7 @@ async function deleteCompanyInvoiceFromFirebase(
     return { success: true, deletedCount };
 }
 
-export { 
+export {
     computeIsAiEnriched,
     extractInvoiceYearMonth,
     isMpProductsInvoice,
@@ -5172,109 +5228,109 @@ export {
     logBucketChange,
     addBucketChangeToBatch,
     addCompanyInsight,
-  getCompanyInsights,
+    getCompanyInsights,
     getOperatorsForFranchisee,
     updateFranchiseeCampaigns,
     ensureLeadFranchiseeId,
     generateProspectPlusIdClient,
 };
 export async function getServices() {
-  const q = query(collection(firestore, 'services'), where('isActive', '==', true));
-  const snapshot = await getDocs(q);
-  return snapshot.docs.map(doc => ({
-    id: doc.id,
-    ...doc.data()
-  })) as any[];
+    const q = query(collection(firestore, 'services'), where('isActive', '==', true));
+    const snapshot = await getDocs(q);
+    return snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+    })) as any[];
 }
 
 async function addCompanyInsight(leadId: string, insight: Omit<CompanyInsight, 'id'>): Promise<string> {
-  try {
-    const insightsRef = collection(firestore, 'leads', leadId, 'company_insights');
-    const docRef = await addDoc(insightsRef, prepareForFirestore({
-      ...insight,
-      scannedAt: new Date().toISOString()
-    }));
-    return docRef.id;
-  } catch (error) {
-    console.error(`Failed to add company insight for lead ${leadId}:`, error);
-    throw new Error(`Failed to save company insight to Firebase`);
-  }
+    try {
+        const insightsRef = collection(firestore, 'leads', leadId, 'company_insights');
+        const docRef = await addDoc(insightsRef, prepareForFirestore({
+            ...insight,
+            scannedAt: new Date().toISOString()
+        }));
+        return docRef.id;
+    } catch (error) {
+        console.error(`Failed to add company insight for lead ${leadId}:`, error);
+        throw new Error(`Failed to save company insight to Firebase`);
+    }
 }
 
 async function getCompanyInsights(leadId: string): Promise<CompanyInsight[]> {
-  try {
-    return await getSubCollection<CompanyInsight>('leads', leadId, 'company_insights', 'scannedAt', 'desc');
-  } catch (error) {
-    console.error(`Failed to get company insights for lead ${leadId}:`, error);
-    return [];
-  }
+    try {
+        return await getSubCollection<CompanyInsight>('leads', leadId, 'company_insights', 'scannedAt', 'desc');
+    } catch (error) {
+        console.error(`Failed to get company insights for lead ${leadId}:`, error);
+        return [];
+    }
 }
 
 async function dismissDuplicateWarning(leadId: string): Promise<void> {
-  try {
-    let updated = false;
+    try {
+        let updated = false;
 
-    // Check leads collection
-    const leadRef = doc(firestore, 'leads', leadId);
-    const leadSnap = await getDoc(leadRef);
-    if (leadSnap.exists()) {
-      await updateDoc(leadRef, {
-        ignoreDuplicateWarning: true,
-        isDuplicate: false,
-        similarLeads: []
-      });
-      const activityRef = doc(firestore, 'leads', leadId, 'activity', `dismiss-dup-${Date.now()}`);
-      await setDoc(activityRef, prepareForFirestore({
-        type: 'Update',
-        notes: 'User marked record as Not a Duplicate (dismissed duplicate warning).',
-        date: new Date().toISOString()
-      }));
-      updated = true;
-    }
+        // Check leads collection
+        const leadRef = doc(firestore, 'leads', leadId);
+        const leadSnap = await getDoc(leadRef);
+        if (leadSnap.exists()) {
+            await updateDoc(leadRef, {
+                ignoreDuplicateWarning: true,
+                isDuplicate: false,
+                similarLeads: []
+            });
+            const activityRef = doc(firestore, 'leads', leadId, 'activity', `dismiss-dup-${Date.now()}`);
+            await setDoc(activityRef, prepareForFirestore({
+                type: 'Update',
+                notes: 'User marked record as Not a Duplicate (dismissed duplicate warning).',
+                date: new Date().toISOString()
+            }));
+            updated = true;
+        }
 
-    // Check companies collection
-    const companyRef = doc(firestore, 'companies', leadId);
-    const companySnap = await getDoc(companyRef);
-    if (companySnap.exists()) {
-      await updateDoc(companyRef, {
-        ignoreDuplicateWarning: true,
-        isDuplicate: false,
-        similarLeads: []
-      });
-      const activityRef = doc(firestore, 'companies', leadId, 'activity', `dismiss-dup-${Date.now()}`);
-      await setDoc(activityRef, prepareForFirestore({
-        type: 'Update',
-        notes: 'User marked record as Not a Duplicate (dismissed duplicate warning).',
-        date: new Date().toISOString()
-      }));
-      updated = true;
-    }
+        // Check companies collection
+        const companyRef = doc(firestore, 'companies', leadId);
+        const companySnap = await getDoc(companyRef);
+        if (companySnap.exists()) {
+            await updateDoc(companyRef, {
+                ignoreDuplicateWarning: true,
+                isDuplicate: false,
+                similarLeads: []
+            });
+            const activityRef = doc(firestore, 'companies', leadId, 'activity', `dismiss-dup-${Date.now()}`);
+            await setDoc(activityRef, prepareForFirestore({
+                type: 'Update',
+                notes: 'User marked record as Not a Duplicate (dismissed duplicate warning).',
+                date: new Date().toISOString()
+            }));
+            updated = true;
+        }
 
-    if (!updated) {
-      await updateDoc(leadRef, {
-        ignoreDuplicateWarning: true,
-        isDuplicate: false,
-        similarLeads: []
-      });
+        if (!updated) {
+            await updateDoc(leadRef, {
+                ignoreDuplicateWarning: true,
+                isDuplicate: false,
+                similarLeads: []
+            });
+        }
+    } catch (error) {
+        console.error("Failed to dismiss duplicate warning:", error);
+        throw error;
     }
-  } catch (error) {
-    console.error("Failed to dismiss duplicate warning:", error);
-    throw error;
-  }
 }
 
 
 async function updateFranchiseeCampaigns(franchiseeId: string, campaignPriorities: { campaign: string; priority: 'High' | 'Medium' | 'Low' }[]): Promise<void> {
-  try {
-    const docRef = doc(firestore, 'franchisees', franchiseeId);
-    await updateDoc(docRef, {
-      campaignPriorities,
-      updatedAt: new Date().toISOString()
-    });
-  } catch (error) {
-    console.error(`Failed to update campaigns for franchisee ${franchiseeId}:`, error);
-    throw new Error(`Failed to update franchisee campaigns`);
-  }
+    try {
+        const docRef = doc(firestore, 'franchisees', franchiseeId);
+        await updateDoc(docRef, {
+            campaignPriorities,
+            updatedAt: new Date().toISOString()
+        });
+    } catch (error) {
+        console.error(`Failed to update campaigns for franchisee ${franchiseeId}:`, error);
+        throw new Error(`Failed to update franchisee campaigns`);
+    }
 }
 
 async function ensureLeadFranchiseeId(leadId: string, franchiseeName?: string): Promise<string | null> {
@@ -5282,7 +5338,7 @@ async function ensureLeadFranchiseeId(leadId: string, franchiseeName?: string): 
         if (!leadId) return null;
         let leadRef = doc(firestore, 'leads', leadId);
         let leadSnap = await getDoc(leadRef);
-        
+
         // If not found in leads, check companies (Won leads)
         if (!leadSnap.exists()) {
             leadRef = doc(firestore, 'companies', leadId);
@@ -5294,7 +5350,7 @@ async function ensureLeadFranchiseeId(leadId: string, franchiseeName?: string): 
             if (data.franchisee_id) {
                 return data.franchisee_id;
             }
-            
+
             const nameToLookup = franchiseeName || data.franchisee;
             if (nameToLookup && nameToLookup !== 'Unassigned') {
                 const franchisee = await getFranchiseeByName(nameToLookup);
@@ -5360,7 +5416,7 @@ export async function checkLpoHierarchyNetSuiteSync(leadId: string): Promise<{
                             const isSynced = Boolean(cData.syncedWithNetSuite || cData.netsuiteId || cData.internalid);
                             allLeads.push({ id: cSnap.id, name: cData.companyName || cData.lpoName || 'Child Lead', isSynced });
                         }
-                    } catch (e) {}
+                    } catch (e) { }
                 }
             }
         }
@@ -5441,7 +5497,7 @@ export async function syncLpoHierarchyWithNetSuite(parentLeadId: string): Promis
                     parentLeadId: newParentId,
                     updatedAt: new Date()
                 });
-            } catch (e) {}
+            } catch (e) { }
 
             if (!isChildAlreadyNumeric) {
                 const childRekeyRes = await rekeyLeadToNetSuite(childId);
@@ -5459,7 +5515,7 @@ export async function syncLpoHierarchyWithNetSuite(parentLeadId: string): Promis
                     internalid: newChildId,
                     updatedAt: new Date()
                 });
-            } catch (e) {}
+            } catch (e) { }
 
             newChildIds.push(newChildId);
         }
@@ -5474,7 +5530,7 @@ export async function syncLpoHierarchyWithNetSuite(parentLeadId: string): Promis
                 internalid: newParentId,
                 updatedAt: new Date()
             });
-        } catch (e) {}
+        } catch (e) { }
 
         // 4. Update linked lpo_leads document if exists with new numeric IDs
         try {
@@ -5540,57 +5596,57 @@ export async function syncLpoHierarchyWithNetSuite(parentLeadId: string): Promis
  * - direct ID fields (franchiseeInternalId, franchisee_id, franchiseeId)
  */
 function isFranchiseeLinkedToLpo(
-  data: any,
-  fId: string,
-  fName: string,
-  fCode?: string
+    data: any,
+    fId: string,
+    fName: string,
+    fCode?: string
 ): boolean {
-  if (!data) return false;
-  const fIdTrim = (fId || '').trim();
-  const fNameLower = (fName || '').trim().toLowerCase();
-  const fCodeLower = (fCode || '').trim().toLowerCase();
+    if (!data) return false;
+    const fIdTrim = (fId || '').trim();
+    const fNameLower = (fName || '').trim().toLowerCase();
+    const fCodeLower = (fCode || '').trim().toLowerCase();
 
-  // 1. Array of linkedFranchisees (objects or strings)
-  if (Array.isArray(data.linkedFranchisees)) {
-    for (const lf of data.linkedFranchisees) {
-      if (typeof lf === 'object' && lf !== null) {
-        const lfId = String(lf.franchiseeId || lf.internalId || lf.id || '').trim();
-        const lfName = String(lf.name || lf.franchiseeName || '').trim().toLowerCase();
-        if (fIdTrim && lfId === fIdTrim) return true;
-        if (fNameLower && lfName === fNameLower) return true;
-      } else if (typeof lf === 'string') {
-        const lfStr = lf.trim();
-        if (fIdTrim && lfStr === fIdTrim) return true;
-        if (fNameLower && lfStr.toLowerCase() === fNameLower) return true;
-      }
+    // 1. Array of linkedFranchisees (objects or strings)
+    if (Array.isArray(data.linkedFranchisees)) {
+        for (const lf of data.linkedFranchisees) {
+            if (typeof lf === 'object' && lf !== null) {
+                const lfId = String(lf.franchiseeId || lf.internalId || lf.id || '').trim();
+                const lfName = String(lf.name || lf.franchiseeName || '').trim().toLowerCase();
+                if (fIdTrim && lfId === fIdTrim) return true;
+                if (fNameLower && lfName === fNameLower) return true;
+            } else if (typeof lf === 'string') {
+                const lfStr = lf.trim();
+                if (fIdTrim && lfStr === fIdTrim) return true;
+                if (fNameLower && lfStr.toLowerCase() === fNameLower) return true;
+            }
+        }
     }
-  }
 
-  // 2. linkedFranchiseeIds or linkedLPOFranchisees array
-  for (const arrField of ['linkedFranchiseeIds', 'linkedLPOFranchisees']) {
-    if (Array.isArray(data[arrField])) {
-      if (fIdTrim && data[arrField].some((id: any) => String(id).trim() === fIdTrim)) return true;
+    // 2. linkedFranchiseeIds or linkedLPOFranchisees array
+    for (const arrField of ['linkedFranchiseeIds', 'linkedLPOFranchisees']) {
+        if (Array.isArray(data[arrField])) {
+            if (fIdTrim && data[arrField].some((id: any) => String(id).trim() === fIdTrim)) return true;
+        }
     }
-  }
 
-  // 3. String fields that could be single or comma-separated
-  for (const strField of ['companyNameFranchise', 'linkedFranchiseeName', 'franchisee', 'franchiseeName']) {
-    const val = data[strField];
-    if (typeof val === 'string' && val.trim()) {
-      const parts = val.split(',').map((p: string) => p.trim().toLowerCase());
-      if (fNameLower && parts.includes(fNameLower)) return true;
-      if (fIdTrim && parts.includes(fIdTrim.toLowerCase())) return true;
-      if (fCodeLower && parts.includes(fCodeLower)) return true;
+    // 3. String fields that could be single or comma-separated
+    for (const strField of ['companyNameFranchise', 'linkedFranchiseeName', 'franchisee', 'franchiseeName']) {
+        const val = data[strField];
+        if (typeof val === 'string' && val.trim()) {
+            const parts = val.split(',').map((p: string) => p.trim().toLowerCase());
+            if (fNameLower && parts.includes(fNameLower)) return true;
+            if (fIdTrim && parts.includes(fIdTrim.toLowerCase())) return true;
+            if (fCodeLower && parts.includes(fCodeLower)) return true;
+        }
     }
-  }
 
-  // 4. Direct ID fields
-  for (const idField of ['franchiseeInternalId', 'franchisee_id', 'franchiseeId']) {
-    const val = String(data[idField] || '').trim();
-    if (fIdTrim && val === fIdTrim) return true;
-  }
+    // 4. Direct ID fields
+    for (const idField of ['franchiseeInternalId', 'franchisee_id', 'franchiseeId']) {
+        const val = String(data[idField] || '').trim();
+        if (fIdTrim && val === fIdTrim) return true;
+    }
 
-  return false;
+    return false;
 }
 
 /**
@@ -5600,112 +5656,112 @@ function isFranchiseeLinkedToLpo(
  * and extracts the Parent LPO Lead ID and company name.
  */
 export async function getLpoParentsForFranchisee(
-  franchisee: { internalId: string; name?: string; code?: string }
+    franchisee: { internalId: string; name?: string; code?: string }
 ): Promise<{ id: string; companyName: string }[]> {
-  if (!franchisee || !franchisee.internalId) return [];
+    if (!franchisee || !franchisee.internalId) return [];
 
-  const fId = String(franchisee.internalId).trim();
-  const fName = franchisee.name ? franchisee.name.trim() : '';
-  const fCode = franchisee.code ? franchisee.code.trim() : '';
+    const fId = String(franchisee.internalId).trim();
+    const fName = franchisee.name ? franchisee.name.trim() : '';
+    const fCode = franchisee.code ? franchisee.code.trim() : '';
 
-  const parentMap = new Map<string, string>(); // Map<parentLpoId, companyName>
-  const missingParentIds = new Set<string>();
+    const parentMap = new Map<string, string>(); // Map<parentLpoId, companyName>
+    const missingParentIds = new Set<string>();
 
-  const addParent = (id: string, name?: string) => {
-    if (!id) return;
-    const cleanId = String(id).trim();
-    if (!cleanId) return;
-    const existingName = parentMap.get(cleanId);
-    if (!existingName || existingName === cleanId) {
-      parentMap.set(cleanId, (name && name.trim()) ? name.trim() : cleanId);
-    }
-  };
-
-  try {
-    // 1. Check 'lpo_leads' collection (Primary source for LPOs)
-    const snapLpoLeads = await getDocs(collection(firestore, 'lpo_leads')).catch(() => ({ docs: [] }));
-    snapLpoLeads.docs.forEach(d => {
-      const data = d.data();
-      if (isFranchiseeLinkedToLpo(data, fId, fName, fCode)) {
-        const parentId = data.createdParentLeadId || data.linkedLeadId || d.id;
-        const pName = data.linkedLeadCompanyName || data.lpoName || data.companyName || d.id;
-        addParent(parentId, pName);
-        if (data.createdParentLeadId || data.linkedLeadId) {
-          missingParentIds.add(String(data.createdParentLeadId || data.linkedLeadId).trim());
+    const addParent = (id: string, name?: string) => {
+        if (!id) return;
+        const cleanId = String(id).trim();
+        if (!cleanId) return;
+        const existingName = parentMap.get(cleanId);
+        if (!existingName || existingName === cleanId) {
+            parentMap.set(cleanId, (name && name.trim()) ? name.trim() : cleanId);
         }
-      }
-    });
+    };
 
-    // 2. Check 'companies' collection where isLpoLead is true or bucket is lpo_network
-    const [snapCompLpo, snapCompFran] = await Promise.all([
-      getDocs(query(collection(firestore, 'companies'), where('bucket', '==', 'lpo_network'))).catch(() => ({ docs: [] })),
-      getDocs(query(collection(firestore, 'companies'), where('linkedLPOFranchisees', 'array-contains', fId))).catch(() => ({ docs: [] }))
-    ]);
-    const uniqueCompDocs = new Map<string, any>();
-    [...snapCompLpo.docs, ...snapCompFran.docs].forEach(d => uniqueCompDocs.set(d.id, d.data()));
-
-    uniqueCompDocs.forEach((data, compId) => {
-      if (data.isLpoLead || data.bucket === 'lpo_network' || String(data.customerSource || '').toLowerCase().includes('lpo') || String(data.source || '').toLowerCase().includes('lpo')) {
-        if (isFranchiseeLinkedToLpo(data, fId, fName, fCode)) {
-          const parentId = data.parentLeadId || data.parent_lpo_id || compId;
-          const pName = data.companyName || data.name || compId;
-          addParent(parentId, pName);
-        }
-      }
-    });
-
-    // 3. Check 'leads' collection with bucket == 'lpo_network'
-    const qLpoNet = query(collection(firestore, 'leads'), where('bucket', '==', 'lpo_network'));
-    const snapLeads = await getDocs(qLpoNet).catch(() => ({ docs: [] }));
-    snapLeads.docs.forEach(d => {
-      const data = d.data();
-      if (isFranchiseeLinkedToLpo(data, fId, fName, fCode)) {
-        const parentLeadId = data.parentLeadId || data.ausPostParentLpoId || data.linkedLpoLeadId || data.lpoLeadId || (data.isParentLead ? d.id : null);
-        if (parentLeadId) {
-          const pName = data.companyName || data.lpoName || data.name || parentLeadId;
-          addParent(parentLeadId, pName);
-          missingParentIds.add(String(parentLeadId).trim());
-        } else if (data.isParentLead || !data.isChildLead) {
-          addParent(d.id, data.companyName || data.lpoName || data.name || d.id);
-        }
-      }
-    });
-
-    // Fetch official company/lead details for missing parent IDs in parallel
-    if (missingParentIds.size > 0) {
-      await Promise.all(
-        Array.from(missingParentIds).map(async (pId) => {
-          try {
-            const cDoc = await getDoc(doc(firestore, 'companies', pId));
-            if (cDoc.exists()) {
-              const cData = cDoc.data();
-              const cName = cData?.companyName || cData?.name;
-              if (cName) addParent(pId, cName);
-            } else {
-              const pDoc = await getDoc(doc(firestore, 'leads', pId));
-              if (pDoc.exists()) {
-                const pData = pDoc.data();
-                const pName = pData?.companyName || pData?.lpoName || pData?.name;
-                if (pName) addParent(pId, pName);
-              }
+    try {
+        // 1. Check 'lpo_leads' collection (Primary source for LPOs)
+        const snapLpoLeads = await getDocs(collection(firestore, 'lpo_leads')).catch(() => ({ docs: [] }));
+        snapLpoLeads.docs.forEach(d => {
+            const data = d.data();
+            if (isFranchiseeLinkedToLpo(data, fId, fName, fCode)) {
+                const parentId = data.createdParentLeadId || data.linkedLeadId || d.id;
+                const pName = data.linkedLeadCompanyName || data.lpoName || data.companyName || d.id;
+                addParent(parentId, pName);
+                if (data.createdParentLeadId || data.linkedLeadId) {
+                    missingParentIds.add(String(data.createdParentLeadId || data.linkedLeadId).trim());
+                }
             }
-          } catch (err) {
-            console.error(`Error fetching parent LPO lead details for ${pId}:`, err);
-          }
-        })
-      );
+        });
+
+        // 2. Check 'companies' collection where isLpoLead is true or bucket is lpo_network
+        const [snapCompLpo, snapCompFran] = await Promise.all([
+            getDocs(query(collection(firestore, 'companies'), where('bucket', '==', 'lpo_network'))).catch(() => ({ docs: [] })),
+            getDocs(query(collection(firestore, 'companies'), where('linkedLPOFranchisees', 'array-contains', fId))).catch(() => ({ docs: [] }))
+        ]);
+        const uniqueCompDocs = new Map<string, any>();
+        [...snapCompLpo.docs, ...snapCompFran.docs].forEach(d => uniqueCompDocs.set(d.id, d.data()));
+
+        uniqueCompDocs.forEach((data, compId) => {
+            if (data.isLpoLead || data.bucket === 'lpo_network' || String(data.customerSource || '').toLowerCase().includes('lpo') || String(data.source || '').toLowerCase().includes('lpo')) {
+                if (isFranchiseeLinkedToLpo(data, fId, fName, fCode)) {
+                    const parentId = data.parentLeadId || data.parent_lpo_id || compId;
+                    const pName = data.companyName || data.name || compId;
+                    addParent(parentId, pName);
+                }
+            }
+        });
+
+        // 3. Check 'leads' collection with bucket == 'lpo_network'
+        const qLpoNet = query(collection(firestore, 'leads'), where('bucket', '==', 'lpo_network'));
+        const snapLeads = await getDocs(qLpoNet).catch(() => ({ docs: [] }));
+        snapLeads.docs.forEach(d => {
+            const data = d.data();
+            if (isFranchiseeLinkedToLpo(data, fId, fName, fCode)) {
+                const parentLeadId = data.parentLeadId || data.ausPostParentLpoId || data.linkedLpoLeadId || data.lpoLeadId || (data.isParentLead ? d.id : null);
+                if (parentLeadId) {
+                    const pName = data.companyName || data.lpoName || data.name || parentLeadId;
+                    addParent(parentLeadId, pName);
+                    missingParentIds.add(String(parentLeadId).trim());
+                } else if (data.isParentLead || !data.isChildLead) {
+                    addParent(d.id, data.companyName || data.lpoName || data.name || d.id);
+                }
+            }
+        });
+
+        // Fetch official company/lead details for missing parent IDs in parallel
+        if (missingParentIds.size > 0) {
+            await Promise.all(
+                Array.from(missingParentIds).map(async (pId) => {
+                    try {
+                        const cDoc = await getDoc(doc(firestore, 'companies', pId));
+                        if (cDoc.exists()) {
+                            const cData = cDoc.data();
+                            const cName = cData?.companyName || cData?.name;
+                            if (cName) addParent(pId, cName);
+                        } else {
+                            const pDoc = await getDoc(doc(firestore, 'leads', pId));
+                            if (pDoc.exists()) {
+                                const pData = pDoc.data();
+                                const pName = pData?.companyName || pData?.lpoName || pData?.name;
+                                if (pName) addParent(pId, pName);
+                            }
+                        }
+                    } catch (err) {
+                        console.error(`Error fetching parent LPO lead details for ${pId}:`, err);
+                    }
+                })
+            );
+        }
+    } catch (err) {
+        console.error('Error fetching LPO parents for franchisee:', err);
     }
-  } catch (err) {
-    console.error('Error fetching LPO parents for franchisee:', err);
-  }
 
-  const result = Array.from(parentMap.entries()).map(([id, companyName]) => ({
-    id,
-    companyName
-  }));
+    const result = Array.from(parentMap.entries()).map(([id, companyName]) => ({
+        id,
+        companyName
+    }));
 
-  result.sort((a, b) => a.companyName.localeCompare(b.companyName));
-  return result;
+    result.sort((a, b) => a.companyName.localeCompare(b.companyName));
+    return result;
 }
 
 /**
@@ -5713,58 +5769,58 @@ export async function getLpoParentsForFranchisee(
  * Useful as a catalog fallback when a franchisee does not yet have specifically tagged LPOs.
  */
 export async function getAllLpoParents(): Promise<{ id: string; companyName: string }[]> {
-  const parentMap = new Map<string, string>(); // Map<id, companyName>
+    const parentMap = new Map<string, string>(); // Map<id, companyName>
 
-  const addParent = (id: string, name?: string) => {
-    if (!id) return;
-    const cleanId = String(id).trim();
-    if (!cleanId) return;
-    const cleanName = (name && name.trim()) ? name.trim() : cleanId;
-    const existingName = parentMap.get(cleanId);
-    if (!existingName || existingName === cleanId) {
-      parentMap.set(cleanId, cleanName);
+    const addParent = (id: string, name?: string) => {
+        if (!id) return;
+        const cleanId = String(id).trim();
+        if (!cleanId) return;
+        const cleanName = (name && name.trim()) ? name.trim() : cleanId;
+        const existingName = parentMap.get(cleanId);
+        if (!existingName || existingName === cleanId) {
+            parentMap.set(cleanId, cleanName);
+        }
+    };
+
+    try {
+        const snapLpoLeads = await getDocs(collection(firestore, 'lpo_leads')).catch(() => ({ docs: [] }));
+        snapLpoLeads.docs.forEach(d => {
+            const data = d.data();
+            const parentId = data.createdParentLeadId || data.linkedLeadId || d.id;
+            const pName = data.linkedLeadCompanyName || data.lpoName || data.companyName || d.id;
+            addParent(parentId, pName);
+        });
+
+        const snapLpoCompanies = await getDocs(query(collection(firestore, 'companies'), where('bucket', '==', 'lpo_network'))).catch(() => ({ docs: [] }));
+        snapLpoCompanies.docs.forEach(d => {
+            const data = d.data();
+            const parentId = data.parentLeadId || data.parent_lpo_id || d.id;
+            const pName = data.companyName || data.name || d.id;
+            addParent(parentId, pName);
+        });
+    } catch (err) {
+        console.error('Error fetching all LPO parents:', err);
     }
-  };
 
-  try {
-    const snapLpoLeads = await getDocs(collection(firestore, 'lpo_leads')).catch(() => ({ docs: [] }));
-    snapLpoLeads.docs.forEach(d => {
-      const data = d.data();
-      const parentId = data.createdParentLeadId || data.linkedLeadId || d.id;
-      const pName = data.linkedLeadCompanyName || data.lpoName || data.companyName || d.id;
-      addParent(parentId, pName);
+    // Deduplicate by companyName: if multiple IDs point to same name, prefer numeric NetSuite/Lead ID
+    const byNameMap = new Map<string, { id: string; companyName: string }>();
+    parentMap.forEach((companyName, id) => {
+        const key = companyName.toLowerCase().trim();
+        const existing = byNameMap.get(key);
+        if (!existing) {
+            byNameMap.set(key, { id, companyName });
+        } else {
+            const isCurrentNumeric = /^\d+$/.test(id);
+            const isExistingNumeric = /^\d+$/.test(existing.id);
+            if (isCurrentNumeric && !isExistingNumeric) {
+                byNameMap.set(key, { id, companyName });
+            }
+        }
     });
 
-    const snapLpoCompanies = await getDocs(query(collection(firestore, 'companies'), where('bucket', '==', 'lpo_network'))).catch(() => ({ docs: [] }));
-    snapLpoCompanies.docs.forEach(d => {
-      const data = d.data();
-      const parentId = data.parentLeadId || data.parent_lpo_id || d.id;
-      const pName = data.companyName || data.name || d.id;
-      addParent(parentId, pName);
-    });
-  } catch (err) {
-    console.error('Error fetching all LPO parents:', err);
-  }
-
-  // Deduplicate by companyName: if multiple IDs point to same name, prefer numeric NetSuite/Lead ID
-  const byNameMap = new Map<string, { id: string; companyName: string }>();
-  parentMap.forEach((companyName, id) => {
-    const key = companyName.toLowerCase().trim();
-    const existing = byNameMap.get(key);
-    if (!existing) {
-      byNameMap.set(key, { id, companyName });
-    } else {
-      const isCurrentNumeric = /^\d+$/.test(id);
-      const isExistingNumeric = /^\d+$/.test(existing.id);
-      if (isCurrentNumeric && !isExistingNumeric) {
-        byNameMap.set(key, { id, companyName });
-      }
-    }
-  });
-
-  const result = Array.from(byNameMap.values());
-  result.sort((a, b) => a.companyName.localeCompare(b.companyName));
-  return result;
+    const result = Array.from(byNameMap.values());
+    result.sort((a, b) => a.companyName.localeCompare(b.companyName));
+    return result;
 }
 
 

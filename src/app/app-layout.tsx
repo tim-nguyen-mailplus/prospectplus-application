@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, Phone, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, XCircle, Tag, Plus, X, Globe, Network, TrendingDown, Store, Home, KeyRound, ListTree, Eye } from "lucide-react"
+import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu } from "lucide-react"
 import { useAuth } from "@/hooks/use-auth"
 import { useToast } from "@/hooks/use-toast"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -72,11 +72,24 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const { loadTime, setLoadTime, pageName, setPageName, isCustom, setIsCustom } = usePerformance()
   const { toast } = useToast()
   const [isResettingPassword, setIsResettingPassword] = useState(false)
+  const [isHeaderScrolled, setIsHeaderScrolled] = useState(false)
+  const [showScrollTop, setShowScrollTop] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setOpenMobile(false);
   }, [pathname, setOpenMobile]);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      const y = window.scrollY;
+      setIsHeaderScrolled(y > 10);
+      setShowScrollTop(y > 450);
+    };
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
 
   useEffect(() => {
     if (isCustomPath(pathname)) {
@@ -245,12 +258,36 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     return null;
   };
 
-  const isGroupCollapsed = (groupId: string): boolean => {
-    if (collapsedGroups[groupId] !== undefined) {
-      return collapsedGroups[groupId];
+  const ALL_NAV_GROUPS = [
+    'pinned',
+    'my-franchise-group',
+    'dashboards',
+    'finance-accounting',
+    'search-ai',
+    'sales-crm',
+    'customer-success-group',
+    'field-logistics',
+    'marketing-group',
+    'partners-group',
+    'products-usage',
+    'service-desk',
+    'ops-history',
+    'analytics-reports',
+    'network-group',
+  ];
+
+  const [singleExpandMode, setSingleExpandMode] = useState<boolean>(true);
+  const navFilterInputRef = useRef<HTMLInputElement>(null);
+
+  const isGroupCollapsedWithState = (groupId: string, stateObj: Record<string, boolean>): boolean => {
+    if (stateObj[groupId] !== undefined) {
+      return stateObj[groupId];
     }
-    if (groupId === 'my-franchise-group' || groupId === 'finance-accounting') {
-      return false; // Always open 'My Franchise' and 'Finance & Accounting' by default
+    if (groupId === 'pinned') {
+      return pinnedPaths.length === 0;
+    }
+    if (groupId === 'my-franchise-group') {
+      return false; // Always open 'My Franchise' by default for Franchisees
     }
     const activeGroup = getActiveGroupForPath(pathname);
     if (activeGroup === groupId) {
@@ -259,15 +296,145 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     return true; // Collapse other groups by default when expanded
   };
 
+  const isGroupCollapsed = (groupId: string): boolean => {
+    return isGroupCollapsedWithState(groupId, collapsedGroups);
+  };
+
+  useEffect(() => {
+    try {
+      const savedSingleMode = localStorage.getItem('prospectplus_sidebar_single_expand');
+      const isSingle = savedSingleMode !== null ? savedSingleMode === 'true' : true;
+      setSingleExpandMode(isSingle);
+
+      const savedCollapsed = localStorage.getItem('prospectplus_collapsed_groups');
+      if (savedCollapsed) {
+        const parsed = JSON.parse(savedCollapsed);
+        if (isSingle) {
+          const activeGroup = getActiveGroupForPath(pathname);
+          const sanitized: Record<string, boolean> = { ...parsed };
+          let foundOpen = false;
+          ALL_NAV_GROUPS.forEach(g => {
+            if (g === 'pinned') return;
+            if (activeGroup && g === activeGroup) {
+              sanitized[g] = false;
+              foundOpen = true;
+            } else if (!foundOpen && parsed[g] === false && !activeGroup) {
+              sanitized[g] = false;
+              foundOpen = true;
+            } else {
+              sanitized[g] = true;
+            }
+          });
+          setCollapsedGroups(sanitized);
+        } else {
+          setCollapsedGroups(parsed);
+        }
+      }
+    } catch {}
+  }, []);
+
+  // When navigating to a new page, ensure its parent group opens (and if in Single-Group mode, auto-close other groups)
+  useEffect(() => {
+    if (!pathname) return;
+    const activeGroup = getActiveGroupForPath(pathname);
+    if (!activeGroup) return;
+
+    setCollapsedGroups(prev => {
+      const nextState: Record<string, boolean> = { ...prev };
+      if (singleExpandMode) {
+        ALL_NAV_GROUPS.forEach(g => {
+          if (g !== 'pinned') {
+            nextState[g] = g !== activeGroup;
+          }
+        });
+      } else {
+        nextState[activeGroup] = false;
+      }
+      try {
+        localStorage.setItem('prospectplus_collapsed_groups', JSON.stringify(nextState));
+      } catch {}
+      return nextState;
+    });
+  }, [pathname, singleExpandMode]);
+
   const toggleGroup = (groupId: string) => {
     setCollapsedGroups(prev => {
-      const isCurrentlyCollapsed = isGroupCollapsed(groupId);
-      const newState = { ...prev, [groupId]: !isCurrentlyCollapsed };
+      const isCurrentlyCollapsed = isGroupCollapsedWithState(groupId, prev);
+      const nextCollapsedState = !isCurrentlyCollapsed;
+      let newState: Record<string, boolean>;
+
+      if (singleExpandMode && !nextCollapsedState && groupId !== 'pinned') {
+        // In accordion / single-expand mode, opening one group collapses all other non-pinned groups
+        newState = { ...prev };
+        ALL_NAV_GROUPS.forEach(g => {
+          if (g !== 'pinned') {
+            newState[g] = g !== groupId;
+          }
+        });
+      } else {
+        newState = { ...prev, [groupId]: nextCollapsedState };
+      }
+
       try {
         localStorage.setItem('prospectplus_collapsed_groups', JSON.stringify(newState));
       } catch {}
       return newState;
     });
+  };
+
+  const areMostGroupsCollapsed = ALL_NAV_GROUPS.filter(g => g !== 'pinned').every(g => isGroupCollapsed(g));
+
+  const toggleAllGroups = () => {
+    const openNonPinnedCount = ALL_NAV_GROUPS.filter(g => g !== 'pinned' && !isGroupCollapsed(g)).length;
+    const shouldCollapseAll = openNonPinnedCount > 0;
+    const newState: Record<string, boolean> = {};
+
+    ALL_NAV_GROUPS.forEach(g => {
+      if (g === 'pinned') {
+        newState[g] = isGroupCollapsed('pinned');
+      } else {
+        newState[g] = shouldCollapseAll;
+      }
+    });
+
+    if (!shouldCollapseAll && singleExpandMode) {
+      // If user explicitly clicks Expand All, switch off singleExpandMode so all groups can stay open
+      setSingleExpandMode(false);
+      try {
+        localStorage.setItem('prospectplus_sidebar_single_expand', 'false');
+      } catch {}
+    }
+
+    setCollapsedGroups(newState);
+    try {
+      localStorage.setItem('prospectplus_collapsed_groups', JSON.stringify(newState));
+    } catch {}
+  };
+
+  const toggleSingleExpandMode = () => {
+    const next = !singleExpandMode;
+    setSingleExpandMode(next);
+    try {
+      localStorage.setItem('prospectplus_sidebar_single_expand', String(next));
+    } catch {}
+
+    if (next) {
+      const activeGroup = getActiveGroupForPath(pathname);
+      setCollapsedGroups(prev => {
+        const firstOpenGroup = ALL_NAV_GROUPS.find(g => g !== 'pinned' && !isGroupCollapsedWithState(g, prev));
+        const groupToKeepOpen = activeGroup || firstOpenGroup || null;
+        const newState: Record<string, boolean> = { ...prev };
+        ALL_NAV_GROUPS.forEach(g => {
+          if (g !== 'pinned') {
+            newState[g] = g !== groupToKeepOpen;
+          }
+        });
+        try {
+          localStorage.setItem('prospectplus_collapsed_groups', JSON.stringify(newState));
+        } catch {}
+        return newState;
+      });
+    }
   };
 
   const DEFAULT_PINNED: string[] = [];
@@ -984,6 +1151,367 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                                         canViewScans || 
                                         canViewAccountManagerPipeline;
 
+  const activeNavGroupId = getActiveGroupForPath(pathname);
+
+  const getFlyoutItemsForGroup = (groupId: string): Array<{ href: string; label: string; icon: React.ElementType; badge?: string }> => {
+    switch (groupId) {
+      case 'my-franchise-group':
+        return isFranchiseeRole ? [
+          { href: '/franchisee-home', label: 'Franchisee Home', icon: Home },
+          { href: '/my-franchise', label: 'My Franchise Profile', icon: Store },
+          { href: '/operations/run-schedules', label: 'Customer Run Schedules', icon: Clock },
+          { href: '/franchisee/leave-register', label: 'Leave Register', icon: CalendarOff },
+          { href: '/franchisee/update-details', label: 'Contact & 2FA', icon: KeyRound },
+        ] : [];
+      case 'pinned':
+        return pinnedPaths
+          .filter(href => (!isFranchiseeRole || href !== '/scans/top-users/contact-report') && !isBlockedForUserRole(href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid))
+          .map(href => PINNABLE_ITEMS[href])
+          .filter(Boolean);
+      case 'dashboards': {
+        const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        if (canView('executiveDashboard')) items.push({ href: '/admin/dashboard', label: 'Executive Dashboard', icon: LayoutDashboard });
+        if (canAccessMailbox) items.push({ href: '/admin/mailbox', label: 'AI Mailbox', icon: Sparkles });
+        return items;
+      }
+      case 'finance-accounting':
+        return canAccessAccounting ? [
+          { href: '/admin/financial-dashboard', label: 'Accounting & Bills', icon: DollarSign },
+          { href: '/admin/services', label: 'Service Commissions', icon: Package },
+          { href: '/admin/customer-invoicing', label: 'Customer Invoicing', icon: FileText },
+        ] : [];
+      case 'search-ai': {
+        const items: Array<{ href: string; label: string; icon: React.ElementType }> = [
+          { href: '/account-lookup', label: 'Universal Lookup', icon: Search },
+        ];
+        if (canAccessAsk) items.push({ href: '/ask', label: 'Ask Prospect+', icon: Sparkles });
+        return items;
+      }
+      case 'sales-crm': {
+        const items: Array<{ href: string; label: string; icon: React.ElementType; badge?: string }> = [];
+        if (canCreateLead) items.push({ href: '/leads/new', label: 'New Lead', icon: PlusCircle });
+        if (isFranchiseeRole) {
+          items.push({ href: '/franchisee-leads', label: 'All Leads', icon: Briefcase });
+        } else {
+          if (canViewLeadManagementOutbound) items.push({ href: '/leads', label: 'Outbound Leads', icon: Briefcase });
+          if (canViewInbound) items.push({ href: '/inbound-leads', label: 'Inbound Leads', icon: Inbox });
+          if (hasLinkedAircallNumber) items.push({ href: '/my-inbound-calls', label: 'My Inbound Calls', icon: PhoneIncoming });
+        }
+        if (canImportLeads) items.push({ href: '/admin/marketing/import-leads', label: 'Import Leads', icon: PlusCircle });
+        if (canViewFranchiseeVerification) items.push({ href: '/franchisee-lead-verification', label: 'Franchisee Lead Review', icon: UserCheck });
+        if (canViewInReviewLeads) items.push({ href: '/admin/in-review-leads', label: 'In Review Leads', icon: ClipboardCheck });
+        if (isSuperAdmin) items.push({ href: '/admin/mass-link-customers', label: 'Mass Link Customers', icon: Network });
+        if (canViewMasterLeadsDirectory) items.push({ href: '/admin/all-leads', label: 'Master Leads Directory', icon: Layers });
+        if (canView('unassignedLeads')) items.push({ href: '/admin/unassigned-leads', label: 'Unassigned Leads', icon: ListTodo });
+        if (canViewLeadManagementArchive) items.push({ href: '/leads/archive', label: 'Archived Leads', icon: Archive });
+        if (canViewAccountManagerPipeline) items.push({ href: '/account-manager/pipeline', label: 'AM Pipeline', icon: ListTodo });
+        if (canViewAccountManagerPipeline || canViewMultisite) items.push({ href: '/multisites', label: 'MultiSites', icon: Network });
+        if (canViewCustomers) {
+          items.push({ href: '/signed-customers', label: 'Signed Customers', icon: Star });
+          items.push({ href: '/lost-customers', label: 'Lost Customers', icon: UserX });
+        }
+        if (canViewCustomerInvoicing) {
+          items.push({ href: '/admin/customer-invoicing', label: 'Customer Invoicing', icon: DollarSign, badge: hasPendingMonthlyInvoicing ? 'Pending' : undefined });
+        }
+        return items;
+      }
+      case 'customer-success-group': {
+        if (!canViewCustomerSuccessPipeline) return [];
+        const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        if (canViewCustomerSuccessOnboarding) items.push({ href: '/customer-success/onboarding', label: 'Onboarding Requests', icon: CalendarCheck });
+        items.push({ href: '/customer-success/pipeline', label: 'CS Pipeline', icon: ListTodo });
+        items.push({ href: '/customer-success/cs-requests', label: 'CS Requests', icon: ListTodo });
+        items.push({ href: '/customer-success/reporting', label: 'CS Reporting', icon: BarChart3 });
+        if (canViewCancellationReporting) items.push({ href: '/customer-success/cancellation-reporting', label: 'Cancellation Reporting', icon: TrendingDown });
+        return items;
+      }
+      case 'field-logistics': {
+        if (!canViewFieldSalesGroup) return [];
+        const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        if (canViewFieldSalesD2D) items.push({ href: '/field-sales', label: 'Door-to-Door', icon: Briefcase });
+        if (canCaptureVisit) items.push({ href: '/capture-visit', label: 'Capture Visit', icon: PlusCircle });
+        if (canProcessVisits) items.push({ href: '/visit-notes', label: 'Visit Notes', icon: FileText });
+        if (canViewD2D) {
+          items.push({ href: '/saved-routes', label: 'Saved Routes', icon: Save });
+          items.push({ href: '/prospecting-areas', label: 'Prospecting Areas', icon: LayoutGrid });
+          if (canView('teamSchedules')) items.push({ href: '/field-sales/schedules', label: 'Team Schedules', icon: Clock });
+          items.push({ href: '/completed-routes', label: 'Completed Routes', icon: CheckCircle2 });
+        }
+        if (canViewFieldSalesMap) items.push({ href: '/leads/map', label: 'Route Planner Map', icon: Map });
+        return items;
+      }
+      case 'marketing-group': {
+        if (!canViewMarketingGroup) return [];
+        const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        if (isMarketingAdmin) {
+          items.push({ href: '/admin/marketing/lead-campaigns', label: 'Lead Campaigns', icon: Tag });
+          items.push({ href: '/admin/marketing/campaigns', label: 'Campaigns & Queues', icon: Mail });
+          items.push({ href: '/admin/marketing/nurture-journeys', label: 'Nurture Journeys', icon: Settings });
+          items.push({ href: '/admin/marketing/nurture-report', label: 'Nurture Reporting', icon: BarChart2 });
+        }
+        items.push({ href: '/admin/marketing', label: 'Templates & Library', icon: FileText });
+        if (isMarketingAdmin) {
+          items.push({ href: '/admin/marketing/analytics', label: 'Real-Time Analytics', icon: BarChart3 });
+          items.push({ href: '/admin/marketing/lists', label: 'Marketing Lists', icon: ListFilter });
+          items.push({ href: '/admin/marketing/suppressions', label: 'Opt-Outs & Suppressions', icon: ShieldAlert });
+          items.push({ href: '/admin/brand-bot', label: 'Brand Bot', icon: Settings });
+        }
+        if (canViewFranchiseeLeaveRegister) items.push({ href: '/franchisee/leave-register', label: 'Franchisee Leave Register', icon: CalendarOff });
+        return items;
+      }
+      case 'partners-group':
+        return canViewLpoLeads ? [
+          { href: '/lpo-leads', label: 'Participating LPOs', icon: Building },
+          { href: '/lpo-opportunities', label: 'Shared Opportunities', icon: ArrowUpRight },
+          { href: '/lpo-reporting', label: 'LPO.Plus Reporting', icon: BarChart3 },
+        ] : [];
+      case 'products-usage': {
+        if (!canViewScans) return [];
+        const items: Array<{ href: string; label: string; icon: React.ElementType }> = [
+          { href: '/scans', label: 'Scan Events', icon: Package },
+        ];
+        if (canView('topBarcodesUsers') || isFranchiseeRole) {
+          items.push({ href: '/scans/top-users', label: 'Top Users', icon: Star });
+          if (!isFranchiseeRole) items.push({ href: '/scans/top-users/contact-report', label: 'Top Users Contact Report', icon: Phone });
+        }
+        return items;
+      }
+      case 'service-desk':
+        return canViewTickets ? [
+          { href: '/admin/tickets', label: 'All Tickets', icon: Ticket },
+          { href: '/admin/tickets/create', label: 'Create Ticket', icon: PlusCircle },
+          { href: '/admin/tickets/operations', label: 'Operations Tickets', icon: Settings },
+          { href: '/admin/tickets/it', label: 'IT Tickets', icon: Laptop },
+          { href: '/admin/tickets/archived', label: 'Archived Tickets', icon: Archive },
+        ] : [];
+      case 'ops-history': {
+        const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        if (canViewRunSchedules) items.push({ href: '/operations/run-schedules', label: 'Customer Run Schedules', icon: Clock });
+        if (canViewFranchiseeLeaveRegister) items.push({ href: '/franchisee/leave-register', label: 'Franchisee Leave Register', icon: CalendarOff });
+        if (canViewHistory || canViewAleynaTraining) {
+          if (canViewAleynaTraining) items.push({ href: '/operations/training-appointments', label: 'Franchisee Training', icon: CalendarCheck });
+          if (canViewHistoryAppointments) items.push({ href: '/appointments', label: 'All Appointments', icon: Calendar });
+          if (canViewHistoryCallsTranscripts) {
+            if (hasLinkedAircallNumber) items.push({ href: '/my-inbound-calls', label: 'My Inbound Calls', icon: PhoneIncoming });
+            items.push({ href: '/calls', label: 'All Calls', icon: Phone });
+            items.push({ href: '/unassigned_calls', label: 'Unassigned Calls', icon: HelpCircle });
+            if (userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
+              items.push({ href: '/transcripts', label: 'All Transcripts', icon: FileText });
+            }
+          }
+          if (canViewD2D) items.push({ href: '/check-ins', label: 'Check-ins', icon: CheckSquare });
+        }
+        return items;
+      }
+      case 'analytics-reports': {
+        if (!canViewAnalyticsReportsGroup) return [];
+        const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        if ((canViewReporting || isFranchiseeRole) && userProfile?.activeRole !== 'user' && userProfile?.activeRole?.toLowerCase() !== 'user' && userProfile?.activeRole !== 'Outbound Admin') {
+          items.push({ href: '/sales-snapshot', label: 'Sales Snapshot', icon: Layers });
+        }
+        if (canViewReporting && !isFranchiseeRole && !(userProfile?.activeRole === 'Account Managers' || userProfile?.activeRole === 'Account Manager' || userProfile?.activeRole === 'account managers')) {
+          items.push({ href: '/reports', label: 'Outbound Reporting', icon: BarChart2 });
+          items.push({ href: '/outbound-dialer-performance', label: 'Outbound Dialer Performance', icon: Users });
+        }
+        if (canViewAppointmentReporting) items.push({ href: '/appointment-reporting', label: 'Appointment Reporting', icon: CalendarCheck });
+        if (canViewInboundReporting && !isFranchiseeRole) items.push({ href: '/inbound-reporting', label: 'Inbound Reporting', icon: Inbox });
+        if (canViewMissedCallsReport) items.push({ href: '/reports/missed-calls', label: 'Missed Calls Report', icon: PhoneMissed });
+        if (canViewPostHogReporting && !isFranchiseeRole) items.push({ href: '/marketing-analytics', label: 'PostHog Analytics', icon: BarChart2 });
+        if (canViewMultiSiteReporting && !isFranchiseeRole) items.push({ href: '/multisite-reporting', label: 'MultiSite Reporting', icon: Network });
+        if (isAdmin && !(userProfile?.activeRole === 'user' || userProfile?.activeRole === 'Outbound Admin')) {
+          items.push({ href: '/admin/lifecycle-dashboard', label: 'Lifecycle Dashboard', icon: Activity });
+        }
+        if (userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
+          items.push({ href: '/admin/franchisee-invoicing', label: 'Franchisee Invoicing', icon: DollarSign });
+        }
+        if (canViewAccountManagerPipeline) items.push({ href: '/account-manager/reports', label: 'AM Reporting', icon: BarChart3 });
+        if (canViewRevenueAnalysis) items.push({ href: '/revenue-analysis', label: 'Revenue Analysis', icon: DollarSign });
+        if (canViewCustomerSuccessPipeline) items.push({ href: '/customer-success/reporting', label: 'CS Reporting', icon: BarChart3 });
+        if (canViewCancellationReporting) items.push({ href: '/customer-success/cancellation-reporting', label: 'Cancellation Reporting', icon: TrendingDown });
+        if (canViewTickets) items.push({ href: '/admin/tickets/reporting', label: 'Ticket Reporting', icon: BarChart2 });
+        if (canViewScans) items.push({ href: '/scans/report', label: 'Scan Reporting', icon: BarChart2 });
+        if (canView('fieldActivityReport') && !isFranchiseeRole) items.push({ href: '/field-activity-report', label: 'Field Activity', icon: BarChart3 });
+        if (canView('deploymentHistory')) items.push({ href: '/admin/deployments', label: 'Deployment History', icon: MapPin });
+        return items;
+      }
+      case 'network-group': {
+        if ((!canViewFranchisees && !canViewTerritoryMap) || isFranchiseeRole) return [];
+        const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        if (isSuperAdmin) items.push({ href: '/admin/partner-locations', label: 'Partner Locations', icon: MapPin });
+        items.push({ href: '/admin/franchisees/directory', label: 'Franchisees Directory', icon: Building });
+        items.push({ href: '/admin/franchisees/presales', label: 'Territory Presales', icon: Tag });
+        if (canViewFranchiseProspects) items.push({ href: '/operations/franchise-prospects', label: 'Franchise Prospects', icon: UserCheck });
+        items.push({ href: '/admin/franchisees/operators', label: 'Operators Directory', icon: Users });
+        items.push({ href: '/franchisee/leave-register', label: 'Franchisee Leave Register', icon: CalendarOff });
+        if (canViewTerritoryMap) items.push({ href: '/admin/franchisees/territory-map', label: 'Franchisee Territory Map', icon: Map });
+        items.push({ href: '/admin/franchisees/suburb-mapping', label: 'Suburb & Lodgement Mapping', icon: MapPin });
+        return items;
+      }
+      default:
+        return [];
+    }
+  };
+
+  const renderCollapsedFlyoutItem = (groupId: string, label: string, IconComp: React.ElementType, iconClassName?: string) => {
+    const items = getFlyoutItemsForGroup(groupId);
+    const isGroupActive = activeNavGroupId === groupId;
+
+    return (
+      <SidebarMenuItem key={groupId}>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuButton
+              tooltip={label}
+              isActive={isGroupActive}
+              className={cn(
+                "relative hover:bg-white/12 transition-all",
+                isGroupActive && "bg-white/15 text-[#eaf143]"
+              )}
+            >
+              <IconComp className={cn("h-4 w-4", isGroupActive ? "text-[#eaf143]" : (iconClassName || "text-white/90"))} />
+              <span>{label}</span>
+              {isGroupActive && (
+                <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#eaf143] shadow-[0_0_6px_#eaf143]" />
+              )}
+            </SidebarMenuButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            side="right"
+            align="start"
+            sideOffset={10}
+            className="w-60 rounded-xl border border-white/15 bg-[#074760] p-1.5 text-white shadow-2xl backdrop-blur-md"
+          >
+            <DropdownMenuLabel className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#eaf143]">
+              <span className="flex items-center gap-1.5">
+                <IconComp className="h-3.5 w-3.5 text-[#eaf143]" />
+                {label}
+              </span>
+              {groupId === 'pinned' && (
+                <button
+                  type="button"
+                  onClick={() => setShowPinModal(true)}
+                  className="text-[10px] font-semibold text-white/80 hover:text-white bg-white/10 hover:bg-white/20 px-1.5 py-0.5 rounded transition-colors normal-case"
+                >
+                  + Edit
+                </button>
+              )}
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator className="bg-white/10 my-1" />
+            <div className="max-h-[65vh] overflow-y-auto space-y-0.5 pr-0.5 hide-scrollbar">
+              {items.length === 0 ? (
+                <div className="px-2.5 py-2 text-xs text-white/60 italic flex items-center justify-between">
+                  <span>No pinned shortcuts</span>
+                  {groupId === 'pinned' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowPinModal(true)}
+                      className="text-[11px] text-[#eaf143] underline not-italic hover:text-white"
+                    >
+                      Add pins
+                    </button>
+                  )}
+                </div>
+              ) : (
+                items.map((sub) => {
+                  const SubIcon = sub.icon;
+                  const subActive = isActive(sub.href);
+                  return (
+                    <DropdownMenuItem
+                      key={sub.href}
+                      asChild
+                      className={cn(
+                        "cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium transition-colors focus:bg-white/15 focus:text-white",
+                        subActive
+                          ? "bg-white/15 text-white font-semibold shadow-[inset_2px_0_0_0_#eaf143]"
+                          : "text-white/85 hover:bg-white/10 hover:text-white"
+                      )}
+                    >
+                      <Link href={sub.href} className="flex items-center justify-between w-full gap-2">
+                        <span className="flex items-center gap-2.5 truncate">
+                          <SubIcon className={cn("h-3.5 w-3.5 shrink-0", subActive ? "text-[#eaf143]" : "text-white/75")} />
+                          <span className="truncate">{sub.label}</span>
+                        </span>
+                        {sub.badge && (
+                          <span className="ml-auto rounded-full bg-amber-400/20 border border-amber-300/40 px-1.5 py-0.2 text-[9px] font-extrabold uppercase text-[#eaf143]">
+                            {sub.badge}
+                          </span>
+                        )}
+                      </Link>
+                    </DropdownMenuItem>
+                  );
+                })
+              )}
+            </div>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    );
+  };
+
+  const renderGroupHeader = (groupId: string, label: string, IconComp: React.ElementType, isHighlighted?: boolean) => {
+    const collapsed = isGroupCollapsed(groupId);
+    const hasActivePage = activeNavGroupId === groupId;
+    const itemCount = getFlyoutItemsForGroup(groupId).length;
+
+    return (
+      <SidebarGroupLabel
+        role="button"
+        tabIndex={0}
+        aria-expanded={!collapsed}
+        onClick={() => toggleGroup(groupId)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleGroup(groupId);
+          }
+        }}
+        className={cn(
+          "cursor-pointer transition-all flex items-center justify-between select-none group/glabel",
+          hasActivePage && collapsed && "bg-white/10 text-white ring-1 ring-[#eaf143]/40 shadow-2xs",
+          !collapsed && "bg-white/[0.05] text-white"
+        )}
+      >
+        <span className={cn(
+          "flex items-center gap-2 font-bold text-[11px] uppercase tracking-wider truncate",
+          isHighlighted || hasActivePage ? "text-[#eaf143]" : "text-white/85 group-hover/glabel:text-white"
+        )}>
+          <span className={cn(
+            "flex h-5 w-5 items-center justify-center rounded-md transition-colors shrink-0",
+            hasActivePage
+              ? "bg-[#eaf143]/20 text-[#eaf143]"
+              : !collapsed
+              ? "bg-white/12 text-white"
+              : "bg-white/[0.06] text-white/80 group-hover/glabel:bg-white/12 group-hover/glabel:text-white"
+          )}>
+            <IconComp className={cn("h-3.5 w-3.5", (isHighlighted || hasActivePage) ? "text-[#eaf143]" : "text-current")} />
+          </span>
+          <span className="truncate">{label}</span>
+        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {hasActivePage && collapsed && (
+            <span
+              title="Contains current active page"
+              className="inline-flex items-center gap-1 rounded-full bg-[#eaf143]/20 border border-[#eaf143]/40 px-1.5 py-0.5 text-[9px] font-extrabold text-[#eaf143] uppercase tracking-tight"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-[#eaf143] animate-pulse" />
+              Active
+            </span>
+          )}
+          {!hasActivePage && collapsed && itemCount > 0 && (
+            <span className="text-[10px] font-semibold text-white/40 group-hover/glabel:text-white/70 tabular-nums transition-colors">
+              {itemCount}
+            </span>
+          )}
+          {collapsed ? (
+            <ChevronRight className={cn("h-3.5 w-3.5 transition-transform duration-200", hasActivePage ? "text-[#eaf143]" : "text-white/60 group-hover/glabel:text-white")} />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5 text-[#eaf143] transition-transform duration-200" />
+          )}
+        </div>
+      </SidebarGroupLabel>
+    );
+  };
+
   return (
     <>
       <style>{`
@@ -991,27 +1519,27 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           font-family: var(--font-inter), 'Inter', sans-serif;
         }
         .sidebar-nav-theme [data-sidebar="group"] {
-          padding-top: 0.25rem !important;
-          padding-bottom: 0.25rem !important;
+          padding-top: 0.2rem !important;
+          padding-bottom: 0.2rem !important;
         }
         .sidebar-nav-theme [data-sidebar="group-label"] {
           font-size: 0.6875rem !important;
           font-weight: 700 !important;
           text-transform: uppercase !important;
-          letter-spacing: 0.06em !important;
-          color: rgba(255, 255, 255, 0.78) !important;
-          padding: 0.375rem 0.625rem !important;
-          border-radius: 0.5rem !important;
+          letter-spacing: 0.055em !important;
+          color: rgba(255, 255, 255, 0.82) !important;
+          padding: 0.375rem 0.5rem !important;
+          border-radius: 0.625rem !important;
           height: auto !important;
-          min-height: 0 !important;
-          transition: background-color 0.15s ease, color 0.15s ease !important;
+          min-height: 2.25rem !important;
+          transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease !important;
         }
         .sidebar-nav-theme [data-sidebar="group-label"]:hover {
-          background-color: rgba(255, 255, 255, 0.07) !important;
+          background-color: rgba(255, 255, 255, 0.09) !important;
           color: #ffffff !important;
         }
         .sidebar-nav-theme [data-sidebar="menu-button"] {
-          height: 2.125rem !important;
+          height: 2.25rem !important;
           font-size: 0.8125rem !important;
           font-weight: 500 !important;
           color: rgba(255, 255, 255, 0.88) !important;
@@ -1019,12 +1547,27 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease !important;
         }
         .sidebar-nav-theme [data-sidebar="menu-sub-button"] {
-          height: 2.05rem !important;
+          height: 2.15rem !important;
           font-size: 0.785rem !important;
           font-weight: 500 !important;
           color: rgba(255, 255, 255, 0.84) !important;
           border-radius: 0.5rem !important;
           transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease !important;
+        }
+        @media (pointer: coarse), (max-width: 768px) {
+          .sidebar-nav-theme [data-sidebar="group-label"] {
+            min-height: 2.65rem !important;
+            padding: 0.5rem 0.625rem !important;
+            font-size: 0.725rem !important;
+          }
+          .sidebar-nav-theme [data-sidebar="menu-button"] {
+            height: 2.65rem !important;
+            font-size: 0.875rem !important;
+          }
+          .sidebar-nav-theme [data-sidebar="menu-sub-button"] {
+            height: 2.5rem !important;
+            font-size: 0.825rem !important;
+          }
         }
         .sidebar-nav-theme [data-sidebar="menu-button"]:hover,
         .sidebar-nav-theme [data-sidebar="menu-sub-button"]:hover {
@@ -1036,7 +1579,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           color: #ffffff !important;
         }
         .sidebar-nav-theme [data-sidebar="menu-button"][data-active="true"] {
-          background-color: rgba(255, 255, 255, 0.15) !important;
+          background: linear-gradient(90deg, rgba(234, 241, 67, 0.18) 0%, rgba(255, 255, 255, 0.12) 100%) !important;
           color: #ffffff !important;
           font-weight: 600 !important;
           box-shadow: inset 3px 0 0 0 #eaf143, 0 1px 2px rgba(0, 0, 0, 0.12) !important;
@@ -1072,7 +1615,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       `}</style>
       <DailyAreaLogDialog isOpen={showAreaLog} onOpenChange={setShowAreaLog} />
       <Sidebar collapsible="icon" className="sidebar-nav-theme border-r border-white/10 shadow-xl">
-        <SidebarHeader className="flex flex-col gap-2 px-3 py-2.5 border-b border-white/10 bg-black/10 overflow-hidden">
+        <SidebarHeader className="flex flex-col gap-2 px-3 py-2.5 border-b border-white/10 bg-black/15 overflow-hidden">
           <div className="flex items-center justify-between h-9">
             <Link href="/" className="flex items-center gap-2 min-w-0" onClick={() => setOpenMobile(false)}>
               <div className="logo-text whitespace-nowrap">
@@ -1083,28 +1626,74 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 )}
               </div>
             </Link>
-            {isMobile && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 rounded-lg text-white/80 hover:bg-white/10 hover:text-white"
-                onClick={() => setOpenMobile(false)}
-                title="Close Navigation"
-              >
-                <X className="h-4 w-4" />
-              </Button>
+            {(state === "expanded" || isMobile) && (
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={toggleSingleExpandMode}
+                  aria-pressed={singleExpandMode}
+                  title={singleExpandMode ? "Auto-Close Other Groups (Accordion): ON — Click to allow multiple open groups" : "Auto-Close Other Groups (Accordion): OFF — Click to auto-close other groups"}
+                  aria-label="Toggle Auto-Close Other Groups"
+                  className={cn(
+                    "relative h-7 w-7 rounded-lg transition-all",
+                    singleExpandMode
+                      ? "bg-[#eaf143]/20 text-[#eaf143] ring-1 ring-[#eaf143]/40 hover:bg-[#eaf143]/30"
+                      : "text-white/55 hover:bg-white/10 hover:text-white"
+                  )}
+                >
+                  <ListTree className="h-3.5 w-3.5" />
+                  {singleExpandMode && (
+                    <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-[#eaf143]" aria-hidden="true" />
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={toggleAllGroups}
+                  title={areMostGroupsCollapsed ? "Expand All Menu Groups" : "Collapse All Menu Groups"}
+                  aria-label={areMostGroupsCollapsed ? "Expand All Menu Groups" : "Collapse All Menu Groups"}
+                  className="h-7 w-7 rounded-lg text-white/60 hover:bg-white/10 hover:text-white transition-colors"
+                >
+                  {areMostGroupsCollapsed ? (
+                    <ChevronsUpDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronsDownUp className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+                {isMobile && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 rounded-lg text-white/80 hover:bg-white/10 hover:text-white ml-0.5"
+                    onClick={() => setOpenMobile(false)}
+                    title="Close Navigation"
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
             )}
           </div>
           {(state === "expanded" || isMobile) && (
             <div className="relative flex items-center">
               <Search className="h-3.5 w-3.5 text-white/55 absolute left-2.5 pointer-events-none" aria-hidden="true" />
               <input
+                ref={navFilterInputRef}
                 type="text"
                 value={navFilter}
                 onChange={(e) => setNavFilter(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setNavFilter("");
+                    navFilterInputRef.current?.blur();
+                  }
+                }}
                 placeholder="Filter menu..."
                 aria-label="Filter navigation menu"
-                className="w-full h-8 pl-8 pr-7 rounded-lg bg-white/10 hover:bg-white/15 focus:bg-white/15 border border-white/15 focus:border-[#eaf143]/60 text-xs text-white placeholder:text-white/50 focus:outline-none transition-all"
+                className="w-full h-8 md:h-8 max-md:h-9 pl-8 pr-7 rounded-lg bg-white/10 hover:bg-white/15 focus:bg-white/15 border border-white/15 focus:border-[#eaf143]/60 text-xs max-md:text-sm text-white placeholder:text-white/50 focus:outline-none transition-all"
               />
               {navFilter && (
                 <button
@@ -1174,294 +1763,72 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               </SidebarGroupContent>
             </SidebarGroup>
           ) : state === "collapsed" && !isMobile ? (
-            <SidebarMenu className="py-2 gap-2">
+            <SidebarMenu className="py-2 gap-1.5">
               {/* MY FRANCHISE PROFILE (Top for Franchisee Role) */}
-              {isFranchiseeRole && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton 
-                    tooltip="My Franchise Profile" 
-                    isActive={getActiveGroupForPath(pathname) === 'my-franchise-group'} 
-                    onClick={() => {
-                      setCollapsedGroups(prev => ({ ...prev, 'my-franchise-group': false }));
-                      toggleSidebar();
-                    }}
-                    className="hover:bg-sidebar-accent bg-[#095c7b]/20 text-[#eaf143]"
-                  >
-                    <Store className="h-4 w-4 text-[#eaf143]" />
-                    <span className="font-bold">My Franchise Profile</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
+              {isFranchiseeRole && renderCollapsedFlyoutItem('my-franchise-group', 'My Franchise', Store, 'text-[#eaf143]')}
 
               {/* Pinned */}
-              <SidebarMenuItem>
-                <SidebarMenuButton 
-                  tooltip="Pinned Shortcuts" 
-                  isActive={false} 
-                  onClick={() => {
-                    setCollapsedGroups(prev => ({ ...prev, 'pinned': false }));
-                    toggleSidebar();
-                  }}
-                  className="hover:bg-sidebar-accent"
-                >
-                  <Star className="h-4 w-4 fill-[#eaf143] text-[#eaf143]" />
-                  <span>Pinned Shortcuts</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
+              {renderCollapsedFlyoutItem('pinned', 'Pinned Shortcuts', Star, 'fill-[#eaf143] text-[#eaf143]')}
 
               {/* Group 1: DASHBOARDS */}
-              {(canAccessMailbox || canView('executiveDashboard') || (isSuperAdmin && userProfile?.activeRole !== 'user')) && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton 
-                    tooltip="Dashboards" 
-                    isActive={getActiveGroupForPath(pathname) === 'dashboards'} 
-                    onClick={() => {
-                      setCollapsedGroups(prev => ({ ...prev, 'dashboards': false }));
-                      toggleSidebar();
-                    }}
-                    className="hover:bg-sidebar-accent"
-                  >
-                    <LayoutDashboard className="h-4 w-4 text-white" />
-                    <span>Dashboards</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
+              {(canAccessMailbox || canView('executiveDashboard') || (isSuperAdmin && userProfile?.activeRole !== 'user')) &&
+                renderCollapsedFlyoutItem('dashboards', 'Dashboards', LayoutDashboard)}
 
               {/* Group 1B: FINANCE & ACCOUNTING */}
-              {canAccessAccounting && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton 
-                    tooltip="Finance & Accounting" 
-                    isActive={getActiveGroupForPath(pathname) === 'finance-accounting'} 
-                    onClick={() => {
-                      setCollapsedGroups(prev => ({ ...prev, 'finance-accounting': false }));
-                      toggleSidebar();
-                    }}
-                    className="hover:bg-sidebar-accent"
-                  >
-                    <DollarSign className="h-4 w-4 text-white" />
-                    <span>Finance &amp; Accounting</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
+              {canAccessAccounting &&
+                renderCollapsedFlyoutItem('finance-accounting', 'Finance & Accounting', DollarSign)}
 
               {/* Group 2: SEARCH & AI */}
-              <SidebarMenuItem>
-                <SidebarMenuButton 
-                  tooltip="Search & AI" 
-                  isActive={getActiveGroupForPath(pathname) === 'search-ai'} 
-                  onClick={() => {
-                    setCollapsedGroups(prev => ({ ...prev, 'search-ai': false }));
-                    toggleSidebar();
-                  }}
-                  className="hover:bg-sidebar-accent"
-                >
-                  <Sparkles className="h-4 w-4 text-[#eaf143]" />
-                  <span>Search & AI</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
+              {renderCollapsedFlyoutItem('search-ai', 'Search & AI', Sparkles, 'text-[#eaf143]')}
 
               {/* Group 3: SALES & CRM */}
-              {(canViewLeadManagementGroup || canViewAccountManagerPipeline || canViewCustomers || canViewCustomerInvoicing) && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton 
-                    tooltip="Sales & CRM" 
-                    isActive={getActiveGroupForPath(pathname) === 'sales-crm'} 
-                    onClick={() => {
-                      setCollapsedGroups(prev => ({ ...prev, 'sales-crm': false }));
-                      toggleSidebar();
-                    }}
-                    className="hover:bg-sidebar-accent"
-                  >
-                    <Briefcase className="h-4 w-4 text-white" />
-                    <span>Sales & CRM</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
+              {(canViewLeadManagementGroup || canViewAccountManagerPipeline || canViewCustomers || canViewCustomerInvoicing) &&
+                renderCollapsedFlyoutItem('sales-crm', 'Sales & CRM', Briefcase)}
 
               {/* Group 4: CUSTOMER SUCCESS */}
-              {canViewCustomerSuccessPipeline && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton 
-                    tooltip="Customer Success" 
-                    isActive={getActiveGroupForPath(pathname) === 'customer-success-group'} 
-                    onClick={() => {
-                      setCollapsedGroups(prev => ({ ...prev, 'customer-success-group': false }));
-                      toggleSidebar();
-                    }}
-                    className="hover:bg-sidebar-accent"
-                  >
-                    <Users className="h-4 w-4 text-white" />
-                    <span>Customer Success</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
+              {canViewCustomerSuccessPipeline &&
+                renderCollapsedFlyoutItem('customer-success-group', 'Customer Success', Users)}
 
               {/* Group 5: FIELD & LOGISTICS */}
-              {canViewFieldSalesGroup && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton 
-                    tooltip="Field & Logistics" 
-                    isActive={getActiveGroupForPath(pathname) === 'field-logistics'} 
-                    onClick={() => {
-                      setCollapsedGroups(prev => ({ ...prev, 'field-logistics': false }));
-                      toggleSidebar();
-                    }}
-                    className="hover:bg-sidebar-accent"
-                  >
-                    <Map className="h-4 w-4 text-white" />
-                    <span>Field & Logistics</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
+              {canViewFieldSalesGroup &&
+                renderCollapsedFlyoutItem('field-logistics', 'Field & Logistics', Map)}
 
               {/* Group 6: MARKETING */}
-              {canViewMarketingGroup && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton 
-                    tooltip="Marketing" 
-                    isActive={getActiveGroupForPath(pathname) === 'marketing-group'} 
-                    onClick={() => {
-                      setCollapsedGroups(prev => ({ ...prev, 'marketing-group': false }));
-                      toggleSidebar();
-                    }}
-                    className="hover:bg-sidebar-accent"
-                  >
-                    <Mail className="h-4 w-4 text-white" />
-                    <span>Marketing</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
+              {canViewMarketingGroup &&
+                renderCollapsedFlyoutItem('marketing-group', 'Marketing', Mail)}
 
               {/* Group 7: PARTNERS */}
-              {canViewLpoLeads && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton 
-                    tooltip="Partners" 
-                    isActive={getActiveGroupForPath(pathname) === 'partners-group'} 
-                    onClick={() => {
-                      setCollapsedGroups(prev => ({ ...prev, 'partners-group': false }));
-                      toggleSidebar();
-                    }}
-                    className="hover:bg-sidebar-accent"
-                  >
-                    <Building className="h-4 w-4 text-white" />
-                    <span>Partners</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
+              {canViewLpoLeads &&
+                renderCollapsedFlyoutItem('partners-group', 'Partners', Building)}
 
               {/* Group 8: PRODUCTS & USAGE */}
-              {canViewScans && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton 
-                    tooltip="Products & Usage" 
-                    isActive={getActiveGroupForPath(pathname) === 'products-usage'} 
-                    onClick={() => {
-                      setCollapsedGroups(prev => ({ ...prev, 'products-usage': false }));
-                      toggleSidebar();
-                    }}
-                    className="hover:bg-sidebar-accent"
-                  >
-                    <Package className="h-4 w-4 text-white" />
-                    <span>Products & Usage</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
+              {canViewScans &&
+                renderCollapsedFlyoutItem('products-usage', 'Products & Usage', Package)}
 
               {/* Group 9: SERVICE DESK */}
-              {canViewTickets && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton 
-                    tooltip="Service Desk" 
-                    isActive={getActiveGroupForPath(pathname) === 'service-desk'} 
-                    onClick={() => {
-                      setCollapsedGroups(prev => ({ ...prev, 'service-desk': false }));
-                      toggleSidebar();
-                    }}
-                    className="hover:bg-sidebar-accent"
-                  >
-                    <Ticket className="h-4 w-4 text-white" />
-                    <span>Service Desk</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
+              {canViewTickets &&
+                renderCollapsedFlyoutItem('service-desk', 'Service Desk', Ticket)}
 
               {/* Group 10: OPERATIONS & HISTORY */}
-              {(canViewHistory || canViewRunSchedules || canViewAleynaTraining || canViewFranchiseeLeaveRegister) && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton 
-                    tooltip="Operations & History" 
-                    isActive={getActiveGroupForPath(pathname) === 'ops-history'} 
-                    onClick={() => {
-                      setCollapsedGroups(prev => ({ ...prev, 'ops-history': false }));
-                      toggleSidebar();
-                    }}
-                    className="hover:bg-sidebar-accent"
-                  >
-                    <History className="h-4 w-4 text-white" />
-                    <span>Operations & History</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
+              {(canViewHistory || canViewRunSchedules || canViewAleynaTraining || canViewFranchiseeLeaveRegister) &&
+                renderCollapsedFlyoutItem('ops-history', 'Operations & History', History)}
 
-              {/* Group 9: ANALYTICS & REPORTS */}
-              {canViewAnalyticsReportsGroup && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton 
-                    tooltip="Analytics & Reports" 
-                    isActive={getActiveGroupForPath(pathname) === 'analytics-reports'} 
-                    onClick={() => {
-                      setCollapsedGroups(prev => ({ ...prev, 'analytics-reports': false }));
-                      toggleSidebar();
-                    }}
-                    className="hover:bg-sidebar-accent"
-                  >
-                    <BarChart2 className="h-4 w-4 text-white" />
-                    <span>Analytics & Reports</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
+              {/* Group 11: ANALYTICS & REPORTS */}
+              {canViewAnalyticsReportsGroup &&
+                renderCollapsedFlyoutItem('analytics-reports', 'Analytics & Reports', BarChart2)}
 
-              {/* Group 10: NETWORK */}
-              {(canViewFranchisees || canViewTerritoryMap) && !isFranchiseeRole && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton 
-                    tooltip="Network" 
-                    isActive={getActiveGroupForPath(pathname) === 'network-group'} 
-                    onClick={() => {
-                      setCollapsedGroups(prev => ({ ...prev, 'network-group': false }));
-                      toggleSidebar();
-                    }}
-                    className="hover:bg-sidebar-accent"
-                  >
-                    <Globe className="h-4 w-4 text-white" />
-                    <span>Network</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
+              {/* Group 12: NETWORK */}
+              {(canViewFranchisees || canViewTerritoryMap) && !isFranchiseeRole &&
+                renderCollapsedFlyoutItem('network-group', 'Network', Globe)}
             </SidebarMenu>
           ) : (
             <>
               {/* MY FRANCHISE (Top for Franchisee Role) */}
               {isFranchiseeRole && (
-                <SidebarGroup className="border-b border-[#095c7b]/30 pb-2 mb-1">
-                  <SidebarGroupLabel 
-                    onClick={() => toggleGroup('my-franchise-group')} 
-                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
-                  >
-                    <span className="flex items-center gap-1.5 text-[#eaf143] font-extrabold text-xs uppercase tracking-wider">
-                      <Store className="h-4 w-4 text-[#eaf143]" />
-                      <span>My Franchise</span>
-                    </span>
-                    {isGroupCollapsed('my-franchise-group') ? (
-                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
-                    )}
-                  </SidebarGroupLabel>
+                <SidebarGroup className="border-b border-white/10 pb-2 mb-1">
+                  {renderGroupHeader('my-franchise-group', 'My Franchise', Store, true)}
                   {!isGroupCollapsed('my-franchise-group') && (
-                    <SidebarGroupContent>
+                    <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
                         <SidebarMenuItem>
                           <SidebarMenuButton asChild isActive={isActive("/franchisee-home")} tooltip="Franchisee Home" className="font-semibold text-white">
@@ -1510,43 +1877,65 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               )}
 
               {/* Pinned Quick Access */}
-              <SidebarGroup>
-                <SidebarGroupLabel className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel">
-                  <span onClick={() => toggleGroup('pinned')} className="flex items-center gap-1.5 text-[#eaf143] font-bold flex-1">
-                    <Star className="h-3 w-3 fill-[#eaf143] text-[#eaf143]" />
-                    Pinned
+              <SidebarGroup className="border-b border-white/10 pb-1.5 mb-0.5">
+                <SidebarGroupLabel
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={!isGroupCollapsed('pinned')}
+                  onClick={() => toggleGroup('pinned')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      toggleGroup('pinned');
+                    }
+                  }}
+                  className={cn(
+                    "cursor-pointer transition-all flex items-center justify-between select-none group/glabel",
+                    !isGroupCollapsed('pinned') && "bg-white/[0.05] text-white"
+                  )}
+                >
+                  <span className="flex items-center gap-2 text-[#eaf143] font-bold text-[11px] uppercase tracking-wider flex-1 truncate">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-md bg-[#eaf143]/15 text-[#eaf143] shrink-0">
+                      <Star className="h-3 w-3 fill-[#eaf143] text-[#eaf143]" />
+                    </span>
+                    <span>Pinned</span>
+                    {pinnedPaths.length > 0 && (
+                      <span className="ml-0.5 rounded-full bg-[#eaf143]/20 px-1.5 py-0.2 text-[9.5px] font-extrabold text-[#eaf143] tabular-nums">
+                        {pinnedPaths.length}
+                      </span>
+                    )}
                   </span>
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         setShowPinModal(true);
                       }}
-                      className="px-1.5 py-0.5 text-[10px] font-semibold text-slate-300 hover:text-white hover:bg-slate-700/60 rounded transition-colors"
+                      className="px-2 py-0.5 text-[10px] font-semibold text-white/80 hover:text-white bg-white/10 hover:bg-white/20 rounded-md transition-colors normal-case"
                       title="Customize Pinned Shortcuts"
                     >
                       + Edit
                     </button>
-                    <div onClick={() => toggleGroup('pinned')} className="p-0.5">
+                    <div className="p-0.5">
                       {isGroupCollapsed('pinned') ? (
-                        <ChevronRight className="h-3 w-3 text-white transition-transform" />
+                        <ChevronRight className="h-3.5 w-3.5 text-white/60 group-hover/glabel:text-white transition-transform" />
                       ) : (
-                        <ChevronDown className="h-3 w-3 text-white transition-transform" />
+                        <ChevronDown className="h-3.5 w-3.5 text-[#eaf143] transition-transform" />
                       )}
                     </div>
                   </div>
                 </SidebarGroupLabel>
                 {!isGroupCollapsed('pinned') && (
-                  <SidebarGroupContent>
+                  <SidebarGroupContent className="pt-1">
                     <SidebarMenu>
                       {pinnedPaths.length === 0 ? (
-                        <div className="px-3 py-2 text-xs text-slate-400 italic flex items-center justify-between">
+                        <div className="px-3 py-2 text-xs text-white/60 italic flex items-center justify-between bg-black/10 rounded-lg mx-1">
                           <span>No pinned items</span>
                           <button 
                             type="button"
                             onClick={() => setShowPinModal(true)} 
-                            className="text-[11px] text-[#eaf143] underline not-italic hover:text-white"
+                            className="text-[11px] font-semibold text-[#eaf143] underline not-italic hover:text-white"
                           >
                             Add pins
                           </button>
@@ -1573,7 +1962,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                                   e.stopPropagation();
                                   togglePinItem(href);
                                 }}
-                                className="absolute right-1 text-slate-400 hover:text-red-400 opacity-0 group-hover/pinitem:opacity-100 transition-opacity p-1"
+                                className="absolute right-2.5 text-white/50 hover:text-red-300 opacity-0 group-hover/pinitem:opacity-100 max-md:opacity-80 transition-opacity p-1"
                                 title={`Unpin ${item.label}`}
                               >
                                 <X className="h-3.5 w-3.5" />
@@ -1590,22 +1979,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {/* Group 1: DASHBOARDS */}
               {(canAccessMailbox || canView('executiveDashboard')) && (
                 <SidebarGroup>
-                  <SidebarGroupLabel 
-                    onClick={() => toggleGroup('dashboards')} 
-                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
-                  >
-                    <span className="flex items-center gap-1.5 text-white font-extrabold">
-                      <LayoutDashboard className="h-3.5 w-3.5 text-white/90" />
-                      <span>Dashboards</span>
-                    </span>
-                    {isGroupCollapsed('dashboards') ? (
-                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
-                    )}
-                  </SidebarGroupLabel>
+                  {renderGroupHeader('dashboards', 'Dashboards', LayoutDashboard)}
                   {!isGroupCollapsed('dashboards') && (
-                    <SidebarGroupContent>
+                    <SidebarGroupContent className="pt-1">
                     <SidebarMenu>
                       {/* Executive Dashboard */}
                       {canView('executiveDashboard') && (
@@ -1639,22 +2015,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {/* Group 1B: FINANCE & ACCOUNTING (Only Admins, SuperAdmins, Finance Managers) */}
               {canAccessAccounting && (
                 <SidebarGroup>
-                  <SidebarGroupLabel
-                    onClick={() => toggleGroup('finance-accounting')}
-                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
-                  >
-                    <span className="flex items-center gap-1.5 text-white font-extrabold">
-                      <DollarSign className="h-3.5 w-3.5 text-white/90" />
-                      <span>Finance &amp; Accounting</span>
-                    </span>
-                    {isGroupCollapsed('finance-accounting') ? (
-                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
-                    )}
-                  </SidebarGroupLabel>
+                  {renderGroupHeader('finance-accounting', 'Finance & Accounting', DollarSign)}
                   {!isGroupCollapsed('finance-accounting') && (
-                    <SidebarGroupContent>
+                    <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
                         <SidebarMenuItem>
                           <SidebarMenuButton
@@ -1700,22 +2063,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
               {/* Group 2: SEARCH & AI */}
               <SidebarGroup>
-                <SidebarGroupLabel 
-                  onClick={() => toggleGroup('search-ai')} 
-                  className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
-                >
-                  <span className="flex items-center gap-1.5 text-white font-extrabold">
-                    <Sparkles className="h-3.5 w-3.5 text-[#eaf143]" />
-                    <span>Search & AI</span>
-                  </span>
-                  {isGroupCollapsed('search-ai') ? (
-                    <ChevronRight className="h-3 w-3 text-white transition-transform" />
-                  ) : (
-                    <ChevronDown className="h-3 w-3 text-white transition-transform" />
-                  )}
-                </SidebarGroupLabel>
+                {renderGroupHeader('search-ai', 'Search & AI', Sparkles, true)}
                 {!isGroupCollapsed('search-ai') && (
-                  <SidebarGroupContent>
+                  <SidebarGroupContent className="pt-1">
                     <SidebarMenu>
                       {/* Universal Lookup */}
                       <SidebarMenuItem>
@@ -1746,22 +2096,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {/* Group 3: SALES & CRM */}
               {(canViewLeadManagementGroup || canViewAccountManagerPipeline || canViewCustomers || canViewCustomerInvoicing) && (
                 <SidebarGroup>
-                  <SidebarGroupLabel 
-                    onClick={() => toggleGroup('sales-crm')} 
-                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
-                  >
-                    <span className="flex items-center gap-1.5 text-white font-extrabold">
-                      <Briefcase className="h-3.5 w-3.5 text-white/90" />
-                      <span>Sales & CRM</span>
-                    </span>
-                    {isGroupCollapsed('sales-crm') ? (
-                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
-                    )}
-                  </SidebarGroupLabel>
+                  {renderGroupHeader('sales-crm', 'Sales & CRM', Briefcase)}
                   {!isGroupCollapsed('sales-crm') && (
-                    <SidebarGroupContent>
+                    <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
                         {canCreateLead && (
                           <SidebarMenuItem>
@@ -1957,22 +2294,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {/* Group 4: CUSTOMER SUCCESS */}
               {canViewCustomerSuccessPipeline && (
                 <SidebarGroup>
-                  <SidebarGroupLabel 
-                    onClick={() => toggleGroup('customer-success-group')} 
-                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
-                  >
-                    <span className="flex items-center gap-1.5 text-white font-extrabold">
-                      <Users className="h-3.5 w-3.5 text-white/90" />
-                      <span>Customer Success</span>
-                    </span>
-                    {isGroupCollapsed('customer-success-group') ? (
-                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
-                    )}
-                  </SidebarGroupLabel>
+                  {renderGroupHeader('customer-success-group', 'Customer Success', Users)}
                   {!isGroupCollapsed('customer-success-group') && (
-                    <SidebarGroupContent>
+                    <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
                         {canViewCustomerSuccessOnboarding && (
                           <SidebarMenuItem>
@@ -2027,22 +2351,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {/* Group 5: FIELD & LOGISTICS */}
               {canViewFieldSalesGroup && (
                 <SidebarGroup>
-                  <SidebarGroupLabel 
-                    onClick={() => toggleGroup('field-logistics')} 
-                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
-                  >
-                    <span className="flex items-center gap-1.5 text-white font-extrabold">
-                      <Map className="h-3.5 w-3.5 text-white/90" />
-                      <span>Field & Logistics</span>
-                    </span>
-                    {isGroupCollapsed('field-logistics') ? (
-                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
-                    )}
-                  </SidebarGroupLabel>
+                  {renderGroupHeader('field-logistics', 'Field & Logistics', Map)}
                   {!isGroupCollapsed('field-logistics') && (
-                    <SidebarGroupContent>
+                    <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
                         {canViewFieldSalesD2D && (
                           <SidebarMenuItem>
@@ -2131,22 +2442,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {/* Group 6: MARKETING */}
               {canViewMarketingGroup && (
                 <SidebarGroup>
-                  <SidebarGroupLabel 
-                    onClick={() => toggleGroup('marketing-group')} 
-                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
-                  >
-                    <span className="flex items-center gap-1.5 text-white font-extrabold">
-                      <Mail className="h-3.5 w-3.5 text-white/90" />
-                      <span>Marketing</span>
-                    </span>
-                    {isGroupCollapsed('marketing-group') ? (
-                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
-                    )}
-                  </SidebarGroupLabel>
+                  {renderGroupHeader('marketing-group', 'Marketing', Mail)}
                   {!isGroupCollapsed('marketing-group') && (
-                    <SidebarGroupContent>
+                    <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
                         {isMarketingAdmin && (
                           <SidebarMenuItem>
@@ -2255,22 +2553,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {/* Group 7: PARTNERS */}
               {canViewLpoLeads && (
                 <SidebarGroup>
-                  <SidebarGroupLabel 
-                    onClick={() => toggleGroup('partners-group')} 
-                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
-                  >
-                    <span className="flex items-center gap-1.5 text-white font-extrabold">
-                      <Building className="h-3.5 w-3.5 text-white/90" />
-                      <span>Partners</span>
-                    </span>
-                    {isGroupCollapsed('partners-group') ? (
-                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
-                    )}
-                  </SidebarGroupLabel>
+                  {renderGroupHeader('partners-group', 'Partners', Building)}
                   {!isGroupCollapsed('partners-group') && (
-                    <SidebarGroupContent>
+                    <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
                         <SidebarMenuItem>
                           <SidebarMenuButton asChild isActive={isActive("/lpo-leads")} tooltip="Participating LPOs">
@@ -2305,22 +2590,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {/* Group 8: PRODUCTS & USAGE */}
               {canViewScans && (
                 <SidebarGroup>
-                  <SidebarGroupLabel 
-                    onClick={() => toggleGroup('products-usage')} 
-                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
-                  >
-                    <span className="flex items-center gap-1.5 text-white font-extrabold">
-                      <Package className="h-3.5 w-3.5 text-white/90" />
-                      <span>Products & Usage</span>
-                    </span>
-                    {isGroupCollapsed('products-usage') ? (
-                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
-                    )}
-                  </SidebarGroupLabel>
+                  {renderGroupHeader('products-usage', 'Products & Usage', Package)}
                   {!isGroupCollapsed('products-usage') && (
-                    <SidebarGroupContent>
+                    <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
                         <SidebarMenuItem>
                           <SidebarMenuButton asChild isActive={isActive("/scans") && !isActive("/scans/report") && !isActive("/scans/top-users")} tooltip="Scan Events">
@@ -2361,22 +2633,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {/* Group 9: SERVICE DESK */}
               {canViewTickets && (
                 <SidebarGroup>
-                  <SidebarGroupLabel 
-                    onClick={() => toggleGroup('service-desk')} 
-                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
-                  >
-                    <span className="flex items-center gap-1.5 text-white font-extrabold">
-                      <Ticket className="h-3.5 w-3.5 text-white/90" />
-                      <span>Service Desk</span>
-                    </span>
-                    {isGroupCollapsed('service-desk') ? (
-                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
-                    )}
-                  </SidebarGroupLabel>
+                  {renderGroupHeader('service-desk', 'Service Desk', Ticket)}
                   {!isGroupCollapsed('service-desk') && (
-                    <SidebarGroupContent>
+                    <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
                         <SidebarMenuItem>
                           <SidebarMenuButton asChild isActive={isActive("/admin/tickets") && !isActive("/admin/tickets/create") && !isActive("/admin/tickets/archived") && !isActive("/admin/tickets/operations") && !isActive("/admin/tickets/it") && !isActive("/admin/tickets/reporting")} tooltip="All Tickets">
@@ -2427,22 +2686,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {/* Group 10: OPERATIONS & HISTORY */}
               {(canViewHistory || canViewRunSchedules || canViewAleynaTraining || canViewFranchiseeLeaveRegister) && (
                 <SidebarGroup>
-                  <SidebarGroupLabel 
-                    onClick={() => toggleGroup('ops-history')} 
-                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
-                  >
-                    <span className="flex items-center gap-1.5 text-white font-extrabold">
-                      <History className="h-3.5 w-3.5 text-white/90" />
-                      <span>Operations & History</span>
-                    </span>
-                    {isGroupCollapsed('ops-history') ? (
-                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
-                    )}
-                  </SidebarGroupLabel>
+                  {renderGroupHeader('ops-history', 'Operations & History', History)}
                   {!isGroupCollapsed('ops-history') && (
-                    <SidebarGroupContent>
+                    <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
                         {canViewRunSchedules && (
                           <SidebarMenuItem>
@@ -2549,22 +2795,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {/* Group 9: ANALYTICS & REPORTS */}
               {canViewAnalyticsReportsGroup && (
                 <SidebarGroup>
-                  <SidebarGroupLabel 
-                    onClick={() => toggleGroup('analytics-reports')} 
-                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
-                  >
-                    <span className="flex items-center gap-1.5 text-white font-extrabold">
-                      <BarChart2 className="h-3.5 w-3.5 text-white/90" />
-                      <span>Analytics & Reports</span>
-                    </span>
-                    {isGroupCollapsed('analytics-reports') ? (
-                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
-                    )}
-                  </SidebarGroupLabel>
+                  {renderGroupHeader('analytics-reports', 'Analytics & Reports', BarChart2)}
                   {!isGroupCollapsed('analytics-reports') && (
-                    <SidebarGroupContent>
+                    <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
                         {(canViewReporting || isFranchiseeRole) && userProfile?.activeRole !== 'user' && userProfile?.activeRole?.toLowerCase() !== 'user' && userProfile?.activeRole !== 'Outbound Admin' && (
                           <SidebarMenuItem>
@@ -2755,22 +2988,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {/* Group 10: NETWORK */}
               {(canViewFranchisees || canViewTerritoryMap) && !isFranchiseeRole && (
                 <SidebarGroup>
-                  <SidebarGroupLabel 
-                    onClick={() => toggleGroup('network-group')} 
-                    className="cursor-pointer hover:text-white transition-colors flex items-center justify-between select-none group/glabel"
-                  >
-                    <span className="flex items-center gap-1.5 text-white font-extrabold">
-                      <Globe className="h-3.5 w-3.5 text-white/90" />
-                      <span>Network</span>
-                    </span>
-                    {isGroupCollapsed('network-group') ? (
-                      <ChevronRight className="h-3 w-3 text-white transition-transform" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3 text-white transition-transform" />
-                    )}
-                  </SidebarGroupLabel>
+                  {renderGroupHeader('network-group', 'Network', Globe)}
                   {!isGroupCollapsed('network-group') && (
-                    <SidebarGroupContent>
+                    <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
                         {isSuperAdmin && (
                           <SidebarMenuItem>
@@ -3046,7 +3266,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </div>
           )}
           <header className={cn(
-            "flex h-14 items-center justify-between gap-2 sm:gap-4 border-b border-white/10 bg-sidebar/95 backdrop-blur-md text-sidebar-foreground px-2.5 sm:px-5 sticky z-30 shadow-xs",
+            "flex h-14 items-center justify-between gap-2 sm:gap-4 border-b bg-sidebar/95 backdrop-blur-md text-sidebar-foreground px-2.5 sm:px-5 sticky z-30 transition-[box-shadow,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+            isHeaderScrolled
+              ? "border-white/20 shadow-[0_6px_24px_-4px_rgba(0,0,0,0.28)] bg-sidebar/98"
+              : "border-white/10 shadow-xs",
             isImpersonating ? "top-[41px]" : "top-0"
           )}>
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -3404,13 +3627,29 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </div>
         )}
 
-        <div ref={containerRef} className="p-3 sm:p-6 lg:p-8 pb-20 md:pb-8 flex-grow max-w-full overflow-x-hidden">
+        <div ref={containerRef} className="p-3 sm:p-6 lg:p-8 pb-20 md:pb-8 flex-grow max-w-full overflow-x-hidden animate-enter-fade-up">
             {isBlockedForUserRole(pathname, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid) ? (
               <AccessDenied />
             ) : (
               children
             )}
         </div>
+
+        {/* Enterprise Smooth Scroll-to-Top Floating Button */}
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          aria-label="Scroll back to top"
+          title="Back to top"
+          className={cn(
+            "fixed z-40 right-4 bottom-20 md:right-24 md:bottom-7 h-10 w-10 rounded-full bg-[#095c7b] text-white border border-white/20 shadow-[0_4px_16px_rgba(9,92,123,0.35)] hover:bg-[#074760] hover:shadow-[0_6px_20px_rgba(9,92,123,0.45)] hover:-translate-y-0.5 active:scale-95 flex items-center justify-center transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer",
+            showScrollTop
+              ? "opacity-100 translate-y-0 pointer-events-auto"
+              : "opacity-0 translate-y-3 pointer-events-none"
+          )}
+        >
+          <ArrowUp className="h-4 w-4 stroke-[2.5]" aria-hidden="true" />
+        </button>
         <footer className="p-4 sm:p-6 text-center text-xs text-muted-foreground border-t pb-24 md:pb-6 flex flex-wrap items-center justify-center gap-2">
           <span>&copy; {new Date().getFullYear()} prospect.plus. All rights reserved.</span>
           <span>&middot;</span>
@@ -3424,13 +3663,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         </footer>
 
         {/* Mobile Bottom Navigation Bar */}
-        <nav aria-label="Mobile Navigation" className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#095c7b] border-t border-teal-800/60 shadow-lg px-2 py-1 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+        <nav aria-label="Mobile Navigation" className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#095c7b]/98 backdrop-blur-md border-t border-white/15 shadow-[0_-4px_20px_rgba(0,0,0,0.2)] px-1.5 py-1 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
           <div className="grid grid-cols-5 gap-1 items-end justify-items-center max-w-md mx-auto">
             {/* 1. Left 1: Leads */}
             <Link
               href={isFranchiseeRole ? "/franchisee-leads" : "/leads"}
               className={cn(
-                "flex flex-col items-center justify-center w-full py-1 rounded-lg transition-colors text-[10px] font-medium gap-0.5",
+                "flex flex-col items-center justify-center w-full min-h-[44px] py-1 rounded-lg transition-colors text-[10px] font-medium gap-0.5 active:bg-white/10",
                 isActive("/franchisee-leads") || (isActive("/leads") && !isActive("/leads/new"))
                   ? "text-[#eaf143] font-bold"
                   : "text-slate-200 hover:text-white"
@@ -3444,7 +3683,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             <Link
               href="/account-lookup"
               className={cn(
-                "flex flex-col items-center justify-center w-full py-1 rounded-lg transition-colors text-[10px] font-medium gap-0.5",
+                "flex flex-col items-center justify-center w-full min-h-[44px] py-1 rounded-lg transition-colors text-[10px] font-medium gap-0.5 active:bg-white/10",
                 isActive("/account-lookup")
                   ? "text-[#eaf143] font-bold"
                   : "text-slate-200 hover:text-white"
@@ -3479,7 +3718,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             <Link
               href="/sales-snapshot"
               className={cn(
-                "flex flex-col items-center justify-center w-full py-1 rounded-lg transition-colors text-[10px] font-medium gap-0.5",
+                "flex flex-col items-center justify-center w-full min-h-[44px] py-1 rounded-lg transition-colors text-[10px] font-medium gap-0.5 active:bg-white/10",
                 isActive("/sales-snapshot")
                   ? "text-[#eaf143] font-bold"
                   : "text-slate-200 hover:text-white"
@@ -3489,19 +3728,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               <span className="truncate max-w-[64px] text-center leading-tight">Snapshot</span>
             </Link>
 
-            {/* 5. Right 2: Signed */}
-            <Link
-              href="/signed-customers"
-              className={cn(
-                "flex flex-col items-center justify-center w-full py-1 rounded-lg transition-colors text-[10px] font-medium gap-0.5",
-                isActive("/signed-customers")
-                  ? "text-[#eaf143] font-bold"
-                  : "text-slate-200 hover:text-white"
-              )}
+            {/* 5. Right 2: Full Menu Drawer Trigger (One-Handed Thumb Access) */}
+            <button
+              type="button"
+              onClick={() => setOpenMobile(true)}
+              aria-label="Open Navigation Menu"
+              className="flex flex-col items-center justify-center w-full min-h-[44px] py-1 rounded-lg transition-colors text-[10px] font-medium gap-0.5 text-slate-200 hover:text-white active:bg-white/10"
             >
-              <Star className={cn("h-5 w-5", isActive("/signed-customers") ? "text-[#eaf143] fill-[#eaf143] stroke-[2.5]" : "text-slate-300")} />
-              <span className="truncate max-w-[64px] text-center leading-tight">Signed</span>
-            </Link>
+              <Menu className="h-5 w-5 text-slate-300" />
+              <span className="truncate max-w-[64px] text-center leading-tight">Menu</span>
+            </button>
           </div>
         </nav>
         <UnassignedCallDialog />

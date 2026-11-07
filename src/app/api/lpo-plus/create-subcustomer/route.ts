@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getLpoConnectDb } from '@/lib/lpo-connect-db';
-import { sendNewLeadToNetSuite } from '@/services/netsuite';
+import { generateSearchKeywords } from '@/lib/search/search-utils';
+import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
 import type { ServiceSelection } from '@/lib/types';
 
 type ServiceDay = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri';
@@ -24,6 +25,7 @@ interface SubCustomerRequestPayload {
   lpoDetails?: Record<string, any>;
   existingNumericId?: string;
   existingSalesRecordInternalId?: string;
+  customerEntityId?: string;
   customer: {
     company: string;
     firstName: string;
@@ -115,20 +117,24 @@ function buildSelectedServices(
   selectedRate: number;
   selectedServiceInternalId: string;
   monthlyValue: number;
-  ampoRate: number | null;
-  pmpoRate: number | null;
-  packageRate: number | null;
+  ampoRate: number;
+  pmpoRate: number;
+  packageRate: number;
   additionalBagRate: number | null;
 } {
   const { service, serviceInternalId, serviceRate, jobType, frequency, date } = payload;
 
-  const defaultAmpoRate = parseFloat(String(lpoData.lpoServiceAMPORate || '10')) || 10;
-  const defaultPmpoRate = parseFloat(String(lpoData.lpoServicePMPORate || '10')) || 10;
-  const defaultPackageRate = parseFloat(String(lpoData.lpoServiceAMPOPMPORate || '20')) || 20;
+  const defaultAmpoRate =
+    parseFloat(String(lpoData.lpoServiceAMPORate || lpoData.ampoRate || '10')) || 10;
+  const defaultPmpoRate =
+    parseFloat(String(lpoData.lpoServicePMPORate || lpoData.pmpoRate || '10')) || 10;
+  const defaultPackageRate =
+    parseFloat(String(lpoData.lpoServiceAMPOPMPORate || lpoData.packageRate || '20')) || 20;
   const rawAdditionalBag =
     payload.additionalBagRate ??
     lpoData.lpoServiceAdditionalLPOBagRate ??
     lpoData.lpoServiceAdditionalBagRate ??
+    lpoData.additionalBagRate ??
     null;
   const additionalBagRate =
     rawAdditionalBag !== null && rawAdditionalBag !== undefined && rawAdditionalBag !== ''
@@ -155,7 +161,6 @@ function buildSelectedServices(
     }
     if (!selectedRate) selectedRate = defaultPackageRate;
   } else {
-    // Default to site-to-lpo -> PMPO
     selectedServiceCode = 'PMPO';
     fallbackCatalogId = '502';
     if (!resolvedInternalId || resolvedInternalId === 'null') {
@@ -177,7 +182,6 @@ function buildSelectedServices(
 
   const services: ServiceSelection[] = [primaryServiceSelection];
 
-  // Calculate monthly value using the same formula as /api/companies/[id]/services
   const weeklyVal = Array.isArray(normalizedFrequency)
     ? selectedRate * normalizedFrequency.length
     : selectedRate;
@@ -365,84 +369,121 @@ export async function POST(request: NextRequest) {
 
     // 2. Prefix Company Name with "LPO - " if billing === 'lpo'
     const rawCompany = String(customer.company || '').trim();
+    const unprefixedCompany = rawCompany.replace(/^lpo\s*-\s*/i, '').trim();
     const effectiveCompanyName =
       billing === 'lpo'
-        ? /^lpo\s*-\s*/i.test(rawCompany)
-          ? rawCompany.replace(/^lpo\s*-\s*/i, 'LPO - ')
-          : `LPO - ${rawCompany}`
+        ? `LPO - ${unprefixedCompany}`
         : rawCompany;
 
-    // 3. Build Selected Services array for ProspectPlus & LPO.Plus
-    const serviceInfo = buildSelectedServices(body, {
-      ...parentLeadData,
-      ...lpoData,
-    });
-
-    // 4. Call NetSuite API 2194 (sendNewLeadToNetSuite) unless existingNumericId was already obtained
+    // 3. Call NetSuite API 2527 unless existingNumericId was already obtained from 2527
     let newNumericId = String(body.existingNumericId || '').trim();
     let salesRecordInternalId = body.existingSalesRecordInternalId || undefined;
+    let resolvedCustomerEntityId = body.customerEntityId || undefined;
 
     if (!newNumericId) {
-      const nsResult = await sendNewLeadToNetSuite({
-        companyName: effectiveCompanyName,
-        customerPhone: customer.phone,
-        customerServiceEmail: customer.email,
-        industryCategory: 'Other Services',
-        campaign: 'LPO Network Onboarding',
-        leadSource: '281559', // LPO Network
-        source: 'LPO.Plus Portal',
-        bucket: 'lpo_network',
-        isParentLead: false,
-        isChildLead: true,
-        isLpoSubcustomer: true,
-        is_lpo_subcustomer: 'true',
-        parentLeadId: lpoId,
-        parentId: lpoId,
-        parentCustomer: lpoId,
-        franchiseeInternalId: matchedFranchiseeId || undefined,
-        franchiseeName: matchedFranchiseeName || undefined,
-        salesRepAssigned: 'kerry.oneill@mailplus.com.au',
-        initialNotes: customer.instructions || undefined,
+      const NETSUITE_2527_URL =
+        'https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=2527&deploy=1&compid=1048144&ns-at=AAEJ7tMQJX8dMLsjS5TGMacB9-M8pUB6q50I_ptxbLYqKZ_HR3c';
+      const nsParams = new URLSearchParams({
+        lpo_id: lpoId,
+        company: unprefixedCompany,
+        firstName: customer.firstName || '',
+        lastName: customer.lastName || '',
+        email: customer.email || '',
+        phone: customer.phone || '',
+        address: customer.address || '',
+        street: customer.address || '',
+        suburb: customer.suburb || '',
+        state: customer.state || '',
+        postcode: customer.postcode || '',
+        lat: (customer.coordinates?.lat ?? '').toString(),
+        lng: (customer.coordinates?.lng ?? '').toString(),
+        service_name: body.service || 'null',
+        service_internal_id: body.serviceInternalId || 'null',
         billing,
         jobType,
-        service: body.service || serviceInfo.selectedServiceCode,
-        serviceInternalId: serviceInfo.selectedServiceInternalId,
-        serviceRate: serviceInfo.selectedRate,
-        startDate: body.date,
+        startDate: body.date || new Date().toISOString().split('T')[0],
         frequency: getShorthandFrequency(body.frequency),
-        preferredTime: body.preferredTime,
+        preferredTime: body.preferredTime || '',
         timeConstraintType: body.timeConstraintType || 'AFTER',
-        address: {
-          street: customer.address,
-          city: customer.suburb,
-          state: customer.state,
-          zip: customer.postcode,
-          country: 'Australia',
-          lat: customer.coordinates?.lat,
-          lng: customer.coordinates?.lng,
-        },
-        contact: {
-          firstName: customer.firstName,
-          lastName: customer.lastName,
-          title: 'Primary Contact',
-          email: customer.email,
-          phone: customer.phone,
-        },
       });
+      if (matchedFranchiseeId) {
+        nsParams.append('franchisee_id', matchedFranchiseeId);
+        nsParams.append('franchisee', matchedFranchiseeId);
+      }
+      if (matchedFranchiseeName) {
+        nsParams.append('franchisee_name', matchedFranchiseeName);
+      }
 
-      if (!nsResult.success || !nsResult.leadId) {
+      const nsResp = await fetch(`${NETSUITE_2527_URL}&${nsParams.toString()}`);
+      const nsText = await nsResp.text();
+      let nsResult: any = {};
+      try {
+        nsResult = JSON.parse(nsText);
+      } catch {
         return NextResponse.json(
           {
             success: false,
-            message: nsResult.message || 'Failed to create sub-customer in NetSuite (API 2194).',
+            message: `Invalid JSON response from NetSuite 2527: ${nsText}`,
           },
           { status: 502, headers: CORS_HEADERS }
         );
       }
 
-      newNumericId = String(nsResult.leadId).trim();
-      salesRecordInternalId = nsResult.salesRecordInternalId;
+      const returnedId =
+        nsResult.customerInternalId || nsResult.leadID || nsResult.leadId || nsResult.internalid || nsResult.id;
+      if (!nsResult.success || !returnedId) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: nsResult.message || 'Failed to create sub-customer in NetSuite (API 2527).',
+          },
+          { status: 502, headers: CORS_HEADERS }
+        );
+      }
+
+      newNumericId = String(returnedId).trim();
+      salesRecordInternalId =
+        nsResult.salesRecordInternalID ||
+        nsResult.salesRecordInternalId ||
+        salesRecordInternalId;
+      resolvedCustomerEntityId =
+        nsResult.customerEntityId ||
+        nsResult.entityId ||
+        resolvedCustomerEntityId;
     }
+
+    // Read lpo/{lpoId}/customers/{newNumericId} if written by NetSuite 2527 to enrich service IDs & entityId
+    try {
+      const subCustSnap = await lpoConnectDb
+        .collection('lpo')
+        .doc(lpoId)
+        .collection('customers')
+        .doc(newNumericId)
+        .get();
+      if (subCustSnap.exists) {
+        const subCustData = subCustSnap.data() || {};
+        lpoData = { ...lpoData, ...subCustData };
+        if (!salesRecordInternalId) {
+          salesRecordInternalId =
+            subCustData.salesRecordInternalID || subCustData.salesRecordInternalId || undefined;
+        }
+        if (!resolvedCustomerEntityId) {
+          resolvedCustomerEntityId =
+            subCustData.customerEntityId || subCustData.entityId || undefined;
+        }
+      }
+    } catch (e) {
+      console.warn(
+        `[create-subcustomer] Could not read lpo/${lpoId}/customers/${newNumericId} from lpoconnect:`,
+        e
+      );
+    }
+
+    // 4. Build Selected Services array for ProspectPlus & LPO.Plus (now enriched with 2527 service internal IDs)
+    const serviceInfo = buildSelectedServices(body, {
+      ...parentLeadData,
+      ...lpoData,
+    });
 
     const nowIso = new Date().toISOString();
     const parentCompanyName =
@@ -453,29 +494,74 @@ export async function POST(request: NextRequest) {
       '';
     const parentEmail =
       body.lpoEmail ||
+      lpoData.lpoContactEmail ||
       lpoData.customerEmail ||
       lpoData.email ||
       parentLeadData.customerServiceEmail ||
       parentLeadData.customerEmail ||
       '';
 
+    // Check if lead already has a prospectPlusId
+    const existingLeadSnap = await prospectDb.collection('leads').doc(newNumericId).get();
+    const existingLeadData = existingLeadSnap.exists ? existingLeadSnap.data() || {} : {};
+    const prospectPlusId =
+      existingLeadData.prospectPlusId || `MP${generateRandomAlphanumeric(6)}`;
+    const entityId =
+      resolvedCustomerEntityId ||
+      body.customerEntityId ||
+      existingLeadData.customerEntityId ||
+      existingLeadData.entityId ||
+      newNumericId;
+
+    const fullContactName =
+      `${customer.firstName || ''} ${customer.lastName || ''}`.trim() || 'Primary Contact';
+    const primaryContactItem = {
+      id: 'primary',
+      name: fullContactName,
+      firstName: customer.firstName || '',
+      lastName: customer.lastName || '',
+      email: customer.email || '',
+      phone: customer.phone || '',
+      mobile: customer.phone || '',
+      title: 'Primary Contact',
+      role: 'Primary',
+      isPrimary: true,
+      decisionMaker: true,
+      receiveInvoices: billing === 'customer',
+      createdAt: nowIso,
+    };
+
+    const crmStatus = billing === 'lpo' ? 'Won' : 'Quote Sent';
+    const crmCustomerStatus = billing === 'lpo' ? 'Signed' : 'Quote Sent';
+
     // 5. Create Sub-Customer Lead Record in ProspectPlus (mailplus-outbound-leads-crm -> leads/{newNumericId})
     const crmLeadDoc: Record<string, any> = {
       id: newNumericId,
-      entityId: newNumericId,
+      internalid: newNumericId,
       internalId: newNumericId,
       netsuiteId: newNumericId,
       customerInternalId: newNumericId,
-      salesRecordInternalId: salesRecordInternalId || null,
+      entityId,
+      customerEntityId: entityId,
+      prospectPlusId,
+      salesRecordInternalId: salesRecordInternalId || existingLeadData.salesRecordInternalId || null,
       companyName: effectiveCompanyName,
-      status: billing === 'lpo' ? 'Signed' : 'Qualified',
+      tradingName: unprefixedCompany,
+      status: crmStatus,
+      customerStatus: crmCustomerStatus,
+      netsuiteLeadStatus: billing === 'lpo' ? 'CUSTOMER - Signed' : 'SUSPECT - Qualified',
       bucket: 'lpo_network',
       campaign: 'LPO Network Onboarding',
+      campaignName: 'LPO Network Onboarding',
+      customerCampaign: 'LPO Network Onboarding',
       source: 'LPO.Plus Portal',
       leadSource: 'LPO.Plus Portal',
+      customerSource: 'LPO Network Onboarding',
+      leadType: 'Service',
       industryCategory: 'Other Services',
       isParentLead: false,
       isChildLead: true,
+      isChildSite: true,
       isLpoSubCustomer: true,
       is_lpo_subcustomer: true,
       parentLeadId: lpoId,
@@ -484,8 +570,11 @@ export async function POST(request: NextRequest) {
       parentCustomer: lpoId,
       parentCustomerName: parentCompanyName,
       lpoParentInternalID: lpoId,
+      lpoLeadId: parentLeadData.lpoLeadId || null,
+      lpoLeadName: parentLeadData.lpoLeadName || parentCompanyName || null,
       // Franchisee details
       franchisee: matchedFranchiseeName || 'Unassigned',
+      franchiseeName: matchedFranchiseeName || 'Unassigned',
       franchiseeId: matchedFranchiseeId || null,
       franchiseeInternalId: matchedFranchiseeId || null,
       franchisee_id: matchedFranchiseeId || null,
@@ -493,7 +582,7 @@ export async function POST(request: NextRequest) {
       franchiseeEmail: matchedFranchiseeEmail || null,
       franchiseePhone: matchedFranchiseePhone || null,
       // Primary Contact details
-      contactName: `${customer.firstName || ''} ${customer.lastName || ''}`.trim(),
+      contactName: fullContactName,
       firstName: customer.firstName || '',
       lastName: customer.lastName || '',
       customerEmail: customer.email || '',
@@ -502,6 +591,8 @@ export async function POST(request: NextRequest) {
       invoiceEmail: billing === 'lpo' ? parentEmail || customer.email : customer.email,
       customerPhone: customer.phone || '',
       phone: customer.phone || '',
+      contacts: [primaryContactItem],
+      contactCount: 1,
       // Address fields (flat + nested for full ProspectPlus compatibility)
       address1: customer.address || '',
       street: customer.address || '',
@@ -515,6 +606,7 @@ export async function POST(request: NextRequest) {
       longitude: customer.coordinates?.lng ?? null,
       address: {
         addr1: customer.address || '',
+        address1: customer.address || '',
         street: customer.address || '',
         city: customer.suburb || '',
         state: customer.state || '',
@@ -525,6 +617,7 @@ export async function POST(request: NextRequest) {
       },
       shippingAddress: {
         addr1: customer.address || '',
+        address1: customer.address || '',
         street: customer.address || '',
         city: customer.suburb || '',
         state: customer.state || '',
@@ -535,6 +628,7 @@ export async function POST(request: NextRequest) {
       },
       billingAddress: {
         addr1: customer.address || '',
+        address1: customer.address || '',
         street: customer.address || '',
         city: customer.suburb || '',
         state: customer.state || '',
@@ -558,29 +652,39 @@ export async function POST(request: NextRequest) {
       timeConstraintType: body.timeConstraintType || 'AFTER',
       deliveryInstructions: customer.instructions || '',
       notes: customer.instructions || '',
-      salesRepAssigned: 'Kerry O\'Neill',
+      salesRep: "Kerry O'Neill",
+      salesRepAssigned: "Kerry O'Neill",
       salesRepAssignedEmail: 'kerry.oneill@mailplus.com.au',
-      createdAt: nowIso,
+      assignedTo: "Kerry O'Neill",
+      assignedToName: "Kerry O'Neill",
+      assignedToEmail: 'kerry.oneill@mailplus.com.au',
+      accountManagerAssigned: parentLeadData.accountManagerAssigned || "Kerry O'Neill",
+      syncedWithNetSuite: true,
+      netSuiteSyncStatus: 'synced',
+      dateLeadEntered: existingLeadData.dateLeadEntered || nowIso,
+      signedUpAt: billing === 'lpo' ? existingLeadData.signedUpAt || nowIso : null,
+      createdAt: existingLeadData.createdAt || nowIso,
       updatedAt: nowIso,
     };
+
+    // Generate universal search keywords so ProspectPlus Account Lookup & Global Search find it by any term
+    crmLeadDoc.searchKeywords = generateSearchKeywords(crmLeadDoc);
 
     const crmLeadRef = prospectDb.collection('leads').doc(newNumericId);
     await crmLeadRef.set(crmLeadDoc, { merge: true });
 
-    // Create Contact & Activity subcollections in ProspectPlus
+    const contactSearchKeywords = generateSearchKeywords({
+      companyName: effectiveCompanyName,
+      tradingName: unprefixedCompany,
+      contactName: fullContactName,
+      email: customer.email,
+      phone: customer.phone,
+    });
+
     await crmLeadRef.collection('contacts').doc('primary').set(
       {
-        id: 'primary',
-        name: `${customer.firstName || ''} ${customer.lastName || ''}`.trim() || 'Primary Contact',
-        firstName: customer.firstName || '',
-        lastName: customer.lastName || '',
-        email: customer.email || '',
-        phone: customer.phone || '',
-        title: 'Primary Contact',
-        role: 'Primary',
-        decisionMaker: true,
-        receiveInvoices: billing === 'customer',
-        createdAt: nowIso,
+        ...primaryContactItem,
+        searchKeywords: contactSearchKeywords,
       },
       { merge: true }
     );
@@ -588,14 +692,64 @@ export async function POST(request: NextRequest) {
     const freqDisplay = Array.isArray(serviceInfo.services[0]?.frequency)
       ? (serviceInfo.services[0].frequency as string[]).join(', ')
       : 'Adhoc';
-    await crmLeadRef.collection('activity').add({
+    const activityEntry = {
       id: `act_${Date.now()}`,
       type: 'Note',
       notes: `Sub-customer created via LPO.Plus Portal under parent LPO ${parentCompanyName || lpoId} (${lpoId}). Franchisee: ${matchedFranchiseeName || 'Unassigned'} (${matchedFranchiseeId || 'N/A'}). Billing: ${billing.toUpperCase()}. Selected service: ${serviceInfo.selectedServiceCode} ($${serviceInfo.selectedRate.toFixed(2)}, ${freqDisplay}, Start: ${serviceInfo.services[0]?.startDate || ''}).`,
       date: nowIso,
       author: parentEmail || 'LPO.Plus Portal',
       syncedWithNetSuite: true,
-    });
+    };
+    await crmLeadRef.collection('activity').doc(`lpo_subcustomer_${newNumericId}`).set(activityEntry, { merge: true });
+
+    // If billing === 'lpo' (active signed sub-customer), also mirror to `companies/{newNumericId}`
+    if (billing === 'lpo') {
+      const crmCompanyRef = prospectDb.collection('companies').doc(newNumericId);
+      await crmCompanyRef.set(
+        {
+          ...crmLeadDoc,
+          isCompany: true,
+          status: 'Won',
+          customerStatus: 'Signed',
+        },
+        { merge: true }
+      );
+      await crmCompanyRef.collection('contacts').doc('primary').set(
+        {
+          ...primaryContactItem,
+          searchKeywords: contactSearchKeywords,
+        },
+        { merge: true }
+      );
+      await crmCompanyRef
+        .collection('activity')
+        .doc(`lpo_subcustomer_${newNumericId}`)
+        .set(activityEntry, { merge: true });
+    }
+
+    // Link newNumericId in parent LPO's `createdChildLeadIds` in CRM (`leads`, `companies`, `lpo_leads`)
+    try {
+      await prospectDb
+        .collection('leads')
+        .doc(lpoId)
+        .set({ createdChildLeadIds: FieldValue.arrayUnion(newNumericId) }, { merge: true });
+      const parentCompRef = prospectDb.collection('companies').doc(lpoId);
+      const parentCompSnap = await parentCompRef.get();
+      if (parentCompSnap.exists) {
+        await parentCompRef.set(
+          { createdChildLeadIds: FieldValue.arrayUnion(newNumericId) },
+          { merge: true }
+        );
+      }
+      if (parentLeadData.lpoLeadId) {
+        await prospectDb
+          .collection('lpo_leads')
+          .doc(String(parentLeadData.lpoLeadId))
+          .set({ createdChildLeadIds: FieldValue.arrayUnion(newNumericId) }, { merge: true });
+      }
+    } catch (linkErr) {
+      console.warn(`[create-subcustomer] Warning updating createdChildLeadIds on parent LPO ${lpoId}:`, linkErr);
+    }
 
     // 6. Create Sub-Customer in LPO.Plus (lpoconnect -> lpo/{lpoId}/customers/{newNumericId})
     const initialLpoCustomerStatus =
@@ -614,6 +768,7 @@ export async function POST(request: NextRequest) {
       companyId: newNumericId,
       customerInternalId: newNumericId,
       netsuiteId: newNumericId,
+      customerEntityId: entityId,
       salesRecordInternalId: salesRecordInternalId || null,
       lpoParentInternalID: lpoId,
       lpo_id: lpoId,
@@ -625,9 +780,11 @@ export async function POST(request: NextRequest) {
       last_name: customer.lastName || '',
       customerEmail: customer.email || '',
       email: customer.email || '',
+      customerServiceEmail: customer.email || '',
       customerPhone: customer.phone || '',
       phone: customer.phone || '',
       address1: customer.address || '',
+      street: customer.address || '',
       city: customer.suburb || '',
       state: customer.state || '',
       postcode: customer.postcode || '',
@@ -642,45 +799,29 @@ export async function POST(request: NextRequest) {
       jobtype: jobType,
       status: initialLpoCustomerStatus,
       services: serviceInfo.services,
-      lpoServiceAMPORate: String(
-        lpoData.lpoServiceAMPORate || serviceInfo.ampoRate?.toFixed(2) || '10.00'
-      ),
+      lpoServiceAMPORate: String(serviceInfo.ampoRate),
       lpoServiceAMPOInternalID: String(
         lpoData.lpoServiceAMPOInternalID ||
           (serviceInfo.selectedServiceCode === 'AMPO'
             ? serviceInfo.selectedServiceInternalId
             : '501')
       ),
-      lpoServicePMPORate: String(
-        lpoData.lpoServicePMPORate || serviceInfo.pmpoRate?.toFixed(2) || '10.00'
-      ),
+      lpoServicePMPORate: String(serviceInfo.pmpoRate),
       lpoServicePMPOInternalID: String(
         lpoData.lpoServicePMPOInternalID ||
           (serviceInfo.selectedServiceCode === 'PMPO'
             ? serviceInfo.selectedServiceInternalId
             : '502')
       ),
-      lpoServiceAMPOPMPORate: String(
-        lpoData.lpoServiceAMPOPMPORate || serviceInfo.packageRate?.toFixed(2) || '20.00'
-      ),
+      lpoServiceAMPOPMPORate: String(serviceInfo.packageRate),
       lpoServiceAMPOPMPOInternalID: String(
         lpoData.lpoServiceAMPOPMPOInternalID ||
           (serviceInfo.selectedServiceCode === 'Package: AMPO & PMPO'
             ? serviceInfo.selectedServiceInternalId
             : '76')
       ),
-      lpoServiceAdditionalBagRate: String(
-        lpoData.lpoServiceAdditionalLPOBagRate ||
-          lpoData.lpoServiceAdditionalBagRate ||
-          serviceInfo.additionalBagRate ||
-          '0'
-      ),
-      lpoServiceAdditionalLPOBagRate: String(
-        lpoData.lpoServiceAdditionalLPOBagRate ||
-          lpoData.lpoServiceAdditionalBagRate ||
-          serviceInfo.additionalBagRate ||
-          '0'
-      ),
+      lpoServiceAdditionalBagRate: String(serviceInfo.additionalBagRate ?? '0'),
+      lpoServiceAdditionalLPOBagRate: String(serviceInfo.additionalBagRate ?? '0'),
       lpoServiceAdditionalBagInternalID: String(
         lpoData.lpoServiceAdditionalLPOBagInternalID ||
           lpoData.lpoServiceAdditionalBagInternalID ||
@@ -704,7 +845,7 @@ export async function POST(request: NextRequest) {
         .set(lpoCustomerDoc, { merge: true });
     } catch (lpoWriteErr) {
       console.warn(
-        `[create-subcustomer] Warning writing lpo/${lpoId}/customers/${newNumericId} in lpoconnect (will also be ensured by lpo-connect function):`,
+        `[create-subcustomer] Warning writing lpo/${lpoId}/customers/${newNumericId} in lpoconnect:`,
         lpoWriteErr
       );
     }
@@ -714,6 +855,7 @@ export async function POST(request: NextRequest) {
         success: true,
         customerInternalId: newNumericId,
         leadId: newNumericId,
+        prospectPlusId,
         salesRecordInternalId: salesRecordInternalId || null,
         companyName: effectiveCompanyName,
         franchisee: matchedFranchiseeId,

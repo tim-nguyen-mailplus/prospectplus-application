@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Calendar, DollarSign, TrendingUp, CheckCircle, Download, ExternalLink, Info, Search, AlertTriangle, Building, User, PlayCircle } from 'lucide-react';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { PrevMonthCohortSummary, CohortCustomerDetail } from '@/lib/mrr-realization';
+import { AnimatedNumber } from '@/components/ui/animated-number';
 import Link from 'next/link';
 
 const SectionHelp = ({ content }: { content: React.ReactNode }) => (
@@ -168,10 +169,10 @@ export function PrevMonthCohortWidget({ summary, className = '', loading = false
         </CardHeader>
 
         <CardContent className="p-4 sm:p-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="stagger-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Stat 1: Commenced Accounts */}
             <div 
-              className="p-3.5 bg-white rounded-xl border border-slate-200/80 shadow-xs cursor-pointer hover:border-[#095c7b]/40 hover:shadow-sm transition-all group"
+              className="p-3.5 bg-white rounded-xl border border-slate-200/80 shadow-xs cursor-pointer hover:border-[#095c7b]/40 hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200 group"
               onClick={() => setIsOpen(true)}
             >
               <div className="flex items-center justify-between">
@@ -181,7 +182,9 @@ export function PrevMonthCohortWidget({ summary, className = '', loading = false
                 </div>
               </div>
               <div className="mt-2 flex items-baseline justify-between">
-                <span className="text-2xl font-extrabold text-slate-800">{signedCount}</span>
+                <span className="text-2xl font-extrabold text-slate-800">
+                  <AnimatedNumber value={signedCount} />
+                </span>
                 <span className="text-[11px] text-slate-500 font-medium">
                   {monthsCount === 1 ? 'Last Month' : `Last ${monthsCount} Months`}
                 </span>
@@ -193,7 +196,7 @@ export function PrevMonthCohortWidget({ summary, className = '', loading = false
 
             {/* Stat 2: Contracted MRR */}
             <div 
-              className="p-3.5 bg-white rounded-xl border border-slate-200/80 shadow-xs cursor-pointer hover:border-[#095c7b]/40 hover:shadow-sm transition-all"
+              className="p-3.5 bg-white rounded-xl border border-slate-200/80 shadow-xs cursor-pointer hover:border-[#095c7b]/40 hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200"
               onClick={() => setIsOpen(true)}
             >
               <div className="flex items-center justify-between">
@@ -204,7 +207,7 @@ export function PrevMonthCohortWidget({ summary, className = '', loading = false
               </div>
               <div className="mt-2 flex items-baseline justify-between">
                 <span className="text-2xl font-extrabold text-[#095c7b]">
-                  ${contractedMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <AnimatedNumber value={contractedMrr} prefix="$" decimals={2} />
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 mt-1 font-medium">
@@ -214,7 +217,7 @@ export function PrevMonthCohortWidget({ summary, className = '', loading = false
 
             {/* Stat 3: Actual Invoiced */}
             <div 
-              className="p-3.5 bg-white rounded-xl border border-slate-200/80 shadow-xs cursor-pointer hover:border-[#095c7b]/40 hover:shadow-sm transition-all"
+              className="p-3.5 bg-white rounded-xl border border-slate-200/80 shadow-xs cursor-pointer hover:border-[#095c7b]/40 hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200"
               onClick={() => setIsOpen(true)}
             >
               <div className="flex items-center justify-between">
@@ -225,7 +228,7 @@ export function PrevMonthCohortWidget({ summary, className = '', loading = false
               </div>
               <div className="mt-2 flex items-baseline justify-between">
                 <span className="text-2xl font-extrabold text-slate-900">
-                  ${actualInvoicedTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <AnimatedNumber value={actualInvoicedTotal} prefix="$" decimals={2} />
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 mt-1 font-medium">
@@ -235,7 +238,7 @@ export function PrevMonthCohortWidget({ summary, className = '', loading = false
 
             {/* Stat 4: Realization Yield */}
             <div 
-              className={`p-3.5 bg-white rounded-xl border shadow-xs cursor-pointer hover:shadow-sm transition-all ${
+              className={`p-3.5 bg-white rounded-xl border shadow-xs cursor-pointer hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200 ${
                 realizationYield >= 90 ? 'border-emerald-200 hover:border-emerald-400' : realizationYield >= 75 ? 'border-amber-200 hover:border-amber-400' : 'border-rose-200 hover:border-rose-400'
               }`}
               onClick={() => setIsOpen(true)}
@@ -243,14 +246,14 @@ export function PrevMonthCohortWidget({ summary, className = '', loading = false
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">MRR Realization Yield</span>
                 <Badge variant="outline" className={`text-[10px] px-1.5 py-0 border ${yieldBadgeConfig.color}`}>
-                  {realizationYield.toFixed(1)}%
+                  <AnimatedNumber value={realizationYield} suffix="%" decimals={1} />
                 </Badge>
               </div>
               <div className="mt-2 flex items-baseline justify-between">
                 <span className={`text-2xl font-extrabold ${
                   realizationYield >= 90 ? 'text-emerald-700' : realizationYield >= 75 ? 'text-amber-700' : 'text-rose-700'
                 }`}>
-                  {realizationYield.toFixed(1)}%
+                  <AnimatedNumber value={realizationYield} suffix="%" decimals={1} />
                 </span>
                 <span className="text-[11px] font-medium text-slate-500">
                   {summary.varianceTotal >= 0 ? `+$${summary.varianceTotal.toFixed(0)}` : `-$${Math.abs(summary.varianceTotal).toFixed(0)}`}
