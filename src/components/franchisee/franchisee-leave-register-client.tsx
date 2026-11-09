@@ -14,12 +14,16 @@ import {
   CoveringOperatorDetail,
   CustomerNotificationMethod,
   formatAusDateDisplay,
+  FranchiseeLeaveCycle,
   FranchiseeLeaveEntry,
+  FranchiseeNoLeaveRecord,
   getSydneyTodayString,
+  resolveNoLeaveRecordStatus,
 } from '@/lib/franchisee-leave-types';
 import { FranchiseeSwitcher } from '@/components/franchisee-switcher';
 import { AccessDenied } from '@/components/access-denied';
 import { FullScreenLoader } from '@/components/ui/loader';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Card,
   CardContent,
@@ -88,6 +92,11 @@ import {
   Send,
   Link2,
   ShieldCheck,
+  Loader2,
+  RotateCcw,
+  SlidersHorizontal,
+  Archive,
+  CalendarClock,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -141,6 +150,7 @@ export default function FranchiseeLeaveRegisterClient() {
   const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth();
   const searchParams = useSearchParams();
   const urlToken = (searchParams?.get('token') || '').trim();
+  const urlAction = (searchParams?.get('action') || searchParams?.get('response') || '').trim();
   const { toast } = useToast();
 
   // Token-based franchisee session states (when franchisee clicks unique button in email)
@@ -162,8 +172,35 @@ export default function FranchiseeLeaveRegisterClient() {
   const [linkTargetFranId, setLinkTargetFranId] = useState<string>('');
   const [linkRecipientEmail, setLinkRecipientEmail] = useState<string>('');
   const [generatedLeaveLink, setGeneratedLeaveLink] = useState<string>('');
+  const [generatedNoLeaveLink, setGeneratedNoLeaveLink] = useState<string>('');
   const [isGeneratingOrSendingLink, setIsGeneratingOrSendingLink] =
     useState<boolean>(false);
+
+  // No-Leave (Working as Normal) states
+  const [noLeaveRecords, setNoLeaveRecords] = useState<FranchiseeNoLeaveRecord[]>([]);
+  const [isNoLeaveModalOpen, setIsNoLeaveModalOpen] = useState<boolean>(false);
+  const [noLeaveNotes, setNoLeaveNotes] = useState<string>('');
+  const [isSubmittingNoLeave, setIsSubmittingNoLeave] = useState<boolean>(false);
+  const [autoPromptedAction, setAutoPromptedAction] = useState<boolean>(false);
+  const [isAdminNoLeaveModalOpen, setIsAdminNoLeaveModalOpen] = useState<boolean>(false);
+  const [adminNoLeaveFranId, setAdminNoLeaveFranId] = useState<string>('');
+  const [activeTab, setActiveTab] = useState<'leaves' | 'no_leave'>('leaves');
+
+  // Leave Cycles & Reset Management states
+  const [cycles, setCycles] = useState<FranchiseeLeaveCycle[]>([]);
+  const [activeCycle, setActiveCycle] = useState<FranchiseeLeaveCycle | null>(null);
+  const [selectedCycleFilter, setSelectedCycleFilter] = useState<string>('ACTIVE');
+  const [isCycleManagerOpen, setIsCycleManagerOpen] = useState<boolean>(false);
+  const [isResettingCycle, setIsResettingCycle] = useState<boolean>(false);
+  const [isSavingCycle, setIsSavingCycle] = useState<boolean>(false);
+
+  // New Cycle form states
+  const [newCycleName, setNewCycleName] = useState<string>('');
+  const [newCycleStartDate, setNewCycleStartDate] = useState<string>('');
+  const [newCycleEndDate, setNewCycleEndDate] = useState<string>('');
+  const [newCycleValidUntil, setNewCycleValidUntil] = useState<string>('');
+  const [newCycleIsAnnual, setNewCycleIsAnnual] = useState<boolean>(true);
+  const [newCycleDescription, setNewCycleDescription] = useState<string>('');
 
   // Data states
   const [entries, setEntries] = useState<FranchiseeLeaveEntry[]>([]);
@@ -355,6 +392,13 @@ export default function FranchiseeLeaveRegisterClient() {
 
         if (res.ok && data.success) {
           setEntries(Array.isArray(data.entries) ? data.entries : []);
+          setNoLeaveRecords(Array.isArray(data.noLeaveRecords) ? data.noLeaveRecords : []);
+          if (Array.isArray(data.cycles)) {
+            setCycles(data.cycles);
+          }
+          if (data.activeCycle) {
+            setActiveCycle(data.activeCycle);
+          }
           setTerritoryOperators(Array.isArray(data.operators) ? data.operators : []);
           setIsInternalStaff(Boolean(data.isInternalStaff));
 
@@ -389,6 +433,14 @@ export default function FranchiseeLeaveRegisterClient() {
             if (matched?.name) {
               setFormFranchiseeName(matched.name);
             }
+          }
+
+          if (
+            (urlAction === 'no_leave' || urlAction === 'not_taking_leave') &&
+            !autoPromptedAction
+          ) {
+            setIsNoLeaveModalOpen(true);
+            setAutoPromptedAction(true);
           }
         } else if (urlToken && !res.ok) {
           setTokenError(
@@ -992,6 +1044,12 @@ export default function FranchiseeLeaveRegisterClient() {
     ).length;
     const informedCount = activeAndUpcoming.filter((e) => e.customersInformed).length;
 
+    // Count active declarations in the current focus cycle
+    const currentCycleNoLeaveCount = noLeaveRecords.filter((r) => {
+      if (activeCycle && r.periodKey !== activeCycle.id) return false;
+      return r.status === 'active';
+    }).length;
+
     return {
       totalActiveUpcoming: activeAndUpcoming.length,
       featuredLeave,
@@ -999,8 +1057,46 @@ export default function FranchiseeLeaveRegisterClient() {
       uncoveredCount: activeAndUpcoming.length - coveredCount,
       informedCount,
       uninformedCount: activeAndUpcoming.length - informedCount,
+      currentCycleNoLeaveCount,
     };
-  }, [entries]);
+  }, [entries, noLeaveRecords, activeCycle]);
+
+  // Filtered no-leave declarations for the directory table
+  const filteredNoLeaveRecords = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return noLeaveRecords.filter((rec) => {
+      // Period / Cycle Filter
+      if (selectedCycleFilter === 'ACTIVE') {
+        if (activeCycle && rec.periodKey !== activeCycle.id) return false;
+      } else if (selectedCycleFilter !== 'ALL') {
+        if (rec.periodKey !== selectedCycleFilter) return false;
+      }
+
+      if (
+        selectedFranchiseeFilter &&
+        selectedFranchiseeFilter !== 'ALL' &&
+        String(rec.franchiseeId) !== String(selectedFranchiseeFilter)
+      ) {
+        return false;
+      }
+      if (q) {
+        const hay = `${rec.franchiseeName} ${rec.confirmedByName} ${rec.confirmedByEmail} ${rec.notes || ''} ${rec.periodName || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [noLeaveRecords, selectedCycleFilter, activeCycle, selectedFranchiseeFilter, searchQuery]);
+
+  // Check if current franchisee territory has an active no-leave confirmation
+  const activeFranNoLeaveRecord = useMemo(() => {
+    const currentId = formFranchiseeId || tokenFranchiseeInfo?.franchiseeId || currentFranId;
+    if (!currentId) return null;
+    return noLeaveRecords.find((r) => {
+      const matchId = String(r.franchiseeId) === String(currentId);
+      const isPeriodMatch = activeCycle ? r.periodKey === activeCycle.id : true;
+      return matchId && isPeriodMatch && r.status === 'active';
+    });
+  }, [noLeaveRecords, formFranchiseeId, tokenFranchiseeInfo, currentFranId, activeCycle]);
 
   const hasActiveTableFilters =
     statusFilter !== 'ALL' ||
@@ -1061,6 +1157,226 @@ export default function FranchiseeLeaveRegisterClient() {
     }
   };
 
+  // Franchisee / Admin: Confirm that Franchisee is Not Going on Leave (Working as Normal)
+  const handleConfirmNoLeave = async (targetFranIdOverride?: string, notesOverride?: string) => {
+    const targetId =
+      targetFranIdOverride ||
+      formFranchiseeId ||
+      tokenFranchiseeInfo?.franchiseeId ||
+      currentFranId;
+
+    if (!targetId) {
+      toast({
+        variant: 'destructive',
+        title: 'Franchisee Not Identified',
+        description: 'Please choose or identify a franchisee territory first.',
+      });
+      return;
+    }
+
+    const matchedFran = allFranchisees.find(
+      (f) => String(f.internalId || f.id) === String(targetId)
+    );
+    const targetName =
+      matchedFran?.name ||
+      formFranchiseeName ||
+      tokenFranchiseeInfo?.franchiseeName ||
+      activeFranName ||
+      'MailPlus Franchise';
+
+    setIsSubmittingNoLeave(true);
+    try {
+      const headers = await buildHeaders();
+      const res = await fetch('/api/franchisee-leave', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'record_no_leave',
+          franchiseeId: targetId,
+          franchiseeName: targetName,
+          periodKey: activeCycle?.id,
+          periodName: activeCycle?.name,
+          validUntil: activeCycle?.validUntil,
+          notes: notesOverride !== undefined ? notesOverride : noLeaveNotes,
+          source:
+            urlAction === 'no_leave' || urlAction === 'not_taking_leave'
+              ? 'email_button'
+              : isInternalStaff
+              ? 'admin_manual'
+              : 'portal_button',
+          token: urlToken || undefined,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to record response.');
+      }
+
+      toast({
+        title: 'Confirmed: Working as Normal',
+        description:
+          data.message || `Recorded that ${targetName} is not taking leave for ${activeCycle?.name || 'this operational cycle'}.`,
+      });
+
+      setIsNoLeaveModalOpen(false);
+      setIsAdminNoLeaveModalOpen(false);
+      setNoLeaveNotes('');
+      await loadLeaveData(true);
+      setActiveTab('no_leave');
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Action Failed',
+        description: err?.message || 'Could not record no-leave response.',
+      });
+    } finally {
+      setIsSubmittingNoLeave(false);
+    }
+  };
+
+  // Franchisee / Admin: Remove/Clear No-Leave declaration
+  const handleDeleteNoLeave = async (targetId: string, franName: string) => {
+    if (
+      !confirm(
+        `Are you sure you want to remove the "Working as Normal" status for ${franName}? This allows them to register upcoming leave.`
+      )
+    ) {
+      return;
+    }
+
+    try {
+      const headers = await buildHeaders();
+      const res = await fetch('/api/franchisee-leave', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'delete_no_leave',
+          franchiseeId: targetId,
+          periodKey: activeCycle?.id,
+          token: urlToken || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to clear no-leave declaration.');
+      }
+      toast({
+        title: 'Status Cleared',
+        description: `Cleared "Working as Normal" status for ${franName}.`,
+      });
+      await loadLeaveData(true);
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Failed to Remove',
+        description: err?.message || 'Could not clear no-leave declaration.',
+      });
+    }
+  };
+
+  // Admin / Operations: Reset and Archive Active Cycle Declarations
+  const handleResetCycle = async (periodKeyToReset?: string) => {
+    const targetPeriod = periodKeyToReset || activeCycle?.id || 'ALL';
+    const targetName =
+      cycles.find((c) => c.id === targetPeriod)?.name ||
+      activeCycle?.name ||
+      'the active cycle';
+
+    if (
+      !confirm(
+        `Are you sure you want to reset all "Working as Normal" declarations for ${targetName}?\n\nThis will archive current declarations so that all franchisees start fresh for the next annual/seasonal broadcast.`
+      )
+    ) {
+      return;
+    }
+
+    setIsResettingCycle(true);
+    try {
+      const headers = await buildHeaders();
+      const res = await fetch('/api/franchisee-leave', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'reset_cycle',
+          periodKey: targetPeriod,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to reset cycle.');
+      }
+      toast({
+        title: 'Cycle Reset Complete',
+        description: data.message,
+      });
+      setIsCycleManagerOpen(false);
+      await loadLeaveData(true);
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Reset Failed',
+        description: err?.message || 'Could not reset cycle declarations.',
+      });
+    } finally {
+      setIsResettingCycle(false);
+    }
+  };
+
+  // Admin / Operations: Create or Activate a Leave Cycle
+  const handleSaveCycle = async () => {
+    if (!newCycleName.trim()) {
+      toast({
+        variant: 'destructive',
+        title: 'Cycle Name Required',
+        description: 'Please provide a name for this leave cycle (e.g. Christmas & New Year Break 2027–2028).',
+      });
+      return;
+    }
+
+    setIsSavingCycle(true);
+    try {
+      const headers = await buildHeaders();
+      const res = await fetch('/api/franchisee-leave', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'save_cycle',
+          name: newCycleName.trim(),
+          startDate: newCycleStartDate,
+          endDate: newCycleEndDate,
+          validUntil: newCycleValidUntil || (newCycleEndDate ? `${newCycleEndDate}T23:59:59Z` : undefined),
+          isActive: true,
+          isAnnualHoliday: newCycleIsAnnual,
+          description: newCycleDescription.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to save cycle.');
+      }
+      toast({
+        title: 'Leave Cycle Saved & Activated',
+        description: data.message,
+      });
+      setNewCycleName('');
+      setNewCycleStartDate('');
+      setNewCycleEndDate('');
+      setNewCycleValidUntil('');
+      setNewCycleDescription('');
+      setIsCycleManagerOpen(false);
+      await loadLeaveData(true);
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Save Failed',
+        description: err?.message || 'Could not save leave cycle.',
+      });
+    } finally {
+      setIsSavingCycle(false);
+    }
+  };
+
   // Admin / Operations: Generate or send unique franchisee leave link
   const handleGenerateOrSendFranchiseeLink = async (sendEmail: boolean) => {
     if (!linkTargetFranId) {
@@ -1086,17 +1402,21 @@ export default function FranchiseeLeaveRegisterClient() {
           franchiseeId: linkTargetFranId,
           franchiseeName: matchedFran?.name || '',
           recipientEmail: linkRecipientEmail.trim() || matchedFran?.email || '',
+          periodKey: activeCycle?.id,
+          periodName: activeCycle?.name,
           sendEmail,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
         if (data.link) setGeneratedLeaveLink(data.link);
+        if (data.noLeaveLink) setGeneratedNoLeaveLink(data.noLeaveLink);
         throw new Error(data.message || 'Failed to generate franchisee link.');
       }
 
       if (data.link) {
         setGeneratedLeaveLink(data.link);
+        if (data.noLeaveLink) setGeneratedNoLeaveLink(data.noLeaveLink);
         if (!sendEmail && typeof navigator !== 'undefined' && navigator.clipboard) {
           await navigator.clipboard.writeText(data.link);
         }
@@ -1104,7 +1424,7 @@ export default function FranchiseeLeaveRegisterClient() {
 
       toast({
         title: sendEmail
-          ? 'Email Sent to Franchisee'
+          ? 'Email Sent with Yes & No Buttons'
           : 'Unique Franchisee Link Copied',
         description: sendEmail
           ? data.message
@@ -1356,8 +1676,69 @@ export default function FranchiseeLeaveRegisterClient() {
           </div>
         )}
 
+        {/* Operational Focus Cycle Banner */}
+        {activeCycle && (
+          <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b] shrink-0">
+                <CalendarRange className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Active Operational Leave Cycle
+                  </span>
+                  <Badge className="bg-emerald-600 text-white text-xs font-semibold">
+                    {activeCycle.name}
+                  </Badge>
+                  {activeCycle.isAnnualHoliday && (
+                    <Badge variant="outline" className="border-amber-400 text-amber-800 text-[11px] bg-amber-50">
+                      Annual Holiday Period
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-slate-600">
+                  {activeCycle.startDate && activeCycle.endDate ? (
+                    <>
+                      Coverage Window:{' '}
+                      <strong className="text-slate-800">
+                        {formatAusDateDisplay(activeCycle.startDate)} – {formatAusDateDisplay(activeCycle.endDate)}
+                      </strong>
+                      {activeCycle.validUntil && (
+                        <>
+                          {' '}• Declarations auto-expire on{' '}
+                          <strong className="text-slate-800">
+                            {formatAusDateDisplay(activeCycle.validUntil.slice(0, 10))}
+                          </strong>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    activeCycle.description || 'Active leave registration period'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {isInternalStaff && (
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsCycleManagerOpen(true)}
+                  className="h-8 text-xs font-semibold bg-white text-slate-700 hover:text-slate-900 border-slate-300 gap-1.5 cursor-pointer shadow-2xs"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#095c7b]" />
+                  Cycle &amp; Reset Manager
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* KPI Summary Cards on Crisp White */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           {/* Card 1: Current / Next Leave Status */}
           <Card className="bg-white border-slate-200 shadow-xs">
             <CardContent className="p-4 flex items-start gap-3.5">
@@ -1484,7 +1865,96 @@ export default function FranchiseeLeaveRegisterClient() {
               </div>
             </CardContent>
           </Card>
+
+          {/* Card 5: Franchisees Working as Normal */}
+          <Card className="bg-white border-slate-200 shadow-xs">
+            <CardContent className="p-4 flex items-start gap-3.5">
+              <div className="p-2.5 bg-emerald-50 rounded-lg text-emerald-700 shrink-0">
+                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-slate-500 font-medium truncate">
+                  Working As Normal
+                </p>
+                <p className="text-xl font-bold text-slate-900 mt-0.5">
+                  {kpiMetrics.currentCycleNoLeaveCount}
+                </p>
+                <p className="text-[11px] text-emerald-700 font-medium truncate">
+                  {activeCycle?.name
+                    ? `${activeCycle.name.split(' ')[0]} Cycle Active`
+                    : 'Current Cycle Active'}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
         </div>
+
+        {/* Active Franchise Territory "Working as Normal" Banner */}
+        {activeFranNoLeaveRecord && (
+          <div className="rounded-xl border border-emerald-300 bg-white p-4 shadow-xs text-slate-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-700 shrink-0 mt-0.5">
+                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Territory Status: Working As Normal (No Planned Leave)
+                  </h3>
+                  <Badge className="bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-semibold">
+                    Confirmed Active Run
+                  </Badge>
+                </div>
+                <p className="text-xs text-slate-600 mt-1">
+                  Recorded by <strong>{activeFranNoLeaveRecord.confirmedByName}</strong>
+                  {activeFranNoLeaveRecord.confirmedByEmail
+                    ? ` (${activeFranNoLeaveRecord.confirmedByEmail})`
+                    : ''}{' '}
+                  on{' '}
+                  {new Date(activeFranNoLeaveRecord.confirmedAt).toLocaleDateString('en-AU', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                  })}{' '}
+                  &bull; Operations &amp; Dispatch have this territory marked as operating normally.
+                </p>
+                {activeFranNoLeaveRecord.notes && (
+                  <p className="text-xs italic text-slate-700 mt-1 bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                    &ldquo;{activeFranNoLeaveRecord.notes}&rdquo;
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setNoLeaveNotes(activeFranNoLeaveRecord.notes || '');
+                  setIsNoLeaveModalOpen(true);
+                }}
+                className="text-xs font-semibold bg-white border-slate-300 text-slate-700 hover:bg-slate-50 h-8 cursor-pointer"
+              >
+                Update Notes
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  handleDeleteNoLeave(
+                    activeFranNoLeaveRecord.franchiseeId,
+                    activeFranNoLeaveRecord.franchiseeName
+                  )
+                }
+                className="text-xs font-semibold bg-white border-red-200 text-red-700 hover:bg-red-50 h-8 cursor-pointer"
+              >
+                Clear Status
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* Main Workbench Grid: Registration Form + Leave Register Table */}
         <div ref={formCardRef} className="space-y-6">
@@ -1515,17 +1985,33 @@ export default function FranchiseeLeaveRegisterClient() {
                 </CardDescription>
               </div>
 
-              {editingEntryId && (
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={resetForm}
-                  className="text-xs font-semibold h-8 cursor-pointer"
+                  onClick={() => {
+                    setNoLeaveNotes(activeFranNoLeaveRecord?.notes || '');
+                    setIsNoLeaveModalOpen(true);
+                  }}
+                  className="h-8 text-xs font-semibold border-slate-300 bg-white hover:bg-slate-50 text-slate-700 gap-1.5 cursor-pointer shadow-2xs"
                 >
-                  Cancel Editing
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                  Not Taking Leave? Let Operations Know
                 </Button>
-              )}
+
+                {editingEntryId && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={resetForm}
+                    className="text-xs font-semibold h-8 cursor-pointer"
+                  >
+                    Cancel Editing
+                  </Button>
+                )}
+              </div>
             </CardHeader>
 
             <CardContent className="p-6">
@@ -2604,160 +3090,321 @@ export default function FranchiseeLeaveRegisterClient() {
 
           {/* LEAVE REGISTER HISTORY & DIRECTORY TABLE */}
           <Card className="bg-white border-slate-200 shadow-sm overflow-hidden">
-            <CardHeader className="bg-slate-50/80 border-b border-slate-200/80 px-6 py-4 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <CardTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                    <FileText
-                      className="h-5 w-5 text-[#095c7b]"
-                      aria-hidden="true"
-                    />
-                    Registered Time Off &amp; Coverage Log ({filteredEntries.length})
-                  </CardTitle>
-                  <CardDescription className="text-xs text-slate-600 mt-0.5">
-                    View, update, or manage all submitted franchisee leave periods,
-                    covering operator details, and customer notification statuses.
-                  </CardDescription>
-                </div>
+            <Tabs
+              value={activeTab}
+              onValueChange={(val: any) => setActiveTab(val)}
+              className="w-full"
+            >
+              <CardHeader className="bg-slate-50/80 border-b border-slate-200/80 px-6 py-4 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/80 pb-3">
+                  <TabsList className="bg-slate-200/70 p-1">
+                    <TabsTrigger
+                      value="leaves"
+                      className="text-xs font-semibold gap-1.5 data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-2xs cursor-pointer"
+                    >
+                      <CalendarOff className="h-3.5 w-3.5" />
+                      Registered Time Off &amp; Coverage ({filteredEntries.length})
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="no_leave"
+                      className="text-xs font-semibold gap-1.5 data-[state=active]:bg-white data-[state=active]:text-emerald-800 data-[state=active]:shadow-2xs cursor-pointer"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                      Working As Normal / No Leave ({filteredNoLeaveRecords.length})
+                    </TabsTrigger>
+                  </TabsList>
 
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => loadLeaveData(true)}
-                  disabled={refreshing}
-                  className="h-8 text-xs font-semibold bg-white shrink-0 cursor-pointer"
-                >
-                  <RefreshCw
-                    className={cn(
-                      'h-3.5 w-3.5 mr-1.5',
-                      refreshing && 'animate-spin'
+                  <div className="flex items-center gap-2">
+                    {isInternalStaff && activeTab === 'no_leave' && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          setAdminNoLeaveFranId(
+                            selectedFranchiseeFilter !== 'ALL'
+                              ? selectedFranchiseeFilter
+                              : ''
+                          );
+                          setIsAdminNoLeaveModalOpen(true);
+                        }}
+                        className="h-8 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white gap-1.5 cursor-pointer shadow-2xs"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Mark Franchisee as Working Normal
+                      </Button>
                     )}
-                    aria-hidden="true"
-                  />
-                  Refresh Register
-                </Button>
-              </div>
 
-              {/* Filter Bar */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1">
-                {/* Search */}
-                <div className="relative">
-                  <Search
-                    className="h-4 w-4 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                  <Input
-                    type="text"
-                    placeholder="Search driver, notes, territory..."
-                    aria-label="Search leave register"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-8 h-9 text-xs bg-white"
-                  />
-                </div>
-
-                {/* Franchisee Filter for Internal Staff */}
-                {!isFranchiseeUser && (
-                  <Select
-                    value={selectedFranchiseeFilter}
-                    onValueChange={setSelectedFranchiseeFilter}
-                  >
-                    <SelectTrigger
-                      aria-label="Filter by franchisee territory"
-                      className="h-9 text-xs bg-white"
-                    >
-                      <SelectValue placeholder="All Franchisees" />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-72">
-                      <SelectItem value="ALL">All Franchisees (Network)</SelectItem>
-                      {allFranchisees.map((f) => (
-                        <SelectItem
-                          key={f.internalId}
-                          value={String(f.internalId)}
-                        >
-                          {f.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-
-                {/* Status Filter */}
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger
-                    aria-label="Filter by leave status"
-                    className="h-9 text-xs bg-white"
-                  >
-                    <SelectValue placeholder="All Statuses" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ALL">All Leave Statuses</SelectItem>
-                    <SelectItem value="Active">Active (On Leave Now)</SelectItem>
-                    <SelectItem value="Upcoming">Upcoming Leave</SelectItem>
-                    <SelectItem value="Completed">Completed Leave</SelectItem>
-                    <SelectItem value="Cancelled">Cancelled</SelectItem>
-                  </SelectContent>
-                </Select>
-
-                {/* Operator Coverage Filter */}
-                <Select value={coverageFilter} onValueChange={setCoverageFilter}>
-                  <SelectTrigger
-                    aria-label="Filter by operator coverage"
-                    className="h-9 text-xs bg-white"
-                  >
-                    <SelectValue placeholder="All Coverage" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ALL">All Operator Coverage</SelectItem>
-                    <SelectItem value="COVERED">
-                      Has Operator / Driver Covering
-                    </SelectItem>
-                    <SelectItem value="UNCOVERED">
-                      No Operator Covering
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-
-                {/* Customer Notification Filter */}
-                <div className="flex items-center gap-2">
-                  <Select
-                    value={customerNoticeFilter}
-                    onValueChange={setCustomerNoticeFilter}
-                  >
-                    <SelectTrigger
-                      aria-label="Filter by customer notification status"
-                      className="h-9 text-xs bg-white flex-1"
-                    >
-                      <SelectValue placeholder="Customer Status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="ALL">All Customer Statuses</SelectItem>
-                      <SelectItem value="INFORMED">Customers Informed</SelectItem>
-                      <SelectItem value="NOT_INFORMED">
-                        Customers Not Yet Informed
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-
-                  {hasActiveTableFilters && (
                     <Button
                       type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={clearTableFilters}
-                      title="Clear all filters"
-                      aria-label="Clear all filters"
-                      className="h-9 w-9 shrink-0 text-slate-500 hover:text-slate-900 cursor-pointer"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => loadLeaveData(true)}
+                      disabled={refreshing}
+                      className="h-8 text-xs font-semibold bg-white shrink-0 cursor-pointer"
                     >
-                      <FilterX className="h-4 w-4" aria-hidden="true" />
+                      <RefreshCw
+                        className={cn(
+                          'h-3.5 w-3.5 mr-1.5',
+                          refreshing && 'animate-spin'
+                        )}
+                        aria-hidden="true"
+                      />
+                      Refresh Register
                     </Button>
-                  )}
+                  </div>
                 </div>
-              </div>
-            </CardHeader>
 
-            <CardContent className="p-0">
+                {activeTab === 'leaves' ? (
+                  <>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <CardTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                          <FileText
+                            className="h-5 w-5 text-[#095c7b]"
+                            aria-hidden="true"
+                          />
+                          Registered Time Off &amp; Coverage Log ({filteredEntries.length})
+                        </CardTitle>
+                        <CardDescription className="text-xs text-slate-600 mt-0.5">
+                          View, update, or manage all submitted franchisee leave periods,
+                          covering operator details, and customer notification statuses.
+                        </CardDescription>
+                      </div>
+                    </div>
+
+                    {/* Filter Bar */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1">
+                      {/* Search */}
+                      <div className="relative">
+                        <Search
+                          className="h-4 w-4 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                        <Input
+                          type="text"
+                          placeholder="Search driver, notes, territory..."
+                          aria-label="Search leave register"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          className="pl-8 h-9 text-xs bg-white"
+                        />
+                      </div>
+
+                      {/* Franchisee Filter for Internal Staff */}
+                      {!isFranchiseeUser && (
+                        <Select
+                          value={selectedFranchiseeFilter}
+                          onValueChange={setSelectedFranchiseeFilter}
+                        >
+                          <SelectTrigger
+                            aria-label="Filter by franchisee territory"
+                            className="h-9 text-xs bg-white"
+                          >
+                            <SelectValue placeholder="All Franchisees" />
+                          </SelectTrigger>
+                          <SelectContent className="max-h-72">
+                            <SelectItem value="ALL">All Franchisees (Network)</SelectItem>
+                            {allFranchisees.map((f) => (
+                              <SelectItem
+                                key={f.internalId}
+                                value={String(f.internalId)}
+                              >
+                                {f.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+
+                      {/* Status Filter */}
+                      <Select value={statusFilter} onValueChange={setStatusFilter}>
+                        <SelectTrigger
+                          aria-label="Filter by leave status"
+                          className="h-9 text-xs bg-white"
+                        >
+                          <SelectValue placeholder="All Statuses" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="ALL">All Leave Statuses</SelectItem>
+                          <SelectItem value="Active">Active (On Leave Now)</SelectItem>
+                          <SelectItem value="Upcoming">Upcoming Leave</SelectItem>
+                          <SelectItem value="Completed">Completed Leave</SelectItem>
+                          <SelectItem value="Cancelled">Cancelled</SelectItem>
+                        </SelectContent>
+                      </Select>
+
+                      {/* Operator Coverage Filter */}
+                      <Select value={coverageFilter} onValueChange={setCoverageFilter}>
+                        <SelectTrigger
+                          aria-label="Filter by operator coverage"
+                          className="h-9 text-xs bg-white"
+                        >
+                          <SelectValue placeholder="All Coverage" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="ALL">All Operator Coverage</SelectItem>
+                          <SelectItem value="COVERED">
+                            Has Operator / Driver Covering
+                          </SelectItem>
+                          <SelectItem value="UNCOVERED">
+                            No Operator Covering
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+
+                      {/* Customer Notification Filter */}
+                      <div className="flex items-center gap-2">
+                        <Select
+                          value={customerNoticeFilter}
+                          onValueChange={setCustomerNoticeFilter}
+                        >
+                          <SelectTrigger
+                            aria-label="Filter by customer notification status"
+                            className="h-9 text-xs bg-white flex-1"
+                          >
+                            <SelectValue placeholder="Customer Status" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="ALL">All Customer Statuses</SelectItem>
+                            <SelectItem value="INFORMED">Customers Informed</SelectItem>
+                            <SelectItem value="NOT_INFORMED">
+                              Customers Not Yet Informed
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+
+                        {hasActiveTableFilters && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={clearTableFilters}
+                            title="Clear all filters"
+                            aria-label="Clear all filters"
+                            className="h-9 w-9 shrink-0 text-slate-500 hover:text-slate-900 cursor-pointer"
+                          >
+                            <FilterX className="h-4 w-4" aria-hidden="true" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <CardTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                          <CheckCircle2
+                            className="h-5 w-5 text-emerald-600"
+                            aria-hidden="true"
+                          />
+                          Franchisees Working as Normal ({filteredNoLeaveRecords.length})
+                        </CardTitle>
+                        <CardDescription className="text-xs text-slate-600 mt-0.5">
+                          List of franchisees who have clicked &ldquo;No&rdquo; or confirmed
+                          they are not taking leave during upcoming operational periods.
+                        </CardDescription>
+                      </div>
+                    </div>
+
+                    {/* Filter Bar for No-Leave */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1">
+                      <div className="relative sm:col-span-2">
+                        <Search
+                          className="h-4 w-4 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                        <Input
+                          type="text"
+                          placeholder="Search territory, confirmed by, notes..."
+                          aria-label="Search working as normal records"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          className="pl-8 h-9 text-xs bg-white"
+                        />
+                      </div>
+
+                      {/* Period / Cycle Filter */}
+                      <Select
+                        value={selectedCycleFilter}
+                        onValueChange={setSelectedCycleFilter}
+                      >
+                        <SelectTrigger
+                          aria-label="Filter by leave period / cycle"
+                          className="h-9 text-xs bg-white"
+                        >
+                          <SelectValue placeholder="Leave Cycle" />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-72">
+                          <SelectItem value="ACTIVE">
+                            Active Cycle ({activeCycle?.name ? activeCycle.name.split(' ')[0] : 'Current'})
+                          </SelectItem>
+                          <SelectItem value="ALL">All Cycles &amp; History</SelectItem>
+                          {cycles.map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {c.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+
+                      {!isFranchiseeUser && (
+                        <Select
+                          value={selectedFranchiseeFilter}
+                          onValueChange={setSelectedFranchiseeFilter}
+                        >
+                          <SelectTrigger
+                            aria-label="Filter by franchisee territory"
+                            className="h-9 text-xs bg-white"
+                          >
+                            <SelectValue placeholder="All Franchisees" />
+                          </SelectTrigger>
+                          <SelectContent className="max-h-72">
+                            <SelectItem value="ALL">All Franchisees (Network)</SelectItem>
+                            {allFranchisees.map((f) => (
+                              <SelectItem
+                                key={f.internalId}
+                                value={String(f.internalId)}
+                              >
+                                {f.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+
+                      <div className="flex items-center gap-2">
+                        {isInternalStaff && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setIsCycleManagerOpen(true)}
+                            className="h-9 text-xs font-semibold bg-white text-slate-700 hover:text-slate-900 border-slate-300 gap-1.5 cursor-pointer shadow-2xs flex-1"
+                          >
+                            <SlidersHorizontal className="h-3.5 w-3.5 text-[#095c7b]" />
+                            Cycle &amp; Reset
+                          </Button>
+                        )}
+                        {searchQuery && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setSearchQuery('')}
+                            className="h-9 text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
+                          >
+                            Clear
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </CardHeader>
+
+              <TabsContent value="leaves" className="m-0 p-0 focus:outline-none">
+                <CardContent className="p-0">
               {filteredEntries.length === 0 ? (
                 <div className="p-12 text-center space-y-3">
                   <div className="mx-auto w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
@@ -3082,9 +3729,215 @@ export default function FranchiseeLeaveRegisterClient() {
                 </div>
               )}
             </CardContent>
-          </Card>
-        </div>
-      </div>
+          </TabsContent>
+
+          {/* TAB 2: FRANCHISEES WORKING AS NORMAL (NO LEAVE) */}
+          <TabsContent value="no_leave" className="m-0 p-0 focus:outline-none">
+            <CardContent className="p-0">
+              {filteredNoLeaveRecords.length === 0 ? (
+                <div className="p-12 text-center space-y-3">
+                  <div className="mx-auto w-12 h-12 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-600">
+                    <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-slate-800">
+                      No &ldquo;Working As Normal&rdquo; Declarations Found
+                    </p>
+                    <p className="text-xs text-slate-500 max-w-md mx-auto">
+                      {searchQuery ||
+                      (!isFranchiseeUser && selectedFranchiseeFilter !== 'ALL')
+                        ? 'No declarations matched your search/filter.'
+                        : 'When franchisees click "No" in their leave email or confirm that they are not taking leave, their confirmed status will be tracked here.'}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader className="bg-slate-50/90">
+                      <TableRow className="border-b border-slate-200">
+                        <TableHead className="text-xs font-bold text-slate-700 py-3">
+                          Franchise Territory
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700 py-3">
+                          Operational Cycle / Period
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700 py-3">
+                          Status
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700 py-3">
+                          Confirmed By
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700 py-3">
+                          Date &amp; Time Confirmed
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700 py-3">
+                          Operational Notes
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700 py-3">
+                          Response Channel
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700 py-3 text-right">
+                          Actions
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredNoLeaveRecords.map((rec) => (
+                        <TableRow
+                          key={rec.id}
+                          className="border-b border-slate-100 hover:bg-slate-50/70"
+                        >
+                          <TableCell className="py-3">
+                            <div className="font-bold text-xs text-slate-900">
+                              {rec.franchiseeName}
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-mono">
+                              ID: {rec.franchiseeId}
+                            </div>
+                          </TableCell>
+                          <TableCell className="py-3">
+                            <div className="font-bold text-xs text-slate-900">
+                              {rec.periodName || 'General Cycle'}
+                            </div>
+                            {rec.validUntil && (
+                              <div className="text-[10px] text-slate-500">
+                                Expires: {formatAusDateDisplay(rec.validUntil.slice(0, 10))}
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell className="py-3">
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                'text-[10px] font-semibold',
+                                rec.status === 'active'
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                  : rec.status === 'superseded'
+                                  ? 'border-amber-300 bg-amber-50 text-amber-800'
+                                  : rec.status === 'expired'
+                                  ? 'border-slate-300 bg-slate-100 text-slate-600'
+                                  : 'border-slate-200 bg-slate-50 text-slate-500'
+                              )}
+                            >
+                              {rec.status === 'active'
+                                ? 'Active (Working)'
+                                : rec.status === 'superseded'
+                                ? 'Superseded (Leave)'
+                                : rec.status === 'expired'
+                                ? 'Expired Cycle'
+                                : 'Archived'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="py-3">
+                            <div className="text-xs font-medium text-slate-800">
+                              {rec.confirmedByName}
+                            </div>
+                            {rec.confirmedByEmail && (
+                              <div className="text-[11px] text-slate-500">
+                                {rec.confirmedByEmail}
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell className="py-3">
+                            <div className="text-xs font-semibold text-slate-800">
+                              {new Date(rec.confirmedAt).toLocaleDateString(
+                                'en-AU',
+                                {
+                                  day: 'numeric',
+                                  month: 'short',
+                                  year: 'numeric',
+                                }
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {new Date(rec.confirmedAt).toLocaleTimeString(
+                                'en-AU',
+                                {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  timeZone: 'Australia/Sydney',
+                                }
+                              )}{' '}
+                              AEST
+                            </div>
+                          </TableCell>
+                          <TableCell className="py-3 max-w-xs">
+                            {rec.notes ? (
+                              <p className="text-xs text-slate-700 line-clamp-2">
+                                {rec.notes}
+                              </p>
+                            ) : (
+                              <span className="text-xs text-slate-400 italic">
+                                Operating normal schedules; no relief driver
+                                required.
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className="py-3">
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                'text-[10px] font-semibold',
+                                rec.source === 'email_button'
+                                  ? 'border-blue-300 bg-blue-50 text-blue-800'
+                                  : rec.source === 'admin_manual'
+                                  ? 'border-purple-300 bg-purple-50 text-purple-800'
+                                  : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                              )}
+                            >
+                              {rec.source === 'email_button'
+                                ? 'Email "No" Button'
+                                : rec.source === 'admin_manual'
+                                ? 'Head Office Admin'
+                                : 'Franchisee Portal'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="py-3 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setFormFranchiseeId(rec.franchiseeId);
+                                  setFormFranchiseeName(rec.franchiseeName);
+                                  setNoLeaveNotes(rec.notes || '');
+                                  setIsNoLeaveModalOpen(true);
+                                }}
+                                className="h-7 px-2 text-xs font-semibold border-slate-200 text-slate-700 hover:text-[#095c7b] cursor-pointer"
+                              >
+                                <Edit3 className="h-3 w-3 mr-1" />
+                                Edit Notes
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() =>
+                                  handleDeleteNoLeave(
+                                    rec.franchiseeId,
+                                    rec.franchiseeName
+                                  )
+                                }
+                                className="h-7 px-2 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3 mr-1" />
+                                Clear
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </CardContent>
+          </TabsContent>
+        </Tabs>
+      </Card>
+    </div>
 
       {/* LEAVE ENTRY DETAIL DIALOG */}
       <Dialog
@@ -3302,18 +4155,206 @@ export default function FranchiseeLeaveRegisterClient() {
         </DialogContent>
       </Dialog>
 
+      {/* Franchisee Modal: Confirm Not Taking Leave (Working as Normal) */}
+      <Dialog open={isNoLeaveModalOpen} onOpenChange={setIsNoLeaveModalOpen}>
+        <DialogContent className="max-w-md bg-white">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-lg bg-emerald-100 text-emerald-800">
+                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <DialogTitle className="text-lg font-bold text-slate-900">
+                Confirm Working As Normal
+              </DialogTitle>
+            </div>
+            <DialogDescription className="text-xs text-slate-600">
+              Confirming that your territory has no planned time off and will run services as usual.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-sm">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
+                Franchisee Territory
+              </span>
+              <p className="font-bold text-slate-900 text-sm">
+                {formFranchiseeName ||
+                  tokenFranchiseeInfo?.franchiseeName ||
+                  activeFranName ||
+                  'MailPlus Franchise'}
+              </p>
+              {activeCycle && (
+                <div className="pt-2 border-t border-emerald-200/80 text-xs text-slate-700">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-emerald-950">
+                      Operational Period: {activeCycle.name}
+                    </span>
+                    {activeCycle.validUntil && (
+                      <span className="text-[11px] text-emerald-800">
+                        Expires {formatAusDateDisplay(activeCycle.validUntil.slice(0, 10))}
+                      </span>
+                    )}
+                  </div>
+                  {activeCycle.startDate && activeCycle.endDate && (
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Coverage: {formatAusDateDisplay(activeCycle.startDate)} – {formatAusDateDisplay(activeCycle.endDate)}
+                    </div>
+                  )}
+                </div>
+              )}
+              <p className="text-xs text-slate-600 pt-1">
+                Operations, Dispatch, and Customer Service teams will be notified that your runs will operate as normal.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="no-leave-notes" className="text-xs font-semibold text-slate-800">
+                Operational Notes for Operations / Customer Service (Optional)
+              </Label>
+              <Textarea
+                id="no-leave-notes"
+                placeholder="e.g. Operating all morning pickup and afternoon delivery runs with usual operators."
+                value={noLeaveNotes}
+                onChange={(e) => setNoLeaveNotes(e.target.value)}
+                rows={3}
+                className="bg-white text-xs resize-none"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="flex flex-col sm:flex-row gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsNoLeaveModalOpen(false)}
+              className="text-xs font-semibold cursor-pointer"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={isSubmittingNoLeave}
+              onClick={() => handleConfirmNoLeave()}
+              className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
+            >
+              {isSubmittingNoLeave ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden="true" />
+                  Recording...
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                  Confirm: Working as Normal
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Admin / Staff Modal: Record Franchisee Working As Normal */}
+      <Dialog open={isAdminNoLeaveModalOpen} onOpenChange={setIsAdminNoLeaveModalOpen}>
+        <DialogContent className="max-w-md bg-white">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-lg bg-emerald-100 text-emerald-800">
+                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <DialogTitle className="text-lg font-bold text-slate-900">
+                Record Franchisee Working As Normal
+              </DialogTitle>
+            </div>
+            <DialogDescription className="text-xs text-slate-600">
+              Operations record: Mark a franchisee as not taking leave, confirming standard service operations.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-sm">
+            <div className="space-y-1.5">
+              <Label htmlFor="admin-no-leave-select" className="text-xs font-semibold text-slate-800">
+                Select Franchisee Territory <span className="text-red-600">*</span>
+              </Label>
+              <Select
+                value={adminNoLeaveFranId}
+                onValueChange={(val) => setAdminNoLeaveFranId(val)}
+              >
+                <SelectTrigger id="admin-no-leave-select" className="bg-white h-10 text-sm">
+                  <SelectValue placeholder="Choose Franchisee Territory..." />
+                </SelectTrigger>
+                <SelectContent className="max-h-72">
+                  {allFranchisees.map((fran) => (
+                    <SelectItem key={fran.internalId} value={String(fran.internalId)}>
+                      {fran.name} (#{fran.internalId})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="admin-no-leave-notes" className="text-xs font-semibold text-slate-800">
+                Internal Operational Notes (Optional)
+              </Label>
+              <Textarea
+                id="admin-no-leave-notes"
+                placeholder="e.g. Spoke with franchisee via phone; confirmed 100% operational coverage."
+                value={noLeaveNotes}
+                onChange={(e) => setNoLeaveNotes(e.target.value)}
+                rows={3}
+                className="bg-white text-xs resize-none"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="flex flex-col sm:flex-row gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setIsAdminNoLeaveModalOpen(false);
+                setAdminNoLeaveFranId('');
+                setNoLeaveNotes('');
+              }}
+              className="text-xs font-semibold cursor-pointer"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={isSubmittingNoLeave || !adminNoLeaveFranId}
+              onClick={() => handleConfirmNoLeave(adminNoLeaveFranId, noLeaveNotes)}
+              className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
+            >
+              {isSubmittingNoLeave ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden="true" />
+                  Saving...
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                  Save as Working as Normal
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Admin / Operations Modal: Generate or Email Personalized Franchisee Leave Link */}
       <Dialog open={isLinkDialogOpen} onOpenChange={setIsLinkDialogOpen}>
         <DialogContent className="max-w-lg bg-white">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-slate-900">
               <Link2 className="h-5 w-5 text-[#095c7b]" aria-hidden="true" />
-              Send or Copy Unique Franchisee Leave Link
+              Send or Copy Unique Franchisee Leave Links
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-600">
-              Generate an encrypted link uniquely tied to a specific franchisee territory,
-              or email them a branded notice with the{' '}
-              <strong>&ldquo;Register Your Planned Time Off&rdquo;</strong> button.
+              Generate encrypted links uniquely tied to a specific franchisee territory,
+              or email them a branded notice with both{' '}
+              <strong>&ldquo;Register Planned Time Off&rdquo; (Yes)</strong> and{' '}
+              <strong>&ldquo;No — I Am Not Taking Leave&rdquo; (No)</strong> buttons.
             </DialogDescription>
           </DialogHeader>
 
@@ -3330,6 +4371,7 @@ export default function FranchiseeLeaveRegisterClient() {
                 onValueChange={(val) => {
                   setLinkTargetFranId(val);
                   setGeneratedLeaveLink('');
+                  setGeneratedNoLeaveLink('');
                   const matched = allFranchisees.find(
                     (f) => String(f.internalId) === String(val)
                   );
@@ -3370,16 +4412,17 @@ export default function FranchiseeLeaveRegisterClient() {
                 className="bg-white h-10 text-sm"
               />
               <p className="text-[11px] text-slate-500">
-                When the franchisee clicks the button in their email, their territory and
-                registered operators will load automatically.
+                When the franchisee opens the email, they will see both the <strong>Yes (Register Leave)</strong> and <strong>No (Working as Normal)</strong> buttons.
               </p>
             </div>
 
+            {/* Generated Yes Link */}
             {generatedLeaveLink && (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-1.5">
+              <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-900">
-                    Unique Franchisee Leave Link
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-sky-900 flex items-center gap-1.5">
+                    <CalendarOff className="h-3.5 w-3.5 text-[#095c7b]" />
+                    Yes Button Link (Register Time Off)
                   </span>
                   <Button
                     type="button"
@@ -3390,7 +4433,42 @@ export default function FranchiseeLeaveRegisterClient() {
                         await navigator.clipboard.writeText(generatedLeaveLink);
                         toast({
                           title: 'Copied to Clipboard',
-                          description: 'Unique franchisee leave link copied.',
+                          description: 'Unique leave registration link copied.',
+                        });
+                      }
+                    }}
+                    className="h-7 text-xs bg-white border-sky-300 text-sky-900 cursor-pointer"
+                  >
+                    <Copy className="h-3 w-3 mr-1" aria-hidden="true" />
+                    Copy URL
+                  </Button>
+                </div>
+                <Input
+                  readOnly
+                  value={generatedLeaveLink}
+                  className="bg-white text-xs font-mono h-8"
+                />
+              </div>
+            )}
+
+            {/* Generated No Link */}
+            {generatedNoLeaveLink && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                    No Button Link (Working as Normal)
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                        await navigator.clipboard.writeText(generatedNoLeaveLink);
+                        toast({
+                          title: 'Copied to Clipboard',
+                          description: 'Unique no-leave (working as normal) link copied.',
                         });
                       }
                     }}
@@ -3402,7 +4480,7 @@ export default function FranchiseeLeaveRegisterClient() {
                 </div>
                 <Input
                   readOnly
-                  value={generatedLeaveLink}
+                  value={generatedNoLeaveLink}
                   className="bg-white text-xs font-mono h-8"
                 />
               </div>
@@ -3418,7 +4496,7 @@ export default function FranchiseeLeaveRegisterClient() {
               className="text-xs font-semibold cursor-pointer"
             >
               <Copy className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-              Generate &amp; Copy Unique Link
+              Generate &amp; Copy Links
             </Button>
             <Button
               type="button"
@@ -3431,11 +4509,279 @@ export default function FranchiseeLeaveRegisterClient() {
               className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold cursor-pointer"
             >
               <Send className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-              Send Email with Leave Button
+              Send Email (Yes &amp; No Buttons)
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Admin / Operations Modal: Leave Cycle & Reset Manager */}
+      <Dialog open={isCycleManagerOpen} onOpenChange={setIsCycleManagerOpen}>
+        <DialogContent className="max-w-xl bg-white max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                <CalendarRange className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <DialogTitle className="text-lg font-bold text-slate-900">
+                Leave Cycle &amp; Reset Manager
+              </DialogTitle>
+            </div>
+            <DialogDescription className="text-xs text-slate-600">
+              Manage operational leave periods (like Christmas / New Year shutdowns) and reset &ldquo;Working as Normal&rdquo; declarations for new cycles.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-6 py-2 text-sm">
+            {/* Active Cycle Summary Card */}
+            {activeCycle && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
+                      Active Operational Period
+                    </span>
+                    <h3 className="text-base font-extrabold text-slate-900 mt-0.5">
+                      {activeCycle.name}
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Dates: <strong>{formatAusDateDisplay(activeCycle.startDate)} – {formatAusDateDisplay(activeCycle.endDate)}</strong>
+                      {activeCycle.validUntil && (
+                        <> • Auto-expires: <strong>{formatAusDateDisplay(activeCycle.validUntil.slice(0, 10))}</strong></>
+                      )}
+                    </p>
+                  </div>
+                  <Badge className="bg-emerald-700 text-white text-xs">
+                    ACTIVE NOW
+                  </Badge>
+                </div>
+
+                <div className="pt-3 border-t border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="text-xs text-slate-700">
+                    <span className="font-bold text-emerald-900">{kpiMetrics.currentCycleNoLeaveCount}</span> territory declaration(s) currently marked as working normal.
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isResettingCycle}
+                    onClick={() => handleResetCycle(activeCycle.id)}
+                    className="h-8 text-xs font-semibold bg-white border-amber-300 text-amber-900 hover:bg-amber-50 cursor-pointer shadow-2xs gap-1.5 shrink-0"
+                  >
+                    {isResettingCycle ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Resetting...
+                      </>
+                    ) : (
+                      <>
+                        <RotateCcw className="h-3.5 w-3.5 text-amber-700" />
+                        Archive &amp; Reset Current Declarations
+                      </>
+                    )}
+                  </Button>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Resetting archives current declarations so franchisees start with a clean slate when the next leave notice is sent out.
+                </p>
+              </div>
+            )}
+
+            {/* Create New / Next Leave Cycle Form */}
+            <div className="rounded-xl border border-slate-200 p-4 space-y-4">
+              <div className="flex items-center gap-2">
+                <Plus className="h-4 w-4 text-[#095c7b]" />
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  Create / Schedule Next Leave Period
+                </h4>
+              </div>
+
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="cycle-name" className="text-xs font-semibold text-slate-800">
+                    Cycle / Period Name <span className="text-red-600">*</span>
+                  </Label>
+                  <Input
+                    id="cycle-name"
+                    placeholder="e.g. Christmas & New Year Break 2027–2028 or Easter Break 2027"
+                    value={newCycleName}
+                    onChange={(e) => setNewCycleName(e.target.value)}
+                    className="bg-white h-9 text-xs"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cycle-start" className="text-xs font-semibold text-slate-800">
+                      Coverage Start Date
+                    </Label>
+                    <Input
+                      id="cycle-start"
+                      type="date"
+                      value={newCycleStartDate}
+                      onChange={(e) => setNewCycleStartDate(e.target.value)}
+                      className="bg-white h-9 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cycle-end" className="text-xs font-semibold text-slate-800">
+                      Coverage End Date
+                    </Label>
+                    <Input
+                      id="cycle-end"
+                      type="date"
+                      value={newCycleEndDate}
+                      onChange={(e) => {
+                        setNewCycleEndDate(e.target.value);
+                        if (!newCycleValidUntil && e.target.value) {
+                          const endD = new Date(e.target.value);
+                          endD.setDate(endD.getDate() + 5);
+                          setNewCycleValidUntil(endD.toISOString().slice(0, 10));
+                        }
+                      }}
+                      className="bg-white h-9 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cycle-valid-until" className="text-xs font-semibold text-slate-800">
+                      Auto-Expiry Date (When &ldquo;No&rdquo; Resets)
+                    </Label>
+                    <Input
+                      id="cycle-valid-until"
+                      type="date"
+                      value={newCycleValidUntil}
+                      onChange={(e) => setNewCycleValidUntil(e.target.value)}
+                      className="bg-white h-9 text-xs"
+                    />
+                    <p className="text-[10px] text-slate-500">
+                      Declarations will automatically expire and reset after this date.
+                    </p>
+                  </div>
+                  <div className="flex items-center space-x-2 pt-6">
+                    <Checkbox
+                      id="cycle-is-annual"
+                      checked={newCycleIsAnnual}
+                      onCheckedChange={(c) => setNewCycleIsAnnual(Boolean(c))}
+                    />
+                    <Label htmlFor="cycle-is-annual" className="text-xs font-medium text-slate-700 cursor-pointer">
+                      Annual Holiday Period
+                    </Label>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="cycle-desc" className="text-xs font-semibold text-slate-800">
+                    Operational Description (Optional)
+                  </Label>
+                  <Input
+                    id="cycle-desc"
+                    placeholder="e.g. Annual network holiday shutdown and relief driver coverage"
+                    value={newCycleDescription}
+                    onChange={(e) => setNewCycleDescription(e.target.value)}
+                    className="bg-white h-9 text-xs"
+                  />
+                </div>
+
+                <div className="pt-2 flex justify-end">
+                  <Button
+                    type="button"
+                    disabled={isSavingCycle || !newCycleName.trim()}
+                    onClick={handleSaveCycle}
+                    className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold cursor-pointer"
+                  >
+                    {isSavingCycle ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                        Saving Period...
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="h-3.5 w-3.5 mr-1.5" />
+                        Save &amp; Activate Leave Cycle
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            {/* Historical Cycles List */}
+            {cycles.length > 0 && (
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                  All Defined Cycles ({cycles.length})
+                </h4>
+                <div className="space-y-2">
+                  {cycles.map((c) => (
+                    <div
+                      key={c.id}
+                      className={cn(
+                        'p-3 rounded-lg border text-xs flex items-center justify-between gap-3',
+                        c.isActive
+                          ? 'border-emerald-300 bg-emerald-50/50'
+                          : 'border-slate-200 bg-slate-50'
+                      )}
+                    >
+                      <div>
+                        <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                          {c.name}
+                          {c.isActive && (
+                            <Badge className="bg-emerald-600 text-white text-[10px]">
+                              Active
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-slate-600 mt-0.5">
+                          {formatAusDateDisplay(c.startDate)} – {formatAusDateDisplay(c.endDate)}
+                          {c.validUntil && ` • Auto-expires ${formatAusDateDisplay(c.validUntil.slice(0, 10))}`}
+                        </p>
+                      </div>
+                      {!c.isActive && isInternalStaff && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={async () => {
+                            const headers = await buildHeaders();
+                            await fetch('/api/franchisee-leave', {
+                              method: 'POST',
+                              headers,
+                              body: JSON.stringify({
+                                action: 'save_cycle',
+                                ...c,
+                                isActive: true,
+                              }),
+                            });
+                            await loadLeaveData(true);
+                          }}
+                          className="h-7 text-xs text-[#095c7b] hover:bg-white cursor-pointer"
+                        >
+                          Set as Active
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsCycleManagerOpen(false)}
+              className="text-xs font-semibold cursor-pointer"
+            >
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
-  );
+  </div>
+);
 }

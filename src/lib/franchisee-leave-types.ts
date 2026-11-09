@@ -52,6 +52,77 @@ export interface FranchiseeLeaveEntry {
   updatedAt: string;
 }
 
+export type FranchiseeNoLeaveStatus = 'active' | 'expired' | 'superseded' | 'archived';
+
+export interface FranchiseeLeaveCycle {
+  id: string; // e.g. "xmas_2026_2027"
+  name: string; // e.g. "Christmas & New Year Break 2026–2027"
+  startDate: string; // "2026-12-21"
+  endDate: string; // "2027-01-10"
+  validUntil: string; // "2027-01-15T23:59:59Z"
+  isActive: boolean; // currently the active default cycle for new notices & declarations
+  isAnnualHoliday?: boolean;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FranchiseeNoLeaveRecord {
+  id: string;
+  franchiseeId: string;
+  franchiseeName: string;
+  confirmedByUid: string;
+  confirmedByName: string;
+  confirmedByEmail: string;
+  confirmedAt: string; // ISO string
+  periodKey: string; // e.g. "xmas_2026_2027" or "general_2026"
+  periodName: string; // e.g. "Christmas & New Year Break 2026–2027"
+  validUntil?: string; // ISO date string when this declaration auto-expires
+  status: FranchiseeNoLeaveStatus;
+  supersededByEntryId?: string; // if franchisee subsequently registered leave
+  notes?: string;
+  source: 'email_button' | 'portal_button' | 'admin_manual';
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Generates the default Christmas / New Year cycle for the specified reference year.
+ */
+export function getDefaultChristmasCycle(year?: number): FranchiseeLeaveCycle {
+  const currentYear = year || new Date().getFullYear();
+  const nextYear = currentYear + 1;
+  return {
+    id: `xmas_${currentYear}_${nextYear}`,
+    name: `Christmas & New Year Break ${currentYear}–${nextYear}`,
+    startDate: `${currentYear}-12-21`,
+    endDate: `${nextYear}-01-10`,
+    validUntil: `${nextYear}-01-15T23:59:59Z`,
+    isActive: true,
+    isAnnualHoliday: true,
+    description: `Annual Christmas and New Year operational shutdown and relief coverage period (${currentYear}–${nextYear}).`,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Resolves the effective status of a no-leave declaration taking into account validity expiration.
+ */
+export function resolveNoLeaveRecordStatus(
+  record: Partial<FranchiseeNoLeaveRecord>
+): FranchiseeNoLeaveStatus {
+  if (record.status === 'superseded') return 'superseded';
+  if (record.status === 'archived') return 'archived';
+  if (record.validUntil) {
+    const expires = new Date(record.validUntil).getTime();
+    if (!isNaN(expires) && expires < Date.now()) {
+      return 'expired';
+    }
+  }
+  return record.status || 'active';
+}
+
 /**
  * Returns today's YYYY-MM-DD string in Australia/Sydney timezone.
  */

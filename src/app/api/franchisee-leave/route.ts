@@ -8,12 +8,17 @@ import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import {
   calculateLeaveDuration,
   CoveringOperatorDetail,
+  FranchiseeLeaveCycle,
   FranchiseeLeaveEntry,
+  FranchiseeNoLeaveRecord,
+  getDefaultChristmasCycle,
   resolveLeaveEntryStatus,
+  resolveNoLeaveRecordStatus,
 } from '@/lib/franchisee-leave-types';
 import {
   sendFranchiseeLeaveInviteEmail,
   sendFranchiseeLeaveNotificationEmail,
+  sendFranchiseeNoLeaveNotificationEmail,
 } from '@/lib/franchisee-leave-email';
 import {
   generateFranchiseeProfileToken,
@@ -24,6 +29,59 @@ export const dynamic = 'force-dynamic';
 
 const db = getFirestore(adminApp);
 const COLLECTION_NAME = 'franchisee_leave_register';
+const NO_LEAVE_COLLECTION_NAME = 'franchisee_no_leave_records';
+const CYCLES_COLLECTION_NAME = 'franchisee_leave_cycles';
+
+async function getOrSeedActiveCycle(): Promise<{
+  activeCycle: FranchiseeLeaveCycle;
+  allCycles: FranchiseeLeaveCycle[];
+}> {
+  try {
+    const snap = await db.collection(CYCLES_COLLECTION_NAME).get();
+    let allCycles: FranchiseeLeaveCycle[] = snap.docs.map((d) => {
+      const data = d.data() || {};
+      return {
+        id: d.id,
+        name: data.name || 'Christmas & New Year Break',
+        startDate: data.startDate || '',
+        endDate: data.endDate || '',
+        validUntil: data.validUntil || '',
+        isActive: Boolean(data.isActive),
+        isAnnualHoliday: Boolean(data.isAnnualHoliday),
+        description: data.description || '',
+        createdAt: data.createdAt || new Date().toISOString(),
+        updatedAt: data.updatedAt || new Date().toISOString(),
+      };
+    });
+
+    if (allCycles.length === 0) {
+      const defaultCycle = getDefaultChristmasCycle(2026);
+      await db
+        .collection(CYCLES_COLLECTION_NAME)
+        .doc(defaultCycle.id)
+        .set(defaultCycle);
+      allCycles = [defaultCycle];
+    }
+
+    // Sort: active first, then by startDate desc
+    allCycles.sort((a, b) => {
+      if (a.isActive && !b.isActive) return -1;
+      if (!a.isActive && b.isActive) return 1;
+      return b.startDate.localeCompare(a.startDate);
+    });
+
+    const activeCycle =
+      allCycles.find((c) => c.isActive) ||
+      allCycles[0] ||
+      getDefaultChristmasCycle(2026);
+
+    return { activeCycle, allCycles };
+  } catch (err) {
+    console.error('[API /franchisee-leave] Error reading cycles collection:', err);
+    const fallback = getDefaultChristmasCycle(2026);
+    return { activeCycle: fallback, allCycles: [fallback] };
+  }
+}
 
 async function resolveAuthenticatedUser(
   req: NextRequest,
@@ -543,9 +601,85 @@ export async function GET(req: NextRequest) {
     const targetOpFranName = effectiveFranName || defaultFranName;
     const operators = await fetchOperatorsForFranchisee(targetOpFranId, targetOpFranName);
 
+    // Fetch active leave cycle and all defined cycles
+    const { activeCycle, allCycles } = await getOrSeedActiveCycle();
+    const requestedPeriodKey = (searchParams.get('periodKey') || '').trim();
+
+    // Fetch franchisee no-leave (working as normal) declarations
+    let visibleNoLeaveRecords: FranchiseeNoLeaveRecord[] = [];
+    try {
+      const noLeaveSnap = await db.collection(NO_LEAVE_COLLECTION_NAME).get();
+      const allNoLeaveRecords: FranchiseeNoLeaveRecord[] = noLeaveSnap.docs.map((d) => {
+        const data = d.data() || {};
+        const rawRec: FranchiseeNoLeaveRecord = {
+          id: d.id,
+          franchiseeId: String(data.franchiseeId || d.id.split('_')[0]),
+          franchiseeName: String(data.franchiseeName || ''),
+          confirmedByUid: String(data.confirmedByUid || ''),
+          confirmedByName: String(data.confirmedByName || ''),
+          confirmedByEmail: String(data.confirmedByEmail || ''),
+          confirmedAt: String(data.confirmedAt || data.createdAt || new Date().toISOString()),
+          periodKey: String(data.periodKey || activeCycle.id),
+          periodName: String(data.periodName || activeCycle.name),
+          validUntil: data.validUntil || activeCycle.validUntil,
+          status: data.status || 'active',
+          supersededByEntryId: data.supersededByEntryId || undefined,
+          notes: data.notes ? String(data.notes) : undefined,
+          source: data.source || 'portal_button',
+          createdAt: String(data.createdAt || new Date().toISOString()),
+          updatedAt: String(data.updatedAt || data.createdAt || new Date().toISOString()),
+        };
+        return {
+          ...rawRec,
+          status: resolveNoLeaveRecordStatus(rawRec),
+        };
+      });
+
+      // Filter out duplicate legacy docs if period-specific doc exists
+      const seenTerritoryPeriods = new Set<string>();
+      const dedupedRecords: FranchiseeNoLeaveRecord[] = [];
+      for (const rec of allNoLeaveRecords) {
+        const key = `${rec.franchiseeId}__${rec.periodKey}`;
+        if (!seenTerritoryPeriods.has(key)) {
+          seenTerritoryPeriods.add(key);
+          dedupedRecords.push(rec);
+        }
+      }
+
+      visibleNoLeaveRecords = dedupedRecords.filter((rec) => {
+        if (requestedPeriodKey && requestedPeriodKey !== 'ALL' && rec.periodKey !== requestedPeriodKey) {
+          return false;
+        }
+        if (isInternal) return true;
+        if (isTokenAuth) {
+          if (effectiveFranId && String(rec.franchiseeId) === String(effectiveFranId)) return true;
+          if (effectiveFranName && rec.franchiseeName && rec.franchiseeName.toLowerCase() === effectiveFranName.toLowerCase()) return true;
+          return false;
+        }
+        if (effectiveFranId && effectiveFranId !== 'ALL') {
+          const matchesId = String(rec.franchiseeId) === String(effectiveFranId);
+          const matchesName =
+            effectiveFranName &&
+            rec.franchiseeName &&
+            rec.franchiseeName.toLowerCase() === effectiveFranName.toLowerCase();
+          if (matchesId || matchesName) return true;
+          if (linked.length <= 1) return true;
+          return false;
+        }
+        return true;
+      });
+
+      visibleNoLeaveRecords.sort((a, b) => b.confirmedAt.localeCompare(a.confirmedAt));
+    } catch (noLeaveErr) {
+      console.error('[API /franchisee-leave GET] Error reading no-leave collection:', noLeaveErr);
+    }
+
     return NextResponse.json({
       success: true,
       entries: visibleEntries,
+      noLeaveRecords: visibleNoLeaveRecords,
+      cycles: allCycles,
+      activeCycle,
       operators,
       resolvedFranchisee: {
         franchiseeId: targetOpFranId,
@@ -661,12 +795,14 @@ export async function POST(req: NextRequest) {
         franchiseeId: targetFranId || undefined,
       });
       const uniqueLeaveLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}`;
+      const uniqueNoLeaveLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}&action=no_leave`;
 
       const emailRes = await sendFranchiseeLeaveInviteEmail({
         recipientEmail: targetEmail,
         contactName: targetContactName,
         franchiseeName: targetFranName,
         uniqueLeaveLink,
+        uniqueNoLeaveLink,
       });
 
       if (!emailRes.success) {
@@ -719,6 +855,10 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      const { activeCycle } = await getOrSeedActiveCycle();
+      const periodKey = String(body.periodKey || activeCycle.id).trim();
+      const periodName = String(body.periodName || activeCycle.name).trim();
+
       let franData: Record<string, any> | null = null;
       let franDocId = targetFranId;
       const directSnap = await db.collection('franchisees').doc(targetFranId).get();
@@ -755,6 +895,7 @@ export async function POST(req: NextRequest) {
         franchiseeId: effectiveFranId,
       });
       const uniqueLeaveLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}`;
+      const uniqueNoLeaveLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}&action=no_leave&period=${encodeURIComponent(periodKey)}`;
 
       let emailSent = false;
       if (body.sendEmail) {
@@ -763,6 +904,7 @@ export async function POST(req: NextRequest) {
             {
               success: false,
               link: uniqueLeaveLink,
+              noLeaveLink: uniqueNoLeaveLink,
               message:
                 'Generated unique link, but no valid email address was found for this franchisee.',
             },
@@ -774,6 +916,9 @@ export async function POST(req: NextRequest) {
           contactName,
           franchiseeName,
           uniqueLeaveLink,
+          uniqueNoLeaveLink,
+          periodKey,
+          periodName,
         });
         emailSent = Boolean(sendRes.success);
       }
@@ -781,12 +926,275 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         success: true,
         link: uniqueLeaveLink,
+        noLeaveLink: uniqueNoLeaveLink,
         recipientEmail,
         franchiseeName,
+        periodKey,
+        periodName,
         emailSent,
         message: emailSent
-          ? `Email with personalized Leave Register button sent to ${recipientEmail}.`
-          : `Unique Leave Register link generated for ${franchiseeName}.`,
+          ? `Email with personalized Leave Register buttons (Yes & No) for ${periodName} sent to ${recipientEmail}.`
+          : `Unique Leave Register links generated for ${franchiseeName} (${periodName}).`,
+      });
+    }
+
+    // 3. Franchisee or Admin: Record that Franchisee is Not Going on Leave (Working as Normal)
+    if (body?.action === 'record_no_leave') {
+      const targetFranId = String(
+        body.franchiseeId ||
+          tokenFranchiseeId ||
+          userProfile.activeFranchiseeId ||
+          userProfile.franchiseeId ||
+          userProfile.franchiseeInternalId ||
+          (Array.isArray(userProfile.linkedFranchisees) && userProfile.linkedFranchisees[0]?.franchiseeId) ||
+          ''
+      ).trim();
+
+      if (!targetFranId) {
+        return NextResponse.json(
+          { success: false, message: 'Franchisee territory could not be identified.' },
+          { status: 400 }
+        );
+      }
+
+      const { activeCycle } = await getOrSeedActiveCycle();
+      const periodKey = String(body.periodKey || activeCycle.id).trim();
+      const periodName = String(body.periodName || activeCycle.name).trim();
+      const validUntil = body.validUntil || activeCycle.validUntil;
+
+      let franData: Record<string, any> | null = null;
+      let targetFranName = String(
+        body.franchiseeName ||
+          tokenFranchiseeName ||
+          (Array.isArray(userProfile.linkedFranchisees) && userProfile.linkedFranchisees[0]?.franchiseeName) ||
+          userProfile.franchisee ||
+          ''
+      ).trim();
+
+      const fDoc = await db.collection('franchisees').doc(targetFranId).get();
+      if (fDoc.exists) {
+        franData = fDoc.data() || {};
+        targetFranName = String(franData?.name || targetFranName || targetFranId);
+      } else {
+        const byInternal = await db
+          .collection('franchisees')
+          .where('internalId', '==', targetFranId)
+          .limit(1)
+          .get();
+        if (!byInternal.empty) {
+          franData = byInternal.docs[0].data() || {};
+          targetFranName = String(franData?.name || targetFranName || targetFranId);
+        }
+      }
+
+      if (
+        !isInternal &&
+        !canUserAccessFranchiseeLeave(userProfile, isSuperAdmin, targetFranId, targetFranName)
+      ) {
+        return NextResponse.json(
+          { success: false, message: 'You do not have permission for this franchisee territory.' },
+          { status: 403 }
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      const confirmedByName = String(
+        userProfile.displayName ||
+          userProfile.name ||
+          `${(userProfile as any).firstName || ''} ${(userProfile as any).lastName || ''}`.trim() ||
+          userProfile.email ||
+          'Franchisee Partner'
+      ).trim();
+      const confirmedByEmail = String(userProfile.email || '').trim();
+      const notes = String(body.notes || '').trim();
+      const source = (body.source as any) || (isTokenAuth ? 'email_button' : 'portal_button');
+
+      const recordDocId = `${targetFranId}_${periodKey}`;
+      const recordPayload: FranchiseeNoLeaveRecord = {
+        id: recordDocId,
+        franchiseeId: targetFranId,
+        franchiseeName: targetFranName || 'MailPlus Franchise',
+        confirmedByUid: userProfile.uid,
+        confirmedByName,
+        confirmedByEmail,
+        confirmedAt: nowIso,
+        periodKey,
+        periodName,
+        validUntil,
+        status: 'active',
+        notes: notes || undefined,
+        source,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      await db
+        .collection(NO_LEAVE_COLLECTION_NAME)
+        .doc(recordDocId)
+        .set(recordPayload, { merge: true });
+
+      // Keep primary record in sync
+      await db
+        .collection(NO_LEAVE_COLLECTION_NAME)
+        .doc(targetFranId)
+        .set(recordPayload, { merge: true });
+
+      // Notify Operations & Customer Service
+      try {
+        await sendFranchiseeNoLeaveNotificationEmail({
+          franchiseeId: targetFranId,
+          franchiseeName: targetFranName,
+          confirmedByName,
+          confirmedByEmail,
+          confirmedAt: nowIso,
+          periodName,
+          validUntil,
+          notes,
+          baseUrl,
+        });
+      } catch (emailErr) {
+        console.error(
+          '[API /franchisee-leave POST] Failed to send no-leave email notification:',
+          emailErr
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: `Response confirmed: ${targetFranName} is not taking leave for ${periodName} and is operating as normal. Operations has been notified.`,
+        record: recordPayload,
+      });
+    }
+
+    // 4. Clear/Delete No-Leave Record
+    if (body?.action === 'delete_no_leave') {
+      const targetFranId = String(body.franchiseeId || '').trim();
+      const targetPeriodKey = String(body.periodKey || '').trim();
+      if (!targetFranId) {
+        return NextResponse.json(
+          { success: false, message: 'Franchisee ID is required.' },
+          { status: 400 }
+        );
+      }
+
+      if (!isInternal && !canUserAccessFranchiseeLeave(userProfile, isSuperAdmin, targetFranId)) {
+        return NextResponse.json(
+          { success: false, message: 'Forbidden' },
+          { status: 403 }
+        );
+      }
+
+      await db.collection(NO_LEAVE_COLLECTION_NAME).doc(targetFranId).delete();
+      if (targetPeriodKey) {
+        await db.collection(NO_LEAVE_COLLECTION_NAME).doc(`${targetFranId}_${targetPeriodKey}`).delete();
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: 'No-leave record cleared successfully.',
+      });
+    }
+
+    // 5. Admin: Reset and Archive Active Cycle Declarations
+    if (body?.action === 'reset_cycle' || body?.action === 'archive_cycle') {
+      if (!isInternal) {
+        return NextResponse.json(
+          { success: false, message: 'Only internal staff can reset a leave cycle.' },
+          { status: 403 }
+        );
+      }
+      const targetPeriodKey = String(body.periodKey || '').trim();
+      const nowIso = new Date().toISOString();
+
+      let query = db.collection(NO_LEAVE_COLLECTION_NAME);
+      let snap;
+      if (targetPeriodKey && targetPeriodKey !== 'ALL') {
+        snap = await query.where('periodKey', '==', targetPeriodKey).get();
+      } else {
+        snap = await query.get();
+      }
+
+      let count = 0;
+      const batch = db.batch();
+      snap.docs.forEach((doc) => {
+        const dData = doc.data();
+        if (dData.status === 'active') {
+          batch.update(doc.ref, {
+            status: 'archived',
+            updatedAt: nowIso,
+          });
+          count++;
+        }
+      });
+      if (count > 0) {
+        await batch.commit();
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: `Successfully reset and archived ${count} "Working as Normal" declaration(s). Franchisees will start fresh for this upcoming period.`,
+        archivedCount: count,
+      });
+    }
+
+    // 6. Admin: Save or Update Leave Cycle
+    if (body?.action === 'save_cycle') {
+      if (!isInternal) {
+        return NextResponse.json(
+          { success: false, message: 'Only internal staff can manage leave cycles.' },
+          { status: 403 }
+        );
+      }
+      const cycleId = String(body.cycleId || body.id || `cycle_${Date.now()}`).trim();
+      const name = String(body.name || '').trim();
+      const startDate = String(body.startDate || '').trim();
+      const endDate = String(body.endDate || '').trim();
+      const validUntil = String(body.validUntil || (endDate ? `${endDate}T23:59:59Z` : '')).trim();
+      const isActive = Boolean(body.isActive);
+      const isAnnualHoliday = Boolean(body.isAnnualHoliday);
+      const description = String(body.description || '').trim();
+
+      if (!name) {
+        return NextResponse.json(
+          { success: false, message: 'Cycle name is required.' },
+          { status: 400 }
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      if (isActive) {
+        const allCyclesSnap = await db.collection(CYCLES_COLLECTION_NAME).get();
+        const batch = db.batch();
+        allCyclesSnap.docs.forEach((doc) => {
+          if (doc.id !== cycleId && doc.data().isActive) {
+            batch.update(doc.ref, { isActive: false, updatedAt: nowIso });
+          }
+        });
+        await batch.commit();
+      }
+
+      const cycleDoc: FranchiseeLeaveCycle = {
+        id: cycleId,
+        name,
+        startDate,
+        endDate,
+        validUntil,
+        isActive,
+        isAnnualHoliday,
+        description,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      await db
+        .collection(CYCLES_COLLECTION_NAME)
+        .doc(cycleId)
+        .set(cycleDoc, { merge: true });
+
+      return NextResponse.json({
+        success: true,
+        message: `Leave cycle "${name}" saved successfully.`,
+        cycle: cycleDoc,
       });
     }
 
@@ -921,6 +1329,26 @@ export async function POST(req: NextRequest) {
     };
 
     await docRef.set(payload);
+
+    // Auto-override: If franchisee had an active "No Leave" status, supersede it with this newly registered leave
+    try {
+      const activeNoLeaveSnaps = await db
+        .collection(NO_LEAVE_COLLECTION_NAME)
+        .where('franchiseeId', '==', franchiseeId)
+        .get();
+      for (const d of activeNoLeaveSnaps.docs) {
+        const dData = d.data();
+        if (dData.status === 'active') {
+          await d.ref.update({
+            status: 'superseded',
+            supersededByEntryId: docRef.id,
+            updatedAt: nowIso,
+          });
+        }
+      }
+    } catch (overrideErr) {
+      console.error('[API /franchisee-leave] Failed to supersede no-leave record:', overrideErr);
+    }
 
     const createdEntry = normalizeLeaveDoc(docRef.id, payload);
     const origin =

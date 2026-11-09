@@ -1,12 +1,13 @@
 /**
  * Shared helper utilities for parsing, grouping, and formatting customer invoices
  * and their line items for bulk import into the Firestore subcollection:
- * companies/{Customer Internal ID}/invoices/{Document Number}
+ * companies/{Customer Internal ID}/invoices/{Invoice Internal ID}
  */
 
 import { parseDateString, getInvoiceLineItemSortPriority } from './utils';
 
 export interface RawInvoiceRow {
+  [key: string]: any;
   'Customer Internal ID'?: string;
   customerInternalId?: string;
   companyId?: string;
@@ -88,6 +89,7 @@ export interface GroupedInvoiceImportPayload {
   customerInternalId: string;
   documentNumber: string;
   invoiceInternalId?: string;
+  docId?: string; // Target Firestore subcollection doc ID (defaults to invoiceInternalId)
   rawDate?: string;
   invoiceDate?: string;
   invoiceType?: string;
@@ -98,6 +100,184 @@ export interface GroupedInvoiceImportPayload {
   entityId?: string;
   items: InvoiceImportLineItem[];
   invoiceTotal?: number | string;
+  subtotalExGst?: number;
+  gstTotal?: number;
+  invoiceURL?: string;
+}
+
+export interface InvoiceColumnMapping {
+  docIdColumn?: string;
+  customerInternalIdColumn?: string;
+  documentNumberColumn?: string;
+  invoiceInternalIdColumn?: string;
+  invoiceDateColumn?: string;
+  invoiceTypeColumn?: string;
+  invoiceStatusColumn?: string;
+  itemColumn?: string;
+  itemRateColumn?: string;
+  quantityColumn?: string;
+  amountColumn?: string;
+  companyNameColumn?: string;
+  franchiseeNameColumn?: string;
+  entityIdColumn?: string;
+}
+
+export interface StandardFieldConfig {
+  key: keyof InvoiceColumnMapping;
+  label: string;
+  required: boolean;
+  description: string;
+  defaultAliases: string[];
+}
+
+export const STANDARD_INVOICE_FIELDS: StandardFieldConfig[] = [
+  {
+    key: 'docIdColumn',
+    label: 'Invoice Document ID (Firestore Key)',
+    required: true,
+    description: 'Document ID in Firebase subcollection. Mapped to Internal ID from CSV.',
+    defaultAliases: ['invoice internal id', 'internal id', 'internalid', 'invoice id']
+  },
+  {
+    key: 'customerInternalIdColumn',
+    label: 'Customer Internal ID (Company Key)',
+    required: true,
+    description: 'Target parent company document ID in the companies collection.',
+    defaultAliases: ['customer internal id', 'customer id', 'company id', 'internal id']
+  },
+  {
+    key: 'documentNumberColumn',
+    label: 'Document Number',
+    required: true,
+    description: 'Invoice number reference (e.g. INV1307228).',
+    defaultAliases: ['document number', 'invoice document id', 'invoice number', 'doc number', 'inv number']
+  },
+  {
+    key: 'invoiceInternalIdColumn',
+    label: 'Invoice Internal ID',
+    required: false,
+    description: 'NetSuite invoice internal record ID.',
+    defaultAliases: ['invoice internal id', 'internal id', 'invoice internalid']
+  },
+  {
+    key: 'invoiceDateColumn',
+    label: 'Last Invoice Date',
+    required: true,
+    description: 'Invoice date (e.g. 30/4/2026).',
+    defaultAliases: ['last invoice date', 'invoice date', 'date', 'transaction date']
+  },
+  {
+    key: 'itemColumn',
+    label: 'Item / Service',
+    required: true,
+    description: 'Line item service description or product name.',
+    defaultAliases: ['item', 'service', 'description', 'line item', 'item name']
+  },
+  {
+    key: 'itemRateColumn',
+    label: 'Item Rate (Ex GST)',
+    required: true,
+    description: 'Unit rate per item excluding GST.',
+    defaultAliases: ['item rate', 'rate', 'price', 'unit price']
+  },
+  {
+    key: 'quantityColumn',
+    label: 'Quantity',
+    required: true,
+    description: 'Quantity of items or service units.',
+    defaultAliases: ['quantity', 'qty', 'count', 'units']
+  },
+  {
+    key: 'amountColumn',
+    label: 'Amount (Ex GST)',
+    required: true,
+    description: 'Line item total amount excluding GST.',
+    defaultAliases: ['amount', 'total', 'line total', 'net amount']
+  },
+  {
+    key: 'invoiceStatusColumn',
+    label: 'Invoice Status',
+    required: false,
+    description: 'Invoice payment status (e.g. Paid In Full, Open).',
+    defaultAliases: ['invoice status', 'status (invoice)', 'status', 'payment status']
+  },
+  {
+    key: 'invoiceTypeColumn',
+    label: 'Invoice Type',
+    required: false,
+    description: 'Type of invoice (e.g. Service, MP Products).',
+    defaultAliases: ['invoice type', 'type']
+  },
+  {
+    key: 'companyNameColumn',
+    label: 'Company Name',
+    required: false,
+    description: 'Customer company or trading name.',
+    defaultAliases: ['company name', 'customer name', 'name']
+  },
+  {
+    key: 'franchiseeNameColumn',
+    label: 'Franchisee',
+    required: false,
+    description: 'Servicing territory or franchisee name.',
+    defaultAliases: ['franchisee', 'franchisee name', 'territory']
+  },
+  {
+    key: 'entityIdColumn',
+    label: 'Customer NetSuite ID (Entity ID)',
+    required: false,
+    description: 'Customer Entity ID in NetSuite.',
+    defaultAliases: ['id', 'entity id', 'customer entity id']
+  }
+];
+
+/**
+ * Automatically detects column mappings from CSV headers based on standard field aliases.
+ */
+export function autoDetectColumnMappings(headers: string[]): Record<string, string> {
+  const mapping: Record<string, string> = {};
+
+  for (const field of STANDARD_INVOICE_FIELDS) {
+    // 1. Exact match with field key or label
+    const exactIdx = headers.findIndex(
+      (h) =>
+        h.trim().toLowerCase() === field.label.toLowerCase() ||
+        h.trim().toLowerCase() === field.key.toLowerCase()
+    );
+    if (exactIdx !== -1) {
+      mapping[field.key] = headers[exactIdx];
+      continue;
+    }
+
+    // 2. Match against aliases
+    let matchedHeader = '';
+    for (const alias of field.defaultAliases) {
+      const idx = headers.findIndex((h) => {
+        const norm = h.trim().toLowerCase();
+        return norm === alias;
+      });
+      if (idx !== -1) {
+        matchedHeader = headers[idx];
+        break;
+      }
+    }
+
+    if (matchedHeader) {
+      mapping[field.key] = matchedHeader;
+    }
+  }
+
+  // User Requirement: The document ID needs to be the internal ID from the column of the CSV.
+  // Prioritize mapping docIdColumn to Invoice Internal ID.
+  if (!mapping.docIdColumn) {
+    if (mapping.invoiceInternalIdColumn) {
+      mapping.docIdColumn = mapping.invoiceInternalIdColumn;
+    } else if (mapping.documentNumberColumn) {
+      mapping.docIdColumn = mapping.documentNumberColumn;
+    }
+  }
+
+  return mapping;
 }
 
 /**
@@ -134,7 +314,8 @@ export function normalizeInvoiceDate(rawDate?: string): { isoDate: string; rawDa
 
 /**
  * Normalizes invoice type names to standard ProspectPlus categories.
- * Maps "- None -", "service invoice", etc. to "Service".
+ * User requirement: if it is "Invoice Type", then the invoice type stored in the database
+ * needs to be "Service" and anything else in the csv import should be taken as it is.
  */
 export function normalizeInvoiceType(typeVal?: any): string {
   const raw = String(typeVal || '').trim();
@@ -143,6 +324,9 @@ export function normalizeInvoiceType(typeVal?: any): string {
   if (
     !raw ||
     raw === '- None -' ||
+    lower === 'invoice type' ||
+    lower === 'invoicetype' ||
+    lower === 'service' ||
     lower === 'service invoice' ||
     lower === 'serivce invoice' ||
     lower === 'serivce' ||
@@ -151,6 +335,7 @@ export function normalizeInvoiceType(typeVal?: any): string {
     return 'Service';
   }
 
+  // Anything else in the csv import should be taken as it is
   return raw;
 }
 
@@ -169,7 +354,10 @@ const parseStr = (val: any): string => {
 /**
  * Formats a raw line item into a normalized InvoiceImportLineItem.
  */
-export function formatInvoiceLineItem(row: RawInvoiceRow | any[] | any): InvoiceImportLineItem {
+export function formatInvoiceLineItem(
+  row: RawInvoiceRow | any[] | any,
+  mapping?: InvoiceColumnMapping
+): InvoiceImportLineItem {
   if (Array.isArray(row)) {
     // Array positional: 9: Item, 10: Item Rate, 11: Quantity, 12: Amount
     const item = parseStr(row[9] || 'Service');
@@ -181,6 +369,26 @@ export function formatInvoiceLineItem(row: RawInvoiceRow | any[] | any): Invoice
       service: item,
       itemName: item,
       item,
+      rate,
+      itemRate: rate,
+      qty,
+      quantity: qty,
+      totalAmount: amount,
+      amount,
+      gstApplicable: 'Yes'
+    };
+  }
+
+  if (mapping) {
+    const item = parseStr(mapping.itemColumn ? row[mapping.itemColumn] : row.Item || row.item || row.service);
+    const rate = parseNum(mapping.itemRateColumn ? row[mapping.itemRateColumn] : row['Item Rate'] || row.itemRate || row.rate);
+    const qty = parseNum(mapping.quantityColumn ? row[mapping.quantityColumn] : row.Quantity || row.quantity || row.qty) || 1;
+    const amount = parseNum(mapping.amountColumn ? row[mapping.amountColumn] : row.Amount || row.amount || row.totalAmount) || Number((rate * qty).toFixed(2));
+
+    return {
+      service: item || 'Service',
+      itemName: item || 'Service',
+      item: item || 'Service',
       rate,
       itemRate: rate,
       qty,
@@ -212,9 +420,15 @@ export function formatInvoiceLineItem(row: RawInvoiceRow | any[] | any): Invoice
 
 /**
  * Groups multiple CSV rows (where each row represents an invoice line item)
- * into consolidated invoice objects keyed by (Customer Internal ID + Document Number).
+ * into consolidated invoice objects.
+ *
+ * User Requirement: The document ID needs to be the internal ID from the column of the CSV.
+ * (e.g. Invoice Internal ID).
  */
-export function groupCsvRowsIntoInvoices(rows: (RawInvoiceRow | any[])[]): GroupedInvoiceImportPayload[] {
+export function groupCsvRowsIntoInvoices(
+  rows: (RawInvoiceRow | any[])[],
+  mapping?: InvoiceColumnMapping
+): GroupedInvoiceImportPayload[] {
   const invoiceMap = new Map<string, GroupedInvoiceImportPayload>();
 
   for (const row of rows) {
@@ -223,6 +437,7 @@ export function groupCsvRowsIntoInvoices(rows: (RawInvoiceRow | any[])[]): Group
     let customerInternalId = '';
     let documentNumber = '';
     let invoiceInternalId = '';
+    let docId = '';
     let rawDate = '';
     let invoiceType = '';
     let invoiceStatus = '';
@@ -255,10 +470,28 @@ export function groupCsvRowsIntoInvoices(rows: (RawInvoiceRow | any[])[]): Group
       documentNumber = parseStr(row[7]);
       invoiceType = parseStr(row[8]);
       invoiceStatus = parseStr(row[13]);
+      // Document ID defaults to the Internal ID from CSV:
+      docId = invoiceInternalId || documentNumber;
+    } else if (mapping) {
+      customerInternalId = parseStr(mapping.customerInternalIdColumn ? row[mapping.customerInternalIdColumn] : row['Customer Internal ID']);
+      documentNumber = parseStr(mapping.documentNumberColumn ? row[mapping.documentNumberColumn] : row['Document Number']);
+      invoiceInternalId = parseStr(mapping.invoiceInternalIdColumn ? row[mapping.invoiceInternalIdColumn] : row['Invoice Internal ID']);
+      docId = parseStr(
+        mapping.docIdColumn
+          ? row[mapping.docIdColumn]
+          : invoiceInternalId || documentNumber
+      );
+      rawDate = parseStr(mapping.invoiceDateColumn ? row[mapping.invoiceDateColumn] : row['Last Invoice Date']);
+      invoiceType = parseStr(mapping.invoiceTypeColumn ? row[mapping.invoiceTypeColumn] : row['Invoice Type']);
+      invoiceStatus = parseStr(mapping.invoiceStatusColumn ? row[mapping.invoiceStatusColumn] : row['Invoice Status'] || row.Status);
+      companyName = parseStr(mapping.companyNameColumn ? row[mapping.companyNameColumn] : row['Company Name']);
+      franchiseeName = parseStr(mapping.franchiseeNameColumn ? row[mapping.franchiseeNameColumn] : row['Franchisee']);
+      entityId = parseStr(mapping.entityIdColumn ? row[mapping.entityIdColumn] : row['ID']);
     } else {
       customerInternalId = parseStr(row['Customer Internal ID'] || row.customerInternalId || row.companyId);
       documentNumber = parseStr(row['Document Number'] || row.documentNumber || row.invoiceDocumentID || row.invoiceNum);
       invoiceInternalId = parseStr(row['Invoice Internal ID'] || row.invoiceInternalId || row.invoiceInternalID || row['Internal ID'] || row.internalId);
+      docId = invoiceInternalId || documentNumber;
       rawDate = parseStr(row['Last Invoice Date'] || row.lastInvoiceDate || row['Date'] || row.invoiceDate || row.date);
       invoiceType = parseStr(row['Invoice Type'] || row.invoiceType || row['Type'] || row.type);
       invoiceStatus = parseStr(row['Invoice Status'] || row.invoiceStatus || row.status || row['Status']);
@@ -267,20 +500,26 @@ export function groupCsvRowsIntoInvoices(rows: (RawInvoiceRow | any[])[]): Group
       entityId = parseStr(row['ID'] || row.id || row.entityId);
     }
 
-    if (!customerInternalId || !documentNumber) {
-      // Must have both customer ID and document number
+    if (!customerInternalId || (!documentNumber && !docId)) {
+      // Must have customer ID and an invoice identifier
       continue;
     }
 
-    const groupKey = `${customerInternalId}::${documentNumber}`;
-    const lineItem = formatInvoiceLineItem(row);
+    // Default docId to invoiceInternalId if available, otherwise documentNumber
+    if (!docId) {
+      docId = invoiceInternalId || documentNumber;
+    }
+
+    const groupKey = `${customerInternalId}::${docId || documentNumber}`;
+    const lineItem = formatInvoiceLineItem(row, mapping);
 
     if (!invoiceMap.has(groupKey)) {
       const { isoDate } = normalizeInvoiceDate(rawDate);
       invoiceMap.set(groupKey, {
         customerInternalId,
-        documentNumber,
+        documentNumber: documentNumber || docId,
         invoiceInternalId,
+        docId,
         rawDate,
         invoiceDate: isoDate,
         invoiceType: normalizeInvoiceType(invoiceType),
@@ -289,15 +528,15 @@ export function groupCsvRowsIntoInvoices(rows: (RawInvoiceRow | any[])[]): Group
         customerName: companyName,
         franchiseeName,
         entityId,
-        items: [lineItem],
-        invoiceTotal: lineItem.totalAmount
+        items: [lineItem]
       });
     } else {
       const existing = invoiceMap.get(groupKey)!;
       existing.items.push(lineItem);
 
-      // Backfill header fields if earlier row missed them
       if (!existing.invoiceInternalId && invoiceInternalId) existing.invoiceInternalId = invoiceInternalId;
+      if (!existing.docId && docId) existing.docId = docId;
+      if (!existing.documentNumber && documentNumber) existing.documentNumber = documentNumber;
       if (!existing.rawDate && rawDate) {
         existing.rawDate = rawDate;
         existing.invoiceDate = normalizeInvoiceDate(rawDate).isoDate;
@@ -308,16 +547,26 @@ export function groupCsvRowsIntoInvoices(rows: (RawInvoiceRow | any[])[]): Group
       }
       if (!existing.franchiseeName && franchiseeName) existing.franchiseeName = franchiseeName;
       if (!existing.entityId && entityId) existing.entityId = entityId;
-      if (!existing.invoiceType && invoiceType) existing.invoiceType = normalizeInvoiceType(invoiceType);
+      if (invoiceType) {
+        const norm = normalizeInvoiceType(invoiceType);
+        if (!existing.invoiceType || (existing.invoiceType === 'Service' && norm !== 'Service')) {
+          existing.invoiceType = norm;
+        }
+      }
       if (!existing.invoiceStatus && invoiceStatus) existing.invoiceStatus = invoiceStatus;
     }
   }
 
   // Calculate invoiceTotal for all grouped invoices and sort line items
+  // User Requirement: CSV item amounts are exc GST, but invoices section requires inc GST.
   for (const inv of invoiceMap.values()) {
     inv.items.sort((a, b) => getInvoiceLineItemSortPriority(a) - getInvoiceLineItemSortPriority(b));
-    const total = inv.items.reduce((sum, it) => sum + (it.totalAmount || 0), 0);
-    inv.invoiceTotal = Number(total.toFixed(2));
+    const subtotalExGst = inv.items.reduce((sum, it) => sum + (it.totalAmount || 0), 0);
+    const gstTotal = Number((subtotalExGst * 0.10).toFixed(2));
+    const totalIncGst = Number((subtotalExGst + gstTotal).toFixed(2));
+    inv.subtotalExGst = Number(subtotalExGst.toFixed(2));
+    inv.gstTotal = gstTotal;
+    inv.invoiceTotal = totalIncGst;
   }
 
   return Array.from(invoiceMap.values());
@@ -326,6 +575,8 @@ export function groupCsvRowsIntoInvoices(rows: (RawInvoiceRow | any[])[]): Group
 /**
  * Builds the Firestore document payload conforming strictly to the existing
  * ProspectPlus `Invoice` schema for subcollections.
+ *
+ * User Requirement: The document ID needs to be the internal ID from the column of the CSV.
  */
 export function buildInvoiceDocumentPayload(
   inv: GroupedInvoiceImportPayload,
@@ -362,19 +613,32 @@ export function buildInvoiceDocumentPayload(
     (a, b) => getInvoiceLineItemSortPriority(a) - getInvoiceLineItemSortPriority(b)
   );
 
-  const invoiceTotal = items.reduce((sum, it) => sum + (it.totalAmount || 0), 0);
+  // User Requirement: CSV amounts are exc GST, but invoiceTotal in the invoices section must be inc GST.
+  const subtotalExGst = items.reduce((sum, it) => sum + (it.totalAmount || 0), 0);
+  const gstTotal = Number((subtotalExGst * 0.10).toFixed(2));
+  const totalIncGst = Number((subtotalExGst + gstTotal).toFixed(2));
+
+  // User Requirement: Document ID needs to be the Internal ID from the column of the CSV.
+  const targetDocId = String(
+    inv.docId || inv.invoiceInternalId || existingData.id || existingData.invoiceInternalID || inv.documentNumber || ''
+  ).trim();
 
   const payload: Record<string, any> = {
-    id: inv.documentNumber,
-    documentId: inv.documentNumber,
-    invoiceDocumentID: inv.documentNumber,
-    invoiceInternalID: inv.invoiceInternalId || existingData.invoiceInternalID || '',
+    id: targetDocId,
+    documentId: targetDocId,
+    invoiceDocumentID: inv.documentNumber || existingData.invoiceDocumentID || targetDocId,
+    invoiceInternalID: inv.invoiceInternalId || targetDocId || existingData.invoiceInternalID || '',
     invoiceDate: isoDate,
     rawInvoiceDate: inv.rawDate || existingData.rawInvoiceDate || isoDate,
     invoiceType: normalizedType,
     invoiceStatus: inv.invoiceStatus || existingData.invoiceStatus || 'Paid In Full',
     status: inv.invoiceStatus || existingData.status || 'Paid In Full',
-    invoiceTotal: Number(invoiceTotal.toFixed(2)),
+    subtotal: Number(subtotalExGst.toFixed(2)),
+    subtotalExGst: Number(subtotalExGst.toFixed(2)),
+    gst: gstTotal,
+    gstTotal: gstTotal,
+    invoiceTotal: totalIncGst,
+    totalIncGst: totalIncGst,
     companyId: inv.customerInternalId,
     customerId: inv.customerInternalId,
     companyName: resolvedCompanyName,
@@ -382,6 +646,7 @@ export function buildInvoiceDocumentPayload(
     franchiseeName: resolvedFranchiseeName,
     entityId: resolvedEntityId,
     syncedWithNetSuite: true,
+    invoiceURL: (inv as any).invoiceURL || existingData.invoiceURL || '',
     items,
     createdAt: existingData.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString()
@@ -406,4 +671,3 @@ export function buildInvoiceDocumentPayload(
 
   return payload;
 }
-

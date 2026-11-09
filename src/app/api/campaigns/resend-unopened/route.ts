@@ -442,6 +442,7 @@ export async function POST(request: Request) {
 
       let franchiseeContactUpdateLink = '';
       let franchiseeLeaveRegisterLink = `${baseUrl}/franchisee/leave-register`;
+      let franchiseeNoLeaveLink = `${baseUrl}/franchisee/leave-register?action=no_leave`;
       if (targetAudience === 'franchisees' && targetDocId) {
         const token = generateFranchiseeProfileToken({
           uid: targetDocId,
@@ -450,6 +451,7 @@ export async function POST(request: Request) {
         });
         franchiseeContactUpdateLink = `${baseUrl}/franchisee/update-details?token=${encodeURIComponent(token)}`;
         franchiseeLeaveRegisterLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}`;
+        franchiseeNoLeaveLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}&action=no_leave`;
       }
 
       const placeholderCtx = {
@@ -484,17 +486,20 @@ export async function POST(request: Request) {
           franchiseeContactUpdateLink,
           contactUpdateLink: franchiseeContactUpdateLink,
           franchiseeLeaveRegisterLink,
-          leaveRegisterLink: franchiseeLeaveRegisterLink
+          leaveRegisterLink: franchiseeLeaveRegisterLink,
+          franchiseeNoLeaveLink,
+          noLeaveLink: franchiseeNoLeaveLink
         }
       };
 
       let compiledBody = replaceTemplatePlaceholders(templateBody, placeholderCtx);
       let compiledSubject = replaceTemplatePlaceholders(finalSubjectTemplate, placeholderCtx);
 
-      if (targetAudience === 'franchisees' && (franchiseeContactUpdateLink || franchiseeLeaveRegisterLink)) {
+      if (targetAudience === 'franchisees' && (franchiseeContactUpdateLink || franchiseeLeaveRegisterLink || franchiseeNoLeaveLink)) {
         compiledBody = compiledBody
           .replace(/\{\{\s*(?:franchisee_contact_update_link|Franchisee\.ContactUpdateLink|contact_update_link|contact_update_url|update_link)\s*\}\}/gi, franchiseeContactUpdateLink)
           .replace(/\{\{\s*(?:franchisee_leave_register_link|Franchisee\.LeaveRegisterLink|leave_register_link|leave_register_url)\s*\}\}/gi, franchiseeLeaveRegisterLink)
+          .replace(/\{\{\s*(?:franchisee_no_leave_link|Franchisee\.NoLeaveLink|no_leave_link|no_leave_url)\s*\}\}/gi, franchiseeNoLeaveLink)
           .replace(/\{\{\s*(?:Franchisee\.Name|franchisee_name|franchise_name)\s*\}\}/gi, targetDocData.name || 'MailPlus Franchise')
           .replace(/\{\{\s*(?:Franchisee\.MainContact|Contact\.Name|first_name|name)\s*\}\}/gi, parentDel.leadName)
           .replace(/\{\{\s*(?:Franchisee\.Email|email)\s*\}\}/gi, parentDel.leadEmail);

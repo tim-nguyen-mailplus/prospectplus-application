@@ -180,6 +180,7 @@ export async function POST(req: NextRequest) {
     const skippedCompanies: { customerInternalId: string; documentNumber: string; reason: string }[] = [];
     const validInvoices: {
       inv: GroupedInvoiceImportPayload;
+      targetDocId: string;
       companyDocId: string;
       companyData: any;
       docRef: FirebaseFirestore.DocumentReference;
@@ -208,15 +209,17 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      // Subcollection path: companies/{Customer Internal ID}/invoices/{Document Number}
+      // User Requirement: Document ID needs to be the Internal ID from the column of the CSV.
+      const targetDocId = String(inv.docId || inv.invoiceInternalId || inv.documentNumber).trim();
       const docRef = db
         .collection('companies')
         .doc(companyInfo.docId)
         .collection('invoices')
-        .doc(docNum);
+        .doc(targetDocId);
 
       validInvoices.push({
         inv,
+        targetDocId,
         companyDocId: companyInfo.docId,
         companyData: companyInfo.data,
         docRef
@@ -224,11 +227,38 @@ export async function POST(req: NextRequest) {
     }
 
     // 3. Batch check existing invoices in chunks of 100
+    // Check both target docRef (Internal ID) and any alternate docRef (e.g. Document Number)
+    // so any duplicate document previously created under the document number is detected, merged, and deleted.
+    const refsToCheck: FirebaseFirestore.DocumentReference[] = [];
+    for (const item of validInvoices) {
+      refsToCheck.push(item.docRef);
+      const internalId = String(item.inv.invoiceInternalId || '').trim();
+      const docNum = String(item.inv.documentNumber || '').trim();
+      
+      // Check Document Number as alternate path if it differs from targetDocId
+      if (docNum && docNum !== item.targetDocId) {
+        const altRef = db
+          .collection('companies')
+          .doc(item.companyDocId)
+          .collection('invoices')
+          .doc(docNum);
+        refsToCheck.push(altRef);
+      }
+      // Check internalId as alternate path if it differs from targetDocId
+      if (internalId && internalId !== item.targetDocId) {
+        const altRef2 = db
+          .collection('companies')
+          .doc(item.companyDocId)
+          .collection('invoices')
+          .doc(internalId);
+        refsToCheck.push(altRef2);
+      }
+    }
+
     const existingInvoicesMap = new Map<string, FirebaseFirestore.DocumentSnapshot>();
-    for (let i = 0; i < validInvoices.length; i += 100) {
-      const chunk = validInvoices.slice(i, i + 100);
-      const refs = chunk.map((item) => item.docRef);
-      const snaps = await db.getAll(...refs);
+    for (let i = 0; i < refsToCheck.length; i += 100) {
+      const chunk = refsToCheck.slice(i, i + 100);
+      const snaps = await db.getAll(...chunk);
 
       for (const snap of snaps) {
         existingInvoicesMap.set(snap.ref.path, snap);
@@ -243,10 +273,47 @@ export async function POST(req: NextRequest) {
     let currentBatchCount = 0;
 
     for (const item of validInvoices) {
-      const { inv, companyDocId, companyData, docRef } = item;
+      const { inv, targetDocId, companyDocId, companyData, docRef } = item;
+      const internalId = String(inv.invoiceInternalId || '').trim();
+      const docNum = String(inv.documentNumber || '').trim();
+
       const existingSnap = existingInvoicesMap.get(docRef.path);
-      const isUpdate = Boolean(existingSnap && existingSnap.exists);
-      const existingData = isUpdate ? existingSnap!.data() || {} : {};
+      
+      // Check for any alternate/duplicate document under Document Number
+      const altDocNumPath = docNum && docNum !== targetDocId
+        ? db.collection('companies').doc(companyDocId).collection('invoices').doc(docNum).path
+        : null;
+      const altDocNumSnap = altDocNumPath ? existingInvoicesMap.get(altDocNumPath) : null;
+
+      // Check for any alternate document under Internal ID
+      const altInternalPath = internalId && internalId !== targetDocId
+        ? db.collection('companies').doc(companyDocId).collection('invoices').doc(internalId).path
+        : null;
+      const altInternalSnap = altInternalPath ? existingInvoicesMap.get(altInternalPath) : null;
+
+      const hasDirectDoc = Boolean(existingSnap && existingSnap.exists);
+      const hasAltDocNum = Boolean(altDocNumSnap && altDocNumSnap.exists);
+      const hasAltInternal = Boolean(altInternalSnap && altInternalSnap.exists);
+      const isUpdate = hasDirectDoc || hasAltDocNum || hasAltInternal;
+
+      // Consolidate metadata from alternate/duplicate document if present (e.g. invoiceURL, createdAt)
+      const existingData = {
+        ...(hasAltInternal ? altInternalSnap!.data() || {} : {}),
+        ...(hasAltDocNum ? altDocNumSnap!.data() || {} : {}),
+        ...(hasDirectDoc ? existingSnap!.data() || {} : {})
+      };
+
+      // If a duplicate document existed under Document Number, delete it
+      if (hasAltDocNum && altDocNumPath && altDocNumSnap) {
+        currentBatch.delete(altDocNumSnap.ref);
+        currentBatchCount++;
+      }
+
+      // If a duplicate document existed under another Internal ID, delete it
+      if (hasAltInternal && altInternalPath && altInternalSnap) {
+        currentBatch.delete(altInternalSnap.ref);
+        currentBatchCount++;
+      }
 
       const payload = buildInvoiceDocumentPayload(inv, existingData, companyData);
 

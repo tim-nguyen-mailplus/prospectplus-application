@@ -22,12 +22,18 @@ function runTests() {
   assert.equal(d3.isoDate, '2026-06-27');
   passed++;
 
-  // 2. Type normalization (- None - and service variations to Service)
+  // 2. Type normalization:
+  // User Requirement: if it is "Invoice Type", then the invoice type stored in the database
+  // needs to be "Service" and anything else in the csv import should be taken as it is
+  assert.equal(normalizeInvoiceType('Invoice Type'), 'Service');
+  assert.equal(normalizeInvoiceType('invoice type'), 'Service');
   assert.equal(normalizeInvoiceType('- None -'), 'Service');
   assert.equal(normalizeInvoiceType('service invoice'), 'Service');
   assert.equal(normalizeInvoiceType(''), 'Service');
   assert.equal(normalizeInvoiceType('MP Products'), 'MP Products');
   assert.equal(normalizeInvoiceType('MP Shop'), 'MP Shop');
+  assert.equal(normalizeInvoiceType('Adhoc Services'), 'Adhoc Services');
+  assert.equal(normalizeInvoiceType('Custom Fee'), 'Custom Fee');
   passed++;
 
   // 3. Line item formatting
@@ -96,19 +102,26 @@ function runTests() {
   assert.equal(inv1.companyName, 'Forvis Mazars');
   assert.equal(inv1.franchiseeName, 'North Sydney');
   assert.equal(inv1.items.length, 3);
-  assert.equal(inv1.invoiceTotal, 318.82); // 67.82 + 4.00 + 247.00
+  // Ex GST: 67.82 + 4.00 + 247.00 = 318.82
+  // GST 10%: 31.88
+  // Inc GST: 350.70
+  assert.equal(inv1.invoiceTotal, 350.70);
 
   // Check Fuel Surcharge is sorted to the end
   assert.equal(inv1.items[inv1.items.length - 1].service, 'Fuel Surcharge');
   passed++;
 
-  // 6. Firestore document payload structure
+  // 6. Firestore document payload structure (inc GST, subtotalExGst, gst)
   const firestoreDoc = buildInvoiceDocumentPayload(inv1);
-  assert.equal(firestoreDoc.id, 'INV1330942');
-  assert.equal(firestoreDoc.documentId, 'INV1330942');
+  assert.equal(firestoreDoc.id, '5358501'); // User requirement: document ID is internal ID
+  assert.equal(firestoreDoc.documentId, '5358501');
+  assert.equal(firestoreDoc.invoiceInternalID, '5358501');
   assert.equal(firestoreDoc.invoiceDocumentID, 'INV1330942');
   assert.equal(firestoreDoc.companyId, '410620');
-  assert.equal(firestoreDoc.invoiceTotal, 318.82);
+  assert.equal(firestoreDoc.subtotalExGst, 318.82);
+  assert.equal(firestoreDoc.gstTotal, 31.88);
+  assert.equal(firestoreDoc.invoiceTotal, 350.70); // Inc GST!
+  assert.equal(firestoreDoc.totalIncGst, 350.70);
   assert.equal(firestoreDoc.syncedWithNetSuite, true);
   assert.ok(firestoreDoc.createdAt);
   assert.ok(firestoreDoc.updatedAt);
@@ -130,9 +143,29 @@ function runTests() {
   // Ensure old items are completely replaced, not appended!
   assert.equal(updatedDoc.items.length, 3);
   assert.ok(!updatedDoc.items.some((it: any) => it.service.includes('Old Obsolete')));
-  assert.equal(updatedDoc.invoiceTotal, 318.82);
+  assert.equal(updatedDoc.invoiceTotal, 350.70);
   assert.equal(updatedDoc.createdAt, '2025-01-01T00:00:00.000Z'); // Original createdAt preserved
   assert.ok(updatedDoc.updatedAt);
+  passed++;
+
+  // 8. Specific validation of INV1307228 (from user report)
+  // CSV ex GST items: Account Admin Fee (9.00), Express Banking (174.00), Fuel Surcharge (22.88)
+  // Sum ex GST = 205.88, GST 10% = 20.59, Total inc GST = 226.47
+  const inv1307228Rows = [
+    ['411787', '71157875', 'Icon Cancer Centre', 'South Bank', 'CUSTOMER-Signed', '5271068', '31/12/2025', 'INV1307228', '- None -', 'Account Admin Fee', '9.00', '1', '9.00', 'Paid In Full'],
+    ['411787', '71157875', 'Icon Cancer Centre', 'South Bank', 'CUSTOMER-Signed', '5271068', '31/12/2025', 'INV1307228', '- None -', 'Express Banking', '43.50', '4', '174.00', 'Paid In Full'],
+    ['411787', '71157875', 'Icon Cancer Centre', 'South Bank', 'CUSTOMER-Signed', '5271068', '31/12/2025', 'INV1307228', '- None -', 'Fuel Surcharge', '22.88', '1', '22.88', 'Paid In Full']
+  ];
+  const groupedInv1307228 = groupCsvRowsIntoInvoices(inv1307228Rows);
+  assert.equal(groupedInv1307228.length, 1);
+  const targetInv = groupedInv1307228[0];
+  assert.equal(targetInv.documentNumber, 'INV1307228');
+  assert.equal(targetInv.invoiceTotal, 226.47); // Exactly matches $226.47 inc GST!
+  const docPayload = buildInvoiceDocumentPayload(targetInv);
+  assert.equal(docPayload.id, '5271068'); // Document ID is Internal ID
+  assert.equal(docPayload.subtotalExGst, 205.88);
+  assert.equal(docPayload.gstTotal, 20.59);
+  assert.equal(docPayload.invoiceTotal, 226.47);
   passed++;
 
   console.log(`✓ All ${passed} invoice-import-helper tests passed!`);

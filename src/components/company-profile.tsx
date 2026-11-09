@@ -2078,10 +2078,39 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
       try {
         const invoicesRef = collection(firestore, 'companies', company.id, 'invoices');
         const invoicesSnapshot = await getDocs(query(invoicesRef));
-        const invoicesData = invoicesSnapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        } as Invoice));
+        
+        // Defensive deduplication by Document Number / ID:
+        // Consolidates any duplicate documents (e.g. one keyed by internal ID and one by Document Number),
+        // prioritizing the document with populated line items and the proper Document Number key.
+        const dedupedMap = new Map<string, Invoice>();
+        for (const doc of invoicesSnapshot.docs) {
+          const data = doc.data() as Invoice;
+          const invoiceItem: Invoice = {
+            id: doc.id,
+            ...data
+          };
+          const docNum = String(
+            data.invoiceDocumentID || data.documentId || (data as any).documentNumber || doc.id || ''
+          ).trim();
+          const key = docNum || doc.id;
+
+          if (!dedupedMap.has(key)) {
+            dedupedMap.set(key, invoiceItem);
+          } else {
+            const existing = dedupedMap.get(key)!;
+            const existingItems = Array.isArray(existing.items) ? existing.items.length : 0;
+            const newItems = Array.isArray(invoiceItem.items) ? invoiceItem.items.length : 0;
+            if (doc.id === docNum || newItems > existingItems) {
+              dedupedMap.set(key, {
+                ...existing,
+                ...invoiceItem,
+                id: doc.id === docNum ? doc.id : existing.id
+              });
+            }
+          }
+        }
+
+        const invoicesData = Array.from(dedupedMap.values());
         invoicesData.sort(compareInvoicesByDateDesc);
         setInvoices(invoicesData);
       } catch (error) {

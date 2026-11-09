@@ -1,10 +1,26 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import Papa from 'papaparse';
 import { useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
 import {
   Loader2,
@@ -14,13 +30,19 @@ import {
   Download,
   Upload,
   FileSpreadsheet,
-  XCircle,
-  Clock,
-  Ban
+  ArrowRight,
+  RotateCcw,
+  Sparkles,
+  Ban,
+  SlidersHorizontal,
+  TableProperties
 } from 'lucide-react';
 import {
   GroupedInvoiceImportPayload,
-  groupCsvRowsIntoInvoices
+  groupCsvRowsIntoInvoices,
+  autoDetectColumnMappings,
+  STANDARD_INVOICE_FIELDS,
+  InvoiceColumnMapping
 } from '@/lib/invoice-import-helper';
 
 interface SkippedRecord {
@@ -38,11 +60,22 @@ interface ImportSummary {
 }
 
 export function BulkImportInvoices() {
-  const { userProfile, isSuperAdmin } = useAuth();
+  const { userProfile } = useAuth();
   const { toast } = useToast();
 
+  // Workflow step: 1 = File selection, 2 = Column mapping & preview, 3 = Uploading, 4 = Complete
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+
+  // File state
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
+  const [rawSampleRows, setRawSampleRows] = useState<any[]>([]);
+
+  // Column mapping state
+  const [columnMappings, setColumnMappings] = useState<Record<string, string>>({});
+
+  // Upload progress state
   const [isProcessing, setIsProcessing] = useState(false);
-  const [currentStage, setCurrentStage] = useState<'idle' | 'parsing' | 'uploading' | 'complete'>('idle');
   const [uploadProgress, setUploadProgress] = useState<{
     currentBatch: number;
     totalBatches: number;
@@ -61,14 +94,36 @@ export function BulkImportInvoices() {
   const abortControllerRef = useRef<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Required database fields check
+  const requiredFields = useMemo(
+    () => STANDARD_INVOICE_FIELDS.filter((f) => f.required),
+    []
+  );
+
+  const missingRequiredMappings = useMemo(() => {
+    return requiredFields.filter((f) => !columnMappings[f.key]);
+  }, [columnMappings, requiredFields]);
+
+  const allRequiredMapped = missingRequiredMappings.length === 0;
+
+  // Preview invoices compiled from the sample rows using current mapping
+  const previewInvoices = useMemo(() => {
+    if (rawSampleRows.length === 0 || !allRequiredMapped) return [];
+    try {
+      const grouped = groupCsvRowsIntoInvoices(rawSampleRows, columnMappings as InvoiceColumnMapping);
+      return grouped.slice(0, 3);
+    } catch {
+      return [];
+    }
+  }, [rawSampleRows, columnMappings, allRequiredMapped]);
+
   const downloadSampleCSV = () => {
-    // Exact schema matching NetSuite export (ProspectPlusSyncUpdateInvoicesResults809.csv)
     const headers = [
       'Customer Internal ID',
       'ID',
       'Company Name',
       'Franchisee',
-      'Status',
+      'Company Status',
       'Invoice Internal ID',
       'Last Invoice Date',
       'Document Number',
@@ -77,56 +132,56 @@ export function BulkImportInvoices() {
       'Item Rate',
       'Quantity',
       'Amount',
-      'Status'
+      'Invoice Status'
     ];
 
     const sampleRows = [
       [
-        '410620',
-        '71157815',
-        'Acme Logistics Pty Ltd - North Sydney',
-        'North Sydney',
+        '411787',
+        '71157875',
+        'Icon Cancer Centre Greenslopes',
+        'South Bank',
         'CUSTOMER-Signed',
-        '5358501',
-        '30/4/2026',
-        'INV1330942',
+        '5271068',
+        '31/12/2025',
+        'INV1307228',
+        '- None -',
+        'Account Admin Fee',
+        '9.00',
+        '1',
+        '9.00',
+        'Paid In Full'
+      ],
+      [
+        '411787',
+        '71157875',
+        'Icon Cancer Centre Greenslopes',
+        'South Bank',
+        'CUSTOMER-Signed',
+        '5271068',
+        '31/12/2025',
+        'INV1307228',
+        '- None -',
+        'Express Banking',
+        '43.50',
+        '4',
+        '174.00',
+        'Paid In Full'
+      ],
+      [
+        '411787',
+        '71157875',
+        'Icon Cancer Centre Greenslopes',
+        'South Bank',
+        'CUSTOMER-Signed',
+        '5271068',
+        '31/12/2025',
+        'INV1307228',
         '- None -',
         'Fuel Surcharge',
-        '67.82',
+        '22.88',
         '1',
-        '67.82',
-        'Paid In Full'
-      ],
-      [
-        '410620',
-        '71157815',
-        'Acme Logistics Pty Ltd - North Sydney',
-        'North Sydney',
-        'CUSTOMER-Signed',
-        '5358501',
-        '30/4/2026',
-        'INV1330942',
-        '- None -',
-        'Parcel Collection',
-        '2.00',
-        '2',
-        '4.00',
-        'Paid In Full'
-      ],
-      [
-        '410620',
-        '71157815',
-        'Acme Logistics Pty Ltd - North Sydney',
-        'North Sydney',
-        'CUSTOMER-Signed',
-        '5358501',
-        '30/4/2026',
-        'INV1330942',
-        '- None -',
-        'Pick up and Delivery from PO',
-        '13.00',
-        '19',
-        '247.00',
+        '22.88',
         'Paid In Full'
       ]
     ];
@@ -174,35 +229,102 @@ export function BulkImportInvoices() {
     setIsProcessing(false);
     toast({
       title: 'Import Cancelled',
-      description: 'The import process was stopped. Processed batches remain saved in database.'
+      description: 'The import process was stopped. Completed batches remain saved in database.'
     });
   };
 
-  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+  // Step 1: Handle Initial File Selection & Parse Headers
+  const handleFileSelected = (event: React.ChangeEvent<HTMLInputElement>) => {
     const target = event.target;
     const file = target.files?.[0];
     if (!file) return;
 
+    setSelectedFile(file);
+
+    // Read first 100 rows to extract headers and preview data
+    const previewRows: any[] = [];
+    let detectedHeaders: string[] = [];
+
+    Papa.parse(file, {
+      header: true,
+      preview: 100,
+      skipEmptyLines: true,
+      transformHeader: (header: string, index: number) => {
+        // Disambiguate duplicate 'Status' headers in NetSuite export:
+        if (index === 4) return 'Company Status';
+        if (index === 13) return 'Invoice Status';
+        return header.trim();
+      },
+      step: (row) => {
+        previewRows.push(row.data);
+      },
+      complete: (results) => {
+        detectedHeaders = (results.meta.fields || []).map((h) => h.trim());
+        setCsvHeaders(detectedHeaders);
+        setRawSampleRows(previewRows);
+
+        // Auto-detect mappings based on standard aliases
+        const initialMapping = autoDetectColumnMappings(detectedHeaders);
+        setColumnMappings(initialMapping);
+
+        setStep(2);
+        toast({
+          title: 'CSV File Analyzed',
+          description: `Detected ${detectedHeaders.length} columns. Review the mapping below.`
+        });
+      },
+      error: (err) => {
+        console.error('Failed to parse CSV preview:', err);
+        toast({
+          variant: 'destructive',
+          title: 'File Read Error',
+          description: err.message || 'Failed to read headers from the CSV file.'
+        });
+      }
+    });
+  };
+
+  const handleMappingChange = (fieldKey: string, selectedHeader: string) => {
+    setColumnMappings((prev) => {
+      const next = { ...prev };
+      if (!selectedHeader || selectedHeader === '__none__') {
+        delete next[fieldKey];
+      } else {
+        next[fieldKey] = selectedHeader;
+      }
+      return next;
+    });
+  };
+
+  // Step 3: Run Full Chunked Import using the User's Chosen Mapping
+  const executeImport = () => {
+    if (!selectedFile) return;
+    if (!allRequiredMapped) {
+      toast({
+        variant: 'destructive',
+        title: 'Missing Required Columns',
+        description: `Please map: ${missingRequiredMappings.map((m) => m.label).join(', ')}`
+      });
+      return;
+    }
+
     setIsProcessing(true);
-    setCurrentStage('parsing');
+    setStep(3);
     setSummary(null);
     abortControllerRef.current = false;
 
     toast({
-      title: 'Reading CSV File',
-      description: 'Parsing rows and aggregating line items...'
+      title: 'Starting Import',
+      description: 'Parsing entire CSV and streaming batches to database...'
     });
 
     const parsedRawRows: any[] = [];
     let rowCount = 0;
 
-    // Use Papa.parse with streaming chunk handling for low memory consumption
-    Papa.parse(file, {
+    Papa.parse(selectedFile, {
       header: true,
       skipEmptyLines: true,
       transformHeader: (header: string, index: number) => {
-        // Handle duplicate 'Status' headers in NetSuite export:
-        // Index 4 is Company Status, Index 13 is Invoice Status
         if (index === 4) return 'Company Status';
         if (index === 13) return 'Invoice Status';
         return header.trim();
@@ -224,28 +346,30 @@ export function BulkImportInvoices() {
           description: error.message || 'Failed to read the selected CSV file.'
         });
         setIsProcessing(false);
-        setCurrentStage('idle');
+        setStep(2);
       },
       complete: async () => {
         if (abortControllerRef.current) {
           setIsProcessing(false);
-          setCurrentStage('idle');
+          setStep(2);
           return;
         }
 
         try {
-          // 1. Group CSV rows into consolidated invoices with line items
-          setCurrentStage('uploading');
-          const groupedInvoices = groupCsvRowsIntoInvoices(parsedRawRows);
+          // 1. Group CSV rows into consolidated invoices using user's column mapping
+          const groupedInvoices = groupCsvRowsIntoInvoices(
+            parsedRawRows,
+            columnMappings as InvoiceColumnMapping
+          );
 
           if (groupedInvoices.length === 0) {
             toast({
               variant: 'destructive',
               title: 'No Valid Invoices Found',
-              description: 'The CSV file does not contain valid Customer Internal ID or Document Number rows.'
+              description: 'The CSV file does not contain valid Customer ID or Invoice ID rows.'
             });
             setIsProcessing(false);
-            setCurrentStage('idle');
+            setStep(2);
             return;
           }
 
@@ -270,9 +394,7 @@ export function BulkImportInvoices() {
 
           // 3. Sequentially upload batches
           for (let b = 0; b < batches.length; b++) {
-            if (abortControllerRef.current) {
-              break;
-            }
+            if (abortControllerRef.current) break;
 
             const currentBatchInvoices = batches[b];
             const response = await fetch('/api/admin/invoices/bulk-import', {
@@ -316,7 +438,7 @@ export function BulkImportInvoices() {
             skippedCompanies: allSkipped
           });
 
-          setCurrentStage('complete');
+          setStep(4);
           toast({
             title: 'Import Completed',
             description: `Successfully processed ${groupedInvoices.length.toLocaleString()} invoices (${totalImported.toLocaleString()} created, ${totalUpdated.toLocaleString()} updated).`
@@ -328,6 +450,7 @@ export function BulkImportInvoices() {
             title: 'Import Error',
             description: error?.message || 'An error occurred during invoice upload.'
           });
+          setStep(2);
         } finally {
           setIsProcessing(false);
           if (fileInputRef.current) {
@@ -338,111 +461,324 @@ export function BulkImportInvoices() {
     });
   };
 
+  const resetToStepOne = () => {
+    setStep(1);
+    setSelectedFile(null);
+    setCsvHeaders([]);
+    setRawSampleRows([]);
+    setColumnMappings({});
+    setSummary(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
   return (
     <div className="space-y-6">
-      {/* Upload Controls Box */}
-      <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <h3 className="font-semibold text-base text-slate-900 flex items-center gap-2">
-              <Upload className="h-4 w-4 text-[#095c7b]" />
-              Import Customer Invoices & Line Items (CSV)
-            </h3>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Upload a NetSuite or standard billing CSV. Invoices will link directly to{' '}
-              <code className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-700 font-mono text-[11px]">
-                companies/{'{Customer Internal ID}'}/invoices/{'{Document Number}'}
-              </code>
-            </p>
-          </div>
+      {/* Step 1: Upload File */}
+      {step === 1 && (
+        <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
+          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h3 className="font-semibold text-base text-slate-900 flex items-center gap-2">
+                <Upload className="h-4 w-4 text-[#095c7b]" />
+                Import Customer Invoices & Line Items (CSV)
+              </h3>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Upload a NetSuite or standard billing CSV file. In the next step, you can match your CSV columns
+                to the database fields.
+              </p>
+            </div>
 
-          <div className="flex items-center gap-3 shrink-0">
             <Button
               variant="outline"
               size="sm"
               onClick={downloadSampleCSV}
               type="button"
-              className="text-xs border-slate-200 text-slate-700 hover:bg-slate-50"
+              className="text-xs border-slate-200 text-slate-700 hover:bg-slate-50 shrink-0"
             >
               <Download className="h-3.5 w-3.5 mr-1.5 text-slate-500" />
               Download Sample CSV
             </Button>
-
-            {isProcessing && (
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={handleCancel}
-                type="button"
-                className="text-xs gap-1.5"
-              >
-                <Ban className="h-3.5 w-3.5" />
-                Cancel Import
-              </Button>
-            )}
           </div>
-        </div>
 
-        <div className="flex items-center gap-4 pt-2">
-          <Input
-            ref={fileInputRef}
-            type="file"
-            accept=".csv"
-            onChange={handleFileUpload}
-            disabled={isProcessing}
-            className="max-w-md cursor-pointer file:text-foreground text-xs h-9 bg-slate-50/50"
-          />
-        </div>
-
-        {/* Live Multi-Stage Progress Banner */}
-        {isProcessing && (
-          <div className="rounded-lg border border-[#095c7b]/20 bg-[#095c7b]/5 p-4 space-y-3 animate-in fade-in duration-200">
-            <div className="flex items-center justify-between text-xs font-semibold text-[#095c7b]">
-              <span className="flex items-center gap-2">
-                <Loader2 className="h-4 w-4 animate-spin text-[#095c7b]" />
-                {currentStage === 'parsing' && `Parsing CSV rows (${uploadProgress.rowsParsed.toLocaleString()} rows read)...`}
-                {currentStage === 'uploading' &&
-                  `Uploading Batch ${uploadProgress.currentBatch} of ${uploadProgress.totalBatches} (${uploadProgress.percent}%)...`}
-              </span>
-              <span>{uploadProgress.percent}%</span>
-            </div>
-
-            {/* Progress Bar */}
-            <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
-              <div
-                className="bg-[#095c7b] h-2 rounded-full transition-all duration-300"
-                style={{ width: `${Math.max(5, uploadProgress.percent)}%` }}
+          <div className="border-2 border-dashed border-slate-200 hover:border-[#095c7b]/50 rounded-xl p-8 text-center bg-slate-50/40 transition-colors">
+            <div className="max-w-md mx-auto space-y-3">
+              <div className="w-12 h-12 rounded-full bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center mx-auto">
+                <FileSpreadsheet className="h-6 w-6" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-slate-800">Select an Invoices CSV file to import</p>
+                <p className="text-xs text-slate-500 mt-0.5">Supports NetSuite exports and custom billing spreadsheets</p>
+              </div>
+              <Input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv"
+                onChange={handleFileSelected}
+                className="max-w-xs mx-auto cursor-pointer file:text-foreground text-xs h-9 bg-white"
               />
             </div>
+          </div>
 
-            <div className="flex flex-wrap items-center justify-between text-[11px] text-slate-600 gap-2">
-              <span>
-                <strong>{uploadProgress.rowsParsed.toLocaleString()}</strong> rows parsed
-              </span>
-              {uploadProgress.invoicesCount > 0 && (
-                <span>
-                  <strong>{uploadProgress.invoicesCount.toLocaleString()}</strong> unique invoices compiled
-                </span>
-              )}
-              <span>Processing in chunks of 250 invoices</span>
+          <div className="text-[11px] text-slate-500 flex items-start gap-2 pt-2 border-t border-slate-100">
+            <HelpCircle className="h-3.5 w-3.5 text-slate-400 mt-0.5 shrink-0" />
+            <span>
+              <strong>Target Format:</strong> Invoices link directly to{' '}
+              <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-700 font-mono text-[10px]">
+                companies/{'{Customer Internal ID}'}/invoices/{'{Invoice Internal ID}'}
+              </code>
+              . Amounts are entered exc GST in the CSV and automatically stored inc GST in the database.
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Step 2: Column Mapping & Live Preview */}
+      {step === 2 && (
+        <div className="space-y-6">
+          <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="font-semibold text-base text-slate-900 flex items-center gap-2">
+                  <SlidersHorizontal className="h-4.5 w-4.5 text-[#095c7b]" />
+                  Match CSV Columns to Database Fields
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  File: <strong className="text-slate-700">{selectedFile?.name}</strong> •{' '}
+                  {csvHeaders.length} columns detected from header
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={resetToStepOne}
+                  className="text-xs border-slate-200"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 mr-1.5 text-slate-500" />
+                  Choose Different File
+                </Button>
+
+                <Button
+                  size="sm"
+                  onClick={executeImport}
+                  disabled={!allRequiredMapped}
+                  className="text-xs bg-[#095c7b] hover:bg-[#074760] text-white gap-1.5"
+                >
+                  Start Bulk Import
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+
+            {/* Validation Banner */}
+            {!allRequiredMapped ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-800 flex items-start gap-2">
+                <AlertTriangle className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
+                <div>
+                  <strong>Missing Required Fields:</strong> Please select matching CSV columns for:{' '}
+                  {missingRequiredMappings.map((m) => m.label).join(', ')}
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-800 flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                <span>All required columns matched! Review the mapping below and verify the live preview.</span>
+              </div>
+            )}
+
+            {/* Column Mapping Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {STANDARD_INVOICE_FIELDS.map((field) => {
+                const currentVal = columnMappings[field.key] || '__none__';
+                const isMapped = currentVal !== '__none__';
+
+                return (
+                  <div
+                    key={field.key}
+                    className={`p-3.5 rounded-lg border transition-colors ${
+                      isMapped
+                        ? 'border-slate-200 bg-white'
+                        : field.required
+                        ? 'border-amber-300 bg-amber-50/20'
+                        : 'border-slate-200 bg-slate-50/30'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                        {field.label}
+                        {field.required ? (
+                          <Badge variant="outline" className="text-[10px] bg-rose-50 text-rose-700 border-rose-200">
+                            Required
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-200">
+                            Optional
+                          </Badge>
+                        )}
+                      </label>
+                    </div>
+
+                    <p className="text-[11px] text-slate-500 mb-2 leading-relaxed">
+                      {field.description}
+                    </p>
+
+                    <Select
+                      value={currentVal}
+                      onValueChange={(val) => handleMappingChange(field.key, val)}
+                    >
+                      <SelectTrigger className="h-8 text-xs bg-white border-slate-200">
+                        <SelectValue placeholder="-- Select CSV Column --" />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-64 text-xs">
+                        <SelectItem value="__none__" className="text-slate-400 italic">
+                          (Do not import / Leave unmapped)
+                        </SelectItem>
+                        {csvHeaders.map((header) => (
+                          <SelectItem key={header} value={header}>
+                            {header}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                );
+              })}
             </div>
           </div>
-        )}
 
-        <div className="text-[11px] text-slate-500 flex items-start gap-2 pt-1 border-t border-slate-100">
-          <HelpCircle className="h-3.5 w-3.5 text-slate-400 mt-0.5 shrink-0" />
-          <span>
-            <strong>Required Columns:</strong> <code>Customer Internal ID</code> (parent company ID in database),{' '}
-            <code>Document Number</code> (invoice subcollection document ID), <code>Invoice Internal ID</code>,{' '}
-            <code>Last Invoice Date</code> (e.g. <code>30/4/2026</code>), <code>Item</code>, <code>Item Rate</code>,{' '}
-            <code>Quantity</code>, <code>Amount</code>, and <code>Status</code> (Paid In Full / Open).{' '}
-            <strong className="text-slate-700">Note:</strong> If an invoice already exists in the system, its existing line items will be deleted and replaced with whatever is newly imported, and the invoice total will be recalculated.
-          </span>
+          {/* Live Data Preview Section */}
+          {previewInvoices.length > 0 && (
+            <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <TableProperties className="h-4.5 w-4.5 text-[#095c7b]" />
+                  <h4 className="font-semibold text-sm text-slate-900">
+                    Live Data Preview (First {previewInvoices.length} Invoices from CSV)
+                  </h4>
+                </div>
+                <span className="text-xs text-slate-500">Amounts shown in Inc GST</span>
+              </div>
+
+              <div className="rounded-lg border border-slate-200 overflow-hidden">
+                <Table className="text-xs">
+                  <TableHeader className="bg-slate-50">
+                    <TableRow>
+                      <TableHead className="font-semibold text-slate-700">Firestore Doc ID (Internal ID)</TableHead>
+                      <TableHead className="font-semibold text-slate-700">Parent Company ID</TableHead>
+                      <TableHead className="font-semibold text-slate-700">Doc Number</TableHead>
+                      <TableHead className="font-semibold text-slate-700">Type</TableHead>
+                      <TableHead className="font-semibold text-slate-700">Date</TableHead>
+                      <TableHead className="font-semibold text-slate-700">Status</TableHead>
+                      <TableHead className="font-semibold text-slate-700">Items Count</TableHead>
+                      <TableHead className="font-semibold text-slate-700 text-right">Subtotal (Ex GST)</TableHead>
+                      <TableHead className="font-semibold text-slate-700 text-right">Invoice Total (Inc GST)</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {previewInvoices.map((inv, idx) => (
+                      <TableRow key={idx}>
+                        <TableCell className="font-mono font-bold text-[#095c7b] bg-[#095c7b]/5">
+                          {inv.docId || inv.invoiceInternalId}
+                        </TableCell>
+                        <TableCell className="font-mono">{inv.customerInternalId}</TableCell>
+                        <TableCell className="font-semibold">{inv.documentNumber}</TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-700 border-slate-200">
+                            {inv.invoiceType || 'Service'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>{inv.invoiceDate || inv.rawDate}</TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
+                            {inv.invoiceStatus || 'Paid In Full'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>{inv.items.length} line items</TableCell>
+                        <TableCell className="text-right font-mono">${inv.subtotalExGst?.toFixed(2)}</TableCell>
+                        <TableCell className="text-right font-mono font-bold text-slate-900">
+                          ${Number(inv.invoiceTotal).toFixed(2)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-3 pt-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={resetToStepOne}
+              className="text-xs"
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={executeImport}
+              disabled={!allRequiredMapped}
+              className="text-xs bg-[#095c7b] hover:bg-[#074760] text-white gap-1.5"
+            >
+              Confirm Mapping & Start Bulk Import
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Summary Box */}
-      {summary && (
+      {/* Step 3: Uploading & Committing */}
+      {step === 3 && (
+        <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Loader2 className="h-5 w-5 animate-spin text-[#095c7b]" />
+              <h3 className="font-semibold text-base text-slate-900">
+                Importing Invoices to Database...
+              </h3>
+            </div>
+
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={handleCancel}
+              type="button"
+              className="text-xs gap-1.5"
+            >
+              <Ban className="h-3.5 w-3.5" />
+              Cancel Import
+            </Button>
+          </div>
+
+          <p className="text-xs text-slate-500">
+            Uploading Batch {uploadProgress.currentBatch} of {uploadProgress.totalBatches} ({uploadProgress.percent}%)
+          </p>
+
+          <div className="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
+            <div
+              className="bg-[#095c7b] h-2.5 rounded-full transition-all duration-300"
+              style={{ width: `${Math.max(5, uploadProgress.percent)}%` }}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between text-xs text-slate-600 gap-2 pt-2 border-t border-slate-100">
+            <span>
+              <strong>{uploadProgress.rowsParsed.toLocaleString()}</strong> rows parsed
+            </span>
+            {uploadProgress.invoicesCount > 0 && (
+              <span>
+                <strong>{uploadProgress.invoicesCount.toLocaleString()}</strong> unique invoices compiled
+              </span>
+            )}
+            <span>Processing in batches of 250 invoices</span>
+          </div>
+        </div>
+      )}
+
+      {/* Step 4: Summary Box */}
+      {step === 4 && summary && (
         <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-6 animate-in fade-in slide-in-from-top-4 duration-300">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div className="flex items-center gap-2.5">
@@ -455,17 +791,28 @@ export function BulkImportInvoices() {
               </div>
             </div>
 
-            {summary.skippedCompanies.length > 0 && (
+            <div className="flex items-center gap-2">
+              {summary.skippedCompanies.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={downloadSkippedRecordsCSV}
+                  className="text-xs border-amber-200 text-amber-800 hover:bg-amber-50 gap-1.5"
+                >
+                  <Download className="h-3.5 w-3.5 text-amber-600" />
+                  Export Skipped Records ({summary.skippedCompanies.length})
+                </Button>
+              )}
+
               <Button
                 variant="outline"
                 size="sm"
-                onClick={downloadSkippedRecordsCSV}
-                className="text-xs border-amber-200 text-amber-800 hover:bg-amber-50 gap-1.5 self-start sm:self-auto"
+                onClick={resetToStepOne}
+                className="text-xs border-slate-200"
               >
-                <Download className="h-3.5 w-3.5 text-amber-600" />
-                Export Skipped Records ({summary.skippedCompanies.length})
+                Import Another File
               </Button>
-            )}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">

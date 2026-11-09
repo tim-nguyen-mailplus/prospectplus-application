@@ -12,6 +12,7 @@ export interface FranchiseeInfo {
   mobile?: string;
   contactUpdateLink?: string;
   leaveRegisterLink?: string;
+  noLeaveLink?: string;
 }
 
 export interface TemplateReplacementContext {
@@ -43,6 +44,8 @@ export interface TemplateReplacementContext {
     contactUpdateLink?: string;
     franchiseeLeaveRegisterLink?: string;
     leaveRegisterLink?: string;
+    franchiseeNoLeaveLink?: string;
+    noLeaveLink?: string;
   };
 }
 
@@ -273,6 +276,14 @@ export function replaceTemplatePlaceholders(
     franchisee.leaveRegisterLink ||
     '';
 
+  const franchiseeNoLeaveLink =
+    links.franchiseeNoLeaveLink ||
+    links.noLeaveLink ||
+    franchisee.noLeaveLink ||
+    (franchiseeLeaveRegisterLink
+      ? `${franchiseeLeaveRegisterLink}${franchiseeLeaveRegisterLink.includes('?') ? '&' : '?'}action=no_leave`
+      : '');
+
   content = replaceUrlPlaceholder(content, [
     /\{\{\s*franchisee_contact_update_link\s*\}\}/gi,
     /\{\{\s*Franchisee\.ContactUpdateLink\s*\}\}/gi,
@@ -287,6 +298,13 @@ export function replaceTemplatePlaceholders(
     /\{\{\s*leave_register_link\s*\}\}/gi,
     /\{\{\s*leave_register_url\s*\}\}/gi,
   ], franchiseeLeaveRegisterLink);
+
+  content = replaceUrlPlaceholder(content, [
+    /\{\{\s*franchisee_no_leave_link\s*\}\}/gi,
+    /\{\{\s*Franchisee\.NoLeaveLink\s*\}\}/gi,
+    /\{\{\s*no_leave_link\s*\}\}/gi,
+    /\{\{\s*no_leave_url\s*\}\}/gi,
+  ], franchiseeNoLeaveLink);
 
   content = replaceUrlPlaceholder(content, [
     /\{\{\s*unsubscribe_link\s*\}\}/gi,
@@ -375,6 +393,10 @@ export function replaceTemplatePlaceholders(
     .replace(/\{\{\s*Franchisee\.LeaveRegisterLink\s*\}\}/gi, franchiseeLeaveRegisterLink)
     .replace(/\{\{\s*leave_register_link\s*\}\}/gi, franchiseeLeaveRegisterLink)
     .replace(/\{\{\s*leave_register_url\s*\}\}/gi, franchiseeLeaveRegisterLink)
+    .replace(/\{\{\s*franchisee_no_leave_link\s*\}\}/gi, franchiseeNoLeaveLink)
+    .replace(/\{\{\s*Franchisee\.NoLeaveLink\s*\}\}/gi, franchiseeNoLeaveLink)
+    .replace(/\{\{\s*no_leave_link\s*\}\}/gi, franchiseeNoLeaveLink)
+    .replace(/\{\{\s*no_leave_url\s*\}\}/gi, franchiseeNoLeaveLink)
 
     // Schedule & ID
     .replace(/\{\{\s*Schedule\.ServiceDate\s*\}\}/gi, scheduledServiceDate)
