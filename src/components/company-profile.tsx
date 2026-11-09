@@ -46,6 +46,7 @@ import {
   Layers,
   HelpCircle,
   Calendar,
+  Clock,
   RefreshCw,
   UserCheck,
   Wrench,
@@ -271,6 +272,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const [cancellationThemes, setCancellationThemes] = useState<any[]>([]);
   const [activeCsRequest, setActiveCsRequest] = useState<any | null>(null);
   const [activeCancellationRequest, setActiveCancellationRequest] = useState<any | null>(null);
+  const [processedCancellationRecord, setProcessedCancellationRecord] = useState<any | null>(null);
   const [isWithdrawingCancelReq, setIsWithdrawingCancelReq] = useState(false);
   const [isActiveCsDialogOpen, setIsActiveCsDialogOpen] = useState(false);
 
@@ -285,6 +287,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
           if (isMounted && data.success) {
             setActiveCsRequest(data.activeRequest || null);
             setActiveCancellationRequest(data.activeCancellationRequest || null);
+            setProcessedCancellationRecord(data.processedCancellationRequest || null);
           }
         }
       } catch (e) {
@@ -386,13 +389,76 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     if (!isLostStatus) return null;
     if (!hasSpecificDetails) return null;
 
-    const cancellationDateStr = company.cancellationdate || (company as any).cancellationDate || null;
+    const cancellationDateStr =
+      company.cancellationdate ||
+      (company as any).cancellationDate ||
+      processedCancellationRecord?.trueServiceCancellationDate ||
+      processedCancellationRecord?.cancellationDate ||
+      null;
+
+    const procReq = processedCancellationRecord || {};
+    let processedAt: any =
+      procReq.processedAt ||
+      procReq.cancelledAt ||
+      (company as any).cancellationProcessedAt ||
+      (company as any).processedAt ||
+      (company as any).cancelledAt ||
+      company.serviceCancelledOnDate ||
+      procReq.serviceCancelledOnDate ||
+      (company as any).scheduledCancellation?.processedAt ||
+      null;
+
+    let processedBy: string =
+      procReq.processedBy ||
+      procReq.cancelledBy ||
+      (company as any).cancellationProcessedBy ||
+      (company as any).processedBy ||
+      (company as any).cancelledBy ||
+      company.serviceCancelledBy ||
+      procReq.serviceCancelledBy ||
+      (company as any).scheduledCancellation?.processedBy ||
+      '';
+
+    if (!processedAt && Array.isArray(company.activity) && company.activity.length > 0) {
+      const sortedActs = [...company.activity].sort(
+        (a, b) => new Date(b.date || (b as any).createdAt || 0).getTime() - new Date(a.date || (a as any).createdAt || 0).getTime()
+      );
+      const lossAct =
+        sortedActs.find(a => {
+          const txt = String(a.notes || '').toLowerCase();
+          return (
+            txt.includes('cancellation processed') ||
+            txt.includes('cancellation completed') ||
+            txt.includes('marked as lost') ||
+            txt.includes('scheduled customer cancellation') ||
+            txt.includes('status updated to lost') ||
+            (reasonName && txt.includes(reasonName.toLowerCase())) ||
+            /outcome:\s*.*(lost|disqualified|not interested|wrong|invalid|duplicate|no longer trading|unqualified|do not call|dnc)/i.test(txt)
+          );
+        }) || sortedActs.find(a => String(a.notes || '').toLowerCase().includes('outcome:'));
+
+      if (lossAct) {
+        processedAt = lossAct.date || (lossAct as any).createdAt || null;
+        if (!processedBy && lossAct.author) {
+          processedBy = lossAct.author;
+        }
+      }
+    }
+
+    if (!processedAt) {
+      processedAt =
+        (procReq.status === 'Cancelled' ? procReq.updatedAt || procReq.requestedDate || procReq.createdAt : null) ||
+        (company as any).updatedAt ||
+        company.lastProspected ||
+        cancellationDateStr ||
+        null;
+    }
 
     const typeInfo = getCancellationTypeInfo({
       cancellationReason: reasonName,
-      cancellationType: (company as any).cancellationType,
-      cancelledByFranchisee: (company as any).cancelledByFranchisee,
-      isFranchiseeCancelled: (company as any).isFranchiseeCancelled
+      cancellationType: (company as any).cancellationType || procReq.cancellationType,
+      cancelledByFranchisee: (company as any).cancelledByFranchisee ?? procReq.cancelledByFranchisee,
+      isFranchiseeCancelled: (company as any).isFranchiseeCancelled ?? procReq.isFranchiseeCancelled
     });
 
     return {
@@ -401,10 +467,12 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
       categoryName: categoryName || 'Uncategorized Category',
       reasonName: reasonName || 'No specific reason specified',
       cancellationDate: cancellationDateStr,
-      statusReason: company.statusReason || '',
+      processedAt,
+      processedBy,
+      statusReason: company.statusReason || procReq.notes || company.cancellationNotes || '',
       typeInfo,
     };
-  }, [company, cancellationThemes]);
+  }, [company, cancellationThemes, processedCancellationRecord]);
 
   const pendingCancellationRequest = useMemo(() => {
     if (!company) return null;
@@ -2327,14 +2395,33 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
                   </div>
 
-                  {/* Row 2: Date & Recorded Notes / Status Reason if present */}
-                  {(resolvedCancellation.cancellationDate || (resolvedCancellation.statusReason && resolvedCancellation.statusReason !== resolvedCancellation.reasonName)) && (
-                    <div className="mt-4 pt-3.5 border-t border-rose-100 dark:border-rose-900/40 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  {/* Row 2: Cancellation Date, Processed Timestamp & Recorded Notes / Status Reason */}
+                  {(resolvedCancellation.cancellationDate || resolvedCancellation.processedAt || (resolvedCancellation.statusReason && resolvedCancellation.statusReason !== resolvedCancellation.reasonName)) && (
+                    <div className="mt-4 pt-3.5 border-t border-rose-100 dark:border-rose-900/40 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
                       {resolvedCancellation.cancellationDate && (
                         <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
                           <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
                           <span className="font-medium text-slate-500">Cancellation Date:</span>
                           <span className="font-semibold">{safeFormatDate(resolvedCancellation.cancellationDate, 'MMM d, yyyy')}</span>
+                        </div>
+                      )}
+                      {resolvedCancellation.processedAt && (
+                        <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
+                          <Clock className="w-4 h-4 text-slate-400 shrink-0" />
+                          <span className="font-medium text-slate-500">Processed On:</span>
+                          <span className="font-semibold">
+                            {safeFormatDate(
+                              resolvedCancellation.processedAt,
+                              typeof resolvedCancellation.processedAt === 'object' || String(resolvedCancellation.processedAt).includes('T') || String(resolvedCancellation.processedAt).includes(':')
+                                ? 'MMM d, yyyy, h:mm a'
+                                : 'MMM d, yyyy'
+                            )}
+                          </span>
+                          {resolvedCancellation.processedBy && (
+                            <span className="text-slate-500">
+                              by <span className="font-semibold text-slate-700 dark:text-slate-300">{resolvedCancellation.processedBy}</span>
+                            </span>
+                          )}
                         </div>
                       )}
                       {resolvedCancellation.statusReason && resolvedCancellation.statusReason !== resolvedCancellation.reasonName && (

@@ -486,10 +486,36 @@ export async function GET(request: Request) {
       }
     }
 
+    const allCancellationDocs = [
+      ...allRequests.filter(r => r.requestType === 'cancellation'),
+      ...Array.from(cancelMap.values()),
+    ].sort((a: any, b: any) => {
+      const getT = (x: any) => {
+        const raw =
+          x.processedAt ||
+          x.cancelledAt ||
+          x.serviceCancelledOnDate ||
+          x.requestedDate ||
+          (x.updatedAt?._seconds ? x.updatedAt._seconds * 1000 : x.updatedAt) ||
+          (x.createdAt?._seconds ? x.createdAt._seconds * 1000 : x.createdAt) ||
+          0;
+        return new Date(raw).getTime() || 0;
+      };
+      return getT(b) - getT(a);
+    });
+
+    const processedCancellationRequest =
+      allCancellationDocs.find(
+        r => r.status === 'Cancelled' || r.status === 'Completed' || r.processedAt || r.cancelledAt || r.serviceCancelledOnDate
+      ) ||
+      allCancellationDocs[0] ||
+      null;
+
     return NextResponse.json({
       success: true,
       activeRequest: activeRequests[0] || null,
       activeCancellationRequest,
+      processedCancellationRequest,
       requests: allRequests,
     });
   } catch (error: any) {

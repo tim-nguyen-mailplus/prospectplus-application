@@ -288,6 +288,10 @@ export function CancelCustomerDialog({
           cancellationWhyId: selectedWhyId || '',
           cancellationdate: cancellationDate,
           cancellationDate: cancellationDate,
+          cancellationProcessedAt: nowIso,
+          cancellationProcessedBy: `${staffName} (${userEmail})`,
+          serviceCancelledOnDate: nowIso,
+          serviceCancelledBy: staffName,
         };
 
         const directCancelNotes = isFutureCancellation
@@ -474,6 +478,10 @@ export function CancelCustomerDialog({
           cancellationWhyId: selectedWhyId || '',
           cancellationdate: cancellationDate,
           cancellationDate: cancellationDate,
+          cancellationProcessedAt: nowIso,
+          cancellationProcessedBy: `${staffName} (${userEmail})`,
+          serviceCancelledOnDate: nowIso,
+          serviceCancelledBy: staffName,
         };
 
         if (existsInCompany) {

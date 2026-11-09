@@ -424,6 +424,10 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
             cancellationReasonId: data.cancellationReasonId,
             cancellationdate: data.cancellationdate || data.cancellationDate,
             cancellationDate: data.cancellationDate || data.cancellationdate,
+            cancellationProcessedAt: data.cancellationProcessedAt || data.processedAt || data.cancelledAt || data.serviceCancelledOnDate,
+            cancellationProcessedBy: data.cancellationProcessedBy || data.processedBy || data.cancelledBy || data.serviceCancelledBy,
+            serviceCancelledOnDate: data.serviceCancelledOnDate,
+            serviceCancelledBy: data.serviceCancelledBy,
             cancellationNotes: data.cancellationNotes,
             cancellationRequested: resolveCancellationRequestedFlag(data),
             serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
@@ -668,6 +672,10 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
             cancellationReasonId: data.cancellationReasonId,
             cancellationdate: data.cancellationdate || data.cancellationDate,
             cancellationDate: data.cancellationDate || data.cancellationdate,
+            cancellationProcessedAt: data.cancellationProcessedAt || data.processedAt || data.cancelledAt || data.serviceCancelledOnDate,
+            cancellationProcessedBy: data.cancellationProcessedBy || data.processedBy || data.cancelledBy || data.serviceCancelledBy,
+            serviceCancelledOnDate: data.serviceCancelledOnDate,
+            serviceCancelledBy: data.serviceCancelledBy,
             cancellationNotes: data.cancellationNotes,
             cancellationRequested: resolveCancellationRequestedFlag(data),
             serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
@@ -944,6 +952,8 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
                     cancellationReasonId: data.cancellationReasonId,
                     cancellationdate: data.cancellationdate || data.cancellationDate,
                     cancellationDate: data.cancellationDate || data.cancellationdate,
+                    cancellationProcessedAt: data.cancellationProcessedAt || data.processedAt || data.cancelledAt || data.serviceCancelledOnDate,
+                    cancellationProcessedBy: data.cancellationProcessedBy || data.processedBy || data.cancelledBy || data.serviceCancelledBy,
                     cancellationNotes: data.cancellationNotes,
                     cancellationRequested: resolveCancellationRequestedFlag(data),
                     serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
@@ -1146,6 +1156,8 @@ function subscribeLeadsFromFirebase(
                     cancellationReasonId: data.cancellationReasonId,
                     cancellationdate: data.cancellationdate || data.cancellationDate,
                     cancellationDate: data.cancellationDate || data.cancellationdate,
+                    cancellationProcessedAt: data.cancellationProcessedAt || data.processedAt || data.cancelledAt || data.serviceCancelledOnDate,
+                    cancellationProcessedBy: data.cancellationProcessedBy || data.processedBy || data.cancelledBy || data.serviceCancelledBy,
                     cancellationNotes: data.cancellationNotes,
                     cancellationRequested: resolveCancellationRequestedFlag(data),
                     serviceChangeRequested: resolveServiceChangeRequestedFlag(data),
@@ -1283,6 +1295,8 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                 cancellationReasonId: rawData.cancellationReasonId,
                 cancellationdate: sanitizeData(rawData.cancellationdate || rawData.cancellationDate),
                 cancellationDate: sanitizeData(rawData.cancellationDate || rawData.cancellationdate),
+                cancellationProcessedAt: sanitizeData(rawData.cancellationProcessedAt || rawData.processedAt || rawData.cancelledAt || rawData.serviceCancelledOnDate),
+                cancellationProcessedBy: rawData.cancellationProcessedBy || rawData.processedBy || rawData.cancelledBy || rawData.serviceCancelledBy,
                 cancellationNotes: rawData.cancellationNotes,
                 serviceCancelledOnDate: sanitizeData(rawData.serviceCancelledOnDate),
                 serviceCancelledBy: rawData.serviceCancelledBy,
@@ -2032,6 +2046,9 @@ async function updateLeadStatus(
             }
         } else if (status === 'LocalMile Pending') {
             updates.bucket = 'account_manager';
+        } else if (status === 'Lost' || status === 'Lost Customer' || String(status).toLowerCase().includes('lost')) {
+            updates.cancellationProcessedAt = now;
+            if (resolvedAuthorName) updates.cancellationProcessedBy = resolvedAuthorName;
         }
         await updateDoc(leadRef, updates);
 

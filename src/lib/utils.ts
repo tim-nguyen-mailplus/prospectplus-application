@@ -22,6 +22,8 @@ export function safeFormatDate(dateVal: any, formatStr: string = 'MMM d, yyyy'):
         d = dateVal.toDate();
       } else if ('seconds' in dateVal && 'nanoseconds' in dateVal) {
         d = new Date(dateVal.seconds * 1000 + (dateVal.nanoseconds || 0) / 1000000);
+      } else if ('_seconds' in dateVal) {
+        d = new Date(dateVal._seconds * 1000 + (dateVal._nanoseconds || 0) / 1000000);
       }
     }
     if (!d) {

@@ -1212,6 +1212,8 @@ export function PostCallOutcomeDialog({ lead, lpoConnectActive = true, callActiv
             const selectedWhyObj = selectedThemeObj?.whys?.find((w: any) => String(w.id) === String(selectedWhyId));
             const selectedReasonObj = selectedWhyObj?.reasons?.find((r: any) => String(r.id) === String(selectedReasonId));
 
+            const nowIso = new Date().toISOString();
+            const processedByAuthor = user?.displayName || userProfile?.displayName || user?.email || 'User';
             extraFirestorePromises.push(
                 updateDoc(doc(db, 'leads', lead.id), {
                     cancellationTheme: selectedThemeObj?.name || '',
@@ -1220,7 +1222,9 @@ export function PostCallOutcomeDialog({ lead, lpoConnectActive = true, callActiv
                     cancellationWhyId: selectedWhyId,
                     cancellationReason: selectedReasonObj?.name || '',
                     cancellationReasonId: selectedReasonId,
-                    cancellationdate: new Date().toISOString().split('T')[0]
+                    cancellationdate: nowIso.split('T')[0],
+                    cancellationProcessedAt: nowIso,
+                    cancellationProcessedBy: processedByAuthor,
                 })
             );
         }

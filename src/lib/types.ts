@@ -944,6 +944,10 @@ export interface Lead {
   cancellationReasonId?: string;
   cancellationdate?: string;
   cancellationDate?: string;
+  cancellationProcessedAt?: string;
+  cancellationProcessedBy?: string;
+  serviceCancelledOnDate?: string;
+  serviceCancelledBy?: string;
   cancellationNotes?: string;
   scheduledCancellation?: Record<string, any>;
   customerStatus?: string;

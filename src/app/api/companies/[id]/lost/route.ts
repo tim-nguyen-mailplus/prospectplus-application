@@ -100,6 +100,8 @@ export async function PATCH(
       cancellationCategory: cancellationCategory || '',
       cancellationWhyId: cancellationWhyId || '',
       cancellationRequested: false,
+      cancellationProcessedAt: new Date().toISOString(),
+      cancellationProcessedBy: cancelledBy,
       serviceCancelledOnDate: cancelledOn,
       serviceCancelledBy: cancelledBy,
       updatedAt: FieldValue.serverTimestamp()

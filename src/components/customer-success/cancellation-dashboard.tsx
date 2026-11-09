@@ -865,6 +865,10 @@ export default function CancellationDashboard() {
         cancellationWhyId: selectedWhyId,
         cancellationdate: trueCancellationDate,
         cancellationDate: trueCancellationDate,
+        cancellationProcessedAt: processedAt,
+        cancellationProcessedBy: userDisplayName,
+        serviceCancelledOnDate: processedAt,
+        serviceCancelledBy: userDisplayName,
         cancellationRequested: false,
         cancelledByFranchisee,
         isFranchiseeCancelled: cancelledByFranchisee

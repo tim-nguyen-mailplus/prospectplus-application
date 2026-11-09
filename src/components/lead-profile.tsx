@@ -415,6 +415,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [isOnboardingDialogOpen, setIsOnboardingDialogOpen] = useState(false);
   const [activeCsRequest, setActiveCsRequest] = useState<any | null>(null);
   const [activeCancellationRequest, setActiveCancellationRequest] = useState<any | null>(null);
+  const [processedCancellationRecord, setProcessedCancellationRecord] = useState<any | null>(null);
   const [isWithdrawingCancelReq, setIsWithdrawingCancelReq] = useState(false);
   const [isActiveCsDialogOpen, setIsActiveCsDialogOpen] = useState(false);
 
@@ -429,6 +430,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           if (isMounted && data.success) {
             setActiveCsRequest(data.activeRequest || null);
             setActiveCancellationRequest(data.activeCancellationRequest || null);
+            setProcessedCancellationRecord(data.processedCancellationRequest || null);
           }
         }
       } catch (e) {
@@ -635,13 +637,76 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     if (!isLostStatus) return null;
     if (!hasSpecificDetails) return null;
 
-    const cancellationDateStr = lead.cancellationdate || (lead as any).cancellationDate || null;
+    const cancellationDateStr =
+      lead.cancellationdate ||
+      (lead as any).cancellationDate ||
+      processedCancellationRecord?.trueServiceCancellationDate ||
+      processedCancellationRecord?.cancellationDate ||
+      null;
+
+    const procReq = processedCancellationRecord || {};
+    let processedAt: any =
+      procReq.processedAt ||
+      procReq.cancelledAt ||
+      (lead as any).cancellationProcessedAt ||
+      (lead as any).processedAt ||
+      (lead as any).cancelledAt ||
+      lead.serviceCancelledOnDate ||
+      procReq.serviceCancelledOnDate ||
+      (lead as any).scheduledCancellation?.processedAt ||
+      null;
+
+    let processedBy: string =
+      procReq.processedBy ||
+      procReq.cancelledBy ||
+      (lead as any).cancellationProcessedBy ||
+      (lead as any).processedBy ||
+      (lead as any).cancelledBy ||
+      lead.serviceCancelledBy ||
+      procReq.serviceCancelledBy ||
+      (lead as any).scheduledCancellation?.processedBy ||
+      '';
+
+    if (!processedAt && Array.isArray(lead.activity) && lead.activity.length > 0) {
+      const sortedActs = [...lead.activity].sort(
+        (a, b) => new Date(b.date || (b as any).createdAt || 0).getTime() - new Date(a.date || (a as any).createdAt || 0).getTime()
+      );
+      const lossAct =
+        sortedActs.find(a => {
+          const txt = String(a.notes || '').toLowerCase();
+          return (
+            txt.includes('cancellation processed') ||
+            txt.includes('cancellation completed') ||
+            txt.includes('marked as lost') ||
+            txt.includes('scheduled customer cancellation') ||
+            txt.includes('status updated to lost') ||
+            (reasonName && txt.includes(reasonName.toLowerCase())) ||
+            /outcome:\s*.*(lost|disqualified|not interested|wrong|invalid|duplicate|no longer trading|unqualified|do not call|dnc)/i.test(txt)
+          );
+        }) || sortedActs.find(a => String(a.notes || '').toLowerCase().includes('outcome:'));
+
+      if (lossAct) {
+        processedAt = lossAct.date || (lossAct as any).createdAt || null;
+        if (!processedBy && lossAct.author) {
+          processedBy = lossAct.author;
+        }
+      }
+    }
+
+    if (!processedAt) {
+      processedAt =
+        (procReq.status === 'Cancelled' ? procReq.updatedAt || procReq.requestedDate || procReq.createdAt : null) ||
+        (lead as any).updatedAt ||
+        lead.lastProspected ||
+        cancellationDateStr ||
+        null;
+    }
 
     const typeInfo = getCancellationTypeInfo({
       cancellationReason: reasonName,
-      cancellationType: (lead as any).cancellationType,
-      cancelledByFranchisee: (lead as any).cancelledByFranchisee,
-      isFranchiseeCancelled: (lead as any).isFranchiseeCancelled
+      cancellationType: (lead as any).cancellationType || procReq.cancellationType,
+      cancelledByFranchisee: (lead as any).cancelledByFranchisee ?? procReq.cancelledByFranchisee,
+      isFranchiseeCancelled: (lead as any).isFranchiseeCancelled ?? procReq.isFranchiseeCancelled
     });
 
     return {
@@ -650,15 +715,17 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       categoryName: categoryName || 'Uncategorized Category',
       reasonName: reasonName || 'No specific reason specified',
       cancellationDate: cancellationDateStr,
-      statusReason: lead.statusReason || '',
+      processedAt,
+      processedBy,
+      statusReason: lead.statusReason || procReq.notes || lead.cancellationNotes || '',
       typeInfo,
       raw: {
-        themeId: lead.cancellationThemeId || '',
-        whyId: lead.cancellationWhyId || '',
-        reasonId: lead.cancellationReasonId || ''
+        themeId: lead.cancellationThemeId || procReq.cancellationThemeId || '',
+        whyId: lead.cancellationWhyId || procReq.cancellationWhyId || '',
+        reasonId: lead.cancellationReasonId || procReq.cancellationReasonId || ''
       }
     };
-  }, [lead, cancellationThemes]);
+  }, [lead, cancellationThemes, processedCancellationRecord]);
 
   const pendingCancellationRequest = useMemo(() => {
     if (!lead) return null;
@@ -812,6 +879,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         const whyObj = themeObj?.whys?.find((w: any) => String(w.id) === String(whyId));
         const reasonObj = whyObj?.reasons?.find((r: any) => String(r.id) === String(reasonId));
 
+        const nowIso = new Date().toISOString();
         const updates: Partial<Lead> = {
           cancellationThemeId: themeId,
           cancellationTheme: themeObj?.name || '',
@@ -819,7 +887,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           cancellationCategory: whyObj?.name || '',
           cancellationReasonId: reasonId,
           cancellationReason: reasonObj?.name || '',
-          statusReason: reasonObj?.name || lead.statusReason || ''
+          statusReason: reasonObj?.name || lead.statusReason || '',
+          cancellationProcessedAt: lead.cancellationProcessedAt || nowIso,
+          cancellationProcessedBy: lead.cancellationProcessedBy || userProfile?.displayName || user?.displayName || user?.email || 'Staff User',
         };
 
         await updateLeadDetails(lead.id, lead, updates);
@@ -7180,7 +7250,28 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               <AlertDescription className="text-xs text-rose-900/90 mt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <span className="font-bold">Theme:</span> {resolvedCancellation.themeName} &bull; <span className="font-bold">Category:</span> {resolvedCancellation.categoryName} &bull; <span className="font-bold">Reason:</span> {resolvedCancellation.reasonName}
+                  {resolvedCancellation.processedAt && (
+                    <>
+                      {' '}&bull; <span className="font-bold">Processed:</span>{' '}
+                      {safeFormatDate(
+                        resolvedCancellation.processedAt,
+                        typeof resolvedCancellation.processedAt === 'object' || String(resolvedCancellation.processedAt).includes('T') || String(resolvedCancellation.processedAt).includes(':')
+                          ? 'MMM d, yyyy, h:mm a'
+                          : 'MMM d, yyyy'
+                      )}
+                    </>
+                  )}
                 </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setActiveTab('cancellation-request')}
+                  className="h-7 text-xs font-semibold border-rose-300 bg-white/80 text-rose-900 hover:bg-rose-100 shrink-0 self-start sm:self-auto"
+                >
+                  <FileX className="w-3.5 h-3.5 mr-1.5 text-rose-600" />
+                  View Cancellation Details
+                </Button>
               </AlertDescription>
             </Alert>
           )
@@ -7362,20 +7453,22 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     <Building className="w-3.5 h-3.5 shrink-0" />
                     <span>Profile</span>
                   </TabsTrigger>
-                  {pendingCancellationRequest && (
+                  {(pendingCancellationRequest || (resolvedCancellation && resolvedCancellation.isLost)) && (
                     <TabsTrigger
                       id="step-tab-cancellation-request"
                       value="cancellation-request"
                       className="group shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-lg bg-rose-50/95 text-rose-800 border border-rose-200/90 hover:bg-rose-100/90 hover:text-rose-950 hover:border-rose-300 data-[state=active]:bg-rose-600 data-[state=active]:text-white data-[state=active]:border-rose-600 data-[state=active]:shadow-xs data-[state=active]:hover:bg-rose-700 data-[state=active]:hover:text-white font-semibold text-xs sm:text-[13px] transition-all flex items-center gap-1.5 cursor-pointer"
                     >
-                      <span className="relative flex h-2 w-2 shrink-0">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 group-data-[state=active]:bg-white opacity-75" />
-                        <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-600 group-data-[state=active]:bg-white" />
-                      </span>
+                      {pendingCancellationRequest && (
+                        <span className="relative flex h-2 w-2 shrink-0">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 group-data-[state=active]:bg-white opacity-75" />
+                          <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-600 group-data-[state=active]:bg-white" />
+                        </span>
+                      )}
                       <FileX className="w-3.5 h-3.5 shrink-0 text-rose-600 group-data-[state=active]:text-white" />
-                      <span>Cancellation Request</span>
+                      <span>{pendingCancellationRequest ? 'Cancellation Request' : 'Cancellation'}</span>
                       <span className="ml-0.5 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide rounded-full bg-rose-200/80 text-rose-900 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white">
-                        Pending
+                        {pendingCancellationRequest ? 'Pending' : 'Processed'}
                       </span>
                     </TabsTrigger>
                   )}
@@ -10587,121 +10680,6 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   </div>
                 </div>
 
-                {resolvedCancellation && resolvedCancellation.isLost && (
-                  <Card className="border-rose-200 bg-gradient-to-br from-rose-50/70 via-slate-50/50 to-amber-50/30 dark:from-rose-950/20 dark:via-slate-900/30 dark:to-amber-950/10 shadow-sm overflow-hidden">
-                    <CardHeader className="pb-3 border-b border-rose-100 dark:border-rose-900/40 flex flex-row items-center justify-between flex-wrap gap-2 bg-white/60 dark:bg-slate-900/60">
-                      <div className="flex items-center gap-2">
-                        <div className="p-2 bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 rounded-lg">
-                          <FileX className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <CardTitle className="text-base font-bold text-rose-950 dark:text-rose-200 flex items-center gap-2">
-                            Loss &amp; Cancellation Details
-                          </CardTitle>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                            Recorded loss reason and classification parameters
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {resolvedCancellation.typeInfo && (
-                          <Badge className={cn("text-xs font-semibold px-2.5 py-1 border", resolvedCancellation.typeInfo.badgeClass)}>
-                            {resolvedCancellation.typeInfo.label}
-                          </Badge>
-                        )}
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            setEditThemeId(resolvedCancellation.raw.themeId);
-                            setEditWhyId(resolvedCancellation.raw.whyId);
-                            setEditReasonId(resolvedCancellation.raw.reasonId);
-                            setIsEditingLossReason(true);
-                          }}
-                          className="h-8 text-xs border-rose-200 hover:bg-rose-100/50 text-rose-900 font-medium"
-                        >
-                          <Edit className="w-3.5 h-3.5 mr-1 text-rose-600" />
-                          Edit Reason
-                        </Button>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="pt-5 pb-5">
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-
-                        {/* Cancellation Theme */}
-                        <div className="bg-white/80 dark:bg-slate-900/80 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-                          <div className="space-y-1">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                              <Tag className="w-3.5 h-3.5 text-indigo-500" />
-                              Cancellation Theme
-                            </span>
-                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 pt-1">
-                              {resolvedCancellation.themeName}
-                            </div>
-                          </div>
-                          <Badge variant="outline" className="w-fit text-[10px] mt-2 bg-indigo-50 text-indigo-700 border-indigo-200">
-                            Top-level Theme
-                          </Badge>
-                        </div>
-
-                        {/* Cancellation Category (Why) */}
-                        <div className="bg-white/80 dark:bg-slate-900/80 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-                          <div className="space-y-1">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                              <Layers className="w-3.5 h-3.5 text-amber-500" />
-                              Cancellation Category
-                            </span>
-                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 pt-1">
-                              {resolvedCancellation.categoryName}
-                            </div>
-                          </div>
-                          <Badge variant="outline" className="w-fit text-[10px] mt-2 bg-amber-50 text-amber-800 border-amber-200">
-                            Category / Driver
-                          </Badge>
-                        </div>
-
-                        {/* Specific Reason */}
-                        <div className="bg-white/80 dark:bg-slate-900/80 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-                          <div className="space-y-1">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                              <HelpCircle className="w-3.5 h-3.5 text-rose-500" />
-                              Specific Loss Reason
-                            </span>
-                            <div className="text-sm font-semibold text-rose-950 dark:text-rose-200 pt-1">
-                              {resolvedCancellation.reasonName}
-                            </div>
-                          </div>
-                          <Badge variant="outline" className="w-fit text-[10px] mt-2 bg-rose-50 text-rose-800 border-rose-200">
-                            Root Cause
-                          </Badge>
-                        </div>
-
-                      </div>
-
-                      {/* Row 2: Date & Recorded Notes / Status Reason if present */}
-                      {(resolvedCancellation.cancellationDate || (resolvedCancellation.statusReason && resolvedCancellation.statusReason !== resolvedCancellation.reasonName)) && (
-                        <div className="mt-4 pt-3.5 border-t border-rose-100 dark:border-rose-900/40 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                          {resolvedCancellation.cancellationDate && (
-                            <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
-                              <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
-                              <span className="font-medium text-slate-500">Cancellation Date:</span>
-                              <span className="font-semibold">{safeFormatDate(resolvedCancellation.cancellationDate, 'MMM d, yyyy')}</span>
-                            </div>
-                          )}
-                          {resolvedCancellation.statusReason && resolvedCancellation.statusReason !== resolvedCancellation.reasonName && (
-                            <div className="flex items-start gap-2 text-slate-700 dark:text-slate-300">
-                              <Clipboard className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                              <div>
-                                <span className="font-medium text-slate-500">Recorded Notes / Status Reason: </span>
-                                <span className="font-semibold text-slate-800 dark:text-slate-200">{resolvedCancellation.statusReason}</span>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-                )}
                 {(historyFilter === 'all' || historyFilter === 'notes') && (
                   <Card className="border-slate-200/80 shadow-xs">
                     <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between space-y-0">
@@ -11696,8 +11674,144 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 </Card>
               </TabsContent>
 
-              {pendingCancellationRequest && (
+              {(pendingCancellationRequest || (resolvedCancellation && resolvedCancellation.isLost)) && (
                 <TabsContent value="cancellation-request" className="flex flex-col gap-5 mt-0">
+                  {resolvedCancellation && resolvedCancellation.isLost && (
+                    <Card className="border-rose-200 bg-gradient-to-br from-rose-50/70 via-slate-50/50 to-amber-50/30 dark:from-rose-950/20 dark:via-slate-900/30 dark:to-amber-950/10 shadow-sm overflow-hidden">
+                      <CardHeader className="pb-3 border-b border-rose-100 dark:border-rose-900/40 flex flex-row items-center justify-between flex-wrap gap-2 bg-white/60 dark:bg-slate-900/60">
+                        <div className="flex items-center gap-2">
+                          <div className="p-2 bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 rounded-lg">
+                            <FileX className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <CardTitle className="text-base font-bold text-rose-950 dark:text-rose-200 flex items-center gap-2">
+                              Loss &amp; Cancellation Details
+                            </CardTitle>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                              Recorded loss reason and classification parameters
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {resolvedCancellation.typeInfo && (
+                            <Badge className={cn("text-xs font-semibold px-2.5 py-1 border", resolvedCancellation.typeInfo.badgeClass)}>
+                              {resolvedCancellation.typeInfo.label}
+                            </Badge>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setEditThemeId(resolvedCancellation.raw.themeId);
+                              setEditWhyId(resolvedCancellation.raw.whyId);
+                              setEditReasonId(resolvedCancellation.raw.reasonId);
+                              setIsEditingLossReason(true);
+                            }}
+                            className="h-8 text-xs border-rose-200 hover:bg-rose-100/50 text-rose-900 font-medium"
+                          >
+                            <Edit className="w-3.5 h-3.5 mr-1 text-rose-600" />
+                            Edit Reason
+                          </Button>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="pt-5 pb-5">
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+
+                          {/* Cancellation Theme */}
+                          <div className="bg-white/80 dark:bg-slate-900/80 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+                            <div className="space-y-1">
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                                <Tag className="w-3.5 h-3.5 text-indigo-500" />
+                                Cancellation Theme
+                              </span>
+                              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 pt-1">
+                                {resolvedCancellation.themeName}
+                              </div>
+                            </div>
+                            <Badge variant="outline" className="w-fit text-[10px] mt-2 bg-indigo-50 text-indigo-700 border-indigo-200">
+                              Top-level Theme
+                            </Badge>
+                          </div>
+
+                          {/* Cancellation Category (Why) */}
+                          <div className="bg-white/80 dark:bg-slate-900/80 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+                            <div className="space-y-1">
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                                <Layers className="w-3.5 h-3.5 text-amber-500" />
+                                Cancellation Category
+                              </span>
+                              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 pt-1">
+                                {resolvedCancellation.categoryName}
+                              </div>
+                            </div>
+                            <Badge variant="outline" className="w-fit text-[10px] mt-2 bg-amber-50 text-amber-800 border-amber-200">
+                              Category / Driver
+                            </Badge>
+                          </div>
+
+                          {/* Specific Reason */}
+                          <div className="bg-white/80 dark:bg-slate-900/80 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+                            <div className="space-y-1">
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                                <HelpCircle className="w-3.5 h-3.5 text-rose-500" />
+                                Specific Loss Reason
+                              </span>
+                              <div className="text-sm font-semibold text-rose-950 dark:text-rose-200 pt-1">
+                                {resolvedCancellation.reasonName}
+                              </div>
+                            </div>
+                            <Badge variant="outline" className="w-fit text-[10px] mt-2 bg-rose-50 text-rose-800 border-rose-200">
+                              Root Cause
+                            </Badge>
+                          </div>
+
+                        </div>
+
+                        {/* Row 2: Cancellation Date, Processed Timestamp & Recorded Notes / Status Reason */}
+                        {(resolvedCancellation.cancellationDate || resolvedCancellation.processedAt || (resolvedCancellation.statusReason && resolvedCancellation.statusReason !== resolvedCancellation.reasonName)) && (
+                          <div className="mt-4 pt-3.5 border-t border-rose-100 dark:border-rose-900/40 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+                            {resolvedCancellation.cancellationDate && (
+                              <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
+                                <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
+                                <span className="font-medium text-slate-500">Cancellation Date:</span>
+                                <span className="font-semibold">{safeFormatDate(resolvedCancellation.cancellationDate, 'MMM d, yyyy')}</span>
+                              </div>
+                            )}
+                            {resolvedCancellation.processedAt && (
+                              <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
+                                <Clock className="w-4 h-4 text-slate-400 shrink-0" />
+                                <span className="font-medium text-slate-500">Processed On:</span>
+                                <span className="font-semibold">
+                                  {safeFormatDate(
+                                    resolvedCancellation.processedAt,
+                                    typeof resolvedCancellation.processedAt === 'object' || String(resolvedCancellation.processedAt).includes('T') || String(resolvedCancellation.processedAt).includes(':')
+                                      ? 'MMM d, yyyy, h:mm a'
+                                      : 'MMM d, yyyy'
+                                  )}
+                                </span>
+                                {resolvedCancellation.processedBy && (
+                                  <span className="text-slate-500">
+                                    by <span className="font-semibold text-slate-700 dark:text-slate-300">{resolvedCancellation.processedBy}</span>
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {resolvedCancellation.statusReason && resolvedCancellation.statusReason !== resolvedCancellation.reasonName && (
+                              <div className="flex items-start gap-2 text-slate-700 dark:text-slate-300">
+                                <Clipboard className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                                <div>
+                                  <span className="font-medium text-slate-500">Recorded Notes / Status Reason: </span>
+                                  <span className="font-semibold text-slate-800 dark:text-slate-200">{resolvedCancellation.statusReason}</span>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  {pendingCancellationRequest && (
                   <Card id="cancellation-request-section" className="bg-white border-rose-200/90 shadow-xs overflow-hidden">
                     <CardHeader className="py-4 px-5 bg-rose-50/85 border-b border-rose-200/80 flex flex-row flex-wrap items-center justify-between gap-3">
                       <div className="flex items-start sm:items-center gap-3">
@@ -11915,6 +12029,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       )}
                     </CardContent>
                   </Card>
+                  )}
                 </TabsContent>
               )}
 
