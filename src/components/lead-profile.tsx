@@ -9529,66 +9529,82 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             {lead.localMileTermsAcceptedAt || lead.localMileTnCAcceptedAt ? "Accepted" : "Pending"}
                           </Badge>
                         </div>
-                        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 bg-muted/50 rounded-lg border gap-4">
-                          <div>
-                            <p className="font-semibold text-sm">Service Commencement Form (SCF) T&amp;C&apos;s</p>
-                            <p className="text-xs text-muted-foreground mt-0.5">
-                              {lead.scfAcceptedAt || scfLinks.some(s => s.status === 'Accepted')
-                                ? `Accepted on ${safeFormatDate(lead.scfAcceptedAt || scfLinks.find(s => s.status === 'Accepted')?.acceptedAt, 'PPpp')}`
-                                : "Pending acceptance via SCF"}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <Badge variant={lead.scfAcceptedAt || scfLinks.some(s => s.status === 'Accepted') ? "outline" : "secondary"} className={lead.scfAcceptedAt || scfLinks.some(s => s.status === 'Accepted') ? "bg-green-100 text-green-700 border-green-200" : ""}>
-                              {lead.scfAcceptedAt || scfLinks.some(s => s.status === 'Accepted') ? "Accepted" : "Pending"}
-                            </Badge>
-                            {!isScfAcceptedForLead(lead) && !isFranchiseeRole(userProfile) && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  setManualScfTargetId(undefined);
-                                  setIsManualScfUploadOpen(true);
-                                }}
-                                className="h-7 text-xs border-[#095c7b] text-[#095c7b] hover:bg-slate-50"
-                              >
-                                <Upload className="h-3 w-3 mr-1" /> Upload Manual SCF
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                        {(canUseMultisiteEmail || Boolean(lead.tncAcceptedAt || lead.termsAcceptedAt || lead.emailTermsAcceptedAt || lead.tncSentAt)) && (
-                          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 bg-muted/50 rounded-lg border gap-4">
-                            <div>
-                              <p className="font-semibold text-sm">Terms &amp; Conditions (Email T&amp;C&apos;s)</p>
-                              <p className="text-xs text-muted-foreground mt-0.5">
-                                {lead.tncAcceptedAt || lead.termsAcceptedAt || lead.emailTermsAcceptedAt
-                                  ? `Accepted on ${safeFormatDate(lead.tncAcceptedAt || lead.termsAcceptedAt || lead.emailTermsAcceptedAt, 'PPpp')}${lead.tncAcceptedByEmail ? ` (${lead.tncAcceptedByEmail})` : ''}`
-                                  : lead.tncSentAt
-                                    ? `Sent on ${safeFormatDate(lead.tncSentAt, 'PPpp')}${lead.tncSentTo ? ` to ${lead.tncSentTo}` : ''} • Pending acceptance`
-                                    : "Pending acceptance via Email"}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <Badge
-                                variant={lead.tncAcceptedAt || lead.termsAcceptedAt || lead.emailTermsAcceptedAt ? "outline" : "secondary"}
-                                className={lead.tncAcceptedAt || lead.termsAcceptedAt || lead.emailTermsAcceptedAt ? "bg-green-100 text-green-700 border-green-200" : ""}
-                              >
-                                {lead.tncAcceptedAt || lead.termsAcceptedAt || lead.emailTermsAcceptedAt ? "Accepted" : "Pending"}
-                              </Badge>
-                              {canUseMultisiteEmail && !isFranchiseeRole(userProfile) && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => setIsMultisiteEmailDialogOpen(true)}
-                                  className="h-7 text-xs border-[#095c7b] text-[#095c7b] hover:bg-slate-50"
-                                >
-                                  <Mail className="h-3 w-3 mr-1" /> Send Email
-                                </Button>
+                        {(() => {
+                          const acceptedScf = scfLinks.find(s => s.status === 'Accepted' || s.status === 'Signed' || !!s.acceptedAt || !!s.signedAt);
+                          const scfAcceptedDate = lead.scfAcceptedAt || acceptedScf?.acceptedAt || acceptedScf?.signedAt;
+                          const isScfAccepted = Boolean(scfAcceptedDate || scfLinks.some(s => s.status === 'Accepted' || s.status === 'Signed') || isScfAcceptedForLead(lead));
+                          const tncAcceptedDate = lead.tncAcceptedAt || lead.termsAcceptedAt || lead.emailTermsAcceptedAt || scfAcceptedDate;
+                          const isTncAccepted = Boolean(tncAcceptedDate || isScfAccepted);
+
+                          return (
+                            <>
+                              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 bg-muted/50 rounded-lg border gap-4">
+                                <div>
+                                  <p className="font-semibold text-sm">Service Commencement Form (SCF) T&amp;C&apos;s</p>
+                                  <p className="text-xs text-muted-foreground mt-0.5">
+                                    {isScfAccepted
+                                      ? scfAcceptedDate
+                                        ? `Accepted on ${safeFormatDate(scfAcceptedDate, 'PPpp')}`
+                                        : "Accepted via SCF"
+                                      : "Pending acceptance via SCF"}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <Badge variant={isScfAccepted ? "outline" : "secondary"} className={isScfAccepted ? "bg-green-100 text-green-700 border-green-200" : ""}>
+                                    {isScfAccepted ? "Accepted" : "Pending"}
+                                  </Badge>
+                                  {!isScfAccepted && !isFranchiseeRole(userProfile) && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => {
+                                        setManualScfTargetId(undefined);
+                                        setIsManualScfUploadOpen(true);
+                                      }}
+                                      className="h-7 text-xs border-[#095c7b] text-[#095c7b] hover:bg-slate-50"
+                                    >
+                                      <Upload className="h-3 w-3 mr-1" /> Upload Manual SCF
+                                    </Button>
+                                  )}
+                                </div>
+                              </div>
+                              {(canUseMultisiteEmail || isTncAccepted || Boolean(lead.tncSentAt)) && (
+                                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 bg-muted/50 rounded-lg border gap-4">
+                                  <div>
+                                    <p className="font-semibold text-sm">Terms &amp; Conditions (Email T&amp;C&apos;s)</p>
+                                    <p className="text-xs text-muted-foreground mt-0.5">
+                                      {isTncAccepted
+                                        ? tncAcceptedDate
+                                          ? `Accepted on ${safeFormatDate(tncAcceptedDate, 'PPpp')}${lead.tncAcceptedByEmail ? ` (${lead.tncAcceptedByEmail})` : ''}`
+                                          : "Accepted via SCF"
+                                        : lead.tncSentAt
+                                          ? `Sent on ${safeFormatDate(lead.tncSentAt, 'PPpp')}${lead.tncSentTo ? ` to ${lead.tncSentTo}` : ''} • Pending acceptance`
+                                          : "Pending acceptance via Email"}
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <Badge
+                                      variant={isTncAccepted ? "outline" : "secondary"}
+                                      className={isTncAccepted ? "bg-green-100 text-green-700 border-green-200" : ""}
+                                    >
+                                      {isTncAccepted ? "Accepted" : "Pending"}
+                                    </Badge>
+                                    {canUseMultisiteEmail && !isFranchiseeRole(userProfile) && (
+                                      <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => setIsMultisiteEmailDialogOpen(true)}
+                                        className="h-7 text-xs border-[#095c7b] text-[#095c7b] hover:bg-slate-50"
+                                      >
+                                        <Mail className="h-3 w-3 mr-1" /> Send Email
+                                      </Button>
+                                    )}
+                                  </div>
+                                </div>
                               )}
-                            </div>
-                          </div>
-                        )}
+                            </>
+                          );
+                        })()}
                       </CardContent>
                     </Card>
                     {scfLinks.length > 0 && (

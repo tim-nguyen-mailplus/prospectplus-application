@@ -33,7 +33,7 @@ export default function AcceptTermsClient({
   recipientEmail = '',
 }: AcceptTermsClientProps) {
   const initialAcceptedAt =
-    lead?.tncAcceptedAt || lead?.emailTermsAcceptedAt || lead?.termsAcceptedAt || null;
+    lead?.tncAcceptedAt || lead?.emailTermsAcceptedAt || lead?.termsAcceptedAt || lead?.scfAcceptedAt || null;
 
   const [acceptedAt, setAcceptedAt] = useState<string | null>(initialAcceptedAt);
   const [acceptedEmail, setAcceptedEmail] = useState<string | null>(

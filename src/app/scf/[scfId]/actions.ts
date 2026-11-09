@@ -55,6 +55,8 @@ export async function acceptScfAction(leadId: string, scfId: string) {
     await scfDocRef.update({
       status: 'Accepted',
       acceptedAt: nowStr,
+      termsAccepted: true,
+      termsAcceptedAt: nowStr,
       updatedAt: nowStr
     });
     
@@ -160,6 +162,10 @@ export async function acceptScfAction(leadId: string, scfId: string) {
 
       const statusUpdates: any = {
         scfAcceptedAt: nowStr,
+        tncAcceptedAt: leadData?.tncAcceptedAt || nowStr,
+        termsAccepted: true,
+        termsAcceptedAt: leadData?.termsAcceptedAt || nowStr,
+        emailTermsAcceptedAt: leadData?.emailTermsAcceptedAt || nowStr,
         updatedAt: nowStr
       };
 
@@ -273,6 +279,10 @@ export async function acceptScfAction(leadId: string, scfId: string) {
               status: 'Quote Accepted',
               customerStatus: 'Quote Accepted',
               scfAcceptedAt: nowStr,
+              tncAcceptedAt: nowStr,
+              termsAccepted: true,
+              termsAcceptedAt: nowStr,
+              emailTermsAcceptedAt: nowStr,
               updatedAt: nowStr
             });
           });
@@ -771,8 +781,10 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
       manualScfName: pdfName || (acceptanceType === 'email_acceptance' ? 'Email_Acceptance.pdf' : 'Manual_Signed_SCF.pdf'),
       manualScfAcceptedDate: acceptedAtIso,
       acceptanceType,
+      tncAcceptedAt: leadData?.tncAcceptedAt || acceptedAtIso,
       termsAccepted: true,
       termsAcceptedAt: acceptedAtIso,
+      emailTermsAcceptedAt: leadData?.emailTermsAcceptedAt || acceptedAtIso,
       localMileTermsAccepted: true,
       localMileTermsAcceptedAt: acceptedAtIso,
       updatedAt: nowStr
@@ -846,8 +858,10 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
           childSnaps.docs.forEach((cDoc) => {
             const childUpdates: any = {
               scfAcceptedAt: acceptedAtIso,
+              tncAcceptedAt: acceptedAtIso,
               termsAccepted: true,
               termsAcceptedAt: acceptedAtIso,
+              emailTermsAcceptedAt: acceptedAtIso,
               updatedAt: nowStr
             };
             if (isRetention) {

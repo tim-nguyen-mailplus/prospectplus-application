@@ -29,6 +29,7 @@ async function recordTermsAcceptance(rawIdOrToken: string, email?: string | null
     existingData.tncAcceptedAt ||
     existingData.emailTermsAcceptedAt ||
     existingData.termsAcceptedAt ||
+    existingData.scfAcceptedAt ||
     null;
 
   const nowStr = existingAcceptedAt || new Date().toISOString();
