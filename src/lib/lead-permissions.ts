@@ -1034,6 +1034,48 @@ export function canManageInvoiceTemplatesImport(
   return canAccessAccountingAndFinance(userProfile, isSuperAdmin, fallbackUid);
 }
 
+/**
+ * Checks whether a user is authorized to access Ask Prospect+ (Workbench & Chatbot).
+ * Released to all authenticated users EXCEPT Franchisees (including role-switched or impersonated Franchisees).
+ */
+export function canAccessAskProspectPlus(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (!userProfile) return false;
+
+  const activeRoleLower = String(
+    userProfile.activeRole || userProfile.defaultRole || userProfile.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  // Explicitly block Franchisees (even if a SuperAdmin has switched their activeRole to Franchisee)
+  if (
+    activeRoleLower === 'franchisee' ||
+    activeRoleLower.includes('franchisee') ||
+    (!activeRoleLower && isFranchiseeRole(userProfile))
+  ) {
+    return false;
+  }
+
+  // All other authenticated internal roles (or SuperAdmins not in Franchisee role) have access
+  if (activeRoleLower.length > 0 || isSuperAdmin) {
+    return true;
+  }
+
+  const assignedRoles = Array.isArray(userProfile.assignedRoles)
+    ? userProfile.assignedRoles.map((r) => String(r).toLowerCase().trim()).filter(Boolean)
+    : [];
+
+  if (assignedRoles.length > 0) {
+    return !assignedRoles.every((r) => r === 'franchisee' || r.includes('franchisee'));
+  }
+
+  return Boolean(userProfile.uid || userProfile.email);
+}
+
+
 
 
 

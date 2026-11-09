@@ -32,8 +32,9 @@ import {
   Play
 } from "lucide-react";
 import { toast } from "sonner";
-import { ALLOWED_ASK_UIDS } from "@/lib/constants";
+import { canAccessAskProspectPlus } from "@/lib/lead-permissions";
 import { AskChatMessage, AskChatSession, UserAiTrainingConfig } from "@/lib/ask/query-spec";
+import { AccessDenied } from "@/components/access-denied";
 
 const LAUNCHPAD_CATEGORIES = [
   {
@@ -120,7 +121,7 @@ const QUICK_STARTERS = [
 ];
 
 export function AskClient() {
-  const { user } = useAuth();
+  const { user, userProfile, isSuperAdmin } = useAuth();
   const { isListening, start, stop, transcript, isSupported } = useSpeechInput();
 
   // Chat Sessions & Active State
@@ -138,11 +139,12 @@ export function AskClient() {
   const [trainingOpen, setTrainingOpen] = useState(false);
   const [trainingInitialTab, setTrainingInitialTab] = useState<"instructions" | "vocabulary" | "bookmarks" | "corrections">("instructions");
   const [trainingPrefillQuestion, setTrainingPrefillQuestion] = useState("");
+  const [trainingFailedSpec, setTrainingFailedSpec] = useState<any>(null);
   const [trainingConfig, setTrainingConfig] = useState<UserAiTrainingConfig | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const isAllowed = !!user && ALLOWED_ASK_UIDS.includes(user.uid);
+  const isAllowed = !!user && canAccessAskProspectPlus(userProfile, isSuperAdmin);
 
   // Auto-scroll to bottom of chat
   useEffect(() => {
@@ -353,6 +355,7 @@ export function AskClient() {
           sender: "bot",
           timestamp: new Date().toISOString(),
           error: data.error || "I could not process this question.",
+          searchDiagnostic: data.searchDiagnostic,
           suggestions: data.suggestions || [
             "Show my hot leads",
             "Count leads by customerStatus",
@@ -396,10 +399,12 @@ export function AskClient() {
 
   const openTrainingModal = (
     tab: "instructions" | "vocabulary" | "bookmarks" | "corrections" = "instructions",
-    prefillQ: string = ""
+    prefillQ: string = "",
+    failedSpec: any = null
   ) => {
     setTrainingInitialTab(tab);
     setTrainingPrefillQuestion(prefillQ);
+    setTrainingFailedSpec(failedSpec);
     setTrainingOpen(true);
   };
 
@@ -414,15 +419,7 @@ export function AskClient() {
   if (!isAllowed) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[calc(100vh-65px)] bg-[#d0dfcd] text-center p-6 gap-4">
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 max-w-md shadow-xs flex flex-col items-center gap-4">
-          <div className="h-16 w-16 rounded-full bg-[#095c7b]/10 flex items-center justify-center text-[#095c7b]">
-            <MessageSquare className="h-8 w-8" aria-hidden="true" />
-          </div>
-          <h3 className="font-serif font-bold text-slate-900 text-xl">Ask Prospect+ (Private Beta)</h3>
-          <p className="text-slate-600 text-sm leading-relaxed">
-            Ask Prospect+ natural-language database querying and analytics is currently in private beta testing for selected user accounts.
-          </p>
-        </div>
+        <AccessDenied />
       </div>
     );
   }
@@ -557,11 +554,24 @@ export function AskClient() {
                       </div>
                     )}
 
-                    {/* Error Notification */}
+                    {/* Error Notification + Teach AI CTA */}
                     {msg.error && (
-                      <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start gap-2">
-                        <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
-                        <div>{msg.error}</div>
+                      <div className="p-3.5 bg-rose-50/90 border border-rose-200 rounded-xl text-xs text-rose-900 flex flex-col gap-2.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-start gap-2">
+                            <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                            <div>{msg.error}</div>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => openTrainingModal("corrections", precedingUserQuestion || "", msg.searchDiagnostic)}
+                            className="bg-[#095c7b] hover:bg-[#07475f] text-white text-xs h-7 px-2.5 gap-1 font-semibold shrink-0 cursor-pointer"
+                          >
+                            <GraduationCap className="h-3.5 w-3.5" aria-hidden="true" />
+                            Teach AI What This Means
+                          </Button>
+                        </div>
                       </div>
                     )}
 
@@ -598,8 +608,9 @@ export function AskClient() {
                         spec={msg.result.spec}
                         questionText={precedingUserQuestion}
                         suggestedFollowUps={msg.result.suggestedFollowUps}
+                        searchDiagnostic={msg.result.searchDiagnostic}
                         onFollowUpClick={(prompt) => handleAsk(prompt)}
-                        onTeachAiClick={(qText) => openTrainingModal("corrections", qText)}
+                        onTeachAiClick={(qText, failedSpec) => openTrainingModal("corrections", qText, failedSpec)}
                         userName={user.displayName || user.email || "Prospect+ User"}
                       />
                     )}
@@ -790,6 +801,8 @@ export function AskClient() {
         onConfigSaved={(cfg) => setTrainingConfig(cfg)}
         initialTab={trainingInitialTab}
         prefillQuestion={trainingPrefillQuestion}
+        failedSpec={trainingFailedSpec}
+        onSaveAndRerun={(qText) => handleAsk(qText)}
       />
     </div>
   );

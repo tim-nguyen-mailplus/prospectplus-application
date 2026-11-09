@@ -337,7 +337,7 @@ export default function ScfClient({
                       <span className="text-xs font-bold text-amber-800 uppercase tracking-wider">Action Required</span>
                     </div>
                     <h3 className="font-bold text-base text-slate-900 mt-1">Please Complete Step 2: Sign Standing Order Form</h3>
-                    <p className="text-xs text-slate-600 mt-0.5">Your AMPO PO Box pickup service requires an authorized Australia Post Standing Order Form (R9B) to deliver signature mail.</p>
+                    <p className="text-xs text-slate-600 mt-0.5">Your MailPlus pickup service (AMPO / AM Street) requires an authorized Australia Post Standing Order Form (R9B) to deliver signature mail.</p>
                   </div>
                 </div>
                 {sofToken && (

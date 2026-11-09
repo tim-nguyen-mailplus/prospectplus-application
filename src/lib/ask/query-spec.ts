@@ -332,6 +332,107 @@ export const QuerySpecSchema = z.object({
 
 export type QuerySpec = z.infer<typeof QuerySpecSchema>;
 
+export const COLLECTION_LABELS: Record<string, string> = {
+  leads: 'Leads & Pipeline Prospects',
+  companies: 'Signed Customer Companies',
+  lpo_leads: 'LPO+ Licensee Leads',
+  cs_requests: 'CS Service Changes & Cancellations',
+  cancellations: 'Cancellation & Retention Logs',
+  onboardingRequests: 'Customer Onboarding Queue',
+  invoices: 'Customer Billing Invoices',
+  services: 'MailPlus Services Catalog',
+  products: 'Shipping & Parcel Products Catalog',
+  tickets: 'Customer Service Tracking Tickets',
+  packages: 'Parcel & Barcode Scan Tracking',
+  appointments: 'Sales & AM Appointments',
+  activity: 'Call, Email & Meeting Activity Logs',
+  tasks: 'CRM Follow-Up Tasks',
+  visitnotes: 'Field Sales Visit Notes',
+  visits: 'Field Check-Ins & Visits',
+  contacts: 'Customer & Lead Contacts',
+  scfs: 'Service Confirmation Forms (SCFs)',
+  marketing_campaigns: 'Marketing Campaigns',
+  campaign_deliveries: 'Campaign Email/SMS Deliveries',
+  buckethistory: 'Pipeline Bucket History',
+  leadhistory: 'Lead Transition History',
+  franchisees: 'Franchisee Territories',
+  partner_locations: 'Partner & LPO Locations',
+  operators: 'Franchisee Drivers & Operators',
+  franchise_prospects: 'Franchise Buyer Enquiries',
+  franchisee_presales: 'Franchise Territory Presales',
+  users: 'CRM Staff & User Profiles',
+  app_tickets: 'Internal App Tickets',
+  operations_tickets: 'Operations Depot Tickets',
+  it_tickets: 'IT Support Tickets',
+  unassigned_calls: 'Unassigned Aircall Logs',
+  dialingSessions: 'Outbound Dialing Sessions',
+  daily_call_audits: 'Daily Call Audits',
+  daily_sales_snapshots: 'Daily Sales Snapshots',
+  enrichment_jobs: 'AI Lead Enrichment Jobs',
+  lead_export_batches: 'Lead Export Batches',
+  routes: 'Field Sales Routes',
+  daily_area_logs: 'Daily Field Area Logs',
+  field_sales_schedules: 'Field Sales Schedules',
+  notes: 'Account Notes',
+  emails: 'Sent & Logged Emails',
+  transcripts: 'Call Transcripts',
+};
+
+export const KNOWN_FIELD_ENUMS: Record<string, string[]> = {
+  customerStatus: [
+    'New', 'Hot Lead', 'Priority Lead', 'Priority Field Lead', 'Contacted',
+    'In Progress', 'Connected', 'High Touch', 'Trialing ShipMate', 'Trialing LocalMile',
+    'LocalMile Pending', 'LocalMile Opportunity', 'Free Trial', 'Reschedule',
+    'Qualified', 'Pre Qualified', 'Appointment Booked', 'Quote Sent', 'Quote Accepted',
+    'Won', 'Lost', 'Lost Customer', 'LPO Review', 'LPO Opportunity', 'Unqualified',
+    'Prospect Opportunity', 'Customer Opportunity', 'Email Brush Off', 'In Qualification',
+    'Out of Territory', 'Future Follow-up', 'No Answer'
+  ],
+  status: [
+    'New', 'Hot Lead', 'In Progress', 'Pending', 'Completed', 'Won', 'Lost',
+    'Saved', 'Cancelled', 'Quote Sent', 'Accepted', 'Signed'
+  ],
+  bucket: [
+    'outbound', 'field_sales', 'inbound', 'account_manager', 'customer_success',
+    'nurture', 'marketing', 'lpo_plus', 'lpo_network', 'in_review', 'multisite',
+    'secure_cash', 'neopost'
+  ],
+  accountType: ['BAU', 'J2', 'Corporate / Multisite', 'Secure Cash', 'NeoPost'],
+  state: ['NSW', 'VIC', 'QLD', 'WA', 'SA', 'TAS', 'ACT', 'NT'],
+  invoiceStatus: ['Paid In Full', 'Open', 'Pending', 'Overdue'],
+  requestType: ['change_of_service', 'cancellation'],
+};
+
+export interface AskSearchDiagnostic {
+  searchedCollection: string;
+  searchedCollectionLabel: string;
+  appliedFiltersSummary: string[];
+  zeroResultReasons: string[];
+  alternativeQueries: {
+    label: string;
+    query: string;
+  }[];
+}
+
+export interface VocabularyTrainingRule {
+  phrase: string;
+  meaning: string;
+  targetCollection?: string;
+  scope?: 'personal' | 'global';
+  createdByName?: string;
+  createdAt?: string;
+}
+
+export interface CorrectionTrainingRule {
+  id: string;
+  question: string;
+  correction: string;
+  targetCollection?: string;
+  scope?: 'personal' | 'global';
+  createdByName?: string;
+  createdAt: string;
+}
+
 export interface UserAiTrainingConfig {
   userId?: string;
   customInstructions?: string;
@@ -343,17 +444,11 @@ export interface UserAiTrainingConfig {
     icon?: string;
     createdAt?: string;
   }[];
-  customVocabulary?: {
-    phrase: string;
-    meaning: string;
-    targetCollection?: string;
-  }[];
-  corrections?: {
-    id: string;
-    question: string;
-    correction: string;
-    createdAt: string;
-  }[];
+  customVocabulary?: VocabularyTrainingRule[];
+  corrections?: CorrectionTrainingRule[];
+  globalVocabulary?: VocabularyTrainingRule[];
+  globalCorrections?: CorrectionTrainingRule[];
+  canManageGlobalTraining?: boolean;
 }
 
 export interface AskChatMessage {
@@ -370,6 +465,7 @@ export interface AskChatMessage {
     humanSummary: string;
     insights?: string;
     suggestedFollowUps?: string[];
+    searchDiagnostic?: AskSearchDiagnostic;
     comparison?: {
       currentLabel: string;
       previousLabel: string;
@@ -381,6 +477,7 @@ export interface AskChatMessage {
   };
   error?: string;
   suggestions?: string[];
+  searchDiagnostic?: AskSearchDiagnostic;
 }
 
 export interface AskChatSession {
@@ -632,3 +729,136 @@ export function getSydneyDateBoundaries(
     }
   }
 }
+
+/**
+ * Generates a structured search diagnostic when a query returns 0 records or fails to match,
+ * explaining what the AI searched, why 0 records matched, and 1-click alternative queries.
+ */
+export function buildSearchDiagnostic(
+  question: string,
+  spec?: Partial<QuerySpec> | null
+): AskSearchDiagnostic {
+  const col = spec?.collection || 'leads';
+  const colLabel = COLLECTION_LABELS[col] || col;
+  const filters = Array.isArray(spec?.filters) ? spec!.filters : [];
+
+  const appliedFiltersSummary: string[] = filters.map((f) => {
+    const valStr = Array.isArray(f.value) ? f.value.join(' | ') : `"${String(f.value)}"`;
+    return `${f.field} ${f.op} ${valStr}`;
+  });
+
+  if (spec?.dateRange?.field) {
+    const rangeLabel = [spec.dateRange.from, spec.dateRange.to].filter(Boolean).join(' to ');
+    appliedFiltersSummary.push(`${spec.dateRange.field} in [${rangeLabel || 'selected range'}]`);
+  }
+
+  const zeroResultReasons: string[] = [];
+  const alternativeQueries: { label: string; query: string }[] = [];
+  const qLower = question.toLowerCase();
+
+  // 1. Check for status / customerStatus enum mismatches
+  for (const f of filters) {
+    if ((f.field === 'customerStatus' || f.field === 'status') && typeof f.value === 'string') {
+      const valLower = f.value.toLowerCase().trim();
+      if (valLower === 'active' || valLower === 'signed' || valLower === 'customer') {
+        zeroResultReasons.push(
+          `Filtered by ${f.field} == "${f.value}", whereas signed/active customer records typically use customerStatus == "Won" or live in Signed Customer Companies (companies).`
+        );
+        alternativeQueries.push({
+          label: 'Search Signed Companies (Won)',
+          query: 'Show companies where customerStatus is Won',
+        });
+      } else if (valLower === 'trial' || valLower === 'in trial' || valLower === 'trialing') {
+        zeroResultReasons.push(
+          `Filtered by ${f.field} == "${f.value}", whereas trial statuses are stored as "Trialing LocalMile", "Trialing ShipMate", or "Free Trial".`
+        );
+        alternativeQueries.push({
+          label: 'Search all Trial statuses',
+          query: 'Show leads where customerStatus is Trialing LocalMile, Trialing ShipMate, or Free Trial',
+        });
+      } else if (
+        col === 'leads' &&
+        !KNOWN_FIELD_ENUMS.customerStatus.some((s) => s.toLowerCase() === valLower)
+      ) {
+        zeroResultReasons.push(
+          `"${f.value}" is not one of the standard lead status values (e.g. "Hot Lead", "Quote Sent", "Won", "In Progress").`
+        );
+      }
+    }
+  }
+
+  // 2. Check cross-collection ambiguity (leads vs companies vs lpo_leads)
+  if (col === 'leads') {
+    if (qLower.includes('customer') || qLower.includes('signed') || qLower.includes('account')) {
+      zeroResultReasons.push(
+        `Searched in "${colLabel}" (leads), but signed customer accounts are also stored in "Signed Customer Companies" (companies).`
+      );
+      alternativeQueries.push({
+        label: 'Check Signed Companies instead',
+        query: question.replace(/\bleads?\b/gi, 'companies') + ' in companies',
+      });
+    }
+    if (qLower.includes('lpo') || qLower.includes('post office') || qLower.includes('licensee')) {
+      zeroResultReasons.push(
+        `Searched in "${colLabel}" (leads), but Australia Post LPO+ records live in "LPO+ Licensee Leads" (lpo_leads).`
+      );
+      alternativeQueries.push({
+        label: 'Search LPO+ Leads (lpo_leads)',
+        query: 'Show lpo_leads by status',
+      });
+    }
+  } else if (col === 'companies') {
+    zeroResultReasons.push(
+      `Searched in "Signed Customer Companies" (companies). If this is an unsigned prospect or pipeline opportunity, it may be in "Leads & Pipeline Prospects" (leads).`
+    );
+    alternativeQueries.push({
+      label: 'Search in Leads pipeline instead',
+      query: question.replace(/\bcompanies\b|\bcustomers?\b/gi, 'leads'),
+    });
+  }
+
+  // 3. Check restrictive dateRange filter
+  if (spec?.dateRange?.from) {
+    zeroResultReasons.push(
+      `Restricted to date range "${spec.dateRange.from.replace(/_/g, ' ')}" on field "${spec.dateRange.field}". Matching records may exist outside this time window.`
+    );
+    const strippedDateQ = question
+      .replace(/\b(today|yesterday|this week|last week|this month|last month|this quarter|this year)\b/gi, '')
+      .trim();
+    if (strippedDateQ && strippedDateQ.length > 4) {
+      alternativeQueries.push({
+        label: 'Broaden search (all time)',
+        query: `${strippedDateQ} from last 90 days`,
+      });
+    }
+  }
+
+  // 4. Default explanation if no specific mismatch was triggered
+  if (zeroResultReasons.length === 0) {
+    if (appliedFiltersSummary.length > 0) {
+      zeroResultReasons.push(
+        `No records in "${colLabel}" (${col}) matched all ${appliedFiltersSummary.length} applied filter(s): ${appliedFiltersSummary.join(', ')}.`
+      );
+    } else {
+      zeroResultReasons.push(
+        `No matching records were found in "${colLabel}" (${col}) for your phrasing.`
+      );
+    }
+  }
+
+  if (alternativeQueries.length === 0) {
+    alternativeQueries.push(
+      { label: `Count ${col} by status`, query: `Count ${col} by status` },
+      { label: `Show recent ${col}`, query: `Show latest 25 ${col}` }
+    );
+  }
+
+  return {
+    searchedCollection: col,
+    searchedCollectionLabel: colLabel,
+    appliedFiltersSummary,
+    zeroResultReasons,
+    alternativeQueries: alternativeQueries.slice(0, 3),
+  };
+}
+

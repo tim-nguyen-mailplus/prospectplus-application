@@ -9,7 +9,7 @@ import { useToast } from "@/hooks/use-toast"
 import { updateLeadDetails } from "@/services/firebase"
 import type { Lead } from "@/lib/types"
 import { Loader } from "./ui/loader"
-import { FileDown, Edit, Check, Trash2, CalendarIcon, ExternalLink, FileCheck } from "lucide-react"
+import { FileDown, Edit, Check, Trash2, CalendarIcon, ExternalLink, FileCheck, Upload } from "lucide-react"
 import { firestore } from "@/lib/firebase"
 import { doc, getDoc, getDocs, collection, query, where } from "firebase/firestore"
 
@@ -18,9 +18,10 @@ interface SofDialogProps {
   isOpen: boolean
   onOpenChange: (open: boolean) => void
   onLeadUpdated: (updatedLead: Partial<Lead>, oldLead: Lead) => void
+  onOpenManualUpload?: () => void
 }
 
-export function SofDialog({ lead, isOpen, onOpenChange, onLeadUpdated }: SofDialogProps) {
+export function SofDialog({ lead, isOpen, onOpenChange, onLeadUpdated, onOpenManualUpload }: SofDialogProps) {
   const { toast } = useToast()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const printAreaRef = useRef<HTMLDivElement>(null)
@@ -241,15 +242,6 @@ export function SofDialog({ lead, isOpen, onOpenChange, onLeadUpdated }: SofDial
   }
 
   const downloadPdf = async () => {
-    if (!hasSigned) {
-      toast({
-        variant: "destructive",
-        title: "Signature Required",
-        description: "Please sign and save the form before exporting to PDF.",
-      })
-      return
-    }
-
     setIsDownloading(true)
     try {
       const { jsPDF } = await import("jspdf")
@@ -412,7 +404,16 @@ export function SofDialog({ lead, isOpen, onOpenChange, onLeadUpdated }: SofDial
           )}
           
           {/* Action Buttons Header */}
-          <div className="flex justify-end items-center gap-3">
+          <div className="flex flex-wrap justify-end items-center gap-3">
+            {onOpenManualUpload && (
+              <Button
+                variant="outline"
+                onClick={onOpenManualUpload}
+                className="bg-white hover:bg-sky-50 border-sky-300 text-[#095C7B] font-semibold"
+              >
+                <Upload className="w-4 h-4 mr-2 text-[#095C7B]" /> Upload Signed SOF
+              </Button>
+            )}
             {hasSigned ? (
               <Button 
                 variant="outline" 
@@ -424,7 +425,7 @@ export function SofDialog({ lead, isOpen, onOpenChange, onLeadUpdated }: SofDial
             ) : null}
             <Button 
               onClick={downloadPdf} 
-              disabled={isDownloading || !hasSigned} 
+              disabled={isDownloading} 
               className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm"
             >
               {isDownloading ? (
@@ -432,7 +433,7 @@ export function SofDialog({ lead, isOpen, onOpenChange, onLeadUpdated }: SofDial
               ) : (
                 <FileDown className="w-4 h-4 mr-2" />
               )}
-              Download PDF
+              {hasSigned ? "Download Signed PDF" : "Download SOF PDF"}
             </Button>
           </div>
 

@@ -105,7 +105,7 @@ import { ActiveServiceChangeDialog } from '@/components/customer-success/active-
 import { encryptLeadId } from '@/lib/localmile-security'
 import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules } from '@/lib/lead-permissions'
 import { AccessDenied } from '@/components/access-denied'
-import { checkHasAmpo, isLpoEntity } from '@/lib/standing-order'
+import { checkHasAmpo, checkHasAmStreet, checkHasSofAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order'
 import { Pencil } from 'lucide-react'
 import { EditTaskDialog } from '@/components/edit-task-dialog'
 import { setHours, setMinutes } from 'date-fns'
@@ -168,7 +168,7 @@ import { DiscoveryQuestionsDialog } from './discovery-questions-form'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { cn, formatInTimezone, parseDateString, safeFormatDate, validateABN, getLeadDisplayDateValue, getLeadDisplayDateLabel, isScfAcceptedForLead, getInvoiceLineItems } from '@/lib/utils'
 import { getMergedCancellationHierarchy, autoMapLostOutcome, getCancellationTypeInfo } from '@/lib/cancellation-reasons-mapper'
-import { sendLeadUpdateToNetSuite, sendCompanyCustomerUpdateToNetSuite } from '@/services/netsuite'
+import { sendCompanyCustomerUpdateToNetSuite } from '@/services/netsuite'
 import { DiscoveryRadarChart } from './discovery-radar-chart'
 import { ScrollArea } from './ui/scroll-area'
 import { ScheduleAppointmentDialog } from './schedule-appointment-dialog';
@@ -1253,7 +1253,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     internalId: lead.id,
                     companyName: lead.companyName || '',
                     email: lead.customerServiceEmail || '',
+                    serviceEmail: lead.customerServiceEmail || '',
+                    accountsEmail: lead.customerEmail || '',
                     phone: lead.customerPhone || '',
+                    website: lead.websiteUrl || '',
+                    industry: lead.industryCategory || '',
                     franchiseeId: String(updatedFranchiseeId),
                     prospectPlusId: lead.id,
                     abn: (lead as any).abn || '',
@@ -3212,7 +3216,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         internalId: lead.id,
         companyName: lead.companyName || '',
         email: lead.customerServiceEmail || '',
+        serviceEmail: lead.customerServiceEmail || '',
+        accountsEmail: lead.customerEmail || '',
         phone: lead.customerPhone || '',
+        website: lead.websiteUrl || '',
+        industry: lead.industryCategory || '',
         franchiseeId: franchiseeId,
         prospectPlusId: lead.id,
         abn: (lead as any).abn || '',
@@ -4749,13 +4757,17 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     try {
       await updateLeadDetails(lead.id, lead, { customerServiceEmail: cleaned });
 
-      sendLeadUpdateToNetSuite({
-        leadId: lead.id,
-        companyName: lead.companyName,
+      sendCompanyCustomerUpdateToNetSuite({
+        internalId: lead.id,
+        companyName: lead.companyName || '',
         email: cleaned,
+        serviceEmail: cleaned,
+        accountsEmail: lead.customerEmail || '',
         phone: lead.customerPhone || '',
         website: lead.websiteUrl || '',
         industry: lead.industryCategory || '',
+        franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
+        prospectPlusId: lead.id,
         abn: lead.abn || '',
       }).catch(() => { });
 
@@ -4765,7 +4777,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
       toast({
         title: 'Service Email Updated',
-        description: 'Service email address has been saved.',
+        description: 'Service email address has been saved and synced with NetSuite.',
       });
     } catch (error) {
       console.error('Failed to update Service Email:', error);
@@ -4794,13 +4806,27 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     try {
       await updateLeadDetails(lead.id, lead, { customerEmail: cleaned });
 
+      sendCompanyCustomerUpdateToNetSuite({
+        internalId: lead.id,
+        companyName: lead.companyName || '',
+        email: lead.customerServiceEmail || '',
+        serviceEmail: lead.customerServiceEmail || '',
+        accountsEmail: cleaned,
+        phone: lead.customerPhone || '',
+        website: lead.websiteUrl || '',
+        industry: lead.industryCategory || '',
+        franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
+        prospectPlusId: lead.id,
+        abn: lead.abn || '',
+      }).catch(() => { });
+
       setLead(prev => ({ ...prev, customerEmail: cleaned }));
       setAccountsEmailValue(cleaned);
       setIsEditingAccountsEmail(false);
 
       toast({
         title: 'Accounts Email Updated',
-        description: 'Accounts email address has been saved.',
+        description: 'Accounts email address has been saved and synced with NetSuite.',
       });
     } catch (error) {
       console.error('Failed to update Accounts Email:', error);
@@ -4829,14 +4855,18 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     try {
       await updateLeadDetails(lead.id, lead, { abn: cleanedAbn });
 
-      // Sync with NetSuite
-      const nsResult = await sendLeadUpdateToNetSuite({
-        leadId: lead.id,
-        companyName: lead.companyName,
+      // Sync with NetSuite (Script 1900)
+      const nsResult = await sendCompanyCustomerUpdateToNetSuite({
+        internalId: lead.id,
+        companyName: lead.companyName || '',
         email: lead.customerServiceEmail || '',
+        serviceEmail: lead.customerServiceEmail || '',
+        accountsEmail: lead.customerEmail || '',
         phone: lead.customerPhone || '',
         website: lead.websiteUrl || '',
         industry: lead.industryCategory || '',
+        franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
+        prospectPlusId: lead.id,
         abn: cleanedAbn,
       });
 
@@ -4889,13 +4919,17 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         setDoc(companyRef, { websiteUrl: formattedUrl, website: formattedUrl, updatedAt: new Date().toISOString() }, { merge: true }),
       ]).catch(() => { });
 
-      sendLeadUpdateToNetSuite({
-        leadId: lead.id,
-        companyName: lead.companyName,
+      sendCompanyCustomerUpdateToNetSuite({
+        internalId: lead.id,
+        companyName: lead.companyName || '',
         email: lead.customerServiceEmail || '',
+        serviceEmail: lead.customerServiceEmail || '',
+        accountsEmail: lead.customerEmail || '',
         phone: lead.customerPhone || '',
         website: formattedUrl,
         industry: lead.industryCategory || '',
+        franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
+        prospectPlusId: lead.id,
         abn: lead.abn || '',
       }).catch(() => { });
 
@@ -9872,7 +9906,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                 <FileText className="w-3.5 h-3.5 mr-1.5 shrink-0" />
                                 <span className="truncate">{lead.sofDetails?.signatureDataUrl ? "View / Export Signed SOF" : "Open & Sign SOF"}</span>
                               </Button>
-                              {isAccountOrSalesManager(userProfile, isSuperAdmin) && (
+                              {!isFranchiseeRole(userProfile) && (
                                 <Button
                                   variant="outline"
                                   size="sm"
@@ -9889,11 +9923,18 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           {/* Public SOF Link Copy Row */}
                           {(() => {
                             const hasPostal = !!(lead.postalAddress?.street || lead.postalAddress?.address1 || lead.postalAddress?.city || lead.postalAddress?.zip);
-                            if (!hasPostal) {
+                            const hasAmStreet = checkHasAmStreet(lead) || (scfLinks || []).some(s => s.status !== 'Cancelled' && checkHasAmStreet(s));
+                            const hasStreet = checkHasStreetAddress(lead);
+                            const hasSofAddress = hasPostal || (hasAmStreet && hasStreet);
+                            if (!hasSofAddress) {
                               return (
                                 <div className="p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 rounded-lg text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2">
                                   <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
-                                  <span>Standing Order Form requires a Postal / PO Box address to be generated.</span>
+                                  <span>
+                                    {hasAmStreet
+                                      ? "Standing Order Form requires a Street / Premises or Postal / PO Box address to be generated."
+                                      : "Standing Order Form requires a Postal / PO Box address to be generated."}
+                                  </span>
                                 </div>
                               );
                             }
@@ -12985,7 +13026,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         />
       )}
       <EditPostalAddressDialog lead={lead} isOpen={isPostalAddressDialogOpen} onOpenChange={setIsPostalAddressDialogOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
-      <SofDialog lead={lead} isOpen={isSofDialogOpen} onOpenChange={setIsSofDialogOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
+      <SofDialog
+        lead={lead}
+        isOpen={isSofDialogOpen}
+        onOpenChange={setIsSofDialogOpen}
+        onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))}
+        onOpenManualUpload={!isFranchiseeRole(userProfile) ? () => {
+          setIsSofDialogOpen(false)
+          setIsManualSofUploadOpen(true)
+        } : undefined}
+      />
       <ManualSofUploadDialog lead={lead} isOpen={isManualSofUploadOpen} onOpenChange={setIsManualSofUploadOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
       <ManageAdditionalAddressesDialog
         leadId={lead.id}

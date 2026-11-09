@@ -6,7 +6,7 @@ import { firestore } from '@/lib/firebase';
 import { useAuth } from '@/hooks/use-auth';
 import { UserRole } from '@/lib/types';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
-import { canAccessCustomerInvoicing, canManageRunSchedules } from '@/lib/lead-permissions';
+import { canAccessCustomerInvoicing, canManageRunSchedules, canAccessAskProspectPlus } from '@/lib/lead-permissions';
 
 interface PermissionsContextType {
   roleAccessMatrix: Record<string, string[]>;
@@ -61,6 +61,12 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   revenueAnalysis: ['admin', 'superadmin', 'super user', 'Sales Manager', 'sales manager', 'sales_manager', 'Account Managers', 'Account Manager', 'account managers'],
   customerInvoicing: ['admin', 'superadmin', 'Finance', 'Finance Manager', 'finance', 'finance manager'],
   runSchedules: ['admin', 'superadmin', 'Operations', 'operations', 'Operations Manager', 'operations manager', 'Franchisee', 'franchisee'],
+  askProspectPlus: [
+    'admin', 'superadmin', 'super user', 'Sales Manager', 'Account Managers', 'Account Manager',
+    'Customer Success', 'Customer Service', 'Marketing Manager', 'Operations', 'Operations Manager',
+    'Outbound Admin', 'Lead Gen', 'Lead Gen Admin', 'Field Sales', 'Field Sales Admin', 'Dashback',
+    'Finance', 'Finance Manager', 'user', 'Dialer', 'dialers'
+  ],
 };
 
 export const PermissionsProvider = ({ children }: { children: React.ReactNode }) => {
@@ -237,9 +243,13 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
 
     if (!userProfile.activeRole) return false;
     
-    // Explicitly restrict Franchisee role from reporting, field sales, visit notes, and capture visit
-    if (userProfile.activeRole?.toLowerCase() === 'franchisee' && ['reporting', 'inboundReporting', 'fieldActivityReport', 'fieldSalesD2D', 'visitNotes', 'captureVisit'].includes(feature)) {
+    // Explicitly restrict Franchisee role from reporting, field sales, visit notes, capture visit, and Ask Prospect+
+    if (userProfile.activeRole?.toLowerCase() === 'franchisee' && ['reporting', 'inboundReporting', 'fieldActivityReport', 'fieldSalesD2D', 'visitNotes', 'captureVisit', 'askProspectPlus'].includes(feature)) {
       return false;
+    }
+
+    if (feature === 'askProspectPlus') {
+      return canAccessAskProspectPlus(userProfile, Boolean(userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)));
     }
 
     // Explicitly restrict Outbound Reporting from Marketing Manager, Lead Gen Admin, and Dashback

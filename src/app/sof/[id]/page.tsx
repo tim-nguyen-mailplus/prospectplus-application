@@ -4,7 +4,7 @@ import SofClient from './sof-client';
 import { decryptLeadId } from '@/lib/localmile-security';
 import type { Lead } from '@/lib/types';
 
-import { checkHasAmpo, checkHasPostalAddress, isLpoEntity } from '@/lib/standing-order';
+import { checkHasAmpo, checkHasAmStreet, checkHasPostalAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order';
 
 export default async function SofPage({ 
   params,
@@ -95,15 +95,20 @@ export default async function SofPage({
   }
 
   const hasPostal = checkHasPostalAddress(leadData) || (scfData && checkHasPostalAddress(scfData));
-  const isValidSof = hasAmpo && hasPostal;
+  const hasAmStreet = !isLpo && (checkHasAmStreet(leadData) || (scfData && checkHasAmStreet(scfData)));
+  const hasStreet = checkHasStreetAddress(leadData) || (scfData && checkHasStreetAddress(scfData));
+  const hasAddress = hasPostal || (hasAmStreet && hasStreet);
+  const isValidSof = hasAmpo && hasAddress;
 
   let invalidReason = '';
-  if (!hasAmpo && !hasPostal) {
-    invalidReason = 'An active AMPO service and a registered Postal / PO Box address are required before a Standing Order Form can be generated or signed.';
+  if (!hasAmpo && !hasAddress) {
+    invalidReason = 'An active AMPO or AM Street service and a registered Postal / Street address are required before a Standing Order Form can be generated or signed.';
   } else if (!hasAmpo) {
-    invalidReason = 'An active AMPO service must be selected for this lead before a Standing Order Form can be generated or signed.';
-  } else if (!hasPostal) {
-    invalidReason = 'A registered Postal / PO Box address is required before a Standing Order Form can be generated or signed.';
+    invalidReason = 'An active AMPO or AM Street service must be selected for this lead before a Standing Order Form can be generated or signed.';
+  } else if (!hasAddress) {
+    invalidReason = hasAmStreet
+      ? 'A registered Street / Premises or Postal / PO Box address is required before a Standing Order Form can be generated or signed.'
+      : 'A registered Postal / PO Box address is required before a Standing Order Form can be generated or signed.';
   }
 
   const resolvedLead: Lead = {

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
+import { canAccessAskProspectPlus } from '@/lib/lead-permissions';
+import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +34,10 @@ export async function POST(request: NextRequest) {
 
     const userDoc = await db.collection('users').doc(uid).get();
     const userData = userDoc.data() || {};
+    const isSuperAdmin = SUPER_ADMIN_UIDS.includes(uid) || Boolean(userData.isSuperAdmin);
+    if (!canAccessAskProspectPlus({ uid, ...userData } as any, isSuperAdmin)) {
+      return NextResponse.json({ error: 'Forbidden: Ask Prospect+ is not available for Franchisee accounts.' }, { status: 403 });
+    }
     const author = userData.displayName || userData.name || userData.email || 'Ask Prospect+ Assistant';
 
     const now = new Date().toISOString();

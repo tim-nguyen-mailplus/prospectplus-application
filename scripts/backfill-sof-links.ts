@@ -2,7 +2,7 @@ import { firestore } from '../src/lib/firebase';
 import { collection, getDocs, doc, writeBatch } from 'firebase/firestore';
 import { encryptLeadId } from '../src/lib/localmile-security';
 
-import { checkHasAmpo, checkHasPostalAddress } from '../src/lib/standing-order';
+import { checkHasAmpo, checkHasSofAddress } from '../src/lib/standing-order';
 
 async function main() {
   console.log('Starting SOF links backfill...');
@@ -33,20 +33,20 @@ async function main() {
     updateCount++;
   };
 
-  // Backfill leads missing sofLink but having AMPO service + postal address
+  // Backfill leads missing sofLink but having AMPO / AM Street service + eligible address
   for (const docSnap of leadsSnap.docs) {
     const data = docSnap.data();
-    if (!data.sofLink && checkHasAmpo(data) && checkHasPostalAddress(data)) {
+    if (!data.sofLink && checkHasAmpo(data) && checkHasSofAddress(data)) {
       const token = encryptLeadId(docSnap.id);
       const link = `https://prospectplus.com.au/sof/${token}`;
       queueUpdate(doc(firestore, 'leads', docSnap.id), { sofLink: link });
     }
   }
 
-  // Backfill companies missing sofLink but having AMPO service + postal address
+  // Backfill companies missing sofLink but having AMPO / AM Street service + eligible address
   for (const docSnap of companiesSnap.docs) {
     const data = docSnap.data();
-    if (!data.sofLink && checkHasAmpo(data) && checkHasPostalAddress(data)) {
+    if (!data.sofLink && checkHasAmpo(data) && checkHasSofAddress(data)) {
       const token = encryptLeadId(docSnap.id);
       const link = `https://prospectplus.com.au/sof/${token}`;
       queueUpdate(doc(firestore, 'companies', docSnap.id), { sofLink: link });

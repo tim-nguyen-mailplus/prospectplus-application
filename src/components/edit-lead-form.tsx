@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
 import { updateLeadDetails, logActivity } from "@/services/firebase"
-import { sendLeadUpdateToNetSuite, sendAddressUpdateToNetSuite, sendCompanyCustomerUpdateToNetSuite } from "@/services/netsuite"
+import { sendCompanyCustomerUpdateToNetSuite } from "@/services/netsuite"
 import type { Lead, Address } from "@/lib/types"
 import { industryCategories } from "@/lib/constants"
 import { ScrollArea } from "./ui/scroll-area"
@@ -113,43 +113,31 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
       await updateLeadDetails(lead.id, lead, values);
       onLeadUpdated(values, lead);
 
-      // Call NetSuite (Script 2165)
-      const nsResult = await sendLeadUpdateToNetSuite({
-        leadId: lead.id,
-        companyName: values.companyName,
-        email: values.customerServiceEmail,
-        phone: values.customerPhone,
-        website: values.websiteUrl,
-        industry: values.industryCategory,
-        abn: values.abn,
-      });
-
       // Call NetSuite Customer Update (Script 1900 - operation: updateCustomer)
       const nsCustomerResult = await sendCompanyCustomerUpdateToNetSuite({
         internalId: lead.id,
         companyName: values.companyName || lead.companyName || '',
         email: values.customerServiceEmail ?? lead.customerServiceEmail ?? '',
+        serviceEmail: values.customerServiceEmail ?? lead.customerServiceEmail ?? '',
+        accountsEmail: values.customerEmail ?? lead.customerEmail ?? '',
         phone: values.customerPhone ?? lead.customerPhone ?? '',
+        website: values.websiteUrl ?? lead.websiteUrl ?? '',
+        industry: values.industryCategory ?? lead.industryCategory ?? '',
         franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
         prospectPlusId: lead.id,
         abn: values.abn ?? lead.abn ?? '',
       });
 
-      if (nsResult.success && nsCustomerResult.success) {
+      if (nsCustomerResult.success) {
         toast({
           title: "Profile Updated",
           description: "Details successfully saved and synced with NetSuite.",
-        });
-      } else if (nsResult.success || nsCustomerResult.success) {
-        toast({
-          title: "Profile Updated",
-          description: "Details saved. Partial sync completed with NetSuite.",
         });
       } else {
         toast({
           variant: "destructive",
           title: "NetSuite Sync Failed",
-          description: nsCustomerResult.message || nsResult.message,
+          description: nsCustomerResult.message,
         });
       }
 

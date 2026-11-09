@@ -3,6 +3,8 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { AskChatSession } from '@/lib/ask/query-spec';
+import { canAccessAskProspectPlus } from '@/lib/lead-permissions';
+import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +16,15 @@ async function authenticate(request: NextRequest): Promise<string | null> {
   const idToken = authHeader.substring(7);
   try {
     const decoded = await getAuth(adminApp).verifyIdToken(idToken);
-    return decoded.uid;
+    const uid = decoded.uid;
+    const userDoc = await db.collection('users').doc(uid).get();
+    if (!userDoc.exists) return null;
+    const userProfile = { uid, ...userDoc.data() };
+    const isSuperAdmin = SUPER_ADMIN_UIDS.includes(uid) || Boolean((userProfile as any).isSuperAdmin);
+    if (!canAccessAskProspectPlus(userProfile as any, isSuperAdmin)) {
+      return null;
+    }
+    return uid;
   } catch {
     return null;
   }

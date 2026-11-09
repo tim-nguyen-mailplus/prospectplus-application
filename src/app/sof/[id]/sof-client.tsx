@@ -288,8 +288,8 @@ export default function SofClient({ token, lead, isValidSof, invalidReason, from
               <div className="bg-white dark:bg-slate-800 p-4 rounded-md border text-xs text-slate-600 dark:text-slate-400 space-y-2">
                 <p className="font-semibold text-slate-800 dark:text-slate-200">Requirements for Standing Order Form (R9B):</p>
                 <ul className="list-disc list-inside space-y-1">
-                  <li>Active MailPlus AMPO Service (Pickup from PO Box)</li>
-                  <li>Registered PO Box / Postal Address</li>
+                  <li>Active MailPlus AMPO or AM Street Service</li>
+                  <li>Registered PO Box / Postal or Street Address</li>
                 </ul>
                 <p className="pt-2 text-muted-foreground">
                   If you believe this is an error or need assistance, please contact MailPlus Customer Support or your Account Manager.

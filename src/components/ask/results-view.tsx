@@ -21,7 +21,9 @@ import {
   Eye,
   Filter,
   Search,
-  Database
+  Database,
+  GraduationCap,
+  Play
 } from "lucide-react";
 import { getStatusColor } from "@/lib/status-colors";
 import { toast } from "sonner";
@@ -29,6 +31,7 @@ import { AskChartView } from "@/components/ask/ask-chart-view";
 import { generateExecutiveReportPdf } from "@/components/ask/report-pdf-generator";
 import { QuickTaskDialog } from "@/components/ask/quick-task-dialog";
 import { RecordPreviewDrawer } from "@/components/ask/record-preview-drawer";
+import { AskSearchDiagnostic } from "@/lib/ask/query-spec";
 
 interface ResultsViewProps {
   collection: string;
@@ -42,8 +45,9 @@ interface ResultsViewProps {
   spec?: any;
   questionText?: string;
   suggestedFollowUps?: string[];
+  searchDiagnostic?: AskSearchDiagnostic;
   onFollowUpClick?: (query: string) => void;
-  onTeachAiClick?: (question: string) => void;
+  onTeachAiClick?: (question: string, failedSpec?: any) => void;
   userName?: string;
 }
 
@@ -127,6 +131,7 @@ export function ResultsView({
   spec,
   questionText,
   suggestedFollowUps = [],
+  searchDiagnostic,
   onFollowUpClick,
   onTeachAiClick,
   userName = "Prospect+ User"
@@ -467,16 +472,69 @@ export function ResultsView({
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => onTeachAiClick(questionText || spec?.humanSummary || humanSummary)}
+              onClick={() => onTeachAiClick(questionText || spec?.humanSummary || humanSummary, spec)}
               className="h-7 px-2 text-xs text-amber-700 hover:text-amber-800 hover:bg-amber-50 gap-1 font-semibold cursor-pointer"
               title="Teach AI / Correct this query interpretation"
             >
               <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
-              Correct AI
+              Teach / Correct AI
             </Button>
           )}
         </div>
       </div>
+
+      {/* 3b. Zero-Result Diagnostic & "Teach AI How to Find This" Banner */}
+      {((intent === "count" && value === 0) || (intent !== "count" && rows.length === 0)) && (
+        <div className="bg-amber-50/90 border border-amber-200 rounded-xl p-4 flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-start gap-2.5">
+              <div className="p-2 rounded-lg bg-amber-100 text-amber-800 shrink-0 mt-0.5">
+                <GraduationCap className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div>
+                <h4 className="text-xs font-bold text-amber-950">
+                  Couldn&apos;t find what you were looking for? Train Ask Prospect+
+                </h4>
+                <p className="text-[11px] text-amber-800 leading-relaxed mt-0.5">
+                  {searchDiagnostic?.zeroResultReasons?.[0] ||
+                    `0 records matched in ${searchDiagnostic?.searchedCollectionLabel || collection}. You can teach the AI which collection, status, or business term to use next time.`}
+                </p>
+              </div>
+            </div>
+
+            {onTeachAiClick && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => onTeachAiClick(questionText || spec?.humanSummary || humanSummary, spec)}
+                className="bg-[#095c7b] hover:bg-[#07475f] text-white text-xs h-8 px-3 gap-1.5 font-semibold shrink-0 cursor-pointer shadow-2xs"
+              >
+                <GraduationCap className="h-3.5 w-3.5" aria-hidden="true" />
+                Teach AI How to Find This
+              </Button>
+            )}
+          </div>
+
+          {searchDiagnostic?.alternativeQueries && searchDiagnostic.alternativeQueries.length > 0 && onFollowUpClick && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-amber-200/70">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-900 mr-1">
+                Try Alternative Search:
+              </span>
+              {searchDiagnostic.alternativeQueries.map((alt, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => onFollowUpClick(alt.query)}
+                  className="text-xs bg-white hover:bg-[#095c7b]/10 text-slate-800 hover:text-[#095c7b] border border-amber-300/80 px-2.5 py-1 rounded-full font-medium transition flex items-center gap-1 cursor-pointer shadow-2xs"
+                >
+                  <Play className="h-2.5 w-2.5 text-[#095c7b]" aria-hidden="true" />
+                  {alt.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 4. Main Data Rendering (Count, Chart, or Table) */}
       {intent === "count" ? (

@@ -958,9 +958,14 @@ export function MailPlusTerritoryAuditor() {
         internalId: lead.id,
         companyName: lead.companyName || '',
         email: lead.customerServiceEmail || '',
+        serviceEmail: lead.customerServiceEmail || '',
+        accountsEmail: lead.customerEmail || '',
         phone: lead.customerPhone || '',
+        website: lead.websiteUrl || '',
+        industry: lead.industryCategory || '',
         franchiseeId: franchiseeId,
         prospectPlusId: lead.id,
+        abn: lead.abn || '',
       }).catch((nsErr) => {
         console.warn('NetSuite sync non-critical warning:', nsErr);
       });
@@ -1111,9 +1116,14 @@ export function MailPlusTerritoryAuditor() {
           internalId: lead.id,
           companyName: lead.companyName || '',
           email: lead.customerServiceEmail || '',
+          serviceEmail: lead.customerServiceEmail || '',
+          accountsEmail: lead.customerEmail || '',
           phone: lead.customerPhone || '',
+          website: lead.websiteUrl || '',
+          industry: lead.industryCategory || '',
           franchiseeId: targetZee.internalId,
           prospectPlusId: lead.id,
+          abn: lead.abn || '',
         }).catch(() => {});
 
         successCount++;

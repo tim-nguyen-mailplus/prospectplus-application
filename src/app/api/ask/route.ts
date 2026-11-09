@@ -7,9 +7,12 @@ import {
   validateQuerySpec,
   isQuerySpecSafe,
   getSydneyDateBoundaries,
+  buildSearchDiagnostic,
   QuerySpec,
   UserAiTrainingConfig
 } from '@/lib/ask/query-spec';
+import { canAccessAskProspectPlus } from '@/lib/lead-permissions';
+import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 
 export const dynamic = 'force-dynamic';
 
@@ -395,17 +398,37 @@ export async function POST(request: NextRequest) {
 
     const uid = decodedToken.uid;
 
-    // 2. Fetch User Profile & User Training Configuration
-    const [userDoc, trainingDoc] = await Promise.all([
+    // 2. Fetch User Profile, Personal Training Config & Global Shared Team Training Config
+    const [userDoc, trainingDoc, globalTrainingDoc] = await Promise.all([
       db.collection('users').doc(uid).get(),
-      db.collection('users').doc(uid).collection('ai_training').doc('preferences').get()
+      db.collection('users').doc(uid).collection('ai_training').doc('preferences').get(),
+      db.collection('settings').doc('ask_global_training').get()
     ]);
 
     if (!userDoc.exists) {
       return NextResponse.json({ error: 'User profile not found' }, { status: 403 });
     }
     const userProfile = userDoc.data() || {};
+    const isSuperAdmin = SUPER_ADMIN_UIDS.includes(uid) || Boolean(userProfile.isSuperAdmin);
+
+    // Strictly block Franchisees (including role-switched or impersonated Franchisee sessions)
+    if (!canAccessAskProspectPlus({ uid, ...userProfile } as any, isSuperAdmin)) {
+      return NextResponse.json(
+        { error: 'Forbidden: Ask Prospect+ is not available for Franchisee accounts.' },
+        { status: 403 }
+      );
+    }
+
     const trainingConfig: UserAiTrainingConfig = trainingDoc.exists ? (trainingDoc.data() as UserAiTrainingConfig) : {};
+    const globalTrainingData = globalTrainingDoc.exists ? globalTrainingDoc.data() || {} : {};
+    const mergedVocabulary = [
+      ...(Array.isArray(trainingConfig.customVocabulary) ? trainingConfig.customVocabulary : []),
+      ...(Array.isArray(globalTrainingData.customVocabulary) ? globalTrainingData.customVocabulary : [])
+    ];
+    const mergedCorrections = [
+      ...(Array.isArray(trainingConfig.corrections) ? trainingConfig.corrections : []),
+      ...(Array.isArray(globalTrainingData.corrections) ? globalTrainingData.corrections : [])
+    ];
 
     const role = (
       userProfile.activeRole ||
@@ -470,14 +493,15 @@ export async function POST(request: NextRequest) {
         userTrainingConfig: {
           customInstructions: trainingConfig.customInstructions || '',
           defaultChartType: trainingConfig.defaultChartType || 'bar',
-          customVocabulary: trainingConfig.customVocabulary || [],
-          corrections: trainingConfig.corrections || []
+          customVocabulary: mergedVocabulary,
+          corrections: mergedCorrections
         }
       });
     } catch (flowErr: any) {
       console.error('Genkit askQueryFlow failed:', flowErr);
       return NextResponse.json({
-        error: "I couldn't process this question. Try rephrasing or selecting one of the suggested queries.",
+        error: "I couldn't process this question. You can rephrase it or click 'Teach AI' below to train Ask Prospect+ on what this phrase means.",
+        searchDiagnostic: buildSearchDiagnostic(question, previousSpec),
         suggestions: [
           'Show my hot leads',
           'Count leads by status',
@@ -490,7 +514,8 @@ export async function POST(request: NextRequest) {
     // 4. Server-side validation of the QuerySpec
     if (!validateQuerySpec(spec)) {
       return NextResponse.json({
-        error: "I couldn't translate that question into a valid database query. Try using standard CRM terms from the Schema Explorer.",
+        error: "I couldn't translate that question into a valid database query. Click 'Teach AI' below to map this term to the right collection or field.",
+        searchDiagnostic: buildSearchDiagnostic(question, spec),
         suggestions: [
           'Show my hot leads',
           'Count leads by status',
@@ -757,7 +782,8 @@ export async function POST(request: NextRequest) {
         ],
         value: count,
         columns: ['Count'],
-        rows: [{ count }]
+        rows: [{ count }],
+        ...(count === 0 && { searchDiagnostic: buildSearchDiagnostic(question, spec) })
       });
     }
 
@@ -959,7 +985,8 @@ export async function POST(request: NextRequest) {
         ],
         value: count,
         columns: ['Count'],
-        rows: [{ count }]
+        rows: [{ count }],
+        ...(count === 0 && { searchDiagnostic: buildSearchDiagnostic(question, spec) })
       });
     }
 
@@ -1131,7 +1158,8 @@ export async function POST(request: NextRequest) {
         ],
         value: valueMap,
         columns: [spec.groupBy, metricHeader],
-        rows: aggRows
+        rows: aggRows,
+        ...(aggRows.length === 0 && { searchDiagnostic: buildSearchDiagnostic(question, spec) })
       });
     }
 
@@ -1153,7 +1181,8 @@ export async function POST(request: NextRequest) {
         'Create follow-up task'
       ],
       rows: sliced,
-      columns
+      columns,
+      ...(sliced.length === 0 && { searchDiagnostic: buildSearchDiagnostic(question, spec) })
     });
   } catch (err: any) {
     console.error('Error handling /api/ask:', err);

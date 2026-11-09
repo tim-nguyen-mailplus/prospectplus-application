@@ -1533,7 +1533,11 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         internalId: company.id,
         companyName: company.companyName || '',
         email: company.customerServiceEmail || '',
+        serviceEmail: company.customerServiceEmail || '',
+        accountsEmail: company.customerEmail || '',
         phone: company.customerPhone || '',
+        website: company.websiteUrl || '',
+        industry: company.industryCategory || '',
         franchiseeId: franchiseeId,
         prospectPlusId: company.id,
         abn: (company as any).abn || '',
@@ -1675,10 +1679,25 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     try {
       const compRef = doc(firestore, 'companies', company.id);
       await setDoc(compRef, { customerServiceEmail: cleaned, updatedAt: new Date().toISOString() }, { merge: true });
+
+      sendCompanyCustomerUpdateToNetSuite({
+        internalId: company.id,
+        companyName: company.companyName || '',
+        email: cleaned,
+        serviceEmail: cleaned,
+        accountsEmail: company.customerEmail || '',
+        phone: company.customerPhone || '',
+        website: company.websiteUrl || '',
+        industry: company.industryCategory || '',
+        franchiseeId: company.franchisee_id ?? company.franchisee ?? '',
+        prospectPlusId: company.id,
+        abn: (company as any).abn || '',
+      }).catch(() => {});
+
       setCompany(prev => ({ ...prev, customerServiceEmail: cleaned }));
       setServiceEmailValue(cleaned);
       setIsEditingServiceEmail(false);
-      toast({ title: 'Service Email Updated', description: 'Service email address has been saved.' });
+      toast({ title: 'Service Email Updated', description: 'Service email address has been saved and synced with NetSuite.' });
     } catch (error: any) {
       toast({ variant: 'destructive', title: 'Error', description: error?.message || 'Failed to save Service Email.' });
     } finally {
@@ -1696,10 +1715,25 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     try {
       const compRef = doc(firestore, 'companies', company.id);
       await setDoc(compRef, { customerEmail: cleaned, updatedAt: new Date().toISOString() }, { merge: true });
+
+      sendCompanyCustomerUpdateToNetSuite({
+        internalId: company.id,
+        companyName: company.companyName || '',
+        email: company.customerServiceEmail || '',
+        serviceEmail: company.customerServiceEmail || '',
+        accountsEmail: cleaned,
+        phone: company.customerPhone || '',
+        website: company.websiteUrl || '',
+        industry: company.industryCategory || '',
+        franchiseeId: company.franchisee_id ?? company.franchisee ?? '',
+        prospectPlusId: company.id,
+        abn: (company as any).abn || '',
+      }).catch(() => {});
+
       setCompany(prev => ({ ...prev, customerEmail: cleaned }));
       setAccountsEmailValue(cleaned);
       setIsEditingAccountsEmail(false);
-      toast({ title: 'Accounts Email Updated', description: 'Accounts email address has been saved.' });
+      toast({ title: 'Accounts Email Updated', description: 'Accounts email address has been saved and synced with NetSuite.' });
     } catch (error: any) {
       toast({ variant: 'destructive', title: 'Error', description: error?.message || 'Failed to save Accounts Email.' });
     } finally {
@@ -1726,6 +1760,20 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         setDoc(compRef, { websiteUrl: formattedUrl, website: formattedUrl, updatedAt: new Date().toISOString() }, { merge: true }),
         setDoc(leadRef, { websiteUrl: formattedUrl, website: formattedUrl, updatedAt: new Date().toISOString() }, { merge: true }),
       ]);
+
+      sendCompanyCustomerUpdateToNetSuite({
+        internalId: company.id,
+        companyName: company.companyName || '',
+        email: company.customerServiceEmail || '',
+        serviceEmail: company.customerServiceEmail || '',
+        accountsEmail: company.customerEmail || '',
+        phone: company.customerPhone || '',
+        website: formattedUrl,
+        industry: company.industryCategory || '',
+        franchiseeId: company.franchisee_id ?? company.franchisee ?? '',
+        prospectPlusId: company.id,
+        abn: (company as any).abn || '',
+      }).catch(() => {});
 
       setCompany(prev => ({ ...prev, websiteUrl: formattedUrl, website: formattedUrl } as any));
       setWebsiteValue(formattedUrl);

@@ -9,7 +9,7 @@ import { getSydneyISOString, getInvoiceLineItems } from '@/lib/utils';
 import type { Lead, LeadStatus, Address, TaggedAddress, Contact, Activity, EmailRecord, Note, Transcript, TranscriptAnalysis, UserProfile, Task, DiscoveryData, Appointment, AppointmentStatus, Review, ReviewCategory, Invoice, SavedRoute, StorableRoute, ServiceSelection, CheckinQuestion, VisitNote, Upsell, DailyDeployment, FieldSalesSchedule, MapLead, CompanyInsight, LeadTerritoryAudit } from '@/lib/types';
 import { collection, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, query, where, limit, collectionGroup, orderBy, writeBatch, startAfter, documentId, Query, FieldPath, increment, deleteField, arrayUnion, arrayRemove, onSnapshot, serverTimestamp } from 'firebase/firestore';
 import { prospectWebsiteTool as aiProspectWebsiteTool } from '@/ai/flows/prospect-website-tool';
-import { sendNewLeadToNetSuite, sendLeadUpdateToNetSuite, sendCompanyCustomerUpdateToNetSuite } from './netsuite';
+import { sendNewLeadToNetSuite, sendCompanyCustomerUpdateToNetSuite } from './netsuite';
 import { rekeyLeadToNetSuite } from './rekey-lead';
 import { calculateCheckinScore } from '@/lib/checkin-scoring';
 import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
@@ -2525,7 +2525,11 @@ async function logNoteActivity(leadId: string, noteData: { content: string; auth
                     companyName: compData.companyName || '',
                     abn: compData.abn || '',
                     email: compData.customerServiceEmail || compData.email || '',
+                    serviceEmail: compData.customerServiceEmail || compData.email || '',
+                    accountsEmail: compData.customerEmail || '',
                     phone: compData.customerPhone || compData.phone || '',
+                    website: compData.websiteUrl || compData.website || '',
+                    industry: compData.industryCategory || '',
                     franchiseeId: compData.franchisee_id || compData.franchiseeId || '',
                     prospectPlusId: compData.prospectPlusId || leadId,
                     noteTitle: noteData.title || `Note - ${noteData.author || 'User'}`,
@@ -4433,11 +4437,21 @@ async function setupMultiFranchiseeArchitecture(leadId: string, selectedFranchis
         updatedAt: new Date().toISOString()
     });
 
-    // 2. Sync parent lead update to NetSuite
-    const nsResult = await sendLeadUpdateToNetSuite({
-        leadId: leadId,
-        franchiseeName: 'MailPlus Pty. Ltd',
-        franchiseeInternalId: '435'
+    // 2. Sync parent lead update to NetSuite (Script 1900)
+    const parentSnap = await getDoc(parentLeadRef);
+    const parentData = parentSnap.data() || {};
+    const nsResult = await sendCompanyCustomerUpdateToNetSuite({
+        internalId: leadId,
+        companyName: parentData.companyName || '',
+        email: parentData.customerServiceEmail || '',
+        serviceEmail: parentData.customerServiceEmail || '',
+        accountsEmail: parentData.customerEmail || '',
+        phone: parentData.customerPhone || '',
+        website: parentData.websiteUrl || '',
+        industry: parentData.industryCategory || '',
+        franchiseeId: '435',
+        prospectPlusId: leadId,
+        abn: parentData.abn || '',
     });
     if (!nsResult.success) {
         console.warn(`NetSuite parent update warning: ${nsResult.message}`);

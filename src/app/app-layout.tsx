@@ -58,7 +58,7 @@ import { AskChatbot } from "@/components/ask/ask-chatbot"
 import { useDialingSession } from "@/hooks/use-dialing-session"
 import { usePerformance } from "@/hooks/use-performance"
 import { cn } from "@/lib/utils"
-import { canAccessCustomerInvoicing, canManageRunSchedules, canAccessAccountingAndFinance } from "@/lib/lead-permissions"
+import { canAccessCustomerInvoicing, canManageRunSchedules, canAccessAccountingAndFinance, canAccessAskProspectPlus } from "@/lib/lead-permissions"
 
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
@@ -1030,7 +1030,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   );
   const canViewTickets = canView('tickets');
   const canViewLpoLeads = canView('lpoLeads');
-  const canAccessAsk = !!userProfile?.uid && ALLOWED_ASK_UIDS.includes(userProfile.uid);
+  const canAccessAsk = canAccessAskProspectPlus(userProfile, isSuperAdmin);
   const canAccessLoginReport = canAccessLoginActivity(userProfile?.uid || user?.uid, isSuperAdmin);
   const activeRoleStr = userProfile?.activeRole as string;
   const isAleynaUser = userProfile?.email?.toLowerCase() === 'aleyna.harnett@mailplus.com.au' || userProfile?.displayName?.toLowerCase().includes('aleyna') || user?.uid === 'a543AEr3TcaHyj4c1Gh0fJoQ6UB2';
@@ -3842,6 +3842,7 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
   }
   if (isFranchisee) {
     const blockedFranchiseePaths = [
+      '/ask',
       '/reports',
       '/revenue-analysis',
       '/outbound-dialer-performance',

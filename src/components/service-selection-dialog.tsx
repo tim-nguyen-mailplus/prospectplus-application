@@ -59,7 +59,7 @@ import { Calendar } from './ui/calendar';
 import { OpenTrackingTips } from '@/components/ui/open-tracking-tips';
 import { format, differenceInDays, isWeekend, eachDayOfInterval } from 'date-fns';
 import { cn, isScfAcceptedForLead } from '@/lib/utils';
-import { isSofEligibleService } from '@/lib/standing-order';
+import { isSofEligibleService, isAmStreetService } from '@/lib/standing-order';
 import { Switch } from '@/components/ui/switch';
 import { ManualScfUploadDialog } from '@/components/manual-scf-upload-dialog';
 import { AlertTriangle, Upload } from 'lucide-react';
@@ -1793,11 +1793,22 @@ export function ServiceSelectionDialog({
         return;
       }
       const hasAmpo = values.selectedServices.some(s => isSofEligibleService(s));
-      if (!isLpoProcessLead && hasAmpo && !localLead?.postalAddress?.street && !lead.postalAddress?.street) {
+      const hasStrictAmpo = values.selectedServices.some(s => isSofEligibleService(s) && (!isAmStreetService(s) || String(s).toLowerCase().includes('ampo')));
+      const hasPostalAddr = !!(localLead?.postalAddress?.street || lead.postalAddress?.street || localLead?.postalAddress?.address1 || lead.postalAddress?.address1);
+      const hasSiteAddr = !!(localLead?.address?.street || lead.address?.street || localLead?.address?.address1 || lead.address?.address1);
+      if (!isLpoProcessLead && hasStrictAmpo && !hasPostalAddr) {
         toast({
           variant: 'destructive',
           title: 'Postal Address Required',
           description: 'A Postal / PO Box Address must be added to proceed with the AMPO service.'
+        });
+        return;
+      }
+      if (!isLpoProcessLead && hasAmpo && !hasStrictAmpo && !hasPostalAddr && !hasSiteAddr) {
+        toast({
+          variant: 'destructive',
+          title: 'Address Required',
+          description: 'A Street or Postal Address must be added to proceed with the AM Street service.'
         });
         return;
       }
@@ -4248,7 +4259,7 @@ export function ServiceSelectionDialog({
                                     <Inbox className="w-5 h-5 text-primary" />
                                     <h3 className="font-bold">Postal / PO Box Address</h3>
                                 </div>
-                                <p className="text-xs text-muted-foreground mb-4">Required for AMPO service to auto-fill the Standing Order Form.</p>
+                                <p className="text-xs text-muted-foreground mb-4">Used for AMPO / AM Street service to auto-fill the Standing Order Form.</p>
                                 
                                 {(localLead.postalAddress?.street || localLead.postalAddress?.address1) ? (
                                     <div className="space-y-2 mb-4">

@@ -1591,11 +1591,13 @@ function encryptLeadId(leadId: string): string {
 
 const SOF_ELIGIBLE_ITEM_IDS = new Set<string>([
   '24', '8912', '60', '61', '72', '8907', '8908', '8909', '8910', '8911',
+  '138',
   '79', '76', '10793', '10794', '78', '77', '9223'
 ]);
 
 const SOF_ELIGIBLE_CODES = new Set<string>([
   'ampo', 'ampo 10', 'ampo 2', 'ampo 3', 'ampo 4', 'ampo 5', 'ampo 6', 'ampo 7', 'ampo 8', 'ampo 9',
+  'amstreet', 'am street',
   'package: ampo & h2h', 'package: ampo & pmpo', 'package: ampo & pmpo 2', 'package: ampo & pmpo 3',
   'package: ampo 2 po box', 'package: ampo, pmpo & eb', 'package: amst & ampo'
 ]);
@@ -1613,8 +1615,11 @@ function checkHasAmpo(data: any): boolean {
     if (typeof s === 'string') {
       const lower = s.trim().toLowerCase();
       if (SOF_ELIGIBLE_ITEM_IDS.has(s.trim()) || SOF_ELIGIBLE_CODES.has(lower)) return true;
-      if (lower.startsWith('pmpo') || lower.startsWith('amstreet') || lower.includes('mail processing') || lower.includes('redirection') || lower === 'package: pmpo & eb') {
+      if (lower.startsWith('pmpo') || lower.includes('mail processing') || lower.includes('redirection') || lower === 'package: pmpo & eb') {
         return false;
+      }
+      if (lower.includes('amstreet') || lower.includes('am street') || lower === 'amst' || lower.includes('amst ') || lower.includes('pickup and delivery of street') || lower.includes('pick up and delivery of street')) {
+        return true;
       }
       return lower.includes('ampo');
     }
@@ -1623,17 +1628,27 @@ function checkHasAmpo(data: any): boolean {
     const name = String(s.name || s.serviceName || s.code || s.netsuiteItemName || '').trim().toLowerCase();
     if (!name) return false;
     if (SOF_ELIGIBLE_CODES.has(name)) return true;
-    if (name.startsWith('pmpo') || name.startsWith('amstreet') || name.includes('mail processing') || name.includes('redirection') || name === 'package: pmpo & eb') {
+    if (name.startsWith('pmpo') || name.includes('mail processing') || name.includes('redirection') || name === 'package: pmpo & eb') {
       return false;
+    }
+    if (name.includes('amstreet') || name.includes('am street') || name === 'amst' || name.includes('amst ') || name.includes('pickup and delivery of street') || name.includes('pick up and delivery of street')) {
+      return true;
     }
     return name.includes('ampo');
   });
 }
 
 function checkHasPostalAddress(data: any): boolean {
-  if (!data || !data.postalAddress) return false;
-  const p = data.postalAddress;
-  return !!(p.street || p.address1 || p.city || p.zip);
+  if (!data) return false;
+  if (data.postalAddress) {
+    const p = data.postalAddress;
+    if (p.street || p.address1 || p.city || p.zip) return true;
+  }
+  if (data.address) {
+    const a = data.address;
+    if (a.street || a.address1 || a.city || a.zip) return true;
+  }
+  return false;
 }
 
 /**

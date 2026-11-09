@@ -1,7 +1,7 @@
 'use server';
 
 import { adminDb, duplicateLeadToCompaniesServer } from '@/services/firebase-server';
-import { sendLeadUpdateToNetSuite } from '@/services/netsuite';
+import { sendCompanyCustomerUpdateToNetSuite } from '@/services/netsuite';
 import { validateABN } from '@/lib/utils';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { syncPmpoToLocalMileServer } from '@/services/localmile-sync-server';
@@ -597,17 +597,21 @@ export async function updateScfDetailsAction(
     if (Object.keys(leadUpdate).length > 0 && leadSnap.exists) {
       await leadRef.update(leadUpdate);
 
-      // Sync updated fields with NetSuite
+      // Sync updated fields with NetSuite (Script 1900)
       try {
         const fullLead = leadSnap.data();
-        await sendLeadUpdateToNetSuite({
-          leadId: leadId,
+        await sendCompanyCustomerUpdateToNetSuite({
+          internalId: leadId,
           companyName: fullLead?.companyName || '',
-          email: fullLead?.customerServiceEmail || '',
-          phone: fullLead?.customerPhone || '',
+          email: (leadUpdate.customerServiceEmail ?? fullLead?.customerServiceEmail) || '',
+          serviceEmail: (leadUpdate.customerServiceEmail ?? fullLead?.customerServiceEmail) || '',
+          accountsEmail: fullLead?.customerEmail || '',
+          phone: (leadUpdate.customerPhone ?? fullLead?.customerPhone) || '',
           website: fullLead?.websiteUrl || '',
           industry: fullLead?.industryCategory || '',
-          abn: fullLead?.abn || '',
+          franchiseeId: fullLead?.franchisee_id || fullLead?.franchisee || '',
+          prospectPlusId: leadId,
+          abn: (leadUpdate.abn ?? fullLead?.abn) || '',
         });
       } catch (nsErr) {
         console.error('Error syncing SCF details update to NetSuite:', nsErr);

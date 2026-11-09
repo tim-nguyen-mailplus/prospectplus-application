@@ -1,0 +1,1149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MailPlus Digital Ecosystem — November 2026 Platform Updates (Management Deck)</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --color-background: #d0dfcd;
+            --color-card: #ffffff;
+            --color-primary: #095c7b;
+            --color-primary-dark: #064259;
+            --color-primary-light: #e6f2f6;
+            --color-accent-gold: #eab308;
+            --color-accent-green: #15803d;
+            --color-text-main: #0f172a;
+            --color-text-muted: #475569;
+            --color-border: #cbd5e1;
+            --shadow-card: 0 10px 25px -5px rgba(9, 92, 123, 0.08), 0 4px 10px -2px rgba(9, 92, 123, 0.04);
+            --typography-font-heading: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+            --typography-font-body: 'Inter', system-ui, -apple-system, sans-serif;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: var(--color-background);
+            color: var(--color-text-main);
+            font-family: var(--typography-font-body);
+            overflow: hidden;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Top Progress Bar */
+        .progress-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            height: 5px;
+            background: linear-gradient(90deg, #095c7b, #0ea5e9, #15803d);
+            transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 1000;
+        }
+
+        /* Top Header Bar */
+        .deck-topbar {
+            position: fixed;
+            top: 14px;
+            left: 32px;
+            right: 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            z-index: 950;
+            pointer-events: none;
+        }
+
+        .brand-pill {
+            pointer-events: auto;
+            display: inline-flex;
+            align-items: center;
+            gap: 12px;
+            background: #095c7b;
+            color: #ffffff;
+            padding: 8px 18px;
+            border-radius: 999px;
+            box-shadow: 0 4px 12px rgba(9, 92, 123, 0.2);
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+        }
+
+        .brand-pill img {
+            height: 22px;
+            width: auto;
+            display: block;
+        }
+
+        .topbar-actions {
+            pointer-events: auto;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .action-btn {
+            background: #ffffff;
+            color: var(--color-primary);
+            border: 1px solid rgba(9, 92, 123, 0.2);
+            padding: 8px 14px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+            transition: all 0.2s ease;
+        }
+
+        .action-btn:hover {
+            background: var(--color-primary);
+            color: #ffffff;
+            border-color: var(--color-primary);
+        }
+
+        /* Slide Deck Container */
+        .slide-deck {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background-color: var(--color-background);
+        }
+
+        .slide {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 72px 52px 80px;
+            opacity: 0;
+            visibility: hidden;
+            transform: translateY(12px);
+            transition: opacity 0.35s ease, transform 0.35s ease, visibility 0.35s;
+            background-color: var(--color-background);
+        }
+
+        .slide.active {
+            opacity: 1;
+            visibility: visible;
+            transform: translateY(0);
+        }
+
+        .slide-content {
+            width: 100%;
+            max-width: 1340px;
+            max-height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 18px;
+        }
+
+        /* Slide Header Pattern */
+        .slide-header {
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 16px;
+            border-bottom: 2px solid rgba(9, 92, 123, 0.14);
+            padding-bottom: 10px;
+        }
+
+        .eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11.5px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--color-primary);
+            background: #ffffff;
+            padding: 4px 12px;
+            border-radius: 999px;
+            border: 1px solid rgba(9, 92, 123, 0.2);
+            margin-bottom: 6px;
+        }
+
+        .slide-h2 {
+            font-family: var(--typography-font-heading);
+            font-size: clamp(24px, 2.5vw, 35px);
+            font-weight: 700;
+            color: var(--color-text-main);
+            line-height: 1.15;
+        }
+
+        .slide-subtitle {
+            font-size: 13.5px;
+            color: var(--color-text-muted);
+            font-weight: 500;
+        }
+
+        /* White Card System on #d0dfcd Canvas */
+        .card {
+            background: var(--color-card);
+            border-radius: 16px;
+            padding: 20px 22px;
+            border: 1px solid rgba(255, 255, 255, 0.9);
+            box-shadow: var(--shadow-card);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .card-navy {
+            background: linear-gradient(135deg, #095c7b 0%, #064259 100%);
+            color: #ffffff;
+            border-radius: 16px;
+            padding: 22px 26px;
+            box-shadow: 0 12px 28px rgba(9, 92, 123, 0.22);
+        }
+
+        .card-title {
+            font-size: 15.5px;
+            font-weight: 700;
+            color: var(--color-primary);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .badge {
+            font-size: 11px;
+            font-weight: 700;
+            padding: 3px 9px;
+            border-radius: 999px;
+            background: var(--color-primary-light);
+            color: var(--color-primary);
+            white-space: nowrap;
+        }
+
+        .badge-green {
+            background: #dcfce7;
+            color: #166534;
+        }
+
+        .badge-amber {
+            background: #fef9c3;
+            color: #854d0e;
+        }
+
+        .badge-purple {
+            background: #f3e8ff;
+            color: #6b21a8;
+        }
+
+        .badge-teal {
+            background: #ccfbf1;
+            color: #115e59;
+        }
+
+        /* Grid Layouts */
+        .grid-2 {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+        }
+
+        .grid-3 {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 16px;
+        }
+
+        .grid-4 {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 14px;
+        }
+
+        /* Bullet Lists inside Cards */
+        .feature-list {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+
+        .feature-list li {
+            font-size: 13px;
+            line-height: 1.45;
+            color: #334155;
+            position: relative;
+            padding-left: 16px;
+        }
+
+        .feature-list li::before {
+            content: "•";
+            position: absolute;
+            left: 2px;
+            top: 0;
+            color: var(--color-primary);
+            font-weight: 800;
+            font-size: 15px;
+        }
+
+        .feature-list li strong {
+            color: #0f172a;
+            font-weight: 600;
+        }
+
+        /* KPI Stat Cards */
+        .kpi-card {
+            background: #ffffff;
+            border-radius: 16px;
+            padding: 18px 20px;
+            box-shadow: var(--shadow-card);
+            border-left: 5px solid var(--color-primary);
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .kpi-value {
+            font-family: var(--typography-font-heading);
+            font-size: clamp(26px, 2.8vw, 38px);
+            font-weight: 700;
+            color: var(--color-primary);
+            line-height: 1.05;
+        }
+
+        .kpi-label {
+            font-size: 12.5px;
+            font-weight: 700;
+            color: #1e293b;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+        .kpi-desc {
+            font-size: 11.5px;
+            color: #64748b;
+            margin-top: 2px;
+            line-height: 1.35;
+        }
+
+        /* Timeline Table */
+        .release-table-wrap {
+            background: #ffffff;
+            border-radius: 16px;
+            padding: 14px 18px;
+            box-shadow: var(--shadow-card);
+            overflow-y: auto;
+            max-height: 64vh;
+        }
+
+        table.release-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+
+        table.release-table th {
+            text-align: left;
+            padding: 8px 10px;
+            background: #f1f5f9;
+            color: var(--color-primary);
+            font-weight: 700;
+            text-transform: uppercase;
+            font-size: 10.5px;
+            letter-spacing: 0.05em;
+            border-bottom: 2px solid #e2e8f0;
+            position: sticky;
+            top: 0;
+        }
+
+        table.release-table td {
+            padding: 7px 10px;
+            border-bottom: 1px solid #f1f5f9;
+            color: #334155;
+            vertical-align: middle;
+        }
+
+        table.release-table tr:last-child td {
+            border-bottom: none;
+        }
+
+        /* Bottom Navigation Bar */
+        .nav-controls {
+            position: fixed;
+            bottom: 18px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            background: #ffffff;
+            padding: 8px 18px;
+            border-radius: 999px;
+            box-shadow: 0 8px 24px rgba(9, 92, 123, 0.16);
+            border: 1px solid rgba(9, 92, 123, 0.15);
+            z-index: 1000;
+        }
+
+        .nav-btn {
+            background: var(--color-primary-light);
+            border: none;
+            color: var(--color-primary);
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            cursor: pointer;
+            font-size: 15px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+        }
+
+        .nav-btn:hover {
+            background: var(--color-primary);
+            color: #ffffff;
+        }
+
+        .slide-counter {
+            color: var(--color-text-main);
+            font-size: 13px;
+            font-weight: 700;
+            min-width: 64px;
+            text-align: center;
+        }
+
+        .slide-dots {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 999px;
+            background: #cbd5e1;
+            cursor: pointer;
+            transition: all 0.25s ease;
+        }
+
+        .dot.active {
+            width: 22px;
+            background: var(--color-primary);
+        }
+
+        /* Responsive adjustments */
+        @media (max-width: 1024px) {
+            .grid-3, .grid-4 { grid-template-columns: repeat(2, 1fr); }
+            .slide { padding: 70px 28px 80px; overflow-y: auto; }
+        }
+
+        @media (max-width: 640px) {
+            .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+        }
+
+        /* Print / Export to PDF Stylesheet */
+        @media print {
+            @page {
+                size: 16in 9in landscape;
+                margin: 0;
+            }
+            body {
+                overflow: visible !important;
+                background-color: #d0dfcd !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            .progress-bar, .nav-controls, .topbar-actions {
+                display: none !important;
+            }
+            .deck-topbar {
+                position: absolute;
+            }
+            .slide-deck {
+                height: auto !important;
+                overflow: visible !important;
+            }
+            .slide {
+                position: relative !important;
+                opacity: 1 !important;
+                visibility: visible !important;
+                transform: none !important;
+                page-break-after: always;
+                break-after: page;
+                width: 100vw !important;
+                height: 100vh !important;
+                background-color: #d0dfcd !important;
+            }
+            .release-table-wrap {
+                max-height: none !important;
+                overflow: visible !important;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Top Progress Bar -->
+    <div class="progress-bar" id="progressBar"></div>
+
+    <!-- Top Brand & Export Bar -->
+    <div class="deck-topbar">
+        <div class="brand-pill">
+            <img src="https://lh3.googleusercontent.com/d/1hhLMkl8NmyhkhDT9jDg9AYIhbIRsjQQD" alt="MailPlus Logo" />
+            <span>MailPlus Digital Ecosystem • Management Release Report</span>
+        </div>
+        <div class="topbar-actions">
+            <button class="action-btn" onclick="window.print()" title="Save as PDF or Print">
+                🖨️ Export PDF / Print Deck
+            </button>
+        </div>
+    </div>
+
+    <!-- Slide Deck Container -->
+    <div class="slide-deck">
+
+        <!-- SLIDE 1: Cover / Title Slide -->
+        <div class="slide active">
+            <div class="slide-content" style="max-width: 1160px;">
+                <div class="card-navy" style="padding: 44px 50px; border-radius: 24px;">
+                    <div style="display: inline-flex; align-items: center; gap: 10px; background: rgba(255,255,255,0.14); padding: 6px 16px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 18px;">
+                        <span>📅 Release Cycle: 1st November – 9th November 2026</span>
+                    </div>
+                    <h1 style="font-family: var(--typography-font-heading); font-size: clamp(32px, 4vw, 52px); font-weight: 700; line-height: 1.1; margin-bottom: 16px;">
+                        MailPlus Digital Platforms<br/>
+                        <span style="color: #93c5fd;">November 2026 Engineering &amp; Product Updates</span>
+                    </h1>
+                    <p style="font-size: clamp(15px, 1.4vw, 18.5px); color: #e2e8f0; max-width: 900px; line-height: 1.55; margin-bottom: 30px;">
+                        Consolidated management briefing covering production deployments across <strong>ProspectPlus CRM</strong>, <strong>LPO Plus (LPO Connect)</strong>, <strong>LocalMile Plus</strong>, and the <strong>MailPlus Corporate Website</strong>.
+                    </p>
+                    <div class="grid-4" style="gap: 14px;">
+                        <div style="background: rgba(255,255,255,0.1); padding: 16px 18px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.15);">
+                            <div style="font-size: 28px; font-weight: 800; color: #ffffff;">29</div>
+                            <div style="font-size: 12.5px; color: #93c5fd; font-weight: 700;">ProspectPlus CRM</div>
+                            <div style="font-size: 11px; color: #cbd5e1; margin-top: 2px;">Invoicing, Sales, CS &amp; Auth</div>
+                        </div>
+                        <div style="background: rgba(255,255,255,0.1); padding: 16px 18px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.15);">
+                            <div style="font-size: 28px; font-weight: 800; color: #86efac;">LPO Plus</div>
+                            <div style="font-size: 12.5px; color: #86efac; font-weight: 700;">CRM Sub-Customers</div>
+                            <div style="font-size: 11px; color: #cbd5e1; margin-top: 2px;">Sync Safety Net &amp; Impersonation</div>
+                        </div>
+                        <div style="background: rgba(255,255,255,0.1); padding: 16px 18px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.15);">
+                            <div style="font-size: 28px; font-weight: 800; color: #fde047;">LocalMile</div>
+                            <div style="font-size: 12.5px; color: #fde047; font-weight: 700;">Bulk Stop Schedules</div>
+                            <div style="font-size: 11px; color: #cbd5e1; margin-top: 2px;">Schedule Stop Dates &amp; Alerts</div>
+                        </div>
+                        <div style="background: rgba(255,255,255,0.1); padding: 16px 18px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.15);">
+                            <div style="font-size: 28px; font-weight: 800; color: #f9a8d4;">Website</div>
+                            <div style="font-size: 12.5px; color: #f9a8d4; font-weight: 700;">Surcharges &amp; Legal</div>
+                            <div style="font-size: 11px; color: #cbd5e1; margin-top: 2px;">Clause 3o T&amp;Cs &amp; 32.8% Cap</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 2: Cross-Platform Executive Overview -->
+        <div class="slide">
+            <div class="slide-content">
+                <div class="slide-header">
+                    <div>
+                        <span class="eyebrow">01 • Ecosystem Overview</span>
+                        <h2 class="slide-h2">Cross-Platform Delivery Velocity &amp; Scope</h2>
+                    </div>
+                    <div class="slide-subtitle">4 Connected Platforms • 36 Production Releases &amp; Enhancements</div>
+                </div>
+
+                <div class="grid-4">
+                    <div class="kpi-card">
+                        <div class="kpi-value">29</div>
+                        <div class="kpi-label">ProspectPlus CRM</div>
+                        <div class="kpi-desc">Accounting workbench, NetSuite sync, cancellations intelligence, T&amp;Cs &amp; 2FA</div>
+                    </div>
+                    <div class="kpi-card" style="border-left-color: #15803d;">
+                        <div class="kpi-value" style="color: #15803d;">2 Major</div>
+                        <div class="kpi-label">LPO Plus (LPO Connect)</div>
+                        <div class="kpi-desc">Two-way CRM sub-customer sync, server-side safety net &amp; Admin LPO impersonation</div>
+                    </div>
+                    <div class="kpi-card" style="border-left-color: #0284c7;">
+                        <div class="kpi-value" style="color: #0284c7;">2 Suites</div>
+                        <div class="kpi-label">LocalMile Plus</div>
+                        <div class="kpi-desc">Bulk Stop Schedules modal, scheduled stopDate support &amp; dispatcher/franchisee alerts</div>
+                    </div>
+                    <div class="kpi-card" style="border-left-color: #7c3aed;">
+                        <div class="kpi-value" style="color: #7c3aed;">3</div>
+                        <div class="kpi-label">MailPlus Website</div>
+                        <div class="kpi-desc">Fuel &amp; Logistics Surcharge T&amp;C updates (Clause 3o), 32.8% cap &amp; Nov shipping rates</div>
+                    </div>
+                </div>
+
+                <div class="grid-2">
+                    <div class="card">
+                        <div class="card-title">
+                            <span>📊 Releases by Platform &amp; Functional Pillar</span>
+                            <span class="badge">Ecosystem Breakdown</span>
+                        </div>
+                        <div style="height: 280px; width: 100%; position: relative;">
+                            <canvas id="pillarChart"></canvas>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <div class="card-title">
+                            <span>📈 Ecosystem Deployment Cadence (Nov 1 – Nov 9)</span>
+                            <span class="badge badge-green">All Repositories</span>
+                        </div>
+                        <div style="height: 280px; width: 100%; position: relative;">
+                            <canvas id="velocityChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 3: LPO Plus & LocalMile Plus Updates -->
+        <div class="slide">
+            <div class="slide-content">
+                <div class="slide-header">
+                    <div>
+                        <span class="eyebrow">02 • Partner &amp; Last-Mile Platforms</span>
+                        <h2 class="slide-h2">LPO Plus &amp; LocalMile Plus Platform Updates</h2>
+                    </div>
+                    <div class="slide-subtitle">Seamless sub-customer integration with ProspectPlus CRM &amp; bulk schedule control</div>
+                </div>
+
+                <div class="grid-2">
+                    <div class="card" style="border-top: 4px solid #095c7b;">
+                        <div class="card-title">
+                            <span>🏤 LPO Plus — CRM Sub-Customer Sync &amp; Safety Net</span>
+                            <span class="badge">Nov 6</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>CRM Sub-Customer Integration:</strong> Connected LPO Plus job creation directly with ProspectPlus CRM sub-customer records (<code>NewJobForm.tsx</code> &amp; Cloud Functions).</li>
+                            <li><strong>Server-Side Sync Safety Net &amp; Fallback:</strong> Engineered automatic server-side fallback synchronization so sub-customers created in LPO Plus reliably sync to ProspectPlus CRM and NetSuite even if client connections drop.</li>
+                            <li><strong>Admin LPO Impersonation Mode:</strong> Enabled administrators in <code>UserManagement</code> to impersonate specific LPO accounts to troubleshoot bookings and views first-hand.</li>
+                            <li><strong>Service Area LPO Filtering:</strong> Added LPO-specific filtering on the Service Area page (<code>ServiceArea.tsx</code>) and refined multi-franchisee schedule notification lookups.</li>
+                        </ul>
+                    </div>
+
+                    <div class="card" style="border-top: 4px solid #15803d;">
+                        <div class="card-title">
+                            <span>🚚 LocalMile Plus — Bulk Stop Schedules &amp; Alerts</span>
+                            <span class="badge badge-green">Late Oct / Nov</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Bulk Stop Schedules Modal:</strong> Built a dedicated bulk schedule management modal (<code>BulkStopSchedulesModal.tsx</code>) allowing operations to stop or pause multiple customer recurring schedules simultaneously.</li>
+                            <li><strong>Scheduled <code>stopDate</code> Support:</strong> Added future-dated <code>stopDate</code> scheduling across recurring runs and updated scrollable customer group UI containers for high-volume accounts.</li>
+                            <li><strong>Automated Franchisee &amp; Dispatcher Alerts:</strong> Configured real-time notifications to both Franchisees and Dispatchers whenever a schedule is updated, frequency changes, a stop date is set, or a job is cancelled.</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="card-navy" style="padding: 18px 24px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;">
+                        <div>
+                            <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #86efac; font-weight: 700;">Cross-Platform Synergy</div>
+                            <div style="font-size: 15px; font-weight: 600; margin-top: 3px;">LPO subcustomers created in LPO Plus now sync bidirectionally with ProspectPlus CRM, eliminating manual double-entry for LPO conversions.</div>
+                        </div>
+                        <span class="badge" style="background: #ffffff; color: #095c7b; font-size: 12px; padding: 6px 14px;">Unified Data Model</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 4: MailPlus Corporate Website Updates -->
+        <div class="slide">
+            <div class="slide-content">
+                <div class="slide-header">
+                    <div>
+                        <span class="eyebrow">03 • Public Web &amp; Legal Compliance</span>
+                        <h2 class="slide-h2">MailPlus Website — Surcharges &amp; Legal Terms</h2>
+                    </div>
+                    <div class="slide-subtitle">Transparent surcharge governance, contractual alignment (Clause 3o) &amp; November rate tables</div>
+                </div>
+
+                <div class="grid-3">
+                    <div class="card" style="border-top: 4px solid #7c3aed;">
+                        <div class="card-title">
+                            <span>⚖️ Terms &amp; Conditions (Clause 3 / 3o)</span>
+                            <span class="badge badge-purple">Nov 9</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Client Contract Updates (<code>/terms</code>):</strong> Updated Clause 3 (Service Fee Payment) and added Clause 3o governing the <em>Fuel and Logistics Surcharge</em>.</li>
+                            <li><strong>Formal Legal Definitions:</strong> Defined <em>Fuel and Logistics Surcharge</em> and clarified <em>Surcharges</em> in the contract glossary to align with monthly review schedules.</li>
+                        </ul>
+                    </div>
+
+                    <div class="card" style="border-top: 4px solid #095c7b;">
+                        <div class="card-title">
+                            <span>⛽ Fuel &amp; Service Surcharge Cap (32.80%)</span>
+                            <span class="badge">Nov 5 &amp; Nov 9</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Minimum Surcharge Update:</strong> Updated the published minimum service surcharge from 22.8% to <strong>32.8%</strong> on <code>/surcharges</code>.</li>
+                            <li><strong>Surcharge Limitation Disclosure:</strong> Added explicit customer note clarifying that MailPlus is currently capping the charged surcharge at <strong>32.80%</strong> even when methodology calculates higher.</li>
+                            <li><strong>AIP Fuel Index Clarification:</strong> Added explanatory note linking to AIP Pump Prices as the underlying reference data.</li>
+                        </ul>
+                    </div>
+
+                    <div class="card" style="border-top: 4px solid #15803d;">
+                        <div class="card-title">
+                            <span>📦 Shipping Surcharge Rate Schedule</span>
+                            <span class="badge badge-green">Nov 2</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>November 2nd, 2026 Rates Published:</strong> Updated <code>/shipping-surcharge</code> with the latest weekly Express and Premium surcharge rates:
+                                <br/>• <strong>Express:</strong> <code>38.15%</code>
+                                <br/>• <strong>Premium:</strong> <code>30.55%</code>
+                            </li>
+                            <li><strong>Cross-Linking:</strong> Streamlined navigation between Service Surcharges and Shipping Surcharges pages.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 5: ProspectPlus CRM - Invoicing, Accounting & NetSuite Integration -->
+        <div class="slide">
+            <div class="slide-content">
+                <div class="slide-header">
+                    <div>
+                        <span class="eyebrow">04 • ProspectPlus CRM — Finance &amp; Billing</span>
+                        <h2 class="slide-h2">Invoicing, Accounting &amp; NetSuite Integration</h2>
+                    </div>
+                    <div class="slide-subtitle">Higher billing accuracy, zero artificial limits &amp; faster reconciliation</div>
+                </div>
+
+                <div class="grid-2">
+                    <div class="card">
+                        <div class="card-title">
+                            <span>🏦 Accounting Workbench &amp; Product Catalog</span>
+                            <span class="badge">Nov 5</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Comprehensive Accounting Workbench:</strong> Launched centralized accounting operations view and upgraded financial dashboards.</li>
+                            <li><strong>Products Catalog Manager:</strong> Added full management interface for service items, rates, and billing configurations.</li>
+                            <li><strong>Reconciliation Workflows:</strong> Added <em>"Assistance from Accounts"</em> and <em>"Sales Follow-up"</em> actions with automated notifications to Sales reps.</li>
+                            <li><strong>Bulk Invoice Templates Import:</strong> Enabled bulk CSV/template importing to streamline multi-customer billing setup.</li>
+                        </ul>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-title">
+                            <span>🔗 NetSuite Catalog Sync &amp; Error Visibility</span>
+                            <span class="badge badge-green">Nov 1 – Nov 2</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Strict Service Catalog Matching:</strong> Eliminated arbitrary <code>501</code> item fallbacks and synchronized item types with NetSuite.</li>
+                            <li><strong>MP Parcel Pickup Mapping:</strong> Updated NetSuite item ID to <code>8981</code> with intelligent fallback item resolution.</li>
+                            <li><strong>Removed Fetch Limits:</strong> Lifted artificial invoice query caps and added support for legacy date formats.</li>
+                            <li><strong>Context-Aware NetSuite Errors:</strong> Improved error diagnostics and added an invoice-updating proxy for seamless edits.</li>
+                        </ul>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-title">
+                            <span>🧭 Franchisee Territory Scoping &amp; UX</span>
+                            <span class="badge">Nov 1 – Nov 3</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Strict Territory Scoping:</strong> Scoped customer invoicing APIs strictly to the active franchisee territory, synced live with the header switcher.</li>
+                            <li><strong>Holiday Deduction Accuracy:</strong> Refined public holiday deduction calculations and inline rate input focus handling.</li>
+                        </ul>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-title">
+                            <span>🔔 Franchisee Billing Completion Reminders</span>
+                            <span class="badge badge-amber">Nov 3</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Franchisee Home Workbench:</strong> Upgraded franchisee dashboard with real-time invoicing status indicators.</li>
+                            <li><strong>Completion Reminders &amp; Notification Center:</strong> Added automated prompts to ensure timely monthly invoicing sign-off.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 6: ProspectPlus CRM - Customer Cancellations & Loss Intelligence -->
+        <div class="slide">
+            <div class="slide-content">
+                <div class="slide-header">
+                    <div>
+                        <span class="eyebrow">05 • ProspectPlus CRM — Retention &amp; Lifecycle</span>
+                        <h2 class="slide-h2">Customer Cancellations &amp; Loss Intelligence</h2>
+                    </div>
+                    <div class="slide-subtitle">End-to-end visibility into churn drivers, actors, and automated offboarding</div>
+                </div>
+
+                <div class="grid-3">
+                    <div class="card">
+                        <div class="card-title">
+                            <span>⏱️ Automated Deactivation Cron</span>
+                            <span class="badge">Nov 2</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Scheduled Cancellation Processing:</strong> Built an automated background cron job that deactivates scheduled customer cancellations on their effective date.</li>
+                            <li><strong>Status Synchronization:</strong> Automatically updates account status badges across CRM and franchisee views without manual intervention.</li>
+                        </ul>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-title">
+                            <span>🔍 Loss Intelligence on Profiles</span>
+                            <span class="badge badge-amber">Nov 6 &amp; Nov 9</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Cancellation Audit Trail:</strong> Tracks and displays exact cancellation processed timestamps and the staff actor who processed the request.</li>
+                            <li><strong>Loss Intelligence Cards:</strong> Surfaces cancellation reasons, competitor insights, and exit notes directly on both <strong>Company</strong> and <strong>Lead</strong> profiles.</li>
+                        </ul>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-title">
+                            <span>🏷️ Profile &amp; Badge Workflows</span>
+                            <span class="badge badge-green">Nov 6</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Unified Status Badges:</strong> Clear visual distinction between Active, Pending Cancellation, and Cancelled customers.</li>
+                            <li><strong>Refined Profile Actions:</strong> Streamlined cancellation initiation, retention review, and reactivation paths on customer profiles.</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="card-navy" style="padding: 18px 24px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap;">
+                        <div>
+                            <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #93c5fd; font-weight: 700;">Management Impact</div>
+                            <div style="font-size: 15px; font-weight: 600; margin-top: 3px;">Every customer cancellation now captures a complete audit trail (Who, When, Why) visible immediately on Company &amp; Lead profiles.</div>
+                        </div>
+                        <span class="badge" style="background: #ffffff; color: #095c7b; font-size: 12px; padding: 6px 14px;">100% Auditability</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 7: ProspectPlus CRM - Sales, Leads, Terms Acceptance & LPO Flows -->
+        <div class="slide">
+            <div class="slide-content">
+                <div class="slide-header">
+                    <div>
+                        <span class="eyebrow">06 • ProspectPlus CRM — Revenue &amp; Onboarding</span>
+                        <h2 class="slide-h2">Sales, Terms Acceptance (T&amp;C) &amp; LPO Conversion</h2>
+                    </div>
+                    <div class="slide-subtitle">Digital contract compliance, automated LPO subcustomer creation &amp; clean lead attribution</div>
+                </div>
+
+                <div class="grid-2">
+                    <div class="card">
+                        <div class="card-title">
+                            <span>✍️ Public Terms &amp; Conditions + SCF Sync</span>
+                            <span class="badge badge-green">Nov 5 &amp; Nov 9</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Public T&amp;C Acceptance Portal:</strong> Implemented a dedicated public token-based workflow for customers to review and accept Terms &amp; Conditions online.</li>
+                            <li><strong>SCF Acceptance Synchronization:</strong> Automatically syncs T&amp;C acceptance status and timestamps upon Service Confirmation Form (SCF) acceptance.</li>
+                            <li><strong>Historical Backfill:</strong> Executed backfill script to align existing accepted SCF records with T&amp;C compliance fields.</li>
+                        </ul>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-title">
+                            <span>🏤 LPO Conversion &amp; Subcustomer Creation</span>
+                            <span class="badge">Nov 6 &amp; Nov 8</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Automated LPO Subcustomers:</strong> Enhanced Local Post Office (LPO) conversion workflows with automated subcustomer creation and parent-child linking.</li>
+                            <li><strong>Service Frequency Handling:</strong> Improved frequency selection controls during LPO conversion and inside the Manage Services dialog.</li>
+                            <li><strong>IT Signup Notifications:</strong> Automated IT provisioning notifications upon customer signup completion.</li>
+                        </ul>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-title">
+                            <span>📥 Inbound Lead Attribution Standardization</span>
+                            <span class="badge badge-purple">Nov 5</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Website Lead Normalization:</strong> Standardized all website-sourced leads to classify under the <code>Inbound</code> campaign across APIs, Cloud Functions, and reporting dashboards.</li>
+                        </ul>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-title">
+                            <span>✉️ Multi-Site Dialogue &amp; Direct Escalations</span>
+                            <span class="badge badge-amber">Nov 5</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Multi-Site Email Workflow:</strong> Added multi-site customer communication dialogue for complex enterprise/multi-location prospects.</li>
+                            <li><strong>Direct "Email Aleyna" Escalation:</strong> Embedded quick-escalation dialog with pre-structured templates directly inside lead workflows.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 8: ProspectPlus CRM - Franchisee Operations, Marketing & Security -->
+        <div class="slide">
+            <div class="slide-content">
+                <div class="slide-header">
+                    <div>
+                        <span class="eyebrow">07 • ProspectPlus CRM — Operations, Marketing &amp; Security</span>
+                        <h2 class="slide-h2">Field Operations, Marketing Governance &amp; Security</h2>
+                    </div>
+                    <div class="slide-subtitle">Run schedules, Leave Register, CS Marketing access, 2FA OTP &amp; Node.js 22 upgrade</div>
+                </div>
+
+                <div class="grid-3">
+                    <div class="card">
+                        <div class="card-title">
+                            <span>🌴 Franchisee &amp; Scans Ops</span>
+                            <span class="badge">Nov 1 – Nov 6</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>Customer Run Schedules:</strong> Launched dedicated workbench to manage customer delivery/pickup schedules.</li>
+                            <li><strong>Franchisee Leave Register:</strong> Added leave dates and relief driver coverage tracking.</li>
+                            <li><strong>Scans Analytics Toggles:</strong> Added <strong>Week, Month, Quarter &amp; Year</strong> chart views and suburb mapping controls.</li>
+                        </ul>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-title">
+                            <span>📣 Marketing &amp; AirCall CS</span>
+                            <span class="badge badge-green">Nov 6 &amp; Nov 9</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>CS Campaign Permissions:</strong> Enabled Customer Service &amp; Success teams to send campaigns with strict ownership guards.</li>
+                            <li><strong>Custom Sender Names:</strong> Added configurable sender display names on outbound emails.</li>
+                            <li><strong>AirCall &amp; CS Workflows:</strong> Upgraded AirCall webhooks and Customer Success service change dialogs.</li>
+                        </ul>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-title">
+                            <span>🔐 2FA, Impersonation &amp; Node 22</span>
+                            <span class="badge badge-purple">Nov 2 – Nov 6</span>
+                        </div>
+                        <ul class="feature-list">
+                            <li><strong>6-Digit 2FA OTP UX:</strong> Interactive OTP challenge input, session persistence, and recovery flows.</li>
+                            <li><strong>Admin User Impersonation:</strong> Safe user impersonation mode for rapid support diagnostics.</li>
+                            <li><strong>Node.js 22 &amp; Webpack:</strong> Upgraded Cloud Functions to Node 22 and optimized build memory.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 9: Complete Cross-Platform Chronological Release Log -->
+        <div class="slide">
+            <div class="slide-content">
+                <div class="slide-header">
+                    <div>
+                        <span class="eyebrow">08 • Complete Release Audit Log</span>
+                        <h2 class="slide-h2">Cross-Platform Deployment Log (All 4 Projects)</h2>
+                    </div>
+                    <div class="slide-subtitle">Verified across ProspectPlus CRM, LPO Plus, LocalMile Plus &amp; MailPlus Website</div>
+                </div>
+
+                <div class="release-table-wrap">
+                    <table class="release-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 85px;">Date</th>
+                                <th style="width: 145px;">Project</th>
+                                <th style="width: 155px;">Domain</th>
+                                <th>Key Deliverable / Update</th>
+                                <th style="width: 85px;">Commit</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td><strong>Nov 9</strong></td><td><span class="badge badge-purple">MailPlus Website</span></td><td>Legal &amp; Surcharges</td><td>Update Fuel &amp; Logistics Surcharge terms (Clause 3o), 32.80% cap disclosure, and AIP reference</td><td><code>6d4e38b</code></td></tr>
+                            <tr><td><strong>Nov 9</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>SCF &amp; T&amp;Cs</td><td>Sync T&amp;C acceptance fields upon SCF acceptance and add historical backfill script</td><td><code>8c60b218</code></td></tr>
+                            <tr><td><strong>Nov 9</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Cancellations</td><td>Track and display cancellation processed timestamps, actors, and loss intelligence on profiles</td><td><code>91f3ccff</code></td></tr>
+                            <tr><td><strong>Nov 9</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Marketing</td><td>Add Customer Service &amp; Customer Success campaign permissions, ownership guards &amp; custom sender names</td><td><code>5fb8c483</code></td></tr>
+                            <tr><td><strong>Nov 8</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>UI &amp; LPO</td><td>Refine UI components, navigation, IT signup notifications, and LPO subcustomer creation</td><td><code>0ca13138</code></td></tr>
+                            <tr><td><strong>Nov 6</strong></td><td><span class="badge badge-green">LPO Plus</span></td><td>CRM Sync Safety Net</td><td>Add ProspectPlus CRM sync fallback and server-side sub-customer sync safety net</td><td><code>758dc7b</code></td></tr>
+                            <tr><td><strong>Nov 6</strong></td><td><span class="badge badge-green">LPO Plus</span></td><td>Sub-Customers &amp; Admin</td><td>Add CRM sub-customer integration, Admin LPO impersonation, and Service Area LPO filtering</td><td><code>e9fc9ea</code></td></tr>
+                            <tr><td><strong>Nov 6</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Cancellations &amp; Profiles</td><td>Enhance customer cancellation tracking, lead &amp; company profile workflows, and status badges</td><td><code>498e5796</code></td></tr>
+                            <tr><td><strong>Nov 6</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Telephony, CS &amp; LPO</td><td>Enhance AirCall webhooks, CS service changes, suburb mapping, LPO conversion &amp; Node.js 22 upgrade</td><td><code>3112ce3b</code></td></tr>
+                            <tr><td><strong>Nov 5</strong></td><td><span class="badge badge-purple">MailPlus Website</span></td><td>Surcharges</td><td>Update published minimum service surcharge rate to 32.8% on Surcharges page</td><td><code>2409240</code></td></tr>
+                            <tr><td><strong>Nov 5</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Sales, T&amp;Cs &amp; Leads</td><td>Public T&amp;C acceptance portal, multi-site dialogue, Inbound lead normalization &amp; Leave Register</td><td><code>378884c1</code></td></tr>
+                            <tr><td><strong>Nov 5</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Accounting &amp; Billing</td><td>Accounting Workbench, Products Catalog Manager, reconciliation alerts, bulk invoice import &amp; Scans toggles</td><td><code>8df6e25a</code></td></tr>
+                            <tr><td><strong>Nov 4</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Admin &amp; Security</td><td>Implement secure user impersonation mode and refine franchisee profile OTP verification</td><td><code>abf7b7d2</code></td></tr>
+                            <tr><td><strong>Nov 3</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Invoicing &amp; 2FA</td><td>Franchisee Home workbench, invoicing completion reminders, Notification Center &amp; 6-digit OTP sign-in UX</td><td><code>991d1336</code></td></tr>
+                            <tr><td><strong>Nov 2</strong></td><td><span class="badge badge-purple">MailPlus Website</span></td><td>Shipping Surcharge</td><td>Add November 2nd, 2026 shipping surcharge rates (38.15% Express / 30.55% Premium)</td><td><code>42721c0</code></td></tr>
+                            <tr><td><strong>Nov 2</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>NetSuite &amp; Cancellations</td><td>Automated customer deactivation cron, NetSuite catalog matching, MP Parcel Pickup ID (8981) &amp; holiday deductions</td><td><code>be9ade30</code></td></tr>
+                            <tr><td><strong>Nov 1</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Invoicing &amp; Ops</td><td>Territory-scoped invoicing API, Customer Run Schedules workbench, invoice proxy &amp; security headers</td><td><code>78077825</code></td></tr>
+                            <tr><td><strong>Late Oct / Nov</strong></td><td><span class="badge badge-amber">LocalMile Plus</span></td><td>Schedules &amp; Alerts</td><td>Bulk Stop Schedules modal, scheduled <code>stopDate</code> support, and franchisee/dispatcher schedule notifications</td><td><code>64c4696</code></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </div><!-- /.slide-deck -->
+
+    <!-- Bottom Navigation -->
+    <div class="nav-controls">
+        <button class="nav-btn" onclick="prevSlide()" title="Previous Slide (Left Arrow)">←</button>
+        <div class="slide-dots" id="slideDots"></div>
+        <span class="slide-counter"><span id="current">1</span> / <span id="total">9</span></span>
+        <button class="nav-btn" onclick="nextSlide()" title="Next Slide (Right Arrow)">→</button>
+    </div>
+
+    <script>
+        const slides = document.querySelectorAll('.slide');
+        const total = slides.length;
+        let current = 1;
+
+        document.getElementById('total').textContent = total;
+        const dotsContainer = document.getElementById('slideDots');
+
+        for (let i = 1; i <= total; i++) {
+            const dot = document.createElement('div');
+            dot.className = 'dot' + (i === 1 ? ' active' : '');
+            dot.onclick = (e) => {
+                e.stopPropagation();
+                showSlide(i);
+            };
+            dotsContainer.appendChild(dot);
+        }
+
+        function showSlide(n) {
+            if (n < 1) n = 1;
+            if (n > total) n = total;
+            current = n;
+            slides.forEach((s, i) => {
+                s.classList.toggle('active', i === n - 1);
+            });
+            document.querySelectorAll('.dot').forEach((d, i) => {
+                d.classList.toggle('active', i === n - 1);
+            });
+            document.getElementById('current').textContent = n;
+            document.getElementById('progressBar').style.width = (n / total * 100) + '%';
+        }
+
+        function nextSlide() { showSlide(current + 1); }
+        function prevSlide() { showSlide(current - 1); }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+                e.preventDefault();
+                nextSlide();
+            }
+            if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+                e.preventDefault();
+                prevSlide();
+            }
+        });
+
+        showSlide(1);
+
+        // Initialize Charts
+        const pillarCtx = document.getElementById('pillarChart');
+        if (pillarCtx) {
+            new Chart(pillarCtx, {
+                type: 'bar',
+                data: {
+                    labels: [
+                        'CRM: Invoicing & NetSuite',
+                        'CRM: Sales, LPO & T&Cs',
+                        'CRM: Cancellations & Ops',
+                        'CRM: Security, 2FA & Infra',
+                        'MailPlus Website (Legal/Rates)',
+                        'LPO Plus (CRM Sync & Admin)',
+                        'LocalMile (Bulk Stop & Alerts)'
+                    ],
+                    datasets: [{
+                        label: 'Releases & Feature Suites',
+                        data: [11, 6, 7, 5, 3, 2, 2],
+                        backgroundColor: [
+                            '#095c7b',
+                            '#15803d',
+                            '#0284c7',
+                            '#475569',
+                            '#7c3aed',
+                            '#0d9488',
+                            '#eab308'
+                        ],
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            ticks: { stepSize: 2, color: '#475569', font: { size: 11 } },
+                            grid: { color: '#f1f5f9' }
+                        },
+                        y: {
+                            ticks: { color: '#0f172a', font: { size: 11, weight: '600' } },
+                            grid: { display: false }
+                        }
+                    }
+                }
+            });
+        }
+
+        const velocityCtx = document.getElementById('velocityChart');
+        if (velocityCtx) {
+            new Chart(velocityCtx, {
+                type: 'line',
+                data: {
+                    labels: ['Nov 1', 'Nov 2', 'Nov 3', 'Nov 4', 'Nov 5', 'Nov 6', 'Nov 8', 'Nov 9'],
+                    datasets: [{
+                        label: 'Total Ecosystem Deployments',
+                        data: [3, 7, 2, 1, 9, 7, 1, 4],
+                        borderColor: '#095c7b',
+                        backgroundColor: 'rgba(9, 92, 123, 0.12)',
+                        borderWidth: 3,
+                        pointBackgroundColor: '#095c7b',
+                        pointRadius: 4,
+                        fill: true,
+                        tension: 0.35
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: '#475569', font: { size: 11, weight: '600' } },
+                            grid: { display: false }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            ticks: { stepSize: 2, color: '#475569', font: { size: 11 } },
+                            grid: { color: '#f1f5f9' }
+                        }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>

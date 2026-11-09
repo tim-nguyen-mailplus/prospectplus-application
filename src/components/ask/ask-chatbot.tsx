@@ -2,11 +2,12 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/hooks/use-auth";
-import { Sparkles, X, Send, MessageSquare, Info } from "lucide-react";
+import { Sparkles, X, Send, Info, GraduationCap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ResultsView } from "@/components/ask/results-view";
-import { ALLOWED_ASK_UIDS } from "@/lib/constants";
+import { AskTrainingDialog } from "@/components/ask/ask-training-dialog";
+import { canAccessAskProspectPlus } from "@/lib/lead-permissions";
 import { AiThinkingWave } from "@/components/ai-thinking-wave";
 import { CopyButton } from "@/components/ui/copy-button";
 
@@ -16,13 +17,17 @@ interface Message {
   text?: string;
   result?: any;
   error?: string;
+  searchDiagnostic?: any;
 }
 
 export function AskChatbot() {
-  const { user } = useAuth();
+  const { user, userProfile, isSuperAdmin } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
+  const [trainingOpen, setTrainingOpen] = useState(false);
+  const [trainingPrefillQuestion, setTrainingPrefillQuestion] = useState("");
+  const [trainingFailedSpec, setTrainingFailedSpec] = useState<any>(null);
   const [messages, setMessages] = useState<Message[]>([
     {
       id: "welcome",
@@ -39,9 +44,14 @@ export function AskChatbot() {
     }
   }, [messages, isOpen]);
 
-  if (!user) return null;
+  const isAllowed = !!user && canAccessAskProspectPlus(userProfile, isSuperAdmin);
+  if (!isAllowed) return null;
 
-  const isAllowed = ALLOWED_ASK_UIDS.includes(user.uid);
+  const openTrainer = (qText: string = "", failedSpec: any = null) => {
+    setTrainingPrefillQuestion(qText);
+    setTrainingFailedSpec(failedSpec);
+    setTrainingOpen(true);
+  };
 
   const handleSend = async (overrideQuestion?: string) => {
     const trimmed = (overrideQuestion ?? question).trim();
@@ -90,7 +100,8 @@ export function AskChatbot() {
           {
             id: botMsgId,
             sender: "bot",
-            error: data.error || "Failed to query database."
+            error: data.error || "Failed to query database.",
+            searchDiagnostic: data.searchDiagnostic
           }
         ]);
       } else {
@@ -162,124 +173,149 @@ export function AskChatbot() {
               <p className="text-[10px] text-sky-200">34 Live Collections • Natural-Language Analytics</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsOpen(false)}
-            aria-label="Close drawer"
-            className="text-white/80 hover:text-white transition p-1 rounded-lg hover:bg-white/10 cursor-pointer"
-          >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => openTrainer("")}
+              title="Teach & Personalize AI"
+              className="text-white/90 hover:text-white transition px-2 py-1 rounded-lg hover:bg-white/10 text-xs font-medium flex items-center gap-1 cursor-pointer"
+            >
+              <GraduationCap className="h-4 w-4" aria-hidden="true" />
+              <span>Teach AI</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              aria-label="Close drawer"
+              className="text-white/80 hover:text-white transition p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         {/* Content Panel */}
         <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 bg-[#d0dfcd]/45">
-          {!isAllowed ? (
-            <div className="flex-grow flex flex-col items-center justify-center text-center p-6 gap-4">
-              <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs flex flex-col items-center gap-3">
-                <div className="h-14 w-14 rounded-full bg-[#095c7b]/10 flex items-center justify-center text-[#095c7b]">
-                  <MessageSquare className="h-7 w-7" aria-hidden="true" />
-                </div>
-                <h4 className="font-serif font-bold text-slate-800 text-lg">Ask Chatbot (Private Beta)</h4>
-                <p className="text-slate-600 text-xs max-w-xs leading-relaxed">
-                  This feature is currently in private beta testing for selected user accounts.
-                </p>
-              </div>
-            </div>
-          ) : (
-            <>
-              {messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col gap-1.5 ${
-                    msg.sender === "user" ? "items-end" : "items-start"
-                  }`}
-                >
-                  {msg.text && (
-                    <div
-                      className={`group/msg relative max-w-[85%] p-3 rounded-2xl text-sm leading-relaxed shadow-xs transition-all ${
-                        msg.sender === "user"
-                          ? "bg-gradient-to-r from-[#095c7b] to-[#103d39] text-white rounded-br-none"
-                          : "bg-white border border-slate-200 text-slate-800 rounded-bl-none shadow-2xs"
-                      }`}
-                    >
-                      <div>{msg.text}</div>
-                      {msg.sender === "bot" && (
-                        <div className="mt-1 flex justify-end">
-                          <CopyButton textToCopy={msg.text} size="xs" />
-                        </div>
-                      )}
-                    </div>
-                  )}
+          {messages.map((msg, msgIdx) => {
+            const precedingUserQuestion =
+              msg.sender === "bot" && msgIdx > 0 && messages[msgIdx - 1]?.sender === "user"
+                ? messages[msgIdx - 1].text
+                : undefined;
 
-                  {msg.error && (
-                    <div className="max-w-[85%] p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl rounded-bl-none text-xs leading-relaxed flex items-start gap-2 shadow-2xs">
+            return (
+              <div
+                key={msg.id}
+                className={`flex flex-col gap-1.5 ${
+                  msg.sender === "user" ? "items-end" : "items-start"
+                }`}
+              >
+                {msg.text && (
+                  <div
+                    className={`group/msg relative max-w-[85%] p-3 rounded-2xl text-sm leading-relaxed shadow-xs transition-all ${
+                      msg.sender === "user"
+                        ? "bg-gradient-to-r from-[#095c7b] to-[#103d39] text-white rounded-br-none"
+                        : "bg-white border border-slate-200 text-slate-800 rounded-bl-none shadow-2xs"
+                    }`}
+                  >
+                    <div>{msg.text}</div>
+                    {msg.sender === "bot" && (
+                      <div className="mt-1 flex justify-end">
+                        <CopyButton textToCopy={msg.text} size="xs" />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {msg.error && (
+                  <div className="max-w-[90%] p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl rounded-bl-none text-xs leading-relaxed flex flex-col gap-2 shadow-2xs">
+                    <div className="flex items-start gap-2">
                       <Info className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" aria-hidden="true" />
                       <div>{msg.error}</div>
                     </div>
-                  )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => openTrainer(precedingUserQuestion || "", msg.searchDiagnostic)}
+                      className="self-start bg-[#095c7b] hover:bg-[#07475f] text-white text-xs h-7 px-2.5 gap-1 font-semibold cursor-pointer"
+                    >
+                      <GraduationCap className="h-3.5 w-3.5" aria-hidden="true" />
+                      Teach AI What This Means
+                    </Button>
+                  </div>
+                )}
 
-                  {msg.result && (
-                    <div className="w-full mt-1 max-w-full overflow-hidden bg-white border border-slate-200 rounded-2xl p-3 shadow-2xs">
-                      <ResultsView
-                        collection={msg.result.spec.collection}
-                        intent={msg.result.spec.intent}
-                        rows={msg.result.rows}
-                        columns={msg.result.columns}
-                        value={msg.result.value}
-                        chartType={msg.result.chartType}
-                        humanSummary={msg.result.humanSummary}
-                        insights={msg.result.insights}
-                        spec={msg.result.spec}
-                        suggestedFollowUps={msg.result.suggestedFollowUps}
-                        onFollowUpClick={(q) => handleSend(q)}
-                      />
-                    </div>
-                  )}
-                </div>
-              ))}
+                {msg.result && (
+                  <div className="w-full mt-1 max-w-full overflow-hidden bg-white border border-slate-200 rounded-2xl p-3 shadow-2xs">
+                    <ResultsView
+                      collection={msg.result.spec.collection}
+                      intent={msg.result.spec.intent}
+                      rows={msg.result.rows}
+                      columns={msg.result.columns}
+                      value={msg.result.value}
+                      chartType={msg.result.chartType}
+                      humanSummary={msg.result.humanSummary}
+                      insights={msg.result.insights}
+                      spec={msg.result.spec}
+                      questionText={precedingUserQuestion}
+                      suggestedFollowUps={msg.result.suggestedFollowUps}
+                      searchDiagnostic={msg.result.searchDiagnostic}
+                      onFollowUpClick={(q) => handleSend(q)}
+                      onTeachAiClick={(qText, failedSpec) => openTrainer(qText, failedSpec)}
+                      userName={user.displayName || user.email || "Prospect+ User"}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
 
-              {loading && (
-                <div className="self-start w-full max-w-[90%]">
-                  <AiThinkingWave text="Analyzing CRM database..." />
-                </div>
-              )}
-
-              <div ref={messagesEndRef} />
-            </>
+          {loading && (
+            <div className="self-start w-full max-w-[90%]">
+              <AiThinkingWave text="Analyzing CRM database..." />
+            </div>
           )}
+
+          <div ref={messagesEndRef} />
         </div>
 
         {/* Input Bar */}
-        {isAllowed && (
-          <div className="p-3 border-t border-slate-200 bg-white shrink-0">
-            <div className="flex items-center gap-2">
-              <Input
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Ask your query (e.g. 'Show my hot leads')"
-                className="flex-1 bg-slate-50 border-slate-200 focus-visible:ring-[#095c7b] text-sm h-10"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleSend();
-                }}
-                disabled={loading}
-              />
-              <Button
-                type="button"
-                onClick={() => handleSend()}
-                disabled={loading || !question.trim()}
-                aria-label="Send query"
-                className="bg-[#095c7b] hover:bg-[#07475f] text-white shrink-0 h-10 w-10 p-0 rounded-lg flex items-center justify-center cursor-pointer"
-              >
-                <Send className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </div>
-            <div className="text-[10px] text-center text-slate-400 mt-1.5 font-medium">
-              34 collections & role-based security rules active
-            </div>
+        <div className="p-3 border-t border-slate-200 bg-white shrink-0">
+          <div className="flex items-center gap-2">
+            <Input
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="Ask your query (e.g. 'Show my hot leads')"
+              className="flex-1 bg-slate-50 border-slate-200 focus-visible:ring-[#095c7b] text-sm h-10"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleSend();
+              }}
+              disabled={loading}
+            />
+            <Button
+              type="button"
+              onClick={() => handleSend()}
+              disabled={loading || !question.trim()}
+              aria-label="Send query"
+              className="bg-[#095c7b] hover:bg-[#07475f] text-white shrink-0 h-10 w-10 p-0 rounded-lg flex items-center justify-center cursor-pointer"
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+            </Button>
           </div>
-        )}
+          <div className="text-[10px] text-center text-slate-400 mt-1.5 font-medium">
+            34 collections & role-based security rules active
+          </div>
+        </div>
       </div>
+
+      {/* Teach AI Dialog */}
+      <AskTrainingDialog
+        isOpen={trainingOpen}
+        onClose={() => setTrainingOpen(false)}
+        initialTab="corrections"
+        prefillQuestion={trainingPrefillQuestion}
+        failedSpec={trainingFailedSpec}
+        onSaveAndRerun={(qText) => handleSend(qText)}
+      />
     </>
   );
 }

@@ -51,6 +51,19 @@ export const STANDARD_NETSUITE_SERVICES: ServiceCatalogItem[] = [
     description: 'AM Mail Pickup from Post Office 2' 
   },
   { 
+    itemId: '138', 
+    code: 'AMStreet',
+    itemName: 'Pickup and Delivery of Street Addressed Mail', 
+    netsuiteItemId: '138',
+    netsuiteItemName: 'Pickup and Delivery of Street Addressed Mail',
+    defaultRate: 12.50, 
+    category: 'Postal', 
+    itemType: 'service',
+    isFixedRate: false,
+    defaultFrequency: 'Mon,Tue,Wed,Thu,Fri',
+    description: 'Pickup and Delivery of Street Addressed Mail' 
+  },
+  { 
     itemId: '502', 
     code: 'PMPO',
     itemName: 'Pick up and Lodge at PO', 
@@ -636,6 +649,17 @@ export function resolveServiceCatalogItem(
   if (!numMatch) {
     if (lower === 'ampo' || lower === 'am po' || lower === 'am pickup') {
       return pool.find(s => (s.code || '').toLowerCase() === 'ampo') || null;
+    }
+    if (lower === 'amstreet' || lower === 'am street' || lower === 'amst') {
+      return (
+        pool.find(
+          s =>
+            (s.code || '').toLowerCase() === 'amstreet' ||
+            (s.code || '').toLowerCase() === 'am street' ||
+            s.itemId === '138' ||
+            (s.itemName || '').toLowerCase() === 'pickup and delivery of street addressed mail'
+        ) || null
+      );
     }
     if (lower === 'pmpo' || lower === 'pm po' || lower === 'pm lodge' || lower === 'pm lodgement') {
       return pool.find(s => (s.code || '').toLowerCase() === 'pmpo') || null;
