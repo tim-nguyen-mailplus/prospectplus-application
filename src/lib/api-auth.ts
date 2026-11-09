@@ -582,7 +582,9 @@ export async function requireCronOrAdmin(
         'Data Admin',
         'Marketing Manager',
         'Sales Manager',
-        'Operations'
+        'Operations',
+        'Customer Service',
+        'Customer Success'
       ]
     });
 

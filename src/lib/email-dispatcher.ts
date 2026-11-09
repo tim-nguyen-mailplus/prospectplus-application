@@ -38,6 +38,15 @@ function extractCleanEmail(toField: string): string {
   return toField.split(',')[0].trim().toLowerCase();
 }
 
+function extractSenderDisplayName(fromField?: string): string {
+  if (!fromField) return '';
+  const match = fromField.match(/^([^<]+)<[^>]+>/);
+  if (match && match[1]) {
+    return match[1].trim().replace(/^["']|["']$/g, '').trim();
+  }
+  return '';
+}
+
 function isInternalRecipient(toField: string): boolean {
   if (!toField) return false;
   const parts = toField.split(',');
@@ -406,6 +415,7 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
         return { success: false, simulated: false, error: 'No valid recipient email address specified.' };
       }
 
+      const customSenderName = extractSenderDisplayName(effectiveCustomFrom || customFrom);
       const sendMailUrl = `https://graph.microsoft.com/v1.0/users/${finalSender}/sendMail`;
       const mailPayload: any = {
         message: {
@@ -413,6 +423,12 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
           body: {
             contentType: 'HTML',
             content: updatedHtml
+          },
+          from: {
+            emailAddress: {
+              address: finalSender,
+              ...(customSenderName ? { name: customSenderName } : {})
+            }
           },
           toRecipients: validToRecipients,
           attachments: graphAttachments
@@ -456,8 +472,14 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
 
         if (senderEmail && finalSender.toLowerCase() !== senderEmail.toLowerCase()) {
           console.log(`[Email Dispatcher] Retrying dispatch from primary integration sender: ${senderEmail}`);
+          delete mailPayload.message.from;
           if (cleanSender) {
-            mailPayload.message.replyTo = [{ emailAddress: { address: cleanSender } }];
+            mailPayload.message.replyTo = [{
+              emailAddress: {
+                address: cleanSender,
+                ...(customSenderName ? { name: customSenderName } : {})
+              }
+            }];
           }
           const fallbackMailUrl = `https://graph.microsoft.com/v1.0/users/${senderEmail}/sendMail`;
           const fallbackRes = await fetch(fallbackMailUrl, {

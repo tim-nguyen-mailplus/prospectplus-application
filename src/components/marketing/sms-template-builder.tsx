@@ -51,15 +51,16 @@ export function SmsTemplateBuilder() {
     if (!template || !template.id) return true; // New templates are editable
 
     const role = userProfile.activeRole || '';
-    const isOwner = template.createdBy === user.uid;
-    const isFullAdmin = ['admin', 'Marketing Manager'].includes(role) || user.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
+    const userRoleLower = role.toLowerCase().replace(/_/g, ' ').trim();
+    const isOwner = Boolean(template.createdBy && template.createdBy === user.uid);
+    const isFullAdmin = ['admin', 'superadmin', 'super user', 'marketing manager'].includes(userRoleLower) || user.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
     if (isFullAdmin) return true;
 
-    if (['Account Managers', 'Account Manager', 'account managers', 'Customer Service'].includes(role)) {
+    if (['account managers', 'account manager', 'customer service', 'customer success'].includes(userRoleLower)) {
       return isOwner;
     }
 
-    if (role === 'Sales Manager') {
+    if (userRoleLower === 'sales manager') {
       if (isOwner) return true;
       const createdByAm = ['Account Managers', 'Account Manager', 'account managers'].includes(template.createdByRole || '');
       return createdByAm;

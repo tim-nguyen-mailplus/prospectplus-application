@@ -18,10 +18,11 @@ export default function MarketingCampaignsPage() {
   const router = useRouter();
 
   const isSettingsAllowed = user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
+  const activeRoleNorm = (userProfile?.activeRole || '').toLowerCase().replace(/_/g, ' ').trim();
   const isFullMarketingAdmin = (userProfile?.activeRole && ['admin', 'Marketing Manager', 'Dashback', 'super user'].includes(userProfile.activeRole)) || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
   const isAmOrSalesManager = (userProfile?.activeRole && ['Sales Manager', 'Account Managers', 'Account Manager', 'account managers'].includes(userProfile.activeRole));
-  const isCustomerService = userProfile?.activeRole === 'Customer Service';
-  const isAllowed = isFullMarketingAdmin || isAmOrSalesManager || isCustomerService;
+  const isCsOrSuccess = activeRoleNorm === 'customer service' || activeRoleNorm === 'customer success';
+  const isAllowed = isFullMarketingAdmin || isAmOrSalesManager || isCsOrSuccess;
 
   useEffect(() => {
     if (!loading && !isAllowed) {

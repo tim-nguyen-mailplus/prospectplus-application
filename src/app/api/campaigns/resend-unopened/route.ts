@@ -6,6 +6,7 @@ import { logEmailServer } from '@/services/firebase-server';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { replaceTemplatePlaceholders } from '@/lib/template-replacer';
 import { generateFranchiseeProfileToken } from '@/lib/franchisee-token';
+import { requireUser } from '@/lib/api-auth';
 
 const db = getFirestore(adminApp);
 
@@ -250,6 +251,23 @@ export async function POST(request: Request) {
     }
 
     const campaignData = campaignDoc.data() || {};
+
+    const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const authResult = await requireUser(request);
+      if (authResult.user) {
+        const activeRoleLower = (authResult.user.activeRole || authResult.user.role || '').toLowerCase().replace(/_/g, ' ').trim();
+        if (activeRoleLower === 'customer service' || activeRoleLower === 'customer success') {
+          if (campaignData.createdBy !== authResult.user.uid) {
+            return NextResponse.json(
+              { success: false, message: 'You can only resend campaigns that you have created.' },
+              { status: 403 }
+            );
+          }
+        }
+      }
+    }
+
     const targetAudience = campaignData.targetAudience || 'leads';
     const templateId = overrideTemplateId || campaignData.templateId;
 

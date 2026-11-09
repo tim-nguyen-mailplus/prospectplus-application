@@ -175,25 +175,37 @@ service cloud.firestore {
     match /marketing_templates/{templateId} {
       allow read, create: if isAuthenticated();
       allow update, delete: if isAuthenticated() && (
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'Marketing Manager'] ||
-        (exists(resource.data.createdBy) && resource.data.createdBy == request.auth.uid) ||
-        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Sales Manager' && 
-         exists(resource.data.createdByRole) && 
+        request.auth.uid == 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'Marketing Manager', 'super user', 'superadmin', 'Dashback'] ||
+        ('activeRole' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeRole in ['admin', 'Marketing Manager', 'super user', 'superadmin', 'Dashback']) ||
+        ('createdBy' in resource.data && resource.data.createdBy == request.auth.uid) ||
+        ((get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Sales Manager' ||
+          ('activeRole' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeRole == 'Sales Manager')) && 
+         'createdByRole' in resource.data && 
          resource.data.createdByRole in ['Account Managers', 'Account Manager', 'account managers'])
       );
     }
     match /marketing_sms_templates/{templateId} {
       allow read, create: if isAuthenticated();
       allow update, delete: if isAuthenticated() && (
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'Marketing Manager'] ||
-        (exists(resource.data.createdBy) && resource.data.createdBy == request.auth.uid) ||
-        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Sales Manager' && 
-         exists(resource.data.createdByRole) && 
+        request.auth.uid == 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'Marketing Manager', 'super user', 'superadmin', 'Dashback'] ||
+        ('activeRole' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeRole in ['admin', 'Marketing Manager', 'super user', 'superadmin', 'Dashback']) ||
+        ('createdBy' in resource.data && resource.data.createdBy == request.auth.uid) ||
+        ((get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Sales Manager' ||
+          ('activeRole' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeRole == 'Sales Manager')) && 
+         'createdByRole' in resource.data && 
          resource.data.createdByRole in ['Account Managers', 'Account Manager', 'account managers'])
       );
     }
     match /marketing_campaigns/{campaignId} {
-      allow read, write: if isAuthenticated();
+      allow read, create: if isAuthenticated();
+      allow update, delete: if isAuthenticated() && (
+        request.auth.uid == 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'Marketing Manager', 'super user', 'superadmin', 'Dashback'] ||
+        ('activeRole' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeRole in ['admin', 'Marketing Manager', 'super user', 'superadmin', 'Dashback']) ||
+        ('createdBy' in resource.data && resource.data.createdBy == request.auth.uid)
+      );
     }
     match /campaign_deliveries/{deliveryId} {
       allow read, write: if isAuthenticated();

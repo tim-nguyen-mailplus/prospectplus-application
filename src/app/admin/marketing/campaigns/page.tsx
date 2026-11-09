@@ -10,7 +10,12 @@ export default function CampaignsPage() {
   const { user, userProfile, loading } = useAuth();
   const router = useRouter();
 
-  const isAllowed = (userProfile?.activeRole && ['admin', 'Marketing Manager', 'Dashback'].includes(userProfile.activeRole)) || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
+  const activeRoleNorm = (userProfile?.activeRole || '').toLowerCase().replace(/_/g, ' ').trim();
+  const isAllowed =
+    (userProfile?.activeRole && ['admin', 'Marketing Manager', 'Dashback', 'super user'].includes(userProfile.activeRole)) ||
+    activeRoleNorm === 'customer service' ||
+    activeRoleNorm === 'customer success' ||
+    user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
 
   useEffect(() => {
     if (!loading && !isAllowed) {

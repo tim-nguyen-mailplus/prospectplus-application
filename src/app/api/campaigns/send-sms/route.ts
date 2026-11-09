@@ -20,7 +20,9 @@ export async function POST(request: Request) {
         'Sales Manager',
         'Operations',
         'Field Sales Admin',
-        'Lead Gen Admin'
+        'Lead Gen Admin',
+        'Customer Service',
+        'Customer Success'
       ],
       actionKey: 'sms:campaign',
       campaignHourlyLimit: 120
@@ -39,6 +41,17 @@ export async function POST(request: Request) {
         { success: false, message: 'Missing campaignId parameter.' },
         { status: 400 }
       );
+    }
+
+    const activeRoleLower = (authUser.activeRole || authUser.role || '').toLowerCase().replace(/_/g, ' ').trim();
+    if (activeRoleLower === 'customer service' || activeRoleLower === 'customer success') {
+      const campDoc = await db.collection('marketing_campaigns').doc(campaignId).get();
+      if (!campDoc.exists || campDoc.data()?.createdBy !== authUser.uid) {
+        return NextResponse.json(
+          { success: false, message: 'You can only dispatch campaigns that you have created.' },
+          { status: 403 }
+        );
+      }
     }
 
     const result = await executeSmsCampaignSend(
@@ -117,13 +130,16 @@ export async function executeSmsCampaignSend(
     const filters = campaignData.audienceFilters || {};
 
     const normalizeAccountStatus = (d: any, isCompanyDoc = false): string => {
-      const raw = String(d?.status || d?.customerStatus || '').trim();
+      const raw = String(d?.customerStatus || d?.status || d?.netsuiteLeadStatus || '').trim();
       const lower = raw.toLowerCase();
       if (
         lower === 'won' ||
         lower === 'signed' ||
         lower === 'signed customer' ||
         lower === 'customer' ||
+        lower === 'cancellation requested' ||
+        lower === 'service change requested' ||
+        lower === 'cancellation pending' ||
         lower.startsWith('customer-signed') ||
         lower.startsWith('customer - signed')
       ) {

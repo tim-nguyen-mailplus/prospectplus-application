@@ -987,7 +987,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
 
   const isFranchiseeRole = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee';
-  const canViewMarketingGroup = (canView('marketingGroup') || userProfile?.activeRole === 'Customer Service') && userProfile?.activeRole !== 'user';
+  const activeRoleNorm = (userProfile?.activeRole || '').toLowerCase().replace(/_/g, ' ').trim();
+  const isCsOrSuccessRole = activeRoleNorm === 'customer service' || activeRoleNorm === 'customer success';
+  const canViewMarketingGroup = (canView('marketingGroup') || isCsOrSuccessRole) && userProfile?.activeRole !== 'user';
   const canViewFieldSalesD2D = canView('fieldSalesD2D');
   const allowedRoutePlannerRoles = ['admin', 'super user', 'superadmin', 'Lead Gen', 'Lead Gen Admin', 'Dashback'];
   const canViewFieldSalesMap = !isFranchiseeRole && (isSuperAdmin || (userProfile?.activeRole && allowedRoutePlannerRoles.includes(userProfile.activeRole))) && userProfile?.activeRole !== 'user';
@@ -1036,6 +1038,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewFranchiseProspects = isSuperAdmin || ['admin', 'super user', 'Operations', 'operations', 'Operations Manager', 'operations manager'].includes(activeRoleStr) || isOperationsRole;
   const isAdmin = isSuperAdmin || activeRoleStr === 'admin' || activeRoleStr === 'super user' || activeRoleStr === 'Sales Manager' || activeRoleStr === 'Marketing Manager' || activeRoleStr === 'Outbound Admin' || activeRoleStr === 'Lead Gen Admin';
   const isMarketingAdmin = isSuperAdmin || activeRoleStr === 'admin' || activeRoleStr === 'super user' || activeRoleStr === 'Marketing Manager' || userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
+  const canViewCampaignsAndQueues = isMarketingAdmin || activeRoleStr === 'Dashback' || isCsOrSuccessRole;
+  const canViewMarketingAnalyticsAndSuppressions = isMarketingAdmin || activeRoleStr === 'Dashback' || isCsOrSuccessRole || ['Sales Manager', 'Account Managers', 'Account Manager', 'account managers'].includes(activeRoleStr);
   const canViewInReviewLeads = Boolean(isSuperAdmin);
   const canViewMasterLeadsDirectory = Boolean(isSuperAdmin || activeRoleStr === 'admin' || activeRoleStr === 'super user' || activeRoleStr?.toLowerCase() === 'admin' || activeRoleStr?.toLowerCase() === 'superadmin');
   const canViewLeadManagementGroup = canCreateLead || isFranchiseeRole || canViewLeadManagementOutbound || canViewInbound || canViewLeadManagementArchive || canImportLeads || canViewFranchiseeVerification || canViewInReviewLeads || canViewMasterLeadsDirectory;
@@ -1245,15 +1249,25 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
         if (isMarketingAdmin) {
           items.push({ href: '/admin/marketing/lead-campaigns', label: 'Lead Campaigns', icon: Tag });
+        }
+        if (canViewCampaignsAndQueues) {
           items.push({ href: '/admin/marketing/campaigns', label: 'Campaigns & Queues', icon: Mail });
+        }
+        if (isMarketingAdmin) {
           items.push({ href: '/admin/marketing/nurture-journeys', label: 'Nurture Journeys', icon: Settings });
           items.push({ href: '/admin/marketing/nurture-report', label: 'Nurture Reporting', icon: BarChart2 });
         }
         items.push({ href: '/admin/marketing', label: 'Templates & Library', icon: FileText });
-        if (isMarketingAdmin) {
+        if (canViewMarketingAnalyticsAndSuppressions) {
           items.push({ href: '/admin/marketing/analytics', label: 'Real-Time Analytics', icon: BarChart3 });
+        }
+        if (isMarketingAdmin) {
           items.push({ href: '/admin/marketing/lists', label: 'Marketing Lists', icon: ListFilter });
+        }
+        if (canViewMarketingAnalyticsAndSuppressions) {
           items.push({ href: '/admin/marketing/suppressions', label: 'Opt-Outs & Suppressions', icon: ShieldAlert });
+        }
+        if (isMarketingAdmin) {
           items.push({ href: '/admin/brand-bot', label: 'Brand Bot', icon: Settings });
         }
         if (canViewFranchiseeLeaveRegister) items.push({ href: '/franchisee/leave-register', label: 'Franchisee Leave Register', icon: CalendarOff });
@@ -2456,7 +2470,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuButton>
                           </SidebarMenuItem>
                         )}
-                        {isMarketingAdmin && (
+                        {canViewCampaignsAndQueues && (
                           <SidebarMenuItem>
                             <SidebarMenuButton asChild isActive={isActive("/admin/marketing/campaigns")} tooltip="Campaigns & Queues">
                               <Link href="/admin/marketing/campaigns">
@@ -2494,7 +2508,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
-                        {isMarketingAdmin && (
+                        {canViewMarketingAnalyticsAndSuppressions && (
                           <SidebarMenuItem>
                             <SidebarMenuButton asChild isActive={isActive("/admin/marketing/analytics")} tooltip="Real-Time Analytics">
                               <Link href="/admin/marketing/analytics">
@@ -2514,7 +2528,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuButton>
                           </SidebarMenuItem>
                         )}
-                        {isMarketingAdmin && (
+                        {canViewMarketingAnalyticsAndSuppressions && (
                           <SidebarMenuItem>
                             <SidebarMenuButton asChild isActive={isActive("/admin/marketing/suppressions") || isActive("/leads/suppressions")} tooltip="Opt-Outs & Suppressions">
                               <Link href="/admin/marketing/suppressions">

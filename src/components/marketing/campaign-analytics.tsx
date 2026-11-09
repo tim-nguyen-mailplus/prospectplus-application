@@ -26,6 +26,7 @@ import {
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, BarChart, Bar } from 'recharts';
 import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
 import { FullScreenLoader } from '@/components/ui/loader';
+import { useAuth } from '@/hooks/use-auth';
 
 interface ClickEvent {
   url: string;
@@ -87,6 +88,8 @@ interface Campaign {
   name: string;
   type?: 'campaign' | 'journey';
   nurtureJourneyIds?: string[];
+  createdBy?: string;
+  createdByRole?: string;
   metrics?: {
     sent: number;
     delivered: number;
@@ -98,6 +101,7 @@ interface Campaign {
 }
 
 export function CampaignAnalytics() {
+  const { user, userProfile } = useAuth();
   const [deliveries, setDeliveries] = useState<DeliveryLog[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>('all');
@@ -209,7 +213,9 @@ export function CampaignAnalytics() {
           id: doc.id,
           name: `[Campaign] ${data.name || 'Unnamed Campaign'}`,
           type: 'campaign' as const,
-          nurtureJourneyIds: Array.isArray(data.nurtureJourneyIds) ? data.nurtureJourneyIds : []
+          nurtureJourneyIds: Array.isArray(data.nurtureJourneyIds) ? data.nurtureJourneyIds : [],
+          createdBy: data.createdBy,
+          createdByRole: data.createdByRole
         };
       }) as Campaign[];
 
@@ -1115,18 +1121,25 @@ export function CampaignAnalytics() {
             </div>
             
             <div className="flex flex-wrap items-center gap-2">
-              {selectedCampaignId !== 'all' && (
-                <Button
-                  size="sm"
-                  onClick={() => setResendCampaignId(selectedCampaignId)}
-                  disabled={totalUnopened === 0}
-                  className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 text-xs h-8 font-semibold shadow-xs cursor-pointer"
-                  title={totalUnopened === 0 ? "All delivered emails have already been opened!" : `Resend campaign email to ${totalUnopened} unopened recipient(s)`}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                  Resend to Unopened ({totalUnopened})
-                </Button>
-              )}
+              {selectedCampaignId !== 'all' && (() => {
+                const selectedCampObj = campaigns.find(c => c.id === selectedCampaignId);
+                const roleLower = (userProfile?.activeRole || '').toLowerCase().replace(/_/g, ' ').trim();
+                const isFullAdmin = ['admin', 'superadmin', 'super user', 'marketing manager', 'dashback'].includes(roleLower) || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
+                const canResendSelected = isFullAdmin || Boolean(selectedCampObj?.createdBy && selectedCampObj.createdBy === user?.uid);
+                if (!canResendSelected) return null;
+                return (
+                  <Button
+                    size="sm"
+                    onClick={() => setResendCampaignId(selectedCampaignId)}
+                    disabled={totalUnopened === 0}
+                    className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 text-xs h-8 font-semibold shadow-xs cursor-pointer"
+                    title={totalUnopened === 0 ? "All delivered emails have already been opened!" : `Resend campaign email to ${totalUnopened} unopened recipient(s)`}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Resend to Unopened ({totalUnopened})
+                  </Button>
+                );
+              })()}
 
               <Button
                 size="sm"

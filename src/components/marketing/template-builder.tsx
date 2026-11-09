@@ -58,6 +58,9 @@ export function TemplateBuilder() {
   const [saving, setSaving] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<Template | null>(null);
 
+  const roleNorm = (userProfile?.activeRole || '').toLowerCase().replace(/_/g, ' ').trim();
+  const isCsOrSuccessRole = roleNorm === 'customer service' || roleNorm === 'customer success';
+
   // Permissions states
   const [allowedEditRoles, setAllowedEditRoles] = useState<string[]>([]);
   const [permissionType, setPermissionType] = useState<'everyone' | 'restricted' | 'custom'>('everyone');
@@ -67,11 +70,17 @@ export function TemplateBuilder() {
     if (!template || !template.id) return true; // New templates are editable
 
     const role = userProfile.activeRole || '';
-    const isOwner = template.createdBy === user.uid;
-    const isFullAdmin = ['admin', 'Marketing Manager'].includes(role) || user.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
+    const userRoleLower = role.toLowerCase().replace(/_/g, ' ').trim();
+    const isOwner = Boolean(template.createdBy && template.createdBy === user.uid);
+    const isFullAdmin = ['admin', 'superadmin', 'super user', 'marketing manager'].includes(userRoleLower) || user.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
     
     // Admins and template owner can always edit
     if (isFullAdmin || isOwner) return true;
+
+    // Customer Service and Customer Success can ONLY edit templates they personally created
+    if (userRoleLower === 'customer service' || userRoleLower === 'customer success') {
+      return isOwner;
+    }
 
     // Check custom permissions first if they exist
     if (template.allowedEditRoles && Array.isArray(template.allowedEditRoles)) {
@@ -79,9 +88,8 @@ export function TemplateBuilder() {
         return true;
       }
       
-      const userRoleLower = role.toLowerCase();
       const hasRolePermission = template.allowedEditRoles.some(r => {
-        const rLower = r.toLowerCase();
+        const rLower = r.toLowerCase().replace(/_/g, ' ').trim();
         if (rLower === 'account manager' && userRoleLower.includes('account manager')) return true;
         return rLower === userRoleLower;
       });
@@ -161,6 +169,17 @@ export function TemplateBuilder() {
         .replace(/\{\{\s*(?:Franchisee\.Email|email)\s*\}\}/gi, testRecipientEmail)
         .replace(/\{\{\s*Franchisee\.Mobile\s*\}\}/gi, '0412 345 678');
 
+      const linkedCampaign = campaigns.find(
+        (c: any) =>
+          (selectedCampaignId !== 'all' && selectedCampaignId !== 'unlinked' && c.id === selectedCampaignId) ||
+          (selectedTemplate?.id && (c.templateId === selectedTemplate.id || c.emailTemplateIds?.includes(selectedTemplate.id)))
+      );
+      const campaignSenderEmail = (linkedCampaign?.senderEmail || linkedCampaign?.replyToEmail || '').trim();
+      const campaignSenderName = (linkedCampaign?.senderName || '').trim();
+      const customFrom = campaignSenderEmail
+        ? (campaignSenderName ? `${campaignSenderName} <${campaignSenderEmail}>` : campaignSenderEmail)
+        : undefined;
+
       const res = await fetch('/api/campaigns/send-custom-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -168,6 +187,8 @@ export function TemplateBuilder() {
           to: testRecipientEmail,
           subject: subject,
           html: processedHtml,
+          customFrom,
+          authorName: campaignSenderName || undefined,
           isTemplate: true
         })
       });
@@ -354,8 +375,13 @@ export function TemplateBuilder() {
     setName('');
     setSubject('');
     setBody(`<h2>Hello {{Contact.Name}}!</h2>\n\n<p>We noticed that <strong>{{Company.Name}}</strong> has been growing rapidly, and we would love to partner with you to streamline your shipping needs.</p>\n\n<p>Let's schedule a call this week. I will be your dedicated contact.</p>\n\n<p>Best regards,<br>{{SalesRep.Name}}</p>`);
-    setAllowedEditRoles(['everyone']);
-    setPermissionType('everyone');
+    if (isCsOrSuccessRole) {
+      setAllowedEditRoles([]);
+      setPermissionType('restricted');
+    } else {
+      setAllowedEditRoles(['everyone']);
+      setPermissionType('everyone');
+    }
   };
 
   const insertContent = (htmlContent: string) => {
@@ -646,7 +672,7 @@ export function TemplateBuilder() {
         updatedAt: now,
         createdBy: user?.uid || '',
         createdByRole: userProfile?.activeRole || '',
-        allowedEditRoles: template.allowedEditRoles || []
+        allowedEditRoles: isCsOrSuccessRole ? [] : (template.allowedEditRoles || [])
       };
 
       await addDoc(collection(firestore, 'marketing_templates'), {
@@ -1226,7 +1252,8 @@ export function TemplateBuilder() {
                         {[
                           { label: 'Sales Managers', value: 'Sales Manager' },
                           { label: 'Account Managers', value: 'Account Manager' },
-                          { label: 'Customer Service', value: 'Customer Service' }
+                          { label: 'Customer Service', value: 'Customer Service' },
+                          { label: 'Customer Success', value: 'Customer Success' }
                         ].map((roleOption) => {
                           const isChecked = allowedEditRoles.includes(roleOption.value);
                           return (

@@ -7,6 +7,7 @@ import { logEmailServer } from '@/services/firebase-server';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer';
 import { generateFranchiseeProfileToken } from '@/lib/franchisee-token';
+import { requireUser } from '@/lib/api-auth';
 
 const db = getFirestore(adminApp);
 
@@ -70,6 +71,23 @@ export async function POST(request: Request) {
         { success: false, message: 'Missing campaignId parameter.' },
         { status: 400 }
       );
+    }
+
+    const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const authResult = await requireUser(request);
+      if (authResult.user) {
+        const activeRoleLower = (authResult.user.activeRole || authResult.user.role || '').toLowerCase().replace(/_/g, ' ').trim();
+        if (activeRoleLower === 'customer service' || activeRoleLower === 'customer success') {
+          const campDoc = await db.collection('marketing_campaigns').doc(campaignId).get();
+          if (!campDoc.exists || campDoc.data()?.createdBy !== authResult.user.uid) {
+            return NextResponse.json(
+              { success: false, message: 'You can only dispatch campaigns that you have created.' },
+              { status: 403 }
+            );
+          }
+        }
+      }
     }
 
     const urlObj = new URL(request.url);
@@ -143,13 +161,16 @@ export async function executeCampaignSend(
     const filters = campaignData.audienceFilters || {};
 
     const normalizeAccountStatus = (d: any, isCompanyDoc = false): string => {
-      const raw = String(d?.status || d?.customerStatus || '').trim();
+      const raw = String(d?.customerStatus || d?.status || d?.netsuiteLeadStatus || '').trim();
       const lower = raw.toLowerCase();
       if (
         lower === 'won' ||
         lower === 'signed' ||
         lower === 'signed customer' ||
         lower === 'customer' ||
+        lower === 'cancellation requested' ||
+        lower === 'service change requested' ||
+        lower === 'cancellation pending' ||
         lower.startsWith('customer-signed') ||
         lower.startsWith('customer - signed')
       ) {
@@ -655,7 +676,7 @@ export async function executeCampaignSend(
               to: task.rec.email,
               subject: task.compiledSubject,
               html: task.finalHtml,
-              customFrom: task.leadSenderEmail,
+              customFrom: campaignData.senderName ? `${campaignData.senderName} <${task.leadSenderEmail}>` : task.leadSenderEmail,
               campaignId,
               campaignName: campaignData.name,
               skipTracking: true

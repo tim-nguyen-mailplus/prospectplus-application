@@ -62,6 +62,8 @@ interface Campaign {
   nurtureJourneyIds?: string[];
   emailTemplateIds?: string[];
   smsTemplateIds?: string[];
+  createdBy?: string;
+  createdByRole?: string;
 }
 
 import { useAuth } from '@/hooks/use-auth';
@@ -69,6 +71,23 @@ import { useAuth } from '@/hooks/use-auth';
 export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: () => void }) {
   const { userProfile, user } = useAuth();
   const isFranchisee = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
+
+  const canManageCampaign = (campaign: Campaign | null) => {
+    if (!userProfile || !user) return false;
+    if (!campaign || !campaign.id) return true; // Creating a new campaign
+
+    const roleLower = (userProfile.activeRole || '').toLowerCase().replace(/_/g, ' ').trim();
+    const isOwner = Boolean(campaign.createdBy && campaign.createdBy === user.uid);
+    const isFullAdmin = ['admin', 'superadmin', 'super user', 'marketing manager', 'dashback'].includes(roleLower) || user.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
+
+    if (isFullAdmin) return true;
+
+    if (roleLower === 'customer service' || roleLower === 'customer success') {
+      return isOwner;
+    }
+
+    return isOwner;
+  };
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
@@ -173,6 +192,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const [testType, setTestType] = useState<'email' | 'sms'>('email');
   const [testEmailTo, setTestEmailTo] = useState('');
   const [testSmsMobile, setTestSmsMobile] = useState('');
+  const [testSenderName, setTestSenderName] = useState('MailPlus Outbound Marketing');
+  const [testSenderEmail, setTestSenderEmail] = useState('marketing@mailplus.com.au');
   const [testSelectedEmailTemplateId, setTestSelectedEmailTemplateId] = useState('');
   const [testSelectedSmsTemplateId, setTestSelectedSmsTemplateId] = useState('');
   const [testEmailSubject, setTestEmailSubject] = useState('');
@@ -316,6 +337,17 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     }
   };
 
+  const resolveCampaignSenderEmail = (): string => {
+    const baseEmail = (replyToEmail || editingCampaign?.senderEmail || editingCampaign?.replyToEmail || 'marketing@mailplus.com.au').trim();
+    if (senderType === 'sales_rep' && filterSalesRep !== 'all') {
+      const repClean = filterSalesRep.trim().toLowerCase();
+      if (repClean === 'lee russell') return 'lee.russell@mailplus.com.au';
+      if (repClean === 'kerina helliwell') return 'kerina.helliwell@mailplus.com.au';
+      if (repClean === 'luke forbes') return 'luke.forbes@mailplus.com.au';
+    }
+    return baseEmail;
+  };
+
   const openTestModalForCampaign = (type: 'email' | 'sms') => {
     setTestType(type);
     if (type === 'email') {
@@ -323,6 +355,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       setTestEmailSubject(subjectLine || '');
       const tmpl = templates.find(t => t.id === selectedTemplateId);
       setTestEmailBody(tmpl?.body || '');
+      setTestSenderName((senderName || editingCampaign?.senderName || 'MailPlus Outbound Marketing').trim());
+      setTestSenderEmail(resolveCampaignSenderEmail());
     } else {
       setTestSelectedSmsTemplateId(selectedSmsTemplateId || '');
       setTestSmsBody(smsMessage || '');
@@ -348,6 +382,31 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       return;
     }
 
+    const effectiveSenderEmail = (
+      testSenderEmail ||
+      resolveCampaignSenderEmail() ||
+      replyToEmail ||
+      'marketing@mailplus.com.au'
+    ).trim();
+    const effectiveSenderName = (
+      testSenderName ||
+      senderName ||
+      'MailPlus Outbound Marketing'
+    ).trim();
+
+    if (effectiveSenderEmail && !effectiveSenderEmail.toLowerCase().endsWith('@mailplus.com.au')) {
+      toast({
+        variant: 'destructive',
+        title: 'Domain Security Block',
+        description: 'Sender email address must be an authorized @mailplus.com.au address.'
+      });
+      return;
+    }
+
+    const customFrom = effectiveSenderName
+      ? `${effectiveSenderName} <${effectiveSenderEmail}>`
+      : effectiveSenderEmail;
+
     setSendingTest(true);
     try {
       let htmlToSend = testEmailBody;
@@ -365,6 +424,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           to: testEmailTo,
           subject: testEmailSubject,
           html: htmlToSend,
+          customFrom,
+          authorName: effectiveSenderName,
           isTemplate: true
         })
       });
@@ -372,7 +433,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       if (result.success) {
         toast({
           title: 'Test Email Dispatched',
-          description: `Sent test email to ${testEmailTo}`
+          description: `Sent test email from ${effectiveSenderEmail} to ${testEmailTo}`
         });
       } else {
         toast({
@@ -451,13 +512,16 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   };
 
   const normalizeAccountStatus = (d: any, isCompanyDoc = false): string => {
-    const raw = String(d?.status || d?.customerStatus || '').trim();
+    const raw = String(d?.customerStatus || d?.status || d?.netsuiteLeadStatus || '').trim();
     const lower = raw.toLowerCase();
     if (
       lower === 'won' ||
       lower === 'signed' ||
       lower === 'signed customer' ||
       lower === 'customer' ||
+      lower === 'cancellation requested' ||
+      lower === 'service change requested' ||
+      lower === 'cancellation pending' ||
       lower.startsWith('customer-signed') ||
       lower.startsWith('customer - signed')
     ) {
@@ -801,6 +865,15 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     e.stopPropagation();
     if (!c.id) return;
 
+    if (!canManageCampaign(c)) {
+      toast({
+        variant: 'destructive',
+        title: 'Permission Denied',
+        description: 'You can only dispatch campaigns that you have created.'
+      });
+      return;
+    }
+
     if ((c.campaignType || 'email') === 'email' && (!c.templateId || !c.subjectLine || !c.senderName || !c.replyToEmail)) {
       toast({
         variant: 'destructive',
@@ -931,6 +1004,15 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    const campaignToDelete = campaigns.find(c => c.id === id);
+    if (!canManageCampaign(campaignToDelete || null)) {
+      toast({
+        variant: 'destructive',
+        title: 'Permission Denied',
+        description: 'You do not have permission to delete this campaign.'
+      });
+      return;
+    }
     if (!confirm('Are you sure you want to delete this campaign?')) return;
     try {
       await deleteDoc(doc(firestore, 'marketing_campaigns', id));
@@ -942,6 +1024,14 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   };
 
   const handleEditCampaign = (c: Campaign) => {
+    if (!canManageCampaign(c)) {
+      toast({
+        variant: 'destructive',
+        title: 'Permission Denied',
+        description: 'You do not have permission to edit this campaign.'
+      });
+      return;
+    }
     setEditingCampaign(c);
     setCampaignName(c.name);
     setCampaignType(c.campaignType || 'email');
@@ -993,6 +1083,15 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     const isSavingDraft = campaignType !== 'container' && effectiveSchedulingType === 'draft';
 
     // 1. Mandatory Validations
+    if (editingCampaign?.id && !canManageCampaign(editingCampaign)) {
+      toast({
+        variant: 'destructive',
+        title: 'Permission Denied',
+        description: 'You do not have permission to edit this campaign.'
+      });
+      return;
+    }
+
     if (!campaignName.trim()) {
       toast({
         variant: 'destructive',
@@ -1132,6 +1231,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
         });
       } else {
         cleanedCampaignData.createdAt = now;
+        cleanedCampaignData.createdBy = user?.uid || '';
+        cleanedCampaignData.createdByRole = userProfile?.activeRole || '';
         cleanedCampaignData.metrics = {
           sent: 0,
           delivered: 0,
@@ -2463,53 +2564,57 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                           </span>
                         </td>
                         <td className="p-4 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            {c.campaignType !== 'container' && (
+                          {canManageCampaign(c) ? (
+                            <div className="flex items-center justify-end gap-1">
+                              {c.campaignType !== 'container' && (
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  disabled={dispatchingId === c.id}
+                                  className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 cursor-pointer"
+                                  onClick={(e) => handleDispatchCampaign(c, e)}
+                                  title={c.status === 'sent' ? 'Re-dispatch Campaign' : c.status === 'sending' ? 'Currently marked sending - Click to force re-dispatch' : 'Dispatch Campaign Now'}
+                                >
+                                  {dispatchingId === c.id ? (
+                                    <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                                  ) : (
+                                    <Send className="h-4 w-4" />
+                                  )}
+                                </Button>
+                              )}
+                              {c.campaignType !== 'container' && c.campaignType !== 'sms' && (c.status === 'sent' || c.status === 'active') && (
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-8 w-8 text-[#095c7b] hover:text-[#074b64] hover:bg-sky-50 cursor-pointer"
+                                  onClick={(e) => { e.stopPropagation(); setResendCampaignId(c.id!); }}
+                                  title="Resend to Unopened Recipients"
+                                >
+                                  <RefreshCw className="h-4 w-4" />
+                                </Button>
+                              )}
                               <Button
                                 size="icon"
                                 variant="ghost"
-                                disabled={dispatchingId === c.id}
-                                className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 cursor-pointer"
-                                onClick={(e) => handleDispatchCampaign(c, e)}
-                                title={c.status === 'sent' ? 'Re-dispatch Campaign' : c.status === 'sending' ? 'Currently marked sending - Click to force re-dispatch' : 'Dispatch Campaign Now'}
+                                className="h-8 w-8 text-slate-500 hover:text-primary hover:bg-slate-100 cursor-pointer"
+                                onClick={(e) => { e.stopPropagation(); handleEditCampaign(c); }}
+                                title="Edit Campaign"
                               >
-                                {dispatchingId === c.id ? (
-                                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-                                ) : (
-                                  <Send className="h-4 w-4" />
-                                )}
+                                <Edit3 className="h-4 w-4" />
                               </Button>
-                            )}
-                            {c.campaignType !== 'container' && c.campaignType !== 'sms' && (c.status === 'sent' || c.status === 'active') && (
                               <Button
                                 size="icon"
                                 variant="ghost"
-                                className="h-8 w-8 text-[#095c7b] hover:text-[#074b64] hover:bg-sky-50 cursor-pointer"
-                                onClick={(e) => { e.stopPropagation(); setResendCampaignId(c.id!); }}
-                                title="Resend to Unopened Recipients"
+                                className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                                onClick={(e) => handleDelete(c.id!, e)}
+                                title="Delete Campaign"
                               >
-                                <RefreshCw className="h-4 w-4" />
+                                <Trash2 className="h-4 w-4" />
                               </Button>
-                            )}
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-8 w-8 text-slate-500 hover:text-primary hover:bg-slate-100 cursor-pointer"
-                              onClick={(e) => { e.stopPropagation(); handleEditCampaign(c); }}
-                              title="Edit Campaign"
-                            >
-                              <Edit3 className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-                              onClick={(e) => handleDelete(c.id!, e)}
-                              title="Delete Campaign"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </div>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] font-medium text-slate-400 italic pr-2">Read-only</span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -2559,6 +2664,29 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
             {testType === 'email' ? (
               <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-700">Sender Display Name</label>
+                    <Input
+                      type="text"
+                      placeholder="e.g. MailPlus Customer Service"
+                      value={testSenderName}
+                      onChange={(e) => setTestSenderName(e.target.value)}
+                      className="bg-white text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-700">Sender Email Address (From)</label>
+                    <Input
+                      type="email"
+                      placeholder="e.g. customerservice@mailplus.com.au"
+                      value={testSenderEmail}
+                      onChange={(e) => setTestSenderEmail(e.target.value)}
+                      className="bg-white text-xs"
+                    />
+                  </div>
+                </div>
+
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-700">Recipient Email Address</label>
                   <Input
@@ -2580,6 +2708,17 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                       if (t) {
                         setTestEmailSubject(t.subject);
                         setTestEmailBody(t.body);
+                      }
+                      if (!isOpen) {
+                        const linkedCamp = campaigns.find(
+                          c => c.templateId === val || c.emailTemplateIds?.includes(val)
+                        );
+                        if (linkedCamp) {
+                          if (linkedCamp.senderName) setTestSenderName(linkedCamp.senderName);
+                          if (linkedCamp.senderEmail || linkedCamp.replyToEmail) {
+                            setTestSenderEmail((linkedCamp.senderEmail || linkedCamp.replyToEmail)!);
+                          }
+                        }
                       }
                     }}
                   >
