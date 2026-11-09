@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import {
+  normalizeInvoiceDate,
+  normalizeInvoiceType,
+  formatInvoiceLineItem,
+  groupCsvRowsIntoInvoices,
+  buildInvoiceDocumentPayload
+} from './invoice-import-helper';
+
+function runTests() {
+  let passed = 0;
+
+  // 1. Date normalization (Australian DD/MM/YYYY to YYYY-MM-DD)
+  const d1 = normalizeInvoiceDate('30/4/2026');
+  assert.equal(d1.isoDate, '2026-04-30');
+  assert.equal(d1.rawDate, '30/4/2026');
+
+  const d2 = normalizeInvoiceDate('5/10/2025');
+  assert.equal(d2.isoDate, '2025-10-05');
+
+  const d3 = normalizeInvoiceDate('2026-06-27');
+  assert.equal(d3.isoDate, '2026-06-27');
+  passed++;
+
+  // 2. Type normalization (- None - and service variations to Service)
+  assert.equal(normalizeInvoiceType('- None -'), 'Service');
+  assert.equal(normalizeInvoiceType('service invoice'), 'Service');
+  assert.equal(normalizeInvoiceType(''), 'Service');
+  assert.equal(normalizeInvoiceType('MP Products'), 'MP Products');
+  assert.equal(normalizeInvoiceType('MP Shop'), 'MP Shop');
+  passed++;
+
+  // 3. Line item formatting
+  const item1 = formatInvoiceLineItem({
+    Item: 'Fuel Surcharge',
+    'Item Rate': '67.82',
+    Quantity: '1',
+    Amount: '67.82'
+  });
+  assert.equal(item1.service, 'Fuel Surcharge');
+  assert.equal(item1.rate, 67.82);
+  assert.equal(item1.qty, 1);
+  assert.equal(item1.totalAmount, 67.82);
+  passed++;
+
+  // 4. Line item formatting from array row
+  const arrayRow = [
+    '410620', '71157815', 'Test Company', 'North Sydney', 'CUSTOMER-Signed',
+    '5358501', '30/4/2026', 'INV1330942', '- None -',
+    'Parcel Collection', '2.00', '2', '4.00', 'Paid In Full'
+  ];
+  const item2 = formatInvoiceLineItem(arrayRow);
+  assert.equal(item2.service, 'Parcel Collection');
+  assert.equal(item2.rate, 2.0);
+  assert.equal(item2.qty, 2);
+  assert.equal(item2.totalAmount, 4.0);
+  passed++;
+
+  // 5. Grouping multiple CSV rows into consolidated invoices
+  const sampleRows = [
+    [
+      '410620', '71157815', 'Forvis Mazars', 'North Sydney', 'CUSTOMER-Signed',
+      '5358501', '30/4/2026', 'INV1330942', '- None -',
+      'Fuel Surcharge', '67.82', '1', '67.82', 'Paid In Full'
+    ],
+    [
+      '410620', '71157815', 'Forvis Mazars', 'North Sydney', 'CUSTOMER-Signed',
+      '5358501', '30/4/2026', 'INV1330942', '- None -',
+      'Parcel Collection', '2.00', '2', '4.00', 'Paid In Full'
+    ],
+    [
+      '410620', '71157815', 'Forvis Mazars', 'North Sydney', 'CUSTOMER-Signed',
+      '5358501', '30/4/2026', 'INV1330942', '- None -',
+      'Pick up and Delivery from PO', '13.00', '19', '247.00', 'Paid In Full'
+    ],
+    // Second invoice for same customer
+    [
+      '410620', '71157815', 'Forvis Mazars', 'North Sydney', 'CUSTOMER-Signed',
+      '5340020', '31/3/2026', 'INV1326619', '- None -',
+      'Fuel Surcharge', '78.23', '1', '78.23', 'Paid In Full'
+    ]
+  ];
+
+  const grouped = groupCsvRowsIntoInvoices(sampleRows);
+  assert.equal(grouped.length, 2);
+
+  const inv1 = grouped.find((i) => i.documentNumber === 'INV1330942')!;
+  assert.ok(inv1);
+  assert.equal(inv1.customerInternalId, '410620');
+  assert.equal(inv1.documentNumber, 'INV1330942');
+  assert.equal(inv1.invoiceInternalId, '5358501');
+  assert.equal(inv1.invoiceDate, '2026-04-30');
+  assert.equal(inv1.rawDate, '30/4/2026');
+  assert.equal(inv1.invoiceType, 'Service');
+  assert.equal(inv1.invoiceStatus, 'Paid In Full');
+  assert.equal(inv1.companyName, 'Forvis Mazars');
+  assert.equal(inv1.franchiseeName, 'North Sydney');
+  assert.equal(inv1.items.length, 3);
+  assert.equal(inv1.invoiceTotal, 318.82); // 67.82 + 4.00 + 247.00
+
+  // Check Fuel Surcharge is sorted to the end
+  assert.equal(inv1.items[inv1.items.length - 1].service, 'Fuel Surcharge');
+  passed++;
+
+  // 6. Firestore document payload structure
+  const firestoreDoc = buildInvoiceDocumentPayload(inv1);
+  assert.equal(firestoreDoc.id, 'INV1330942');
+  assert.equal(firestoreDoc.documentId, 'INV1330942');
+  assert.equal(firestoreDoc.invoiceDocumentID, 'INV1330942');
+  assert.equal(firestoreDoc.companyId, '410620');
+  assert.equal(firestoreDoc.invoiceTotal, 318.82);
+  assert.equal(firestoreDoc.syncedWithNetSuite, true);
+  assert.ok(firestoreDoc.createdAt);
+  assert.ok(firestoreDoc.updatedAt);
+  passed++;
+
+  console.log(`✓ All ${passed} invoice-import-helper tests passed!`);
+}
+
+runTests();
+

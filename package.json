@@ -11,6 +11,7 @@
     "lint": "node node_modules/.bin/next lint",
     "typecheck": "tsc --noEmit",
     "test:sms": "npx tsx --env-file=.env.local scripts/test-sms.ts",
+    "import:invoices": "npx tsx --env-file=.env.local scripts/import-invoices-csv.ts",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"
   },
