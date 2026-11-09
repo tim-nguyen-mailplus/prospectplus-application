@@ -28,6 +28,7 @@ interface EmailDispatchOptions {
   campaignId?: string;
   campaignName?: string;
   deliveryId?: string;
+  saveToSentItems?: boolean;
 }
 
 function extractCleanEmail(toField: string): string {
@@ -130,7 +131,180 @@ export function wrapLinksWithTracking(html: string, deliveryId: string, baseUrl:
   });
 }
 
-export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc, leadId, prospectPlusId, attachments, ticketId, notifyOnOpen, notifyUserId, notifyUserEmail, trackingCategory, skipTracking, campaignId, campaignName, deliveryId: providedDeliveryId }: EmailDispatchOptions): Promise<{ success: boolean; simulated: boolean; error?: string }> {
+const alertCooldowns = new Map<string, number>();
+const ALERT_COOLDOWN_MS = 15 * 60 * 1000; // 15-minute cooldown per sender/campaign to prevent inbox flooding during bulk campaigns
+
+async function notifyAdminOfSenderFallback({
+  failedSender,
+  primaryFallbackSender,
+  campaignName,
+  campaignId,
+  recipientEmail,
+  subject,
+  graphError,
+  accessToken
+}: {
+  failedSender: string;
+  primaryFallbackSender: string;
+  campaignName?: string;
+  campaignId?: string;
+  recipientEmail: string;
+  subject: string;
+  graphError: string;
+  accessToken: string;
+}) {
+  const adminAlertEmail = 'ankith.ravindran@mailplus.com.au';
+  const cooldownKey = `${failedSender.toLowerCase()}:${campaignId || 'direct'}`;
+  const now = Date.now();
+  const lastSent = alertCooldowns.get(cooldownKey) || 0;
+
+  if (now - lastSent < ALERT_COOLDOWN_MS) {
+    console.log(`[Email Dispatcher] Alert for failed sender ${failedSender} throttled (already sent in last 15m).`);
+    return;
+  }
+  alertCooldowns.set(cooldownKey, now);
+
+  const cleanError = graphError.length > 500 ? graphError.slice(0, 500) + '...' : graphError;
+  const alertSubject = `[Action Required] Sent Items Warning: Unable to send as ${failedSender}`;
+
+  const alertHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${alertSubject}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f4f7f8; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f4f7f8; padding: 20px 0;">
+    <tr>
+      <td align="center">
+        <table align="center" width="600" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
+          <!-- Brand Banner -->
+          <tr>
+            <td align="center" style="background-color: #095c7b; padding: 25px 20px; text-align: center;">
+              <img src="https://lh3.googleusercontent.com/d/1hhLMkl8NmyhkhDT9jDg9AYIhbIRsjQQD" alt="MailPlus Logo" width="135" style="display: inline-block; vertical-align: middle; border: 0; outline: none; text-decoration: none; max-height: 42px; width: auto;" />
+            </td>
+          </tr>
+
+          <!-- Main Content -->
+          <tr>
+            <td style="padding: 32px 28px; color: #2d3748; line-height: 1.6; font-size: 14px;">
+              <div style="background-color: #fff5f5; border-left: 4px solid #e53e3e; padding: 14px 16px; border-radius: 6px; margin-bottom: 24px;">
+                <p style="margin: 0; font-weight: 700; color: #9b2c2c; font-size: 15px;">
+                  Sent Items Dispatch Warning
+                </p>
+                <p style="margin: 6px 0 0; color: #742a2a; font-size: 13px;">
+                  Outbound email could not be sent directly via <strong>${failedSender}</strong>. Consequently, sent messages <strong>could not be attached to ${failedSender}'s Sent Items folder</strong>.
+                </p>
+              </div>
+
+              <p style="margin: 0 0 16px; color: #4a5568; font-size: 14px;">
+                Hi Ankith,
+              </p>
+
+              <p style="margin: 0 0 18px; color: #4a5568; font-size: 14px; line-height: 1.6;">
+                A campaign or automated outbound message was dispatched with <strong>${failedSender}</strong> as the designated sender. However, Microsoft 365 Exchange rejected direct transmission via this mailbox.
+              </p>
+
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 22px; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
+                <tr>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #718096; width: 35%; border-bottom: 1px solid #e2e8f0;">Attempted Sender:</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #1a202c; border-bottom: 1px solid #e2e8f0;">${failedSender}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #718096; border-bottom: 1px solid #e2e8f0;">Campaign:</td>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #1a202c; border-bottom: 1px solid #e2e8f0;">${campaignName || campaignId || 'Direct Outbound'}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #718096; border-bottom: 1px solid #e2e8f0;">Sample Recipient:</td>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #1a202c; border-bottom: 1px solid #e2e8f0;">${recipientEmail}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #718096; border-bottom: 1px solid #e2e8f0;">Subject:</td>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #1a202c; border-bottom: 1px solid #e2e8f0;">${subject}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #718096;">Relayed Via:</td>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #095c7b; font-weight: 600;">${primaryFallbackSender} (Reply-To preserved)</td>
+                </tr>
+              </table>
+
+              <h4 style="margin: 0 0 8px; font-size: 13px; color: #4a5568; text-transform: uppercase; letter-spacing: 0.5px;">
+                Microsoft 365 Error Diagnostic
+              </h4>
+              <div style="background-color: #2d3748; color: #e2e8f0; padding: 12px; border-radius: 6px; font-family: monospace; font-size: 12px; margin-bottom: 22px; word-break: break-all;">
+                ${cleanError}
+              </div>
+
+              <h4 style="margin: 0 0 8px; font-size: 13px; color: #4a5568; text-transform: uppercase; letter-spacing: 0.5px;">
+                How to resolve in Microsoft 365
+              </h4>
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 16px;">
+                <tr>
+                  <td width="24" valign="top" style="padding-top: 2px; color: #095c7b; font-weight: 700;">1.</td>
+                  <td style="font-size: 13px; color: #4a5568; padding-bottom: 8px;">
+                    Ensure <strong>${failedSender}</strong> exists as a licensed User Mailbox or a free <strong>Shared Mailbox</strong> in Microsoft 365 Admin Center (aliases and distribution groups do not have their own Sent Items folder).
+                  </td>
+                </tr>
+                <tr>
+                  <td width="24" valign="top" style="padding-top: 2px; color: #095c7b; font-weight: 700;">2.</td>
+                  <td style="font-size: 13px; color: #4a5568;">
+                    If an Exchange Online <code>ApplicationAccessPolicy</code> is active in PowerShell, ensure <strong>${failedSender}</strong> is added to the authorized mail-enabled security group for the Azure App Registration.
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin: 18px 0 0; font-size: 12px; color: #718096; line-height: 1.5; font-style: italic;">
+                Note: The customer/lead still received this email via relay. Additional failure alerts for this mailbox are muted for 15 minutes to prevent inbox flooding.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Standard Brand Footer -->
+          <tr>
+            <td align="center" style="background-color: #f8fafb; padding: 25px 20px; text-align: center; border-top: 1px solid #edf2f7; font-size: 12px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+              <p style="margin: 0 0 6px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                <strong style="font-weight: 700; color: #4a5568;">MailPlus</strong> | Business logistics, made simple.
+              </p>
+              <p style="margin: 0; font-size: 11px; color: #a0aec0; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                Automated System Notification &bull; MailPlus Outbound CRM Platform
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  try {
+    const alertSendUrl = `https://graph.microsoft.com/v1.0/users/${primaryFallbackSender}/sendMail`;
+    await fetch(alertSendUrl, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        message: {
+          subject: alertSubject,
+          body: {
+            contentType: 'HTML',
+            content: alertHtml
+          },
+          toRecipients: [{ emailAddress: { address: adminAlertEmail } }]
+        },
+        saveToSentItems: false
+      })
+    });
+    console.log(`[Email Dispatcher] Sent Items Warning alert email dispatched to ${adminAlertEmail} for failed sender ${failedSender}.`);
+  } catch (alertErr) {
+    console.error(`[Email Dispatcher] Failed to send fallback alert email:`, alertErr);
+  }
+}
+
+export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc, leadId, prospectPlusId, attachments, ticketId, notifyOnOpen, notifyUserId, notifyUserEmail, trackingCategory, skipTracking, campaignId, campaignName, deliveryId: providedDeliveryId, saveToSentItems }: EmailDispatchOptions): Promise<{ success: boolean; simulated: boolean; error?: string }> {
   try {
     const configSnap = await db.collection('outlook_integrations').doc('active_config').get();
     if (!configSnap.exists) {
@@ -415,6 +589,7 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
         return { success: false, simulated: false, error: 'No valid recipient email address specified.' };
       }
 
+      const shouldSaveToSent = saveToSentItems !== undefined ? saveToSentItems : true;
       const customSenderName = extractSenderDisplayName(effectiveCustomFrom || customFrom);
       const sendMailUrl = `https://graph.microsoft.com/v1.0/users/${finalSender}/sendMail`;
       const mailPayload: any = {
@@ -433,7 +608,7 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
           toRecipients: validToRecipients,
           attachments: graphAttachments
         },
-        saveToSentItems: 'true'
+        saveToSentItems: shouldSaveToSent
       };
 
       if (finalCc) {
@@ -466,21 +641,71 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
         body: JSON.stringify(mailPayload)
       });
 
+      // If primary attempt failed with SendAs restriction but message.from was included, retry finalSender with native mailbox identity
+      if (!graphRes.ok && mailPayload.message.from) {
+        try {
+          const errPeek = await graphRes.clone().text();
+          if (errPeek.includes('ErrorSendAsDenied') || errPeek.includes('SendAsDenied')) {
+            console.warn(`[Email Dispatcher] SendAs denied with custom display name on ${finalSender}. Retrying ${finalSender} using native Exchange identity...`);
+            const nativePayload = {
+              ...mailPayload,
+              message: { ...mailPayload.message }
+            };
+            delete nativePayload.message.from;
+            const retryRes = await fetch(sendMailUrl, {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${accessToken}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify(nativePayload)
+            });
+            if (retryRes.ok) {
+              graphRes = retryRes;
+              console.log(`[Email Dispatcher] Native mailbox dispatch via ${finalSender} succeeded! Sent email saved to ${finalSender} Sent Items.`);
+            }
+          }
+        } catch (peekErr) {
+          console.warn('[Email Dispatcher] Could not inspect primary Graph API response:', peekErr);
+        }
+      }
+
       if (!graphRes.ok) {
         const errText = await graphRes.text();
-        console.warn(`[Email Dispatcher] Send as ${finalSender} failed: ${errText}`);
+        console.warn(`[Email Dispatcher] Send as ${finalSender} failed (Status: ${graphRes.status}): ${errText}`);
+
+        // Trigger alert email to Ankith Ravindran if a custom @mailplus.com.au sender could not be used
+        // and therefore its Sent Items folder was not updated.
+        if (finalSender && finalSender.endsWith('@mailplus.com.au')) {
+          notifyAdminOfSenderFallback({
+            failedSender: finalSender,
+            primaryFallbackSender: senderEmail || 'info@mailplus.com.au',
+            campaignName,
+            campaignId,
+            recipientEmail: to,
+            subject,
+            graphError: errText,
+            accessToken
+          }).catch(alertErr => console.error('[Email Dispatcher] Error triggering admin notification:', alertErr));
+        }
 
         if (senderEmail && finalSender.toLowerCase() !== senderEmail.toLowerCase()) {
-          console.log(`[Email Dispatcher] Retrying dispatch from primary integration sender: ${senderEmail}`);
-          delete mailPayload.message.from;
-          if (cleanSender) {
-            mailPayload.message.replyTo = [{
-              emailAddress: {
-                address: cleanSender,
-                ...(customSenderName ? { name: customSenderName } : {})
-              }
-            }];
-          }
+          console.warn(`[Email Dispatcher] Retrying dispatch from fallback sender: ${senderEmail} (saveToSentItems disabled to protect ${senderEmail}'s Sent folder)`);
+          const fallbackPayload: any = {
+            ...mailPayload,
+            message: {
+              ...mailPayload.message,
+              replyTo: cleanSender ? [{
+                emailAddress: {
+                  address: cleanSender,
+                  ...(customSenderName ? { name: customSenderName } : {})
+                }
+              }] : undefined
+            },
+            saveToSentItems: false // CRITICAL: NEVER save fallback relay emails into primary sender's Sent Items!
+          };
+          delete fallbackPayload.message.from;
+
           const fallbackMailUrl = `https://graph.microsoft.com/v1.0/users/${senderEmail}/sendMail`;
           const fallbackRes = await fetch(fallbackMailUrl, {
             method: 'POST',
@@ -488,11 +713,11 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
               'Authorization': `Bearer ${accessToken}`,
               'Content-Type': 'application/json'
             },
-            body: JSON.stringify(mailPayload)
+            body: JSON.stringify(fallbackPayload)
           });
 
           if (fallbackRes.ok) {
-            console.log(`[Email Dispatcher] Fallback dispatch from ${senderEmail} succeeded!`);
+            console.log(`[Email Dispatcher] Fallback dispatch from ${senderEmail} succeeded (omitted from ${senderEmail}'s Sent Items)!`);
             return { success: true, simulated: false };
           } else {
             const fallbackErr = await fallbackRes.text();
@@ -500,7 +725,7 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
           }
         }
 
-        throw new Error(`Microsoft Graph API Failed: ${errText}`);
+        throw new Error(`Microsoft Graph API Failed for ${finalSender}: ${errText}`);
       }
 
       return { success: true, simulated: false };

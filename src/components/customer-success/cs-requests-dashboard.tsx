@@ -11,6 +11,7 @@ import { getMergedCancellationHierarchy, CANCELLATION_TYPE_OPTIONS } from '@/lib
 import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivation';
 import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-deactivation';
 import { Lead, CSRequest, ServiceSelection, RETENTION_STRATEGIES, RetentionStrategy } from '@/lib/types';
+import { batchResolveFranchisees } from '@/lib/customer-franchisee-resolver';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -557,7 +558,14 @@ export default function CSRequestsDashboard() {
       // 1. Fetch from cs_requests (public portal & company profile CS requests)
       const csSnap = await getDocs(collection(firestore, 'cs_requests'));
       const csList = csSnap.docs
-        .map(d => ({ id: d.id, ...d.data() } as CSRequest))
+        .map(d => {
+          const data = d.data();
+          return {
+            id: d.id,
+            ...data,
+            franchisee: data.franchisee || data.franchiseeName || 'Unassigned',
+          } as CSRequest;
+        })
         .filter(isPublicOrProfileRequest);
 
       // 2. Fetch items from cancellations collection, filtering ONLY for public portal & company profile requests
@@ -585,6 +593,7 @@ export default function CSRequestsDashboard() {
             originalServices: data.originalServices || [],
             processedBy: data.processedBy,
             createdAt: data.createdAt,
+            franchisee: data.franchisee || data.franchiseeName || 'Unassigned',
           } as CSRequest;
         })
         .filter(isPublicOrProfileRequest);
@@ -615,6 +624,9 @@ export default function CSRequestsDashboard() {
         if (a.status !== 'Pending' && b.status === 'Pending') return 1;
         return new Date(b.requestedDate || 0).getTime() - new Date(a.requestedDate || 0).getTime();
       });
+
+      // Reliably resolve linked franchisee for any unassigned requests
+      await batchResolveFranchisees(firestore, merged);
 
       setRequests(merged);
     } catch (e) {
@@ -689,9 +701,18 @@ export default function CSRequestsDashboard() {
     setSearchQuery('');
   };
 
-  const handleExportCSV = () => {
+  const handleExportCSV = async () => {
     if (sortedRequests.length === 0) return;
+
+    // Safety pass: ensure any remaining unassigned requests in the export have their franchisee resolved
+    const unassignedInExport = sortedRequests.filter(r => !r.franchisee || r.franchisee === 'Unassigned');
+    if (unassignedInExport.length > 0) {
+      await batchResolveFranchisees(firestore, unassignedInExport);
+      setRequests(prev => [...prev]);
+    }
+
     const headers = [
+      'Franchisee',
       'Requested Date',
       'Processed Date',
       'Effective / Stop Date',
@@ -717,7 +738,9 @@ export default function CSRequestsDashboard() {
         ? (req.serviceChangeCategories?.join('; ') || req.notes || '')
         : (req.cancellationReason || req.cancellationTheme || req.notes || '');
       const hasComm = Boolean(req.processCommission || req.isEligibleForCommission || req.isReductionTurnedCancellation);
+      const franName = req.franchisee && req.franchisee !== 'Unassigned' ? req.franchisee : 'Unassigned';
       return [
+        `"${franName.replace(/"/g, '""')}"`,
         `"${reqDate}"`,
         `"${procDate}"`,
         `"${effDate}"`,
@@ -2321,6 +2344,11 @@ export default function CSRequestsDashboard() {
                                 <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
                               </Link>
                               <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                {req.franchisee && req.franchisee !== 'Unassigned' && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 text-[#095c7b] border border-sky-200 text-[10px] font-semibold">
+                                    {req.franchisee}
+                                  </span>
+                                )}
                                 <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold tabular-nums">
                                   P+ #{req.prospectPlusId || req.leadId}
                                 </span>

@@ -7,6 +7,7 @@ import { AccessDenied } from '@/components/access-denied';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, updateDoc, doc, getDoc } from 'firebase/firestore';
 import { CancellationRequest, ServiceSelection, normalizeRetentionStrategy, RETENTION_STRATEGIES } from '@/lib/types';
+import { batchResolveFranchisees } from '@/lib/customer-franchisee-resolver';
 import { 
   getCancellationTypeInfo, 
   CANCELLATION_TYPE_CONFIG, 
@@ -635,6 +636,10 @@ export default function CancellationReportingClient() {
         return {
           id: d.id,
           ...data,
+          leadId: data.leadId || d.id,
+          prospectPlusId: data.prospectPlusId || data.prospectplusId || '',
+          netsuiteId: data.netsuiteId || data.internalid || data.internalId || '',
+          companyName: data.companyName || 'Unknown Company',
           mrrDelta: data.mrrDelta ?? 0,
           requestType: data.requestType || 'cancellation',
           franchisee: data.franchisee || data.franchiseeName || 'Unassigned'
@@ -652,6 +657,8 @@ export default function CancellationReportingClient() {
           return {
             id: d.id,
             leadId: data.leadId || d.id,
+            prospectPlusId: data.prospectPlusId || data.prospectplusId || '',
+            netsuiteId: data.netsuiteId || data.internalid || data.internalId || '',
             companyName: data.companyName || 'Unknown Company',
             contactName: data.contactName || '',
             contactEmail: data.contactEmail || '',
@@ -783,8 +790,10 @@ export default function CancellationReportingClient() {
         return dateB - dateA;
       });
 
+      // Reliably resolve linked franchisee for any unassigned requests
+      await batchResolveFranchisees(firestore, dedupedList);
+
       setRequests(dedupedList);
-      enrichMissingFranchisees(dedupedList);
     } catch (e) {
       console.error("Error fetching cancellation requests for reporting:", e);
       toast({
@@ -803,30 +812,13 @@ export default function CancellationReportingClient() {
     const unassignedItems = list.filter(r => !r.franchisee || r.franchisee === 'Unassigned');
     if (unassignedItems.length === 0) return;
 
-    const updatesMap = new Map<string, string>();
-    for (const req of unassignedItems) {
-      try {
-        if (!req.leadId) continue;
-        const compSnap = await getDoc(doc(firestore, 'companies', req.leadId));
-        if (compSnap.exists() && compSnap.data()?.franchisee) {
-          updatesMap.set(req.id, compSnap.data()?.franchisee);
-        } else {
-          const leadSnap = await getDoc(doc(firestore, 'leads', req.leadId));
-          if (leadSnap.exists() && leadSnap.data()?.franchisee) {
-            updatesMap.set(req.id, leadSnap.data()?.franchisee);
-          }
-        }
-      } catch (err) {
-        console.error('Error fetching fallback franchisee for:', req.id, err);
-      }
-    }
-
-    if (updatesMap.size > 0) {
-      setRequests(prev => prev.map(r => {
-        const fran = updatesMap.get(r.id);
-        return fran ? { ...r, franchisee: fran } : r;
-      }));
-    }
+    await batchResolveFranchisees(firestore, unassignedItems);
+    setRequests(prev => prev.map(r => {
+      const match = unassignedItems.find(u => u.id === r.id);
+      return match && match.franchisee && match.franchisee !== 'Unassigned'
+        ? { ...r, franchisee: match.franchisee }
+        : r;
+    }));
   };
 
   const handleQuickDateChange = (val: string) => {
@@ -1854,8 +1846,15 @@ export default function CancellationReportingClient() {
   };
 
   // CSV Export with complete requested fields
-  const exportToCSV = () => {
+  const exportToCSV = async () => {
     if (filteredRequests.length === 0) return;
+
+    // Safety pass: ensure any remaining unassigned requests in the export have their franchisee resolved
+    const unassignedInExport = filteredRequests.filter(r => !r.franchisee || r.franchisee === 'Unassigned');
+    if (unassignedInExport.length > 0) {
+      await batchResolveFranchisees(firestore, unassignedInExport);
+      setRequests(prev => [...prev]);
+    }
 
     const headers = [
       'Franchisee',
@@ -1893,9 +1892,10 @@ export default function CancellationReportingClient() {
       const savedMRR = r.status === 'Saved' ? (r.savedMRR ?? calculateMRR(r.updatedServices?.length ? r.updatedServices : r.originalServices)) : 0;
       const mrrLost = r.status === 'Cancelled' ? origMRR : 0;
       const services = r.updatedServices?.length ? r.updatedServices : r.originalServices;
+      const resolvedFranchisee = r.franchisee && r.franchisee !== 'Unassigned' ? r.franchisee : 'Unassigned';
 
       return [
-        `"${(r.franchisee || 'Unassigned').replace(/"/g, '""')}"`,
+        `"${resolvedFranchisee.replace(/"/g, '""')}"`,
         `"${(r.companyName || '').replace(/"/g, '""')}"`,
         `"${(r.contactName || '').replace(/"/g, '""')}"`,
         `"${(r.contactEmail || '').replace(/"/g, '""')}"`,

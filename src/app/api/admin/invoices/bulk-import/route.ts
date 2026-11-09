@@ -252,6 +252,14 @@ export async function POST(req: NextRequest) {
 
       if (isUpdate) {
         payload.lastUpdatedAt = FieldValue.serverTimestamp();
+        // User Requirement: If the invoice already exists, existing line items MUST be deleted/replaced,
+        // and whatever is newly imported needs to be added as the new items.
+        // Also remove any legacy line item fields so only the new items array exists.
+        payload.lines = FieldValue.delete();
+        payload.lineItems = FieldValue.delete();
+        payload.itemLines = FieldValue.delete();
+        payload.invoiceItems = FieldValue.delete();
+        payload.adminFeeRows = FieldValue.delete();
         currentBatch.set(docRef, payload, { merge: true });
         totalUpdated++;
       } else {

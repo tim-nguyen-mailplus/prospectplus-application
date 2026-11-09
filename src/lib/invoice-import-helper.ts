@@ -356,7 +356,8 @@ export function buildInvoiceDocumentPayload(
     companyData.customerEntityId ||
     '';
 
-  // Merge items if existing invoice has items and new items are being appended
+  // User Requirement: If the invoice already exists, all existing line items MUST be replaced (deleted),
+  // and whatever is newly imported needs to be added as the new items.
   const items = [...(inv.items || [])].sort(
     (a, b) => getInvoiceLineItemSortPriority(a) - getInvoiceLineItemSortPriority(b)
   );
@@ -382,12 +383,9 @@ export function buildInvoiceDocumentPayload(
     entityId: resolvedEntityId,
     syncedWithNetSuite: true,
     items,
+    createdAt: existingData.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
-
-  if (!existingData.createdAt) {
-    payload.createdAt = new Date().toISOString();
-  }
 
   // Preserve existing billingAddress or snapshot from company
   if (existingData.billingAddress) {

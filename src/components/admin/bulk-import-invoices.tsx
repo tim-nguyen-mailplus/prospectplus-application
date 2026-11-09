@@ -435,7 +435,8 @@ export function BulkImportInvoices() {
             <strong>Required Columns:</strong> <code>Customer Internal ID</code> (parent company ID in database),{' '}
             <code>Document Number</code> (invoice subcollection document ID), <code>Invoice Internal ID</code>,{' '}
             <code>Last Invoice Date</code> (e.g. <code>30/4/2026</code>), <code>Item</code>, <code>Item Rate</code>,{' '}
-            <code>Quantity</code>, <code>Amount</code>, and <code>Status</code> (Paid In Full / Open).
+            <code>Quantity</code>, <code>Amount</code>, and <code>Status</code> (Paid In Full / Open).{' '}
+            <strong className="text-slate-700">Note:</strong> If an invoice already exists in the system, its existing line items will be deleted and replaced with whatever is newly imported, and the invoice total will be recalculated.
           </span>
         </div>
       </div>

@@ -6,11 +6,15 @@ dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
 import { sendPhysicalEmail } from '../src/lib/email-dispatcher';
+import { adminApp } from '../src/lib/firebase-admin';
+import { getFirestore } from 'firebase-admin/firestore';
 
 async function main() {
-  const recipient = process.argv[2] || 'ankith.ravindran@mailplus.com.au';
-  const deckPath = process.argv[3] || path.resolve(process.cwd(), 'docs/november-2026-release-deck.html');
-  const periodLabel = process.argv[4] || new Date().toLocaleDateString('en-AU', {
+  const syncOnly = process.argv.includes('--sync-only');
+  const args = process.argv.slice(2).filter((a) => a !== '--sync-only');
+  const recipient = args[0] || 'ankith.ravindran@mailplus.com.au';
+  const deckPath = args[1] || path.resolve(process.cwd(), 'docs/november-2026-release-deck.html');
+  const periodLabel = args[2] || new Date().toLocaleDateString('en-AU', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -19,6 +23,25 @@ async function main() {
   if (!fs.existsSync(deckPath)) {
     console.error(`[Weekly Release Deck] Presentation file not found at: ${deckPath}`);
     process.exit(1);
+  }
+
+  const deckHtml = fs.readFileSync(deckPath, 'utf-8');
+  const db = getFirestore(adminApp);
+  await db.collection('settings').doc('weekly_release_deck').set(
+    {
+      enabled: true,
+      recipients: recipient.split(',').map((e) => e.trim()).filter(Boolean),
+      fileName: path.basename(deckPath),
+      deckHtml,
+      schedule: '30 8 * * 2 (Australia/Sydney)',
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+  console.log(`[Weekly Release Deck] Synced ${path.basename(deckPath)} (${deckHtml.length} bytes) to Firestore settings/weekly_release_deck.`);
+
+  if (syncOnly) {
+    return;
   }
 
   const subject = `MailPlus Digital Platforms — Weekly Release & Engineering Deck (${periodLabel})`;

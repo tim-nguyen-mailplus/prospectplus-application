@@ -2,6 +2,12 @@ import * as admin from 'firebase-admin';
 import * as nodemailer from 'nodemailer';
 import fetch = require('node-fetch');
 
+export interface AutomatedEmailAttachment {
+  name: string;
+  contentBytesBase64: string;
+  contentType?: string;
+}
+
 interface EmailDispatchOptions {
   to: string;
   subject: string;
@@ -11,6 +17,7 @@ interface EmailDispatchOptions {
   bcc?: string;
   leadId?: string;
   prospectPlusId?: string;
+  attachments?: AutomatedEmailAttachment[];
 }
 
 function extractCleanEmail(toField: string): string {
@@ -34,7 +41,7 @@ function isInternalRecipient(toField: string): boolean {
   return true;
 }
 
-export async function sendAutomatedEmail({ to, subject, html, customFrom, cc, bcc, leadId, prospectPlusId }: EmailDispatchOptions): Promise<{ success: boolean; simulated: boolean; error?: string }> {
+export async function sendAutomatedEmail({ to, subject, html, customFrom, cc, bcc, leadId, prospectPlusId, attachments }: EmailDispatchOptions): Promise<{ success: boolean; simulated: boolean; error?: string }> {
   try {
     const db = admin.firestore();
     const configSnap = await db.collection('outlook_integrations').doc('active_config').get();
@@ -119,7 +126,12 @@ export async function sendAutomatedEmail({ to, subject, html, customFrom, cc, bc
         cc,
         bcc,
         subject,
-        html: updatedHtml
+        html: updatedHtml,
+        attachments: (attachments || []).map(att => ({
+          filename: att.name,
+          content: Buffer.from(att.contentBytesBase64, 'base64'),
+          contentType: att.contentType || 'text/html'
+        }))
       });
 
       return { success: true, simulated: false };
@@ -172,6 +184,14 @@ export async function sendAutomatedEmail({ to, subject, html, customFrom, cc, bc
       }
       if (bcc) {
         mailPayload.message.bccRecipients = bcc.split(',').map(e => ({ emailAddress: { address: e.trim() } }));
+      }
+      if (attachments && attachments.length > 0) {
+        mailPayload.message.attachments = attachments.map(att => ({
+          '@odata.type': '#microsoft.graph.fileAttachment',
+          name: att.name,
+          contentType: att.contentType || 'text/html',
+          contentBytes: att.contentBytesBase64
+        }));
       }
 
       const graphRes = await fetch(sendMailUrl, {

@@ -2089,6 +2089,8 @@ export interface CSRequest {
   netsuiteId?: string;
   companyName: string;
   requestType: CSRequestType;
+  franchisee?: string;
+  franchiseeName?: string;
   
   // Contact details
   contactName?: string;

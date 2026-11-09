@@ -220,11 +220,12 @@ export const bulkImportInvoices = functions
     for (const inv of groupedInvoices) {
       if (companyExistsMap.get(inv.customerInternalId)) {
         invoicesToProcess.push(inv);
+        const invoiceDocId = inv.documentNumber || inv.invoiceInternalId;
         const ref = db
           .collection('companies')
           .doc(inv.customerInternalId)
           .collection('invoices')
-          .doc(inv.invoiceInternalId);
+          .doc(invoiceDocId);
         invoiceDocRefs.push(ref);
       } else {
         skippedCompanies.push({
@@ -257,17 +258,10 @@ export const bulkImportInvoices = functions
       const docRef = invoiceDocRefs[i];
       const docSnap = existingInvoicesMap.get(docRef.path);
 
-      let finalItems = [...inv.newItems];
-      let isUpdate = false;
-
-      if (docSnap && docSnap.exists) {
-        isUpdate = true;
-        const existingData = docSnap.data() || {};
-        const existingItems = Array.isArray(existingData.items) ? existingData.items : [];
-        
-        // Append new items seamlessly
-        finalItems = [...existingItems, ...inv.newItems];
-      }
+      // User Requirement: If the invoice already exists, existing line items MUST be replaced (deleted),
+      // and whatever is newly imported needs to be added as the new items.
+      const finalItems = [...inv.newItems];
+      let isUpdate = Boolean(docSnap && docSnap.exists);
 
       // Calculate total cumulative amount
       const invoiceTotal = finalItems.reduce((sum, item) => sum + (item.amount || 0), 0);
@@ -292,6 +286,11 @@ export const bulkImportInvoices = functions
       };
 
       if (isUpdate) {
+        invoiceData.lines = admin.firestore.FieldValue.delete();
+        invoiceData.lineItems = admin.firestore.FieldValue.delete();
+        invoiceData.itemLines = admin.firestore.FieldValue.delete();
+        invoiceData.invoiceItems = admin.firestore.FieldValue.delete();
+        invoiceData.adminFeeRows = admin.firestore.FieldValue.delete();
         currentBatch.set(docRef, invoiceData, { merge: true });
         totalUpdated++;
       } else {

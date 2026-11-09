@@ -114,6 +114,27 @@ function runTests() {
   assert.ok(firestoreDoc.updatedAt);
   passed++;
 
+  // 7. Replacing line items when an invoice already exists (User requirement)
+  const existingInvoiceData = {
+    id: 'INV1330942',
+    invoiceDocumentID: 'INV1330942',
+    invoiceTotal: '999.00',
+    createdAt: '2025-01-01T00:00:00.000Z',
+    items: [
+      { service: 'Old Obsolete Service 1', rate: 100, qty: 1, totalAmount: 100 },
+      { service: 'Old Obsolete Service 2', rate: 899, qty: 1, totalAmount: 899 }
+    ]
+  };
+
+  const updatedDoc = buildInvoiceDocumentPayload(inv1, existingInvoiceData);
+  // Ensure old items are completely replaced, not appended!
+  assert.equal(updatedDoc.items.length, 3);
+  assert.ok(!updatedDoc.items.some((it: any) => it.service.includes('Old Obsolete')));
+  assert.equal(updatedDoc.invoiceTotal, 318.82);
+  assert.equal(updatedDoc.createdAt, '2025-01-01T00:00:00.000Z'); // Original createdAt preserved
+  assert.ok(updatedDoc.updatedAt);
+  passed++;
+
   console.log(`✓ All ${passed} invoice-import-helper tests passed!`);
 }
 

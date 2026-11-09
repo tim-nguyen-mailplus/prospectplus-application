@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { useToast } from '@/hooks/use-toast';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, addDoc, doc, setDoc, deleteDoc, updateDoc } from 'firebase/firestore';
-import { CalendarIcon, Plus, Users, Send, Clock, Trash2, Edit3, X, Eye, FileText, CheckCircle2, ChevronRight, ListFilter, Play, FileDown, Search, Loader2, ShieldAlert, MailOpen, CheckCircle, Folder, Save, Smartphone, Mail, TestTube, RefreshCw } from 'lucide-react';
+import { CalendarIcon, Plus, Users, Send, Clock, Trash2, Edit3, X, Eye, FileText, CheckCircle2, ChevronRight, ListFilter, Play, FileDown, Search, Loader2, ShieldAlert, MailOpen, CheckCircle, Folder, Save, Smartphone, Mail, TestTube, RefreshCw, AlertTriangle } from 'lucide-react';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { salesReps } from '@/lib/constants';
 import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
@@ -270,12 +270,77 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const [hasCalculated, setHasCalculated] = useState(false);
   const [recipientsList, setRecipientsList] = useState<any[]>([]);
 
+  // Sender email mailbox verification
+  const [senderVerification, setSenderVerification] = useState<{
+    valid: boolean;
+    canSendDirect: boolean;
+    savesToSentItems: boolean;
+    status: string;
+    displayName?: string;
+    message: string;
+    errorDetails?: string;
+  } | null>(null);
+  const [isVerifyingSender, setIsVerifyingSender] = useState(false);
+
   const { toast } = useToast();
 
   useEffect(() => {
     fetchCampaignsAndTemplates();
     scanUniqueLeadFields();
   }, []);
+
+  // Real-time verification of custom sender email with Microsoft 365
+  useEffect(() => {
+    const trimmed = (replyToEmail || '').trim().toLowerCase();
+    if (!trimmed || !trimmed.includes('@')) {
+      setSenderVerification(null);
+      setIsVerifyingSender(false);
+      return;
+    }
+
+    if (!trimmed.endsWith('@mailplus.com.au')) {
+      setSenderVerification({
+        valid: false,
+        canSendDirect: false,
+        savesToSentItems: false,
+        status: 'domain_invalid',
+        message: 'Must belong to the @mailplus.com.au domain.'
+      });
+      setIsVerifyingSender(false);
+      return;
+    }
+
+    setIsVerifyingSender(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/campaigns/verify-sender?email=${encodeURIComponent(trimmed)}`);
+        if (res.ok) {
+          const data = await res.json();
+          setSenderVerification(data);
+        } else {
+          setSenderVerification({
+            valid: false,
+            canSendDirect: false,
+            savesToSentItems: false,
+            status: 'error',
+            message: 'Unable to communicate with mailbox verification service.'
+          });
+        }
+      } catch {
+        setSenderVerification({
+          valid: false,
+          canSendDirect: false,
+          savesToSentItems: false,
+          status: 'error',
+          message: 'Network error checking mailbox.'
+        });
+      } finally {
+        setIsVerifyingSender(false);
+      }
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [replyToEmail]);
 
   // Reset the calculation state whenever filters change, forcing manual recalculation
   useEffect(() => {
@@ -1584,18 +1649,65 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                     className="bg-white h-9 text-xs"
                                   />
                                 </div>
-                                <div className="space-y-1">
-                                  <label className="text-[11px] font-semibold text-slate-700">
-                                    {senderType === 'sales_rep' ? 'Fallback Reply-To Email' : 'Reply-To Address'}
-                                  </label>
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center justify-between">
+                                    <label className="text-[11px] font-semibold text-slate-700">
+                                      {senderType === 'sales_rep' ? 'Fallback Reply-To Email' : 'Sender / Reply-To Address'}
+                                    </label>
+                                    {isVerifyingSender && (
+                                      <span className="text-[10px] text-slate-500 flex items-center gap-1">
+                                        <Loader2 className="w-3 h-3 animate-spin text-sky-600" />
+                                        Checking M365 mailbox...
+                                      </span>
+                                    )}
+                                  </div>
                                   <Input 
-                                    placeholder="e.g. marketing@mailplus.com.au"
+                                    placeholder="e.g. customerservice@mailplus.com.au"
                                     value={replyToEmail}
                                     onChange={(e) => setReplyToEmail(e.target.value)}
-                                    className={`bg-white h-9 text-xs ${!replyToEmail.endsWith('@mailplus.com.au') ? 'border-destructive text-destructive' : ''}`}
+                                    className={`bg-white h-9 text-xs ${
+                                      !replyToEmail.endsWith('@mailplus.com.au') || (senderVerification && !senderVerification.valid)
+                                        ? 'border-destructive text-destructive'
+                                        : senderVerification?.canSendDirect
+                                        ? 'border-emerald-500 focus-visible:ring-emerald-500'
+                                        : senderVerification && !senderVerification.canSendDirect
+                                        ? 'border-amber-500 focus-visible:ring-amber-500'
+                                        : ''
+                                    }`}
                                   />
                                   {!replyToEmail.endsWith('@mailplus.com.au') && (
                                     <span className="text-[10px] text-destructive font-semibold block">Must match @mailplus.com.au domain</span>
+                                  )}
+
+                                  {/* Real-time M365 Mailbox Verification Badge */}
+                                  {replyToEmail.endsWith('@mailplus.com.au') && senderVerification && (
+                                    <div className={`p-2.5 rounded-lg text-[11px] leading-relaxed border ${
+                                      senderVerification.canSendDirect
+                                        ? 'bg-emerald-50/90 text-emerald-900 border-emerald-200'
+                                        : senderVerification.status === 'not_found' || senderVerification.status === 'forbidden'
+                                        ? 'bg-red-50/90 text-red-900 border-red-200'
+                                        : 'bg-amber-50/90 text-amber-900 border-amber-200'
+                                    }`}>
+                                      <div className="flex items-start gap-2">
+                                        {senderVerification.canSendDirect ? (
+                                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                                        ) : (
+                                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                        )}
+                                        <div className="space-y-0.5">
+                                          <div className="font-semibold text-[11px]">
+                                            {senderVerification.canSendDirect
+                                              ? `✓ Verified Mailbox — Sent messages will save to '${replyToEmail}' Sent Items`
+                                              : senderVerification.status === 'not_found'
+                                              ? `Mailbox Not Found in Microsoft 365`
+                                              : `Sent Items Warning (Will route via fallback)`}
+                                          </div>
+                                          <p className="text-[10.5px] opacity-90 leading-normal">
+                                            {senderVerification.message}
+                                          </p>
+                                        </div>
+                                      </div>
+                                    </div>
                                   )}
                                 </div>
                               </div>

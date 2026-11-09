@@ -14,6 +14,7 @@
   - Normalized `Invoice Type` (`- None -` to `'Service'`).
   - Handled dual `Status` columns in the NetSuite CSV: Index 4 (`Company Status`) vs Index 13 (`Invoice Status`, e.g. `Paid In Full`).
   - Stored line items in `items: InvoiceItem[]` with `service`, `rate`, `qty`, and `totalAmount` (plus compatibility fields `item`, `itemRate`, `quantity`, `amount`), sorted with services first, followed by Account Administration Fee and Fuel Surcharge.
+  - **Line Items Replacement on Existing Invoices:** When an invoice already exists in Firestore, all existing line items are deleted/replaced (including legacy fields `lines`, `lineItems`, `itemLines`, `invoiceItems`, `adminFeeRows`), and whatever is newly imported is set as the new `items` array, with `invoiceTotal` recalculated strictly from the new line items.
   - Calculated `invoiceTotal` from line item sums.
 - **High-Performance Chunked API (`INV-IMP-04`):**
   - Implemented [`POST /api/admin/invoices/bulk-import`](file:///Users/ankithravindran/Development/Antigravity/prospectplus-application/src/app/api/admin/invoices/bulk-import/route.ts) with request authorization (API key or Admin/SuperAdmin/Finance role).
