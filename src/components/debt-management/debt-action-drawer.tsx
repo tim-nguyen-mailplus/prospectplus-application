@@ -51,6 +51,9 @@ import {
   ArrowRight,
   TrendingDown,
   Building,
+  Bell,
+  BellRing,
+  Check,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { DebtCancellationDialog } from './debt-cancellation-dialog';
@@ -63,6 +66,7 @@ interface DebtActionDrawerProps {
   currentUser?: { name?: string; email?: string; uid?: string };
   teamMembers?: DebtAssignedUser[];
   canManageAllocations?: boolean;
+  onToggleWatch?: (companyId: string, invoiceId: string, invoiceDocumentID: string) => void;
 }
 
 const CALL_OUTCOMES: Array<{ label: string; value: DebtCallOutcome }> = [
@@ -112,8 +116,11 @@ export function DebtActionDrawer({
   currentUser,
   teamMembers = [],
   canManageAllocations = false,
+  onToggleWatch,
 }: DebtActionDrawerProps) {
   const { toast } = useToast();
+
+  const [markingPaidId, setMarkingPaidId] = useState<string | null>(null);
 
   // Call Note Form States
   const [outcome, setOutcome] = useState<DebtCallOutcome>('Spoke - Payment Promised');
@@ -372,6 +379,55 @@ export function DebtActionDrawer({
       });
     } finally {
       setIsReassigning(false);
+    }
+  };
+
+  const handleMarkPaid = async (inv: DebtInvoice) => {
+    if (!account) return;
+    const confirmed = window.confirm(
+      `Mark invoice #${inv.invoiceDocumentID} as Paid ($${inv.invoiceTotal.toFixed(2)})?\n\nThis will record payment, trigger email & in-app alerts to any debt collectors watching this invoice, and remove it from active debt collection.`
+    );
+    if (!confirmed) return;
+
+    setMarkingPaidId(inv.id);
+    try {
+      const res = await fetch('/api/debt-management', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-uid': currentUser?.uid || '',
+          'x-user-email': currentUser?.email || '',
+          'x-user-name': currentUser?.name || 'Staff',
+        },
+        body: JSON.stringify({
+          action: 'mark_invoice_paid',
+          companyId: account.companyId,
+          invoiceId: inv.id,
+          invoiceDocumentID: inv.invoiceDocumentID,
+          amountPaid: inv.invoiceTotal,
+          paymentReference: 'Settled via Debt Collection',
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to mark invoice as paid');
+      }
+
+      toast({
+        title: 'Invoice Paid',
+        description: data.message || `Invoice #${inv.invoiceDocumentID} marked as paid.`,
+      });
+
+      onUpdated();
+    } catch (err: any) {
+      toast({
+        title: 'Error marking invoice as paid',
+        description: err.message || 'Payment operation failed',
+        variant: 'destructive',
+      });
+    } finally {
+      setMarkingPaidId(null);
     }
   };
 
@@ -795,10 +851,10 @@ export function DebtActionDrawer({
                   {account.invoices.map((inv) => (
                     <div
                       key={inv.id}
-                      className="p-4 rounded-xl border border-slate-200 hover:border-slate-300 transition-colors bg-white flex items-center justify-between gap-3 text-xs shadow-xs"
+                      className="p-4 rounded-xl border border-slate-200 hover:border-slate-300 transition-colors bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-xs"
                     >
-                      <div>
-                        <div className="flex items-center gap-2">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono font-bold text-slate-900 text-sm">
                             {inv.invoiceDocumentID}
                           </span>
@@ -808,19 +864,87 @@ export function DebtActionDrawer({
                           >
                             {inv.daysOverdue} days overdue
                           </Badge>
+                          {inv.isTaggedByCurrentUser && (
+                            <Badge className="text-[10px] bg-emerald-100 text-emerald-800 border-emerald-300 font-bold flex items-center gap-1">
+                              <BellRing className="w-2.5 h-2.5 text-emerald-600" />
+                              Alert Active
+                            </Badge>
+                          )}
                         </div>
-                        <div className="text-slate-500 text-[11px] mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5">
+                        <div className="text-slate-500 text-[11px] flex flex-wrap gap-x-4 gap-y-0.5">
                           <span>Invoice Date: <strong>{inv.invoiceDate || 'N/A'}</strong></span>
                           <span>Due Date: <strong className="text-rose-600">{inv.dueDate}</strong></span>
                         </div>
+                        {inv.paymentWatchers && inv.paymentWatchers.length > 0 && (
+                          <div className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
+                            <Bell className="w-2.5 h-2.5 text-slate-400" />
+                            <span>
+                              Watching for payment: {inv.paymentWatchers.map((w) => w.name).join(', ')}
+                            </span>
+                          </div>
+                        )}
                       </div>
 
-                      <div className="text-right">
-                        <div className="font-extrabold text-slate-900 text-base font-mono">
-                          ${inv.invoiceTotal.toFixed(2)}
+                      <div className="flex items-center gap-3 justify-between sm:justify-end border-t sm:border-t-0 pt-2 sm:pt-0">
+                        <div className="text-left sm:text-right">
+                          <div className="font-extrabold text-slate-900 text-base font-mono">
+                            ${inv.invoiceTotal.toFixed(2)}
+                          </div>
+                          <div className="text-[10px] text-slate-400 uppercase font-semibold">
+                            {inv.status || 'Unpaid'}
+                          </div>
                         </div>
-                        <div className="text-[10px] text-slate-400 uppercase font-semibold">
-                          {inv.status || 'Unpaid'}
+
+                        <div className="flex items-center gap-2">
+                          {/* Alert Watcher Toggle Button */}
+                          {onToggleWatch && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => onToggleWatch(account.companyId, inv.id, inv.invoiceDocumentID)}
+                              className={`h-8 px-2.5 text-xs font-semibold gap-1.5 transition-all ${
+                                inv.isTaggedByCurrentUser
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100 hover:text-emerald-900'
+                                  : 'text-slate-700 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+                              }`}
+                              title={
+                                inv.isTaggedByCurrentUser
+                                  ? 'You will receive email & in-app alerts when this invoice is paid. Click to remove.'
+                                  : 'Tag this invoice to get notified via email & in-app when paid.'
+                              }
+                            >
+                              {inv.isTaggedByCurrentUser ? (
+                                <>
+                                  <BellRing className="w-3.5 h-3.5 text-emerald-600" />
+                                  <span>Tagged</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Bell className="w-3.5 h-3.5 text-slate-500" />
+                                  <span>Tag for Paid Alert</span>
+                                </>
+                              )}
+                            </Button>
+                          )}
+
+                          {/* Quick Mark Paid Button */}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={markingPaidId === inv.id}
+                            onClick={() => handleMarkPaid(inv)}
+                            className="h-8 px-2.5 text-xs font-semibold gap-1.5 text-emerald-700 border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800"
+                            title="Record invoice as paid in full and notify watchers"
+                          >
+                            {markingPaidId === inv.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                            ) : (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            )}
+                            <span>Mark Paid</span>
+                          </Button>
                         </div>
                       </div>
                     </div>

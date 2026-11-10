@@ -65,6 +65,7 @@ import {
 import { FullScreenLoader } from "@/components/ui/loader";
 import { AccessDenied } from "@/components/access-denied";
 import { ExtractedTicket, ExtractedTicketNote, ExtractedScan } from "@/lib/ticket-extractor";
+import { convertExtractedTicketsToCsv, triggerBrowserDownload } from "@/lib/ticket-export-utils";
 
 type SortField = "barcode" | "ticket" | "customer" | "date" | "notes" | "scanDate";
 type SortOrder = "asc" | "desc";
@@ -285,94 +286,101 @@ export default function BarcodeTicketExtractPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  // Export to CSV Handler (supports all or selected rows)
-  const handleExportCsv = async (onlySelected: boolean = false) => {
-    const listToExport = onlySelected
-      ? tickets.filter((t) => selectedTicketIds.has(t.ticketId))
-      : tickets;
+  // Scope-aware Export Helpers
+  // Scope can be "all-pages" (entire filtered dataset across every page), "selected", or "current-page"
+  const getListForScope = (scope: "all-pages" | "selected" | "current-page" = "all-pages"): ExtractedTicket[] => {
+    if (scope === "selected") {
+      const selected = processedTickets.filter((t) => selectedTicketIds.has(t.ticketId));
+      return selected.length > 0 ? selected : tickets.filter((t) => selectedTicketIds.has(t.ticketId));
+    }
+    if (scope === "current-page") {
+      return paginatedTickets;
+    }
+    // "all-pages": exports ALL records across all pages matching active filters
+    return processedTickets.length > 0 ? processedTickets : tickets;
+  };
+
+  // Export to CSV Handler (defaults to all pages)
+  const handleExportCsv = (scope: "all-pages" | "selected" | "current-page" = "all-pages") => {
+    const listToExport = getListForScope(scope);
 
     if (listToExport.length === 0) {
-      toast.error("No tickets to export");
+      toast.error("No tickets available to export");
       return;
     }
 
     try {
-      const idToken = user ? await user.getIdToken() : "";
-      const payload: any = {
-        customerQuery: customerFilter.trim() || undefined,
-        ticketDateFrom: ticketDateFrom || undefined,
-        ticketDateTo: ticketDateTo || undefined,
-        scanDateFrom: scanDateFrom || undefined,
-        scanDateTo: scanDateTo || undefined,
-        barcodes: onlySelected
-          ? listToExport.map((t) => t.trackingIdentifier).join(",")
-          : barcodesInput.trim() || undefined,
-        format: "csv",
-        limit: 500,
-      };
-
-      const res = await fetch("/api/admin/tickets/extract", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) {
-        throw new Error("Failed to generate CSV export");
-      }
-
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
+      const csvData = convertExtractedTicketsToCsv(listToExport);
       const dateTag = new Date().toISOString().split("T")[0];
-      a.href = url;
-      a.download = `barcode-tickets-notes-export-${dateTag}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
-      toast.success(
-        `Downloaded CSV with ${listToExport.length} ticket${listToExport.length === 1 ? "" : "s"}!`
+      const scopeSuffix =
+        scope === "selected"
+          ? "-selected"
+          : scope === "current-page"
+          ? `-page-${currentPage}`
+          : "-all-pages";
+
+      triggerBrowserDownload(
+        csvData,
+        `barcode-tickets-notes-export${scopeSuffix}-${dateTag}.csv`,
+        "text/csv;charset=utf-8;"
       );
+
+      const scopeDescription =
+        scope === "current-page"
+          ? `page ${currentPage} (${listToExport.length} tickets)`
+          : scope === "selected"
+          ? `${listToExport.length} selected tickets`
+          : `all ${listToExport.length} tickets across all ${totalPages} pages`;
+
+      toast.success(`Exported ${scopeDescription} to CSV!`);
     } catch (err: any) {
       console.error("Export failed:", err);
-      toast.error("Failed to download CSV");
+      toast.error("Failed to generate CSV export");
     }
   };
 
-  // Export to JSON Handler
-  const handleExportJson = (onlySelected: boolean = false) => {
-    const listToExport = onlySelected
-      ? tickets.filter((t) => selectedTicketIds.has(t.ticketId))
-      : tickets;
+  // Export to JSON Handler (defaults to all pages)
+  const handleExportJson = (scope: "all-pages" | "selected" | "current-page" = "all-pages") => {
+    const listToExport = getListForScope(scope);
 
     if (listToExport.length === 0) {
-      toast.error("No tickets to export");
+      toast.error("No tickets available to export");
       return;
     }
 
-    const jsonString = JSON.stringify(listToExport, null, 2);
-    const blob = new Blob([jsonString], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    const dateTag = new Date().toISOString().split("T")[0];
-    a.href = url;
-    a.download = `barcode-tickets-notes-${dateTag}.json`;
-    document.body.appendChild(a);
-    a.click();
-    URL.revokeObjectURL(url);
-    document.body.removeChild(a);
-    toast.success(`Downloaded JSON with ${listToExport.length} tickets!`);
+    try {
+      const jsonString = JSON.stringify(listToExport, null, 2);
+      const dateTag = new Date().toISOString().split("T")[0];
+      const scopeSuffix =
+        scope === "selected"
+          ? "-selected"
+          : scope === "current-page"
+          ? `-page-${currentPage}`
+          : "-all-pages";
+
+      triggerBrowserDownload(
+        jsonString,
+        `barcode-tickets-notes${scopeSuffix}-${dateTag}.json`,
+        "application/json"
+      );
+
+      const scopeDescription =
+        scope === "current-page"
+          ? `page ${currentPage} (${listToExport.length} tickets)`
+          : scope === "selected"
+          ? `${listToExport.length} selected tickets`
+          : `all ${listToExport.length} tickets across all ${totalPages} pages`;
+
+      toast.success(`Exported ${scopeDescription} to JSON!`);
+    } catch (err: any) {
+      console.error("Export failed:", err);
+      toast.error("Failed to generate JSON export");
+    }
   };
 
-  // Copy Barcodes List
-  const handleCopyBarcodes = (onlySelected: boolean = false) => {
-    const list = onlySelected
-      ? tickets.filter((t) => selectedTicketIds.has(t.ticketId))
-      : tickets;
+  // Copy Barcodes List (defaults to all pages)
+  const handleCopyBarcodes = (scope: "all-pages" | "selected" = "all-pages") => {
+    const list = getListForScope(scope);
     const codes = Array.from(
       new Set(list.map((t) => t.trackingIdentifier).filter((b) => b && b !== "N/A"))
     ).join("\n");
@@ -381,7 +389,11 @@ export default function BarcodeTicketExtractPage() {
       toast.error("No barcodes available to copy");
       return;
     }
-    handleCopyToClipboard(codes, "barcodes-bulk", `${list.length} Barcodes`);
+    handleCopyToClipboard(
+      codes,
+      "barcodes-bulk",
+      `${list.length} Barcodes (${scope === "selected" ? "Selected" : `All ${totalPages} Pages`})`
+    );
   };
 
   // Format Zendesk / Carrier Dispute Summary
@@ -504,15 +516,42 @@ export default function BarcodeTicketExtractPage() {
     }
   };
 
-  // Toggle Selection
-  const toggleSelectAll = () => {
-    if (selectedTicketIds.size === paginatedTickets.length && paginatedTickets.length > 0) {
-      setSelectedTicketIds(new Set());
+  // Multi-page Selection State & Handlers
+  const isPageFullySelected = useMemo(() => {
+    if (paginatedTickets.length === 0) return false;
+    return paginatedTickets.every((t) => selectedTicketIds.has(t.ticketId));
+  }, [paginatedTickets, selectedTicketIds]);
+
+  const isAllPagesSelected = useMemo(() => {
+    if (processedTickets.length === 0) return false;
+    return (
+      selectedTicketIds.size >= processedTickets.length &&
+      processedTickets.every((t) => selectedTicketIds.has(t.ticketId))
+    );
+  }, [processedTickets, selectedTicketIds]);
+
+  // Toggle selection for current page
+  const toggleSelectCurrentPage = () => {
+    const next = new Set(selectedTicketIds);
+    if (isPageFullySelected) {
+      paginatedTickets.forEach((t) => next.delete(t.ticketId));
     } else {
-      const next = new Set(selectedTicketIds);
       paginatedTickets.forEach((t) => next.add(t.ticketId));
-      setSelectedTicketIds(next);
     }
+    setSelectedTicketIds(next);
+  };
+
+  // Select all records across all pages
+  const selectAllPages = () => {
+    const next = new Set<string>();
+    processedTickets.forEach((t) => next.add(t.ticketId));
+    setSelectedTicketIds(next);
+    toast.success(`Selected all ${processedTickets.length} tickets across all ${totalPages} pages`);
+  };
+
+  // Clear all selections
+  const clearAllSelections = () => {
+    setSelectedTicketIds(new Set());
   };
 
   const toggleSelectTicket = (id: string) => {
@@ -685,23 +724,25 @@ export default function BarcodeTicketExtractPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => handleExportCsv(false)}
+              onClick={() => handleExportCsv("all-pages")}
               disabled={tickets.length === 0}
+              title={`Export all ${processedTickets.length} tickets across all ${totalPages} pages to CSV`}
               className="bg-white text-emerald-800 border-[#C3D2C2] hover:bg-emerald-50 text-xs font-semibold h-9 shadow-xs transition-all"
             >
               <FileSpreadsheet className="h-4 w-4 mr-1.5 text-emerald-600" />
-              Export CSV ({tickets.length})
+              Export All Pages CSV ({processedTickets.length})
             </Button>
 
             <Button
               variant="outline"
               size="sm"
-              onClick={() => handleExportJson(false)}
+              onClick={() => handleExportJson("all-pages")}
               disabled={tickets.length === 0}
+              title={`Export all ${processedTickets.length} tickets across all ${totalPages} pages to JSON`}
               className="bg-white text-slate-700 border-[#C3D2C2] hover:bg-slate-50 text-xs font-semibold h-9 shadow-xs"
             >
               <FileJson className="h-4 w-4 mr-1.5 text-slate-600" />
-              Export JSON
+              Export All Pages JSON ({processedTickets.length})
             </Button>
           </div>
         </div>
@@ -1232,27 +1273,54 @@ export default function BarcodeTicketExtractPage() {
 
               {/* Bulk Selection Actions */}
               {selectedTicketIds.size > 0 && (
-                <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
-                  <Badge variant="secondary" className="bg-[#095c7b] text-white text-[11px]">
+                <div className="flex items-center gap-2 pl-2 border-l border-slate-200 flex-wrap">
+                  <Badge variant="secondary" className="bg-[#095c7b] text-white text-[11px] font-semibold">
                     {selectedTicketIds.size} Selected
                   </Badge>
+                  {selectedTicketIds.size < processedTickets.length && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={selectAllPages}
+                      className="text-xs h-7 text-[#095c7b] hover:bg-[#095c7b]/10 font-medium"
+                    >
+                      Select All ({processedTickets.length} across all pages)
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => handleExportCsv(true)}
-                    className="text-xs h-7 text-emerald-800 hover:bg-emerald-50"
+                    onClick={() => handleExportCsv("selected")}
+                    className="text-xs h-7 text-emerald-800 hover:bg-emerald-50 font-semibold"
                   >
                     <Download className="h-3 w-3 mr-1 text-emerald-600" />
-                    Export Selected CSV
+                    Export Selected CSV ({selectedTicketIds.size})
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => handleCopyBarcodes(true)}
+                    onClick={() => handleExportJson("selected")}
+                    className="text-xs h-7 text-slate-700 hover:bg-slate-100 font-semibold"
+                  >
+                    <FileJson className="h-3 w-3 mr-1 text-slate-600" />
+                    Export Selected JSON
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleCopyBarcodes("selected")}
                     className="text-xs h-7 text-slate-700 hover:bg-slate-100"
                   >
                     <Copy className="h-3 w-3 mr-1" />
                     Copy Barcodes
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={clearAllSelections}
+                    className="text-xs h-7 text-slate-500 hover:text-slate-800"
+                  >
+                    Clear
                   </Button>
                 </div>
               )}
@@ -1356,17 +1424,51 @@ export default function BarcodeTicketExtractPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
+              {/* CROSS-PAGE SELECTION BANNER */}
+              {selectedTicketIds.size > 0 && (
+                <div className="bg-[#095c7b]/10 border-b border-[#095c7b]/20 px-4 py-2.5 flex items-center justify-between text-xs text-[#095c7b] transition-all">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-semibold">
+                      {isAllPagesSelected ? (
+                        <>All {processedTickets.length} tickets across all {totalPages} page{totalPages === 1 ? "" : "s"} are selected.</>
+                      ) : (
+                        <>
+                          {selectedTicketIds.size} ticket{selectedTicketIds.size === 1 ? "" : "s"} selected.
+                          {isPageFullySelected && totalPages > 1 && (
+                            <span className="text-slate-600 font-normal ml-1">
+                              (All {paginatedTickets.length} on page {currentPage} are selected.)
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </span>
+                    {!isAllPagesSelected && totalPages > 1 && (
+                      <button
+                        onClick={selectAllPages}
+                        className="font-bold underline text-[#095c7b] hover:text-[#07475f] cursor-pointer ml-1"
+                      >
+                        Select all {processedTickets.length} tickets across all {totalPages} pages
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    onClick={clearAllSelections}
+                    className="text-slate-600 hover:text-slate-900 underline text-xs cursor-pointer font-medium"
+                  >
+                    Clear selection
+                  </button>
+                </div>
+              )}
+
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider select-none">
                     <th className="py-3 px-3 w-10 text-center">
                       <Checkbox
-                        checked={
-                          selectedTicketIds.size === paginatedTickets.length &&
-                          paginatedTickets.length > 0
-                        }
-                        onCheckedChange={toggleSelectAll}
-                        aria-label="Select all"
+                        checked={isPageFullySelected}
+                        onCheckedChange={toggleSelectCurrentPage}
+                        aria-label="Select all on this page"
+                        title="Select all tickets on current page"
                       />
                     </th>
                     <th
@@ -1598,20 +1700,30 @@ export default function BarcodeTicketExtractPage() {
           {/* TABLE FOOTER & PAGINATION */}
           {processedTickets.length > 0 && (
             <div className="p-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500 bg-slate-50/50">
-              <div>
-                Showing{" "}
-                <span className="font-semibold text-slate-800">
-                  {(currentPage - 1) * pageSize + 1}
-                </span>{" "}
-                to{" "}
-                <span className="font-semibold text-slate-800">
-                  {Math.min(currentPage * pageSize, processedTickets.length)}
-                </span>{" "}
-                of{" "}
-                <span className="font-semibold text-slate-800">
-                  {processedTickets.length}
-                </span>{" "}
-                tickets
+              <div className="flex items-center gap-2 flex-wrap">
+                <div>
+                  Showing{" "}
+                  <span className="font-semibold text-slate-800">
+                    {(currentPage - 1) * pageSize + 1}
+                  </span>{" "}
+                  to{" "}
+                  <span className="font-semibold text-slate-800">
+                    {Math.min(currentPage * pageSize, processedTickets.length)}
+                  </span>{" "}
+                  of{" "}
+                  <span className="font-semibold text-slate-800">
+                    {processedTickets.length}
+                  </span>{" "}
+                  tickets ({totalPages} page{totalPages === 1 ? "" : "s"})
+                </div>
+                <span className="text-slate-300">·</span>
+                <button
+                  onClick={() => handleExportCsv("all-pages")}
+                  className="text-emerald-700 hover:text-emerald-900 font-semibold underline flex items-center gap-1 cursor-pointer"
+                >
+                  <Download className="h-3 w-3" />
+                  Export All {processedTickets.length} Tickets (All Pages CSV)
+                </button>
               </div>
 
               <div className="flex items-center gap-1.5">

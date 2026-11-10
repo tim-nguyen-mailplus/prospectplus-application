@@ -36,6 +36,9 @@ import {
   Check,
   Flame,
   AlertCircle,
+  Receipt,
+  Bell,
+  BellRing,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -54,7 +57,7 @@ import { canManageDebtAllocations } from '@/lib/lead-permissions';
 import { useToast } from '@/hooks/use-toast';
 
 type WorkflowTab = 'all' | 'action_today' | 'my_accounts' | 'unassigned' | 'critical_60';
-type SortField = 'balance' | 'days_overdue' | 'name' | 'invoices_count';
+type SortField = 'balance' | 'days_overdue' | 'name' | 'invoices_count' | 'invoice_id';
 type SortDirection = 'asc' | 'desc';
 
 export default function DebtManagementDashboard() {
@@ -240,6 +243,10 @@ export default function DebtManagementDashboard() {
         comparison = a.companyName.localeCompare(b.companyName);
       } else if (sortField === 'invoices_count') {
         comparison = a.overdueInvoicesCount - b.overdueInvoicesCount;
+      } else if (sortField === 'invoice_id') {
+        const idA = a.invoices[0]?.invoiceDocumentID || '';
+        const idB = b.invoices[0]?.invoiceDocumentID || '';
+        comparison = idA.localeCompare(idB);
       }
       return sortDirection === 'asc' ? comparison : -comparison;
     });
@@ -349,6 +356,126 @@ export default function DebtManagementDashboard() {
     }
   };
 
+  const handleToggleWatch = async (
+    companyId: string,
+    invoiceId: string,
+    invoiceDocumentID: string
+  ) => {
+    if (!user?.uid) {
+      toast({
+        title: 'Sign in required',
+        description: 'You must be signed in to tag invoices for payment alerts.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    const currentAcc = accounts.find((a) => a.companyId === companyId);
+    const targetInv = currentAcc?.invoices.find(
+      (i) => i.id === invoiceId || i.invoiceDocumentID === invoiceDocumentID
+    );
+    const willBeTagged = !targetInv?.isTaggedByCurrentUser;
+
+    // Optimistic UI update across accounts & activeAccount
+    setAccounts((prev) =>
+      prev.map((acc) => {
+        if (acc.companyId !== companyId) return acc;
+        return {
+          ...acc,
+          invoices: acc.invoices.map((inv) => {
+            if (inv.id !== invoiceId && inv.invoiceDocumentID !== invoiceDocumentID) return inv;
+            const watchers = inv.paymentWatchers || [];
+            const nextWatchers = willBeTagged
+              ? [
+                  ...watchers.filter((w) => w.uid !== user.uid),
+                  {
+                    uid: user.uid,
+                    name: userProfile?.displayName || user.displayName || 'Me',
+                    email: userProfile?.email || user.email || '',
+                    taggedAt: new Date().toISOString(),
+                  },
+                ]
+              : watchers.filter((w) => w.uid !== user.uid);
+
+            return {
+              ...inv,
+              isTaggedByCurrentUser: willBeTagged,
+              paymentWatchers: nextWatchers,
+            };
+          }),
+        };
+      })
+    );
+
+    setActiveAccount((prev) => {
+      if (!prev || prev.companyId !== companyId) return prev;
+      return {
+        ...prev,
+        invoices: prev.invoices.map((inv) => {
+          if (inv.id !== invoiceId && inv.invoiceDocumentID !== invoiceDocumentID) return inv;
+          const watchers = inv.paymentWatchers || [];
+          const nextWatchers = willBeTagged
+            ? [
+                ...watchers.filter((w) => w.uid !== user.uid),
+                {
+                  uid: user.uid,
+                  name: userProfile?.displayName || user.displayName || 'Me',
+                  email: userProfile?.email || user.email || '',
+                  taggedAt: new Date().toISOString(),
+                },
+              ]
+            : watchers.filter((w) => w.uid !== user.uid);
+
+          return {
+            ...inv,
+            isTaggedByCurrentUser: willBeTagged,
+            paymentWatchers: nextWatchers,
+          };
+        }),
+      };
+    });
+
+    try {
+      const userRole = userProfile?.activeRole || userProfile?.role || '';
+      const res = await fetch('/api/debt-management', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-uid': user.uid,
+          'x-user-email': userProfile?.email || user.email || '',
+          'x-user-role': userRole,
+          'x-user-name': userProfile?.displayName || user.displayName || 'Debt Collector',
+        },
+        body: JSON.stringify({
+          action: 'toggle_invoice_payment_watch',
+          companyId,
+          invoiceId,
+          invoiceDocumentID,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to update alert preference');
+      }
+
+      toast({
+        title: data.isTagged ? '🔔 Alert Activated' : '🔕 Alert Removed',
+        description: data.isTagged
+          ? `You will receive an email & in-app alert when invoice #${invoiceDocumentID} is paid.`
+          : `Alert disabled for invoice #${invoiceDocumentID}.`,
+      });
+    } catch (err: any) {
+      // Revert optimistic changes on failure
+      fetchAccounts(false);
+      toast({
+        title: 'Could not update alert',
+        description: err.message,
+        variant: 'destructive',
+      });
+    }
+  };
+
   // CSV Export
   const exportCsv = () => {
     if (!processedAccounts.length) {
@@ -362,6 +489,7 @@ export default function DebtManagementDashboard() {
     const headers = [
       'Account Number',
       'Company Name',
+      'Overdue Invoice IDs',
       'Contact Person',
       'Phone',
       'Email',
@@ -386,6 +514,7 @@ export default function DebtManagementDashboard() {
     const rows = processedAccounts.map((a) => [
       escapeCsv(a.accountNumber),
       escapeCsv(a.companyName),
+      escapeCsv(a.invoices.map((i) => i.invoiceDocumentID).join('; ')),
       escapeCsv(a.contactName),
       escapeCsv(a.phone),
       escapeCsv(a.email),
@@ -941,12 +1070,13 @@ export default function DebtManagementDashboard() {
                   </div>
                 </th>
                 <th
-                  onClick={() => toggleSort('invoices_count')}
-                  className="py-3.5 px-4 text-center cursor-pointer hover:bg-slate-100/70 transition-colors select-none"
+                  onClick={() => toggleSort('invoice_id')}
+                  className="py-3.5 px-4 cursor-pointer hover:bg-slate-100/70 transition-colors select-none"
                 >
-                  <div className="flex items-center justify-center gap-1.5">
-                    <span>Invoices</span>
-                    {sortField === 'invoices_count' && (
+                  <div className="flex items-center gap-1.5">
+                    <Receipt className="w-3.5 h-3.5 text-[#095c7b]" />
+                    <span>Overdue Invoice ID(s)</span>
+                    {sortField === 'invoice_id' && (
                       sortDirection === 'asc' ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
                     )}
                   </div>
@@ -1066,14 +1196,88 @@ export default function DebtManagementDashboard() {
                         <div className="text-[10px] text-slate-400 uppercase font-semibold">inc GST</div>
                       </td>
 
-                      {/* Invoice count & Oldest due */}
-                      <td className="py-3.5 px-4 text-center">
-                        <span className="font-bold text-slate-800 text-xs px-2 py-0.5 rounded-md bg-slate-100">
-                          {acc.overdueInvoicesCount}
-                        </span>
-                        <div className="text-[10px] text-slate-400 mt-0.5">
-                          Oldest: {acc.oldestDueDate}
-                        </div>
+                      {/* Overdue Invoice ID(s) */}
+                      <td className="py-3.5 px-4">
+                        {acc.invoices && acc.invoices.length > 0 ? (
+                          <div className="flex flex-col items-start gap-1">
+                            <div className="flex flex-wrap items-center gap-1.5 max-w-[240px]">
+                              {acc.invoices.slice(0, 2).map((inv) => (
+                                <div
+                                  key={inv.id}
+                                  className="inline-flex items-center rounded-md border border-slate-200/90 overflow-hidden shadow-2xs"
+                                >
+                                  {/* 1-Click Copy Badge */}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      copyToClipboard(inv.invoiceDocumentID, inv.invoiceDocumentID);
+                                    }}
+                                    className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 px-2 py-0.5 cursor-pointer transition-all active:scale-95"
+                                    title={`Click to copy Invoice ID: ${inv.invoiceDocumentID}`}
+                                  >
+                                    <Receipt className="w-2.5 h-2.5 text-[#095c7b]" />
+                                    <span>{inv.invoiceDocumentID}</span>
+                                    {copiedId === inv.invoiceDocumentID ? (
+                                      <Check className="w-2.5 h-2.5 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="w-2.5 h-2.5 text-slate-400 opacity-60" />
+                                    )}
+                                  </button>
+
+                                  {/* Tag / Watch Bell Button */}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleToggleWatch(acc.companyId, inv.id, inv.invoiceDocumentID);
+                                    }}
+                                    className={`inline-flex items-center justify-center px-1.5 py-0.5 border-l cursor-pointer transition-all active:scale-95 ${
+                                      inv.isTaggedByCurrentUser
+                                        ? 'bg-emerald-100 border-emerald-300 text-emerald-800 hover:bg-emerald-200'
+                                        : 'bg-slate-100/90 border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-200'
+                                    }`}
+                                    title={
+                                      inv.isTaggedByCurrentUser
+                                        ? `🔔 Alert active! You will be emailed and notified when #${inv.invoiceDocumentID} is paid. Click to untag.`
+                                        : `Tag #${inv.invoiceDocumentID} to get notified via email & in-app when paid.`
+                                    }
+                                  >
+                                    {inv.isTaggedByCurrentUser ? (
+                                      <BellRing className="w-2.5 h-2.5 text-emerald-700" />
+                                    ) : (
+                                      <Bell className="w-2.5 h-2.5" />
+                                    )}
+                                  </button>
+                                </div>
+                              ))}
+
+                              {acc.invoices.length > 2 && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openActionDrawer(acc);
+                                  }}
+                                  className="text-[10px] font-extrabold text-[#095c7b] bg-[#095c7b]/10 hover:bg-[#095c7b]/20 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                                  title={`Click to view all ${acc.invoices.length} invoices: ${acc.invoices.map((i) => i.invoiceDocumentID).join(', ')}`}
+                                >
+                                  +{acc.invoices.length - 2} more
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="text-[10px] text-slate-400 flex items-center gap-1.5 font-medium">
+                              <span className="font-semibold text-slate-600">
+                                {acc.overdueInvoicesCount} {acc.overdueInvoicesCount === 1 ? 'inv' : 'invs'}
+                              </span>
+                              <span>•</span>
+                              <span>Due {acc.oldestDueDate}</span>
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic font-mono">No invoice ID</span>
+                        )}
                       </td>
 
                       {/* Aging Badge */}
@@ -1197,6 +1401,7 @@ export default function DebtManagementDashboard() {
         }}
         teamMembers={teamMembers}
         canManageAllocations={canDistribute}
+        onToggleWatch={handleToggleWatch}
       />
 
       {/* Even Workload Allocation Dialog (Managers Only) */}

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
+import { notifyInvoicePaymentWatchers } from '@/lib/debt-management-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -483,6 +484,33 @@ export async function POST(req: NextRequest) {
           source: 'accounting_payment_cascade',
         });
       } catch {}
+    }
+
+    // 4. Notify debt collectors / watchers who tagged this invoice for paid alerts
+    if (isMarkingPaid) {
+      try {
+        await notifyInvoicePaymentWatchers(db, {
+          invoiceId: cleanInvoiceId,
+          invoiceDocumentID: existingInvoiceData.invoiceDocumentID || cleanInvoiceId,
+          companyId: resolvedCompanyId || existingInvoiceData.companyId || '',
+          companyName:
+            existingInvoiceData.companyName ||
+            existingInvoiceData.customerName ||
+            existingBillData.customerName ||
+            'Customer',
+          amountPaid: Number(
+            existingInvoiceData.invoiceTotal ||
+            existingInvoiceData.totalIncGst ||
+            syncResult.bill.customerInvoiceTotalIncGst ||
+            0
+          ),
+          paymentDate: effectivePaidAt,
+          paymentReference: effectivePaymentRef,
+          recordedBy: recordedBy || 'Finance Team',
+        });
+      } catch (notifyErr) {
+        console.warn('[POST /api/accounting/payments] Watcher notification warning:', notifyErr);
+      }
     }
 
     return NextResponse.json({

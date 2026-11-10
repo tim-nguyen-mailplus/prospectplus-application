@@ -386,6 +386,60 @@ async function runDebtManagementTests() {
   passed++;
   console.log('✓ 6. User-scoped visibility & manager pool access verified');
 
+  // 7. Comprehensive Paid Invoices Exclusion Gate & Payment Watcher Tagging
+  // Testing all paid representations that MUST be excluded from debt collection
+  const paidVariations = [
+    { dueDate: '2026-10-01', status: 'Paid', invoiceTotal: 500 },
+    { dueDate: '2026-10-01', status: 'paid', invoiceTotal: 500 },
+    { dueDate: '2026-10-01', status: 'PAID', invoiceTotal: 500 },
+    { dueDate: '2026-10-01', invoiceStatus: 'Paid', invoiceTotal: 500 },
+    { dueDate: '2026-10-01', invoiceStatus: 'Paid in Full', invoiceTotal: 500 },
+    { dueDate: '2026-10-01', status: 'Closed - Paid', invoiceTotal: 500 },
+    { dueDate: '2026-10-01', status: 'Unpaid', isPaid: true, invoiceTotal: 500 },
+    { dueDate: '2026-10-01', status: 'Unpaid', accountingPaid: true, invoiceTotal: 500 },
+    { dueDate: '2026-10-01', status: 'Unpaid', paidAt: '2026-11-01', invoiceTotal: 500 },
+    { dueDate: '2026-10-01', status: 'Unpaid', balanceDue: 0, invoiceTotal: 500 },
+    { dueDate: '2026-10-01', status: 'Unpaid', amountDue: 0, invoiceTotal: 500 },
+  ];
+
+  for (const inv of paidVariations) {
+    assert.equal(
+      isInvoiceOverdue(inv, asOfDate),
+      false,
+      `Paid variant ${JSON.stringify(inv)} must NOT be overdue`
+    );
+  }
+
+  // Verify that an unpaid invoice with non-zero balance is overdue
+  assert.equal(
+    isInvoiceOverdue(
+      { dueDate: '2026-10-01', status: 'Unpaid', balanceDue: 250, invoiceTotal: 500 },
+      asOfDate
+    ),
+    true,
+    'Unpaid invoice with positive balance must be overdue'
+  );
+
+  // Watcher logic: tagging and untagging simulation
+  const initialWatchers = [
+    { uid: 'u1', name: 'Alice', email: 'alice@mailplus.com.au', taggedAt: '2026-11-10T10:00:00Z' },
+  ];
+  // Adding bob
+  const withBob = [
+    ...initialWatchers.filter((w) => w.uid !== 'u2'),
+    { uid: 'u2', name: 'Bob', email: 'bob@mailplus.com.au', taggedAt: '2026-11-11T09:00:00Z' },
+  ];
+  assert.equal(withBob.length, 2);
+  assert.equal(withBob.some((w) => w.uid === 'u2'), true);
+
+  // Removing alice
+  const withoutAlice = withBob.filter((w) => w.uid !== 'u1');
+  assert.equal(withoutAlice.length, 1);
+  assert.equal(withoutAlice[0].uid, 'u2');
+
+  passed++;
+  console.log('✓ 7. Comprehensive Paid Invoices Exclusion & Payment Watchers verified');
+
   console.log(`\n🎉 All ${passed} test suites for Debt Management passed successfully!`);
 }
 

@@ -27,6 +27,13 @@ export interface DebtAssignedUser {
   assignedBy?: string;
 }
 
+export interface DebtPaymentWatcher {
+  uid: string;
+  name: string;
+  email: string;
+  taggedAt: string;
+}
+
 export interface DebtInvoice {
   id: string;
   invoiceDocumentID: string;
@@ -47,6 +54,8 @@ export interface DebtInvoice {
   fuelSurchargeAmount?: number;
   includeAdminFee?: boolean;
   adminFeeRows?: Array<{ qty: string | number; rate: string | number }>;
+  paymentWatchers?: DebtPaymentWatcher[];
+  isTaggedByCurrentUser?: boolean;
 }
 
 export interface DebtCallNote {
@@ -149,9 +158,30 @@ export interface SendCancellationEscalationRequest {
   requestedEffectiveDate?: string;
 }
 
+export interface ToggleInvoicePaymentWatchRequest {
+  action: 'toggle_invoice_payment_watch';
+  companyId: string;
+  invoiceId: string;
+  invoiceDocumentID?: string;
+  watch?: boolean;
+}
+
+export interface MarkInvoicePaidRequest {
+  action: 'mark_invoice_paid';
+  companyId: string;
+  invoiceId: string;
+  invoiceDocumentID?: string;
+  paymentReference?: string;
+  paymentDate?: string;
+  paymentAmount?: number;
+  paymentNotes?: string;
+}
+
 export type DebtManagementPostRequest =
   | AssignEvenSplitRequest
   | AssignSingleRequest
   | LogCallNoteRequest
   | AdjustPricingRequest
-  | SendCancellationEscalationRequest;
+  | SendCancellationEscalationRequest
+  | ToggleInvoicePaymentWatchRequest
+  | MarkInvoicePaidRequest;

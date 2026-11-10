@@ -8,6 +8,8 @@ import {
   recordDebtCallNote,
   applyCustomerPricingAdjustment,
   escalateDebtCancellationRequest,
+  toggleInvoicePaymentWatch,
+  notifyInvoicePaymentWatchers,
 } from '@/lib/debt-management-server';
 import { DebtManagementPostRequest, DebtAssignedUser } from '@/lib/debt-management-types';
 import { canManageDebtAllocations } from '@/lib/lead-permissions';
@@ -123,6 +125,19 @@ export async function GET(req: NextRequest) {
 
     if (debtStatus !== 'all') {
       filtered = filtered.filter((acc) => acc.debtStatus === debtStatus);
+    }
+
+    // Mark isTaggedByCurrentUser on each invoice
+    if (callerUid) {
+      filtered = filtered.map((acc) => ({
+        ...acc,
+        invoices: acc.invoices.map((inv) => ({
+          ...inv,
+          isTaggedByCurrentUser: Boolean(
+            inv.paymentWatchers?.some((w) => w.uid === callerUid)
+          ),
+        })),
+      }));
     }
 
     return NextResponse.json({
@@ -325,6 +340,100 @@ export async function POST(req: NextRequest) {
           success: true,
           message: 'Cancellation escalation sent to Sarah Hart in Customer Success.',
           cancellationId: res.cancellationId,
+        });
+      }
+
+      case 'toggle_invoice_payment_watch': {
+        const { companyId, invoiceId, invoiceDocumentID, watch } = body;
+        if (!invoiceId) {
+          return NextResponse.json(
+            { success: false, message: 'Missing invoiceId.' },
+            { status: 400 }
+          );
+        }
+
+        const res = await toggleInvoicePaymentWatch(db, {
+          companyId,
+          invoiceId,
+          invoiceDocumentID,
+          watcher: author,
+          explicitWatch: watch,
+        });
+
+        return NextResponse.json({
+          success: true,
+          isWatching: res.isWatching,
+          watchers: res.watchers,
+          message: res.isWatching
+            ? `Tagged! You will be notified via email & in-app as soon as this invoice is paid.`
+            : 'Payment alert untagged.',
+        });
+      }
+
+      case 'mark_invoice_paid': {
+        const {
+          companyId,
+          invoiceId,
+          invoiceDocumentID,
+          paymentReference,
+          paymentDate,
+          paymentAmount,
+          paymentNotes,
+        } = body;
+        if (!companyId || !invoiceId) {
+          return NextResponse.json(
+            { success: false, message: 'Missing companyId or invoiceId.' },
+            { status: 400 }
+          );
+        }
+
+        const cleanId = String(invoiceDocumentID || invoiceId).trim().replace(/^#/, '');
+        const nowIso = new Date().toISOString();
+        const effectivePaidAt = paymentDate || nowIso;
+        const effectivePaymentRef = paymentReference || `PAY-${cleanId}-${Date.now().toString().slice(-4)}`;
+
+        const patch = {
+          status: 'Paid',
+          invoiceStatus: 'Paid',
+          paidAt: effectivePaidAt,
+          paymentReference: effectivePaymentRef,
+          paymentNotes: paymentNotes || null,
+          updatedAt: nowIso,
+        };
+
+        const compInvRef = db.collection('companies').doc(companyId).collection('invoices').doc(invoiceId);
+        await compInvRef.set(patch, { merge: true });
+
+        // Synchronize linked franchisee bill if exists
+        try {
+          const billRef = db.collection('franchisee_bills').doc(`BILL-${cleanId}`);
+          await billRef.set(
+            {
+              status: 'Paid',
+              customerInvoiceStatus: 'Paid',
+              paidAt: effectivePaidAt,
+              paymentReference: effectivePaymentRef,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        } catch {}
+
+        // Notify tagged collectors via email & in-app!
+        const notifyRes = await notifyInvoicePaymentWatchers(db, {
+          invoiceId,
+          invoiceDocumentID: cleanId,
+          companyId,
+          amountPaid: paymentAmount,
+          paymentDate: effectivePaidAt,
+          paymentReference: effectivePaymentRef,
+          recordedBy: author.name,
+        });
+
+        return NextResponse.json({
+          success: true,
+          message: `Invoice #${cleanId} marked as Paid. Notified ${notifyRes.notifiedCount} tagged collector(s).`,
+          notifiedCount: notifyRes.notifiedCount,
         });
       }
 

@@ -7,11 +7,13 @@ import {
   DebtCallNote,
   DebtStatus,
   DebtCallOutcome,
+  DebtPaymentWatcher,
   LogCallNoteRequest,
   AdjustPricingRequest,
   SendCancellationEscalationRequest,
 } from './debt-management-types';
 import { sendCancellationNotificationEmail } from './cancellation-email';
+import { sendPhysicalEmail } from './email-dispatcher';
 import { differenceInCalendarDays, parseISO, isValid, format } from 'date-fns';
 import { Firestore } from 'firebase-admin/firestore';
 
@@ -186,12 +188,34 @@ export function getAgingBucket(daysOverdue: number): DebtAgingBucket {
 /**
  * Gate check: Is invoice unpaid and past its due date?
  * Rule: Unpaid invoices show on the debt collection list ONLY strictly after their due date.
+ * If the invoice is paid in any system (NetSuite, Accounting, or Manual), it NEVER appears on the page.
  */
 export function isInvoiceOverdue(invoice: any, asOfDateStr?: string): boolean {
   if (!invoice) return false;
 
   const rawStatus = String(invoice.status || invoice.invoiceStatus || '').trim().toLowerCase();
-  if (rawStatus === 'paid' || invoice.paidAt || invoice.isPaid === true) {
+  
+  // Guard: 'unpaid' contains the substring 'paid', so we must explicitly check for unpaid first!
+  const isExplicitlyUnpaid = rawStatus === 'unpaid' || rawStatus.includes('unpaid');
+
+  // Any paid status or payment indicator: 'paid', 'paid in full', 'fully paid', 'closed - paid', paidAt, isPaid, accountingPaid
+  const isPaidStatus =
+    !isExplicitlyUnpaid &&
+    (rawStatus === 'paid' ||
+      rawStatus === 'paid in full' ||
+      rawStatus === 'fully paid' ||
+      rawStatus === 'settled' ||
+      rawStatus.startsWith('paid') ||
+      rawStatus.endsWith('paid') ||
+      rawStatus.includes('paid in full') ||
+      rawStatus.includes('closed - paid'));
+
+  if (
+    isPaidStatus ||
+    invoice.paidAt ||
+    invoice.isPaid === true ||
+    invoice.accountingPaid === true
+  ) {
     return false;
   }
 
@@ -204,6 +228,16 @@ export function isInvoiceOverdue(invoice: any, asOfDateStr?: string): boolean {
   const total = Number(invoice.invoiceTotal ?? invoice.totalIncGst ?? invoice.amount ?? invoice.total ?? 0);
   const balance = Number(invoice.balanceDue ?? invoice.balance ?? invoice.amountDue ?? total);
   if (total <= 0 && balance <= 0) {
+    return false;
+  }
+
+  // If explicitly marked with $0 balance remaining on an invoice with a positive total, it has been paid off
+  const explicitZeroBalance =
+    (invoice.balanceDue !== undefined && Number(invoice.balanceDue) === 0) ||
+    (invoice.amountDue !== undefined && Number(invoice.amountDue) === 0) ||
+    (invoice.balance !== undefined && Number(invoice.balance) === 0);
+
+  if (explicitZeroBalance && total > 0) {
     return false;
   }
 
@@ -497,6 +531,18 @@ export async function loadOverdueDebtAccounts(
   }
 
   // 5. Assemble DebtAccount models
+  const watchersSnap = await db.collection('invoice_payment_watchers').get().catch(() => null);
+  const watchersByInvoiceId = new Map<string, DebtPaymentWatcher[]>();
+  if (watchersSnap && !watchersSnap.empty) {
+    watchersSnap.docs.forEach((d) => {
+      const wData = d.data() || {};
+      const cId = String(wData.invoiceDocumentID || wData.invoiceId || d.id).trim().replace(/^#/, '');
+      if (cId && Array.isArray(wData.watchers)) {
+        watchersByInvoiceId.set(cId, wData.watchers);
+      }
+    });
+  }
+
   const accounts: DebtAccount[] = [];
 
   for (const [companyId, rawInvoices] of Array.from(companyInvoicesMap.entries())) {
@@ -541,6 +587,19 @@ export async function loadOverdueDebtAccounts(
         maxDays = days;
       }
 
+      const cleanDocId = String(inv.invoiceDocumentID || inv.documentId || inv.invoiceNum || inv.id).trim().replace(/^#/, '');
+      const watchersFromCollection = watchersByInvoiceId.get(cleanDocId) || [];
+      const directWatchers = Array.isArray(inv.paymentWatchers)
+        ? inv.paymentWatchers
+        : Array.isArray(inv.taggedCollectors)
+        ? inv.taggedCollectors
+        : [];
+      const watcherMap = new Map<string, DebtPaymentWatcher>();
+      [...watchersFromCollection, ...directWatchers].forEach((w) => {
+        if (w && w.uid) watcherMap.set(w.uid, w);
+      });
+      const paymentWatchers = Array.from(watcherMap.values());
+
       return {
         id: inv.id,
         invoiceDocumentID: inv.invoiceDocumentID || inv.documentId || inv.invoiceNum || inv.id,
@@ -572,6 +631,7 @@ export async function loadOverdueDebtAccounts(
         fuelSurchargeAmount: inv.fuelSurchargeAmount,
         includeAdminFee: inv.includeAdminFee,
         adminFeeRows: inv.adminFeeRows,
+        paymentWatchers,
       };
     });
 
@@ -888,4 +948,306 @@ export async function escalateDebtCancellationRequest(
   }
 
   return { success: true, cancellationId: cancelId };
+}
+
+/**
+ * Toggles or sets an invoice payment alert subscription for a debt collector.
+ * When the invoice status transitions to 'Paid', all tagged collectors are notified via email and in-app alert.
+ */
+export async function toggleInvoicePaymentWatch(
+  db: Firestore,
+  params: {
+    companyId: string;
+    invoiceId: string;
+    invoiceDocumentID?: string;
+    watcher: { uid: string; name: string; email: string };
+    explicitWatch?: boolean;
+  }
+): Promise<{ isWatching: boolean; watchers: DebtPaymentWatcher[] }> {
+  const { companyId, invoiceId, invoiceDocumentID, watcher, explicitWatch } = params;
+  const cleanId = String(invoiceDocumentID || invoiceId).trim().replace(/^#/, '');
+  const nowIso = new Date().toISOString();
+
+  const watcherDocRef = db.collection('invoice_payment_watchers').doc(cleanId);
+  const snap = await watcherDocRef.get();
+  const existingData = snap.exists ? snap.data() || {} : {};
+  let currentWatchers: DebtPaymentWatcher[] = Array.isArray(existingData.watchers)
+    ? existingData.watchers
+    : [];
+
+  const existingIndex = currentWatchers.findIndex((w) => w.uid === watcher.uid);
+  const shouldWatch = explicitWatch !== undefined ? explicitWatch : existingIndex === -1;
+
+  if (shouldWatch) {
+    if (existingIndex === -1) {
+      currentWatchers.push({
+        uid: watcher.uid,
+        name: watcher.name,
+        email: watcher.email,
+        taggedAt: nowIso,
+      });
+    }
+  } else {
+    if (existingIndex !== -1) {
+      currentWatchers.splice(existingIndex, 1);
+    }
+  }
+
+  await watcherDocRef.set(
+    {
+      invoiceId,
+      invoiceDocumentID: cleanId,
+      companyId: companyId || existingData.companyId || '',
+      watchers: currentWatchers,
+      updatedAt: nowIso,
+    },
+    { merge: true }
+  );
+
+  // Also mirror on company invoice document if present
+  if (companyId) {
+    try {
+      const invDocRef = db.collection('companies').doc(companyId).collection('invoices').doc(invoiceId);
+      await invDocRef.set({ paymentWatchers: currentWatchers }, { merge: true });
+    } catch {}
+  }
+
+  return {
+    isWatching: shouldWatch,
+    watchers: currentWatchers,
+  };
+}
+
+/**
+ * Notifies all tagged collectors via Email and In-App notification when an invoice status changes to 'Paid'.
+ * Follows MailPlus Outbound Email Design Rules (table layout, navy blue banner, logo, legal footer).
+ */
+export async function notifyInvoicePaymentWatchers(
+  db: Firestore,
+  params: {
+    invoiceId: string;
+    invoiceDocumentID?: string;
+    companyId?: string;
+    companyName?: string;
+    amountPaid?: number;
+    paymentDate?: string;
+    paymentReference?: string;
+    recordedBy?: string;
+  }
+): Promise<{ notifiedCount: number; notifiedWatchers: string[] }> {
+  const cleanId = String(params.invoiceDocumentID || params.invoiceId).trim().replace(/^#/, '');
+  const watcherDocRef = db.collection('invoice_payment_watchers').doc(cleanId);
+  const snap = await watcherDocRef.get();
+
+  let watchers: DebtPaymentWatcher[] = [];
+  let companyId = params.companyId;
+  let companyName = params.companyName;
+
+  if (snap.exists) {
+    const data = snap.data() || {};
+    watchers = Array.isArray(data.watchers) ? data.watchers : [];
+    if (!companyId && data.companyId) companyId = data.companyId;
+    if (!companyName && data.companyName) companyName = data.companyName;
+  }
+
+  // Also check direct invoice document in companies subcollection if companyId is known
+  if (!watchers.length && companyId) {
+    try {
+      const invSnap = await db.collection('companies').doc(companyId).collection('invoices').doc(params.invoiceId).get();
+      if (invSnap.exists) {
+        const invData = invSnap.data() || {};
+        watchers = Array.isArray(invData.paymentWatchers)
+          ? invData.paymentWatchers
+          : Array.isArray(invData.taggedCollectors)
+          ? invData.taggedCollectors
+          : [];
+      }
+    } catch {}
+  }
+
+  if (!watchers.length) {
+    return { notifiedCount: 0, notifiedWatchers: [] };
+  }
+
+  // Resolve customer company name if still missing
+  if (!companyName && companyId) {
+    try {
+      const compSnap = await db.collection('companies').doc(companyId).get();
+      if (compSnap.exists) {
+        const cData = compSnap.data() || {};
+        companyName = cData.companyName || cData.company || cData.name;
+      }
+    } catch {}
+  }
+  const resolvedCustomer = companyName || 'Customer';
+
+  const amountPaidStr = params.amountPaid !== undefined && !isNaN(params.amountPaid)
+    ? `$${Number(params.amountPaid).toFixed(2)}`
+    : 'Full Balance';
+  const effectivePaymentDate = params.paymentDate || getTodayDateString();
+  const paymentRef = params.paymentReference || 'Direct Remittance';
+  const nowIso = new Date().toISOString();
+
+  const notifiedEmails: string[] = [];
+
+  for (const watcher of watchers) {
+    // 1. In-App Notification (users/{uid}/notifications)
+    try {
+      await db.collection('users').doc(watcher.uid).collection('notifications').add({
+        title: `Payment Received: Invoice #${cleanId}`,
+        message: `Great news! Invoice #${cleanId} for ${resolvedCustomer} was just marked as PAID (${amountPaidStr}).`,
+        type: 'invoice_paid',
+        link: '/admin/debt-management',
+        invoiceId: cleanId,
+        companyId: companyId || '',
+        createdAt: nowIso,
+        isRead: false,
+      });
+    } catch (notifErr) {
+      console.warn(`[notifyInvoicePaymentWatchers] Failed to write in-app notification for ${watcher.email}:`, notifErr);
+    }
+
+    // 2. Email Notification (Nodemailer via sendPhysicalEmail following brand rules)
+    try {
+      const emailHtml = `
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MailPlus Payment Alert - Invoice Paid</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f4f7f8; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f4f7f8; padding: 30px 10px;">
+    <tr>
+      <td align="center">
+        <table width="600" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; width: 100%; background-color: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
+          <!-- Brand Header Banner -->
+          <tr>
+            <td align="center" style="background-color: #095c7b; padding: 25px 20px; text-align: center;">
+              <img src="https://lh3.googleusercontent.com/d/1hhLMkl8NmyhkhDT9jDg9AYIhbIRsjQQD" alt="MailPlus Logo" width="135" style="display: inline-block; vertical-align: middle; border: 0; outline: none; text-decoration: none; max-height: 42px; width: auto;" />
+            </td>
+          </tr>
+
+          <!-- Notification Title Banner -->
+          <tr>
+            <td style="background-color: #0d7297; padding: 14px 24px; text-align: center; border-bottom: 2px solid #084c66;">
+              <span style="color: #ffffff; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;">
+                Payment Confirmation Alert
+              </span>
+            </td>
+          </tr>
+
+          <!-- Main Content -->
+          <tr>
+            <td style="padding: 32px 30px 24px 30px; color: #2d3748; line-height: 1.6;">
+              <h2 style="margin: 0 0 12px; font-size: 20px; font-weight: 800; color: #095c7b;">
+                Invoice #${cleanId} has been Paid!
+              </h2>
+              <p style="margin: 0 0 20px; font-size: 14px; color: #4a5568;">
+                Hi <strong>${watcher.name}</strong>,
+              </p>
+              <p style="margin: 0 0 24px; font-size: 14px; color: #4a5568;">
+                You tagged this invoice for payment tracking. We're pleased to confirm that payment has now been received and recorded in MailPlus. This invoice has been cleared from your delinquent call down list.
+              </p>
+
+              <!-- Payment Summary Table Card -->
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 26px;">
+                <tr>
+                  <td style="padding: 18px 20px;">
+                    <table width="100%" border="0" cellspacing="0" cellpadding="6">
+                      <tr>
+                        <td width="35%" style="font-size: 12px; font-weight: 700; color: #718096; text-transform: uppercase;">Customer:</td>
+                        <td style="font-size: 14px; font-weight: 700; color: #1a202c;">${resolvedCustomer}</td>
+                      </tr>
+                      <tr>
+                        <td style="font-size: 12px; font-weight: 700; color: #718096; text-transform: uppercase;">Invoice Number:</td>
+                        <td style="font-size: 14px; font-weight: 800; font-family: monospace; color: #095c7b;">#${cleanId}</td>
+                      </tr>
+                      <tr>
+                        <td style="font-size: 12px; font-weight: 700; color: #718096; text-transform: uppercase;">Amount Paid:</td>
+                        <td style="font-size: 15px; font-weight: 800; color: #059669;">${amountPaidStr}</td>
+                      </tr>
+                      <tr>
+                        <td style="font-size: 12px; font-weight: 700; color: #718096; text-transform: uppercase;">Payment Date:</td>
+                        <td style="font-size: 13px; font-weight: 600; color: #4a5568;">${effectivePaymentDate}</td>
+                      </tr>
+                      <tr>
+                        <td style="font-size: 12px; font-weight: 700; color: #718096; text-transform: uppercase;">Reference:</td>
+                        <td style="font-size: 13px; font-mono font-weight: 600; color: #4a5568;">${paymentRef}</td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Action Link -->
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 15px;">
+                <tr>
+                  <td align="center">
+                    <a href="https://prospectplus.mailplus.com.au/admin/debt-management" style="display: inline-block; padding: 12px 28px; background-color: #095c7b; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; border-radius: 6px; box-shadow: 0 2px 4px rgba(9,92,123,0.2);">
+                      Open Debt Management Workbench &rarr;
+                    </a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Standard Brand Legal Footer -->
+          <tr>
+            <td align="center" style="background-color: #f8fafb; padding: 25px 20px; text-align: center; border-top: 1px solid #edf2f7; font-size: 12px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+              <p style="margin: 0 0 6px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                <strong style="font-weight: 700; color: #4a5568;">MailPlus</strong> | Business logistics, made simple.
+              </p>
+              <p style="margin: 0 0 10px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                Powered by MailPlus Australia
+              </p>
+              <p style="margin: 0; font-size: 11px; color: #a0aec0; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                &copy; 2026 MailPlus. All rights reserved. <br />
+                Automated debt collection payment notification sent to ${watcher.email}
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+      `.trim();
+
+      await sendPhysicalEmail({
+        to: watcher.email,
+        subject: `[Payment Alert] Invoice #${cleanId} for ${resolvedCustomer} has been Paid!`,
+        html: emailHtml,
+        customFrom: 'MailPlus Collections <finance@mailplus.com.au>',
+      });
+      notifiedEmails.push(watcher.email);
+    } catch (emailErr) {
+      console.warn(`[notifyInvoicePaymentWatchers] Failed to send email to ${watcher.email}:`, emailErr);
+    }
+  }
+
+  // 3. Log an audit note in the company collection timeline
+  if (companyId) {
+    try {
+      await db.collection('companies').doc(companyId).collection('debt_notes').add({
+        companyId,
+        note: `[Payment Received & Alert Dispatched]\nInvoice #${cleanId} marked as Paid (${amountPaidStr}). Automatic email and in-app alerts sent to tagged collectors: ${watchers.map((w) => w.name).join(', ')}.`,
+        outcome: 'General Note',
+        authorUid: 'system',
+        authorName: 'MailPlus Payment Sentinel',
+        authorEmail: 'system@mailplus.com.au',
+        createdAt: nowIso,
+      });
+    } catch {}
+  }
+
+  // Delete watcher doc so alerts don't re-trigger
+  try {
+    await watcherDocRef.delete();
+  } catch {}
+
+  return { notifiedCount: notifiedEmails.length, notifiedWatchers: notifiedEmails };
 }
