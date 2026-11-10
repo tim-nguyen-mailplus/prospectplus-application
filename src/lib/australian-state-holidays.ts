@@ -421,3 +421,156 @@ export function calculateServiceWorkingDays(
     matchingDays
   };
 }
+
+/**
+ * Resolves an Australian State (e.g. 'NSW', 'VIC', 'QLD') from franchisee data
+ * (checking state, territoryJson, ausPostSuburbsJson, starTrackSuburbsJson, or territoryRaw).
+ */
+export function resolveFranchiseeStateFromData(fData: any, fallbackState?: string): AustralianState {
+  if (!fData) return normalizeState(fallbackState || 'NSW');
+  if (fData.state && typeof fData.state === 'string') {
+    return normalizeState(fData.state);
+  }
+  if (Array.isArray(fData.territoryJson) && fData.territoryJson.length > 0) {
+    const s = fData.territoryJson.find((t: any) => t?.state)?.state;
+    if (s) return normalizeState(s);
+  }
+  if (Array.isArray(fData.ausPostSuburbsJson) && fData.ausPostSuburbsJson.length > 0) {
+    const s = fData.ausPostSuburbsJson.find((t: any) => t?.state)?.state;
+    if (s) return normalizeState(s);
+  }
+  if (Array.isArray(fData.starTrackSuburbsJson) && fData.starTrackSuburbsJson.length > 0) {
+    const s = fData.starTrackSuburbsJson.find((t: any) => t?.state)?.state;
+    if (s) return normalizeState(s);
+  }
+  if (typeof fData.territoryRaw === 'string' && fData.territoryRaw) {
+    return normalizeState(fData.territoryRaw);
+  }
+  if (fallbackState) {
+    return normalizeState(fallbackState);
+  }
+  return 'NSW';
+}
+
+export interface DayBreakdownDetail {
+  date: string;
+  dayOfWeek: number;
+  dayName: string;
+  isWeekend: boolean;
+  isPublicHoliday: boolean;
+  holidayName?: string;
+}
+
+export interface LeavePublicHolidayEvaluation {
+  isOnlyPublicHolidays: boolean;
+  hasPublicHolidays: boolean;
+  publicHolidays: HolidayDetail[];
+  publicHolidayNames: string[];
+  totalCalendarDays: number;
+  totalBusinessDays: number;
+  nonHolidayBusinessDays: number;
+  state: AustralianState;
+  daysBreakdown: DayBreakdownDetail[];
+}
+
+/**
+ * Evaluates whether a planned franchisee leave date range contains public holidays,
+ * and specifically if it ONLY contains public holidays (with no standard non-holiday working days)
+ * according to the franchisee's state.
+ */
+export function evaluateLeavePublicHolidays(
+  startDateInput: string | Date,
+  endDateInput: string | Date,
+  rawState?: string
+): LeavePublicHolidayEvaluation {
+  const state = normalizeState(rawState);
+  const start = parseFlexibleDate(startDateInput);
+  const end = parseFlexibleDate(endDateInput);
+
+  if (!start || !end || start > end) {
+    return {
+      isOnlyPublicHolidays: false,
+      hasPublicHolidays: false,
+      publicHolidays: [],
+      publicHolidayNames: [],
+      totalCalendarDays: 0,
+      totalBusinessDays: 0,
+      nonHolidayBusinessDays: 0,
+      state,
+      daysBreakdown: [],
+    };
+  }
+
+  const startYear = start.getFullYear();
+  const endYear = end.getFullYear();
+  const holidaysMap = new Map<string, HolidayDetail>();
+
+  for (let y = startYear; y <= endYear; y++) {
+    const list = getAustralianPublicHolidays(y, state);
+    list.forEach((h) => holidaysMap.set(h.date, h));
+  }
+
+  let curr = new Date(start);
+  curr.setHours(0, 0, 0, 0);
+  const targetEnd = new Date(end);
+  targetEnd.setHours(0, 0, 0, 0);
+
+  let totalCalendarDays = 0;
+  let totalBusinessDays = 0;
+  let nonHolidayBusinessDays = 0;
+  const publicHolidaysMap = new Map<string, HolidayDetail>();
+  const daysBreakdown: DayBreakdownDetail[] = [];
+
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  while (curr <= targetEnd) {
+    totalCalendarDays++;
+    const dayOfWeek = curr.getDay();
+    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+    const dateStr = format(curr, 'yyyy-MM-dd');
+    const holiday = holidaysMap.get(dateStr);
+    const isPublicHoliday = Boolean(holiday);
+
+    if (holiday) {
+      publicHolidaysMap.set(dateStr, holiday);
+    }
+
+    if (!isWeekend) {
+      totalBusinessDays++;
+      if (!isPublicHoliday) {
+        nonHolidayBusinessDays++;
+      }
+    }
+
+    daysBreakdown.push({
+      date: dateStr,
+      dayOfWeek,
+      dayName: dayNames[dayOfWeek],
+      isWeekend,
+      isPublicHoliday,
+      holidayName: holiday?.name,
+    });
+
+    curr = addDays(curr, 1);
+  }
+
+  const publicHolidays = Array.from(publicHolidaysMap.values());
+  const publicHolidayNames = Array.from(new Set(publicHolidays.map((h) => h.name)));
+  const hasPublicHolidays = publicHolidays.length > 0;
+
+  // It only includes public holidays if there is at least one public holiday in the period
+  // AND there are ZERO standard non-holiday business days (all working days are public holidays).
+  const isOnlyPublicHolidays = hasPublicHolidays && nonHolidayBusinessDays === 0;
+
+  return {
+    isOnlyPublicHolidays,
+    hasPublicHolidays,
+    publicHolidays,
+    publicHolidayNames,
+    totalCalendarDays,
+    totalBusinessDays,
+    nonHolidayBusinessDays,
+    state,
+    daysBreakdown,
+  };
+}

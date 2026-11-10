@@ -24,6 +24,12 @@ import {
   generateFranchiseeProfileToken,
   verifyFranchiseeProfileToken,
 } from '@/lib/franchisee-token';
+import {
+  AustralianState,
+  evaluateLeavePublicHolidays,
+  normalizeState,
+  resolveFranchiseeStateFromData,
+} from '@/lib/australian-state-holidays';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +37,55 @@ const db = getFirestore(adminApp);
 const COLLECTION_NAME = 'franchisee_leave_register';
 const NO_LEAVE_COLLECTION_NAME = 'franchisee_no_leave_records';
 const CYCLES_COLLECTION_NAME = 'franchisee_leave_cycles';
+
+async function resolveStateForFranchiseeIdOrName(
+  franchiseeId?: string,
+  franchiseeName?: string,
+  userProfile?: UserProfile | null
+): Promise<AustralianState> {
+  const fId = String(franchiseeId || '').trim();
+  const fName = String(franchiseeName || '').trim();
+
+  if (fId && fId !== 'ALL' && fId !== 'unlinked') {
+    try {
+      const docSnap = await db.collection('franchisees').doc(fId).get();
+      if (docSnap.exists) {
+        return resolveFranchiseeStateFromData(docSnap.data());
+      }
+      const qSnap = await db
+        .collection('franchisees')
+        .where('internalId', '==', fId)
+        .limit(1)
+        .get();
+      if (!qSnap.empty) {
+        return resolveFranchiseeStateFromData(qSnap.docs[0].data());
+      }
+    } catch {
+      // Non-fatal, continue resolution
+    }
+  }
+
+  if (fName && fName !== 'ALL') {
+    try {
+      const nSnap = await db
+        .collection('franchisees')
+        .where('name', '==', fName)
+        .limit(1)
+        .get();
+      if (!nSnap.empty) {
+        return resolveFranchiseeStateFromData(nSnap.docs[0].data());
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  if (userProfile?.state) {
+    return normalizeState(userProfile.state);
+  }
+
+  return 'NSW';
+}
 
 async function getOrSeedActiveCycle(): Promise<{
   activeCycle: FranchiseeLeaveCycle;
@@ -474,6 +529,30 @@ function normalizeLeaveDoc(id: string, raw: Record<string, any>): FranchiseeLeav
       : '',
     handoverNotes: raw.handoverNotes ? String(raw.handoverNotes).trim() : '',
     status: resolveLeaveEntryStatus(startDate, endDate, raw.status),
+    isOnlyPublicHolidays: Boolean(raw.isOnlyPublicHolidays),
+    hasPublicHolidays: Boolean(raw.hasPublicHolidays),
+    franchiseeState: raw.franchiseeState ? String(raw.franchiseeState).trim() : undefined,
+    detectedPublicHolidays: Array.isArray(raw.detectedPublicHolidays)
+      ? raw.detectedPublicHolidays.map((h: any) => String(h))
+      : [],
+    isTakingAdditionalLeave:
+      raw.isTakingAdditionalLeave !== undefined
+        ? Boolean(raw.isTakingAdditionalLeave)
+        : undefined,
+    additionalLeaveConfirmed:
+      raw.additionalLeaveConfirmed !== undefined
+        ? Boolean(raw.additionalLeaveConfirmed)
+        : undefined,
+    additionalLeaveNotes: raw.additionalLeaveNotes
+      ? String(raw.additionalLeaveNotes).trim()
+      : '',
+    publicHolidayWarningAcknowledged: Boolean(raw.publicHolidayWarningAcknowledged),
+    publicHolidayWarningPrompt: raw.publicHolidayWarningPrompt
+      ? String(raw.publicHolidayWarningPrompt).trim()
+      : '',
+    publicHolidayWarningAnswer: raw.publicHolidayWarningAnswer
+      ? String(raw.publicHolidayWarningAnswer).trim()
+      : '',
     createdAt: raw.createdAt || new Date().toISOString(),
     updatedAt: raw.updatedAt || raw.createdAt || new Date().toISOString(),
   };
@@ -674,6 +753,12 @@ export async function GET(req: NextRequest) {
       console.error('[API /franchisee-leave GET] Error reading no-leave collection:', noLeaveErr);
     }
 
+    const resolvedFranState = await resolveStateForFranchiseeIdOrName(
+      targetOpFranId,
+      targetOpFranName,
+      userProfile
+    );
+
     return NextResponse.json({
       success: true,
       entries: visibleEntries,
@@ -684,6 +769,7 @@ export async function GET(req: NextRequest) {
       resolvedFranchisee: {
         franchiseeId: targetOpFranId,
         franchiseeName: targetOpFranName,
+        state: resolvedFranState,
         contactName: userProfile.displayName || userProfile.name || '',
         email: userProfile.email || '',
         mobile: (userProfile as any).mobileNumber || (userProfile as any).phoneNumber || '',
@@ -1297,6 +1383,26 @@ export async function POST(req: NextRequest) {
     const nowIso = new Date().toISOString();
     const docRef = db.collection(COLLECTION_NAME).doc();
 
+    const resolvedState = body.franchiseeState
+      ? normalizeState(body.franchiseeState)
+      : await resolveStateForFranchiseeIdOrName(franchiseeId, franchiseeName, userProfile);
+
+    const holidayEval = evaluateLeavePublicHolidays(startDate, endDate, resolvedState);
+    const isOnlyHolidays = holidayEval.isOnlyPublicHolidays;
+    const isTakingAddl =
+      body.isTakingAdditionalLeave !== undefined
+        ? Boolean(body.isTakingAdditionalLeave)
+        : false;
+    const addlAnswer = body.publicHolidayWarningAnswer
+      ? String(body.publicHolidayWarningAnswer).trim()
+      : isOnlyHolidays
+      ? isTakingAddl
+        ? 'Yes'
+        : body.additionalLeaveConfirmed
+        ? 'No'
+        : ''
+      : '';
+
     const payload: Omit<FranchiseeLeaveEntry, 'id'> = {
       franchiseeId: franchiseeId || 'unlinked',
       franchiseeName: franchiseeName || 'My Franchise',
@@ -1324,6 +1430,21 @@ export async function POST(req: NextRequest) {
       emergencyContactPhone: String(body.emergencyContactPhone || '').trim(),
       handoverNotes: String(body.handoverNotes || '').trim(),
       status: resolveLeaveEntryStatus(startDate, endDate),
+      isOnlyPublicHolidays: isOnlyHolidays,
+      hasPublicHolidays: holidayEval.hasPublicHolidays,
+      franchiseeState: holidayEval.state,
+      detectedPublicHolidays: holidayEval.publicHolidayNames,
+      isTakingAdditionalLeave: isTakingAddl,
+      additionalLeaveConfirmed: Boolean(body.additionalLeaveConfirmed),
+      additionalLeaveNotes: String(body.additionalLeaveNotes || '').trim(),
+      publicHolidayWarningAcknowledged: Boolean(body.publicHolidayWarningAcknowledged),
+      publicHolidayWarningPrompt: isOnlyHolidays
+        ? String(
+            body.publicHolidayWarningPrompt ||
+              'These dates are public holidays. Are you taking additional leave?'
+          ).trim()
+        : '',
+      publicHolidayWarningAnswer: addlAnswer,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -1536,6 +1657,32 @@ export async function PUT(req: NextRequest) {
         ? 'Cancelled'
         : resolveLeaveEntryStatus(startDate, endDate);
 
+    const resolvedState = body.franchiseeState
+      ? normalizeState(body.franchiseeState)
+      : await resolveStateForFranchiseeIdOrName(
+          body.franchiseeId || existingData.franchiseeId,
+          body.franchiseeName || existingData.franchiseeName,
+          userProfile
+        );
+
+    const holidayEval = evaluateLeavePublicHolidays(startDate, endDate, resolvedState);
+    const isOnlyHolidays = holidayEval.isOnlyPublicHolidays;
+    const isTakingAddl =
+      body.isTakingAdditionalLeave !== undefined
+        ? Boolean(body.isTakingAdditionalLeave)
+        : existingData.isTakingAdditionalLeave !== undefined
+        ? Boolean(existingData.isTakingAdditionalLeave)
+        : false;
+    const addlAnswer = body.publicHolidayWarningAnswer
+      ? String(body.publicHolidayWarningAnswer).trim()
+      : isOnlyHolidays
+      ? isTakingAddl
+        ? 'Yes'
+        : body.additionalLeaveConfirmed ?? existingData.additionalLeaveConfirmed
+        ? 'No'
+        : ''
+      : '';
+
     const updatePayload: Record<string, any> = {
       startDate,
       endDate,
@@ -1575,6 +1722,30 @@ export async function PUT(req: NextRequest) {
       ).trim(),
       handoverNotes: String(body.handoverNotes ?? existingData.handoverNotes ?? '').trim(),
       status: nextStatus,
+      isOnlyPublicHolidays: isOnlyHolidays,
+      hasPublicHolidays: holidayEval.hasPublicHolidays,
+      franchiseeState: holidayEval.state,
+      detectedPublicHolidays: holidayEval.publicHolidayNames,
+      isTakingAdditionalLeave: isTakingAddl,
+      additionalLeaveConfirmed:
+        body.additionalLeaveConfirmed !== undefined
+          ? Boolean(body.additionalLeaveConfirmed)
+          : Boolean(existingData.additionalLeaveConfirmed),
+      additionalLeaveNotes: String(
+        body.additionalLeaveNotes ?? existingData.additionalLeaveNotes ?? ''
+      ).trim(),
+      publicHolidayWarningAcknowledged:
+        body.publicHolidayWarningAcknowledged !== undefined
+          ? Boolean(body.publicHolidayWarningAcknowledged)
+          : Boolean(existingData.publicHolidayWarningAcknowledged),
+      publicHolidayWarningPrompt: isOnlyHolidays
+        ? String(
+            body.publicHolidayWarningPrompt ??
+              existingData.publicHolidayWarningPrompt ??
+              'These dates are public holidays. Are you taking additional leave?'
+          ).trim()
+        : '',
+      publicHolidayWarningAnswer: addlAnswer,
       updatedAt,
     };
 

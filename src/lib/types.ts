@@ -677,6 +677,8 @@ export interface UserProfile {
   franchisee?: string
   franchiseeId?: string
   franchiseeInternalId?: string
+  franchiseeState?: string
+  state?: string
   linkedFranchiseeIds?: string[]
   historicalFranchiseeIds?: string[]
   currentLocation?: { lat: number; lng: number }

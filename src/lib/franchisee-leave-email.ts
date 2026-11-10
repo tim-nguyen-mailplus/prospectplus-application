@@ -44,6 +44,9 @@ export async function sendFranchiseeLeaveNotificationEmail(params: {
       : 'New Submission';
 
   const attentionFlags: string[] = [];
+  if (entry.isOnlyPublicHolidays && eventType !== 'cancelled') {
+    attentionFlags.push(`PUBLIC HOLIDAYS ONLY (${entry.franchiseeState || 'AU'})`);
+  }
   if (!entry.hasOperatorCovering && eventType !== 'cancelled') {
     attentionFlags.push('NO OPERATOR COVER');
   }
@@ -212,11 +215,30 @@ export async function sendFranchiseeLeaveNotificationEmail(params: {
                         )}</td>
                       </tr>
                       <tr>
-                        <td width="160" style="font-size: 13px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif;">Emergency Mobile:</td>
-                        <td style="font-size: 13px; font-weight: 600; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${escapeHtml(
+                        <td width="160" style="${entry.isOnlyPublicHolidays ? 'padding-bottom: 8px;' : ''} font-size: 13px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif;">Emergency Mobile:</td>
+                        <td style="${entry.isOnlyPublicHolidays ? 'padding-bottom: 8px;' : ''} font-size: 13px; font-weight: 600; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${escapeHtml(
                           entry.emergencyContactPhone || 'Not provided'
                         )}</td>
                       </tr>
+                      ${
+                        entry.isOnlyPublicHolidays
+                          ? `
+                      <tr>
+                        <td width="160" style="padding-bottom: 8px; font-size: 13px; color: #b7791f; font-family: 'Inter', system-ui, -apple-system, sans-serif;">Public Holiday Period:</td>
+                        <td style="padding-bottom: 8px; font-size: 13px; font-weight: 700; color: #b7791f; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                          All dates fall on official public holidays in ${escapeHtml(entry.franchiseeState || 'AU')}: ${escapeHtml(entry.detectedPublicHolidays?.join(', ') || 'Gazetted Holidays')}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td width="160" style="font-size: 13px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif;">Additional Leave:</td>
+                        <td style="font-size: 13px; font-weight: 700; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                          ${escapeHtml(entry.publicHolidayWarningAnswer || (entry.isTakingAdditionalLeave ? 'Yes' : 'No'))}${
+                              entry.additionalLeaveNotes ? ` &ndash; <em>${escapeHtml(entry.additionalLeaveNotes)}</em>` : ''
+                            }
+                        </td>
+                      </tr>`
+                          : ''
+                      }
                     </table>
                   </td>
                 </tr>

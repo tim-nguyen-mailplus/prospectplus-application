@@ -48,6 +48,17 @@ export interface FranchiseeLeaveEntry {
   emergencyContactPhone?: string;
   handoverNotes?: string;
   status: FranchiseeLeaveStatus;
+  // Public holiday detection and additional leave confirmation
+  isOnlyPublicHolidays?: boolean;
+  hasPublicHolidays?: boolean;
+  franchiseeState?: string;
+  detectedPublicHolidays?: string[];
+  isTakingAdditionalLeave?: boolean;
+  additionalLeaveConfirmed?: boolean;
+  additionalLeaveNotes?: string;
+  publicHolidayWarningAcknowledged?: boolean;
+  publicHolidayWarningPrompt?: string;
+  publicHolidayWarningAnswer?: 'Yes' | 'No' | string;
   createdAt: string;
   updatedAt: string;
 }

@@ -20,6 +20,12 @@ import {
   getSydneyTodayString,
   resolveNoLeaveRecordStatus,
 } from '@/lib/franchisee-leave-types';
+import {
+  AustralianState,
+  evaluateLeavePublicHolidays,
+  normalizeState,
+  resolveFranchiseeStateFromData,
+} from '@/lib/australian-state-holidays';
 import { FranchiseeSwitcher } from '@/components/franchisee-switcher';
 import { AccessDenied } from '@/components/access-denied';
 import { FullScreenLoader } from '@/components/ui/loader';
@@ -160,6 +166,7 @@ export default function FranchiseeLeaveRegisterClient() {
     contactName?: string;
     email?: string;
     mobile?: string;
+    state?: string;
     isTokenAuthenticated?: boolean;
   } | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
@@ -239,6 +246,14 @@ export default function FranchiseeLeaveRegisterClient() {
   const [customerNotificationNotes, setCustomerNotificationNotes] = useState<string>('');
   const [emergencyContactPhone, setEmergencyContactPhone] = useState<string>('');
   const [handoverNotes, setHandoverNotes] = useState<string>('');
+
+  // Public Holiday Warning Modal states
+  const [isPublicHolidayWarningModalOpen, setIsPublicHolidayWarningModalOpen] =
+    useState<boolean>(false);
+  const [additionalLeaveChoice, setAdditionalLeaveChoice] = useState<'Yes' | 'No' | null>(
+    null
+  );
+  const [additionalLeaveNotesInput, setAdditionalLeaveNotesInput] = useState<string>('');
 
   // Validation & accessibility refs
   const [errors, setErrors] = useState<ValidationErrors>({});
@@ -548,10 +563,36 @@ export default function FranchiseeLeaveRegisterClient() {
     await fetchOperatorsForFranchisee(newFranId, newName);
   };
 
+  // Resolve current territory State for public holiday evaluation
+  const formFranchiseeState: AustralianState = useMemo(() => {
+    if (formFranchiseeId && allFranchisees.length > 0) {
+      const matched = allFranchisees.find(
+        (f) =>
+          String(f.internalId || f.id) === String(formFranchiseeId) ||
+          String(f.name || '').toLowerCase() === String(formFranchiseeName || '').toLowerCase()
+      );
+      if (matched) {
+        return resolveFranchiseeStateFromData(matched);
+      }
+    }
+    if (tokenFranchiseeInfo?.state) {
+      return normalizeState(tokenFranchiseeInfo.state);
+    }
+    if (userProfile?.state) {
+      return normalizeState(userProfile.state);
+    }
+    return 'NSW';
+  }, [formFranchiseeId, formFranchiseeName, allFranchisees, tokenFranchiseeInfo, userProfile]);
+
   // Duration calculation for current form dates
   const liveDuration = useMemo(() => {
     return calculateLeaveDuration(startDate, endDate);
   }, [startDate, endDate]);
+
+  // State-aware public holidays evaluation
+  const publicHolidayEval = useMemo(() => {
+    return evaluateLeavePublicHolidays(startDate, endDate, formFranchiseeState);
+  }, [startDate, endDate, formFranchiseeState]);
 
   // Reset form to default state
   const resetForm = useCallback(() => {
@@ -571,6 +612,9 @@ export default function FranchiseeLeaveRegisterClient() {
       String(userProfile?.mobileNumber || userProfile?.phoneNumber || '')
     );
     setHandoverNotes('');
+    setIsPublicHolidayWarningModalOpen(false);
+    setAdditionalLeaveChoice(null);
+    setAdditionalLeaveNotesInput('');
     setErrors({});
     setShowErrorSummary(false);
     if (isFranchiseeUser) {
@@ -628,6 +672,16 @@ export default function FranchiseeLeaveRegisterClient() {
     setCustomerNotificationNotes(entry.customerNotificationNotes || '');
     setEmergencyContactPhone(entry.emergencyContactPhone || '');
     setHandoverNotes(entry.handoverNotes || '');
+    if (entry.isOnlyPublicHolidays) {
+      setAdditionalLeaveChoice(
+        (entry.publicHolidayWarningAnswer as any) ||
+          (entry.isTakingAdditionalLeave ? 'Yes' : 'No')
+      );
+      setAdditionalLeaveNotesInput(entry.additionalLeaveNotes || '');
+    } else {
+      setAdditionalLeaveChoice(null);
+      setAdditionalLeaveNotesInput('');
+    }
     setErrors({});
     setShowErrorSummary(false);
 
@@ -852,6 +906,22 @@ export default function FranchiseeLeaveRegisterClient() {
     }
 
     setShowErrorSummary(false);
+
+    // If dates only include public holidays in the franchisee's state,
+    // prompt user with warning dialog: "These dates are public holidays. Are you taking additional leave?"
+    if (publicHolidayEval.isOnlyPublicHolidays) {
+      setIsPublicHolidayWarningModalOpen(true);
+      return;
+    }
+
+    await executeSubmitLeave();
+  };
+
+  const executeSubmitLeave = async (publicHolidayData?: {
+    isTakingAdditionalLeave: boolean;
+    additionalLeaveNotes?: string;
+    publicHolidayWarningAnswer: 'Yes' | 'No';
+  }) => {
     setSubmitting(true);
 
     try {
@@ -861,6 +931,7 @@ export default function FranchiseeLeaveRegisterClient() {
         token: urlToken || undefined,
         franchiseeId: formFranchiseeId || currentFranId,
         franchiseeName: formFranchiseeName || activeFranName,
+        franchiseeState: formFranchiseeState,
         startDate,
         endDate,
         leaveType,
@@ -880,6 +951,20 @@ export default function FranchiseeLeaveRegisterClient() {
         customerNotificationNotes,
         emergencyContactPhone,
         handoverNotes,
+        // Public holiday detection and additional leave confirmation
+        isOnlyPublicHolidays: publicHolidayEval.isOnlyPublicHolidays,
+        hasPublicHolidays: publicHolidayEval.hasPublicHolidays,
+        detectedPublicHolidays: publicHolidayEval.publicHolidayNames,
+        isTakingAdditionalLeave: publicHolidayData
+          ? publicHolidayData.isTakingAdditionalLeave
+          : false,
+        additionalLeaveConfirmed: Boolean(publicHolidayData),
+        additionalLeaveNotes: publicHolidayData?.additionalLeaveNotes || '',
+        publicHolidayWarningAcknowledged: Boolean(publicHolidayData),
+        publicHolidayWarningPrompt: publicHolidayEval.isOnlyPublicHolidays
+          ? 'These dates are public holidays. Are you taking additional leave?'
+          : '',
+        publicHolidayWarningAnswer: publicHolidayData?.publicHolidayWarningAnswer || '',
       };
 
       const res = await fetch('/api/franchisee-leave', {
@@ -902,6 +987,7 @@ export default function FranchiseeLeaveRegisterClient() {
         )} has been saved and emailed to Operations, Dispatch & Customer Service.`,
       });
 
+      setIsPublicHolidayWarningModalOpen(false);
       resetForm();
       await loadLeaveData(true);
     } catch (err: any) {
@@ -2142,14 +2228,21 @@ export default function FranchiseeLeaveRegisterClient() {
                     </div>
 
                     {liveDuration.calendarDays > 0 && (
-                      <div className="inline-flex items-center gap-2 rounded-full bg-[#095c7b]/10 border border-[#095c7b]/25 px-3 py-1 text-xs font-bold text-[#095c7b]">
-                        <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>
-                          {liveDuration.calendarDays} Calendar Day
-                          {liveDuration.calendarDays === 1 ? '' : 's'} (
-                          {liveDuration.businessDays} Business Day
-                          {liveDuration.businessDays === 1 ? '' : 's'})
-                        </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex items-center gap-2 rounded-full bg-[#095c7b]/10 border border-[#095c7b]/25 px-3 py-1 text-xs font-bold text-[#095c7b]">
+                          <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            {liveDuration.calendarDays} Calendar Day
+                            {liveDuration.calendarDays === 1 ? '' : 's'} (
+                            {liveDuration.businessDays} Business Day
+                            {liveDuration.businessDays === 1 ? '' : 's'})
+                          </span>
+                        </div>
+                        {publicHolidayEval.isOnlyPublicHolidays && (
+                          <Badge className="bg-amber-600 hover:bg-amber-600 text-white text-[11px] font-bold">
+                            Public Holidays Only ({publicHolidayEval.state})
+                          </Badge>
+                        )}
                       </div>
                     )}
                   </div>
@@ -2292,6 +2385,50 @@ export default function FranchiseeLeaveRegisterClient() {
                       />
                     </div>
                   </div>
+
+                  {/* Public Holiday Detection Flag Banner based on Franchisee State */}
+                  {publicHolidayEval.isOnlyPublicHolidays && (
+                    <div className="rounded-xl border-2 border-amber-300 bg-amber-50/90 p-4 shadow-sm animate-in fade-in slide-in-from-top-1 duration-200">
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500 text-white shadow-sm">
+                          <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                        <div className="flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge className="bg-amber-600 hover:bg-amber-600 text-white text-[11px] font-bold uppercase tracking-wider">
+                              Public Holidays Only ({publicHolidayEval.state})
+                            </Badge>
+                            <span className="text-xs font-bold text-amber-900">
+                              {publicHolidayEval.publicHolidayNames.join(' & ')}
+                            </span>
+                          </div>
+                          <p className="text-xs font-semibold text-amber-950 leading-snug">
+                            Notice: The selected leave dates exclusively fall on gazetted public holidays in {publicHolidayEval.state}.
+                          </p>
+                          <p className="text-xs text-amber-800 leading-relaxed">
+                            MailPlus standard network operations are already non-operational or observe public holiday schedules on these days. On submission, you will be asked: <span className="font-bold underline">&ldquo;These dates are public holidays. Are you taking additional leave?&rdquo;</span>
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {!publicHolidayEval.isOnlyPublicHolidays && publicHolidayEval.hasPublicHolidays && (
+                    <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 shadow-sm animate-in fade-in slide-in-from-top-1 duration-200">
+                      <div className="flex items-start gap-2.5">
+                        <CalendarCheck className="h-4 w-4 text-[#095c7b] shrink-0 mt-0.5" aria-hidden="true" />
+                        <div className="text-xs text-slate-700 space-y-0.5">
+                          <p className="font-semibold text-slate-900">
+                            Public Holiday(s) within selected leave ({publicHolidayEval.state}):{' '}
+                            <span className="text-[#095c7b]">{publicHolidayEval.publicHolidayNames.join(', ')}</span>
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            Includes {publicHolidayEval.nonHolidayBusinessDays} regular working day{publicHolidayEval.nonHolidayBusinessDays === 1 ? '' : 's'} and {publicHolidayEval.publicHolidays.length} official public holiday{publicHolidayEval.publicHolidays.length === 1 ? '' : 's'}.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* SECTION 2: OPERATOR / DRIVER COVERAGE & DETAILS */}
@@ -3505,6 +3642,29 @@ export default function FranchiseeLeaveRegisterClient() {
                                   </span>
                                 )}
                               </div>
+                              {entry.isOnlyPublicHolidays && (
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] font-bold bg-amber-50 text-amber-900 border-amber-300"
+                                    title={entry.detectedPublicHolidays?.join(', ')}
+                                  >
+                                    Public Holidays Only ({entry.franchiseeState || 'AU'})
+                                  </Badge>
+                                  {entry.publicHolidayWarningAnswer && (
+                                    <Badge
+                                      variant="outline"
+                                      className={`text-[10px] font-semibold ${
+                                        entry.publicHolidayWarningAnswer === 'Yes'
+                                          ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                          : 'bg-slate-100 text-slate-700 border-slate-200'
+                                      }`}
+                                    >
+                                      Addl Leave: {entry.publicHolidayWarningAnswer}
+                                    </Badge>
+                                  )}
+                                </div>
+                              )}
                             </TableCell>
 
                             {/* Status Badge */}
@@ -3994,6 +4154,53 @@ export default function FranchiseeLeaveRegisterClient() {
                     </span>
                   </div>
                 </div>
+
+                {/* Public Holiday & Additional Leave Evaluation Box */}
+                {selectedDetailEntry.isOnlyPublicHolidays && (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-amber-950 flex items-center gap-1.5">
+                        <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
+                        Public Holiday Leave Verification
+                      </h4>
+                      <Badge className="bg-amber-600 text-white text-[10px] font-bold">
+                        Public Holidays Only ({selectedDetailEntry.franchiseeState || 'AU'})
+                      </Badge>
+                    </div>
+                    <div className="text-xs text-amber-950 space-y-1.5 pt-1">
+                      <p>
+                        <strong className="text-amber-900">Detected Public Holidays:</strong>{' '}
+                        {selectedDetailEntry.detectedPublicHolidays &&
+                        selectedDetailEntry.detectedPublicHolidays.length > 0
+                          ? selectedDetailEntry.detectedPublicHolidays.join(', ')
+                          : 'Official Public Holidays'}
+                      </p>
+                      <p>
+                        <strong className="text-amber-900">Warning Prompt:</strong>{' '}
+                        &ldquo;{selectedDetailEntry.publicHolidayWarningPrompt || 'These dates are public holidays. Are you taking additional leave?'}&rdquo;
+                      </p>
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <strong className="text-amber-900">Taking Additional Leave:</strong>
+                        <Badge
+                          className={`text-xs font-bold ${
+                            selectedDetailEntry.publicHolidayWarningAnswer === 'Yes' ||
+                            selectedDetailEntry.isTakingAdditionalLeave
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-slate-700 text-white'
+                          }`}
+                        >
+                          {selectedDetailEntry.publicHolidayWarningAnswer ||
+                            (selectedDetailEntry.isTakingAdditionalLeave ? 'Yes' : 'No')}
+                        </Badge>
+                        {selectedDetailEntry.additionalLeaveNotes && (
+                          <span className="text-slate-600 italic">
+                            ({selectedDetailEntry.additionalLeaveNotes})
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Operator Coverage Section */}
                 <div className="rounded-xl border border-slate-200 p-4 space-y-3">
@@ -4777,6 +4984,173 @@ export default function FranchiseeLeaveRegisterClient() {
               className="text-xs font-semibold cursor-pointer"
             >
               Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL: PUBLIC HOLIDAY SUBMIT WARNING & ADDITIONAL LEAVE QUESTION */}
+      <Dialog
+        open={isPublicHolidayWarningModalOpen}
+        onOpenChange={(open) => {
+          if (!submitting) setIsPublicHolidayWarningModalOpen(open);
+        }}
+      >
+        <DialogContent className="max-w-lg bg-white p-6 rounded-2xl shadow-xl">
+          <DialogHeader className="space-y-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-bold text-slate-900">
+                  Public Holiday Leave Warning
+                </DialogTitle>
+                <DialogDescription className="text-xs text-slate-600">
+                  {formFranchiseeName || 'Franchise'} • Territory State:{' '}
+                  <strong className="text-slate-900">{publicHolidayEval.state}</strong>
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-sm">
+            {/* Warning Callout */}
+            <div className="rounded-xl border-2 border-amber-300 bg-amber-50/90 p-4 space-y-2">
+              <h4 className="font-bold text-amber-950 text-sm leading-snug">
+                These dates are public holidays. Are you taking additional leave?
+              </h4>
+              <p className="text-xs text-amber-900 leading-relaxed">
+                The selected period (
+                <strong>
+                  {formatAusDateDisplay(startDate)} – {formatAusDateDisplay(endDate)}
+                </strong>
+                ) only contains official public holidays in <strong>{publicHolidayEval.state}</strong>:
+              </p>
+              <ul className="text-xs font-semibold text-amber-950 list-disc list-inside space-y-0.5 pl-1">
+                {publicHolidayEval.publicHolidayNames.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+              <p className="text-[11px] text-amber-800 pt-1 leading-snug">
+                MailPlus network operations already observe these official holidays.
+              </p>
+            </div>
+
+            {/* Question & Choices */}
+            <div className="space-y-3">
+              <Label className="text-xs font-bold uppercase tracking-wider text-slate-700 block">
+                Are you taking additional leave? <span className="text-red-600">*</span>
+              </Label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setAdditionalLeaveChoice('Yes')}
+                  className={`flex flex-col items-start p-3.5 rounded-xl border-2 text-left transition-all ${
+                    additionalLeaveChoice === 'Yes'
+                      ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-sm ring-1 ring-[#095c7b]'
+                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between w-full">
+                    <span className="font-bold text-xs text-slate-900">
+                      Yes, Taking Additional Leave
+                    </span>
+                    <span
+                      className={`h-4 w-4 rounded-full border flex items-center justify-center ${
+                        additionalLeaveChoice === 'Yes'
+                          ? 'border-[#095c7b] bg-[#095c7b] text-white'
+                          : 'border-slate-300 bg-white'
+                      }`}
+                    >
+                      {additionalLeaveChoice === 'Yes' && (
+                        <Check className="h-3 w-3 stroke-[3]" />
+                      )}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-1 leading-snug">
+                    I am taking extra personal or run leave adjacent to or beyond these public holidays.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAdditionalLeaveChoice('No')}
+                  className={`flex flex-col items-start p-3.5 rounded-xl border-2 text-left transition-all ${
+                    additionalLeaveChoice === 'No'
+                      ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-sm ring-1 ring-[#095c7b]'
+                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between w-full">
+                    <span className="font-bold text-xs text-slate-900">
+                      No, Public Holidays Only
+                    </span>
+                    <span
+                      className={`h-4 w-4 rounded-full border flex items-center justify-center ${
+                        additionalLeaveChoice === 'No'
+                          ? 'border-[#095c7b] bg-[#095c7b] text-white'
+                          : 'border-slate-300 bg-white'
+                      }`}
+                    >
+                      {additionalLeaveChoice === 'No' && (
+                        <Check className="h-3 w-3 stroke-[3]" />
+                      )}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-1 leading-snug">
+                    Only taking official public holidays off. Working as normal on all scheduled run days.
+                  </p>
+                </button>
+              </div>
+
+              {/* Optional notes if user selected Yes */}
+              {additionalLeaveChoice === 'Yes' && (
+                <div className="space-y-1.5 pt-1 animate-in fade-in duration-150">
+                  <Label
+                    htmlFor="additional-leave-notes"
+                    className="text-xs font-semibold text-slate-700"
+                  >
+                    Additional Leave Details (Optional)
+                  </Label>
+                  <Textarea
+                    id="additional-leave-notes"
+                    rows={2}
+                    placeholder="e.g. Taking extra days off before the public holiday / run covered by relief driver"
+                    value={additionalLeaveNotesInput}
+                    onChange={(e) => setAdditionalLeaveNotesInput(e.target.value)}
+                    className="text-xs bg-white"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          <DialogFooter className="flex-col sm:flex-row gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsPublicHolidayWarningModalOpen(false)}
+              disabled={submitting}
+              className="w-full sm:w-auto text-xs"
+            >
+              Adjust Dates
+            </Button>
+            <Button
+              type="button"
+              disabled={submitting || !additionalLeaveChoice}
+              onClick={() => {
+                if (!additionalLeaveChoice) return;
+                executeSubmitLeave({
+                  isTakingAdditionalLeave: additionalLeaveChoice === 'Yes',
+                  additionalLeaveNotes: additionalLeaveNotesInput.trim(),
+                  publicHolidayWarningAnswer: additionalLeaveChoice,
+                });
+              }}
+              className="w-full sm:w-auto bg-[#095c7b] hover:bg-[#095c7b]/90 text-white font-bold text-xs"
+            >
+              {submitting ? 'Saving Leave...' : 'Confirm & Register Time Off'}
             </Button>
           </DialogFooter>
         </DialogContent>
