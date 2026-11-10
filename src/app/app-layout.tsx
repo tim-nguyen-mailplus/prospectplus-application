@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu } from "lucide-react"
+import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu } from "lucide-react"
 import { useAuth } from "@/hooks/use-auth"
 import { useToast } from "@/hooks/use-toast"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -205,7 +205,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   };
   
   const getActiveGroupForPath = (path: string): string | null => {
-    if (path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services')) {
+    if (path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/financial-reporting')) {
       return 'finance-accounting';
     }
     if (path.startsWith('/admin/dashboard') || path.startsWith('/admin/mailbox')) {
@@ -506,6 +506,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/dashboard': { label: 'Executive Dashboard', category: 'Dashboards', icon: LayoutDashboard, href: '/admin/dashboard' },
     '/admin/financial-dashboard': { label: 'Financial & Accounting', category: 'Dashboards', icon: DollarSign, href: '/admin/financial-dashboard' },
     '/admin/accounting': { label: 'Accounting & Franchisee Bills', category: 'Dashboards', icon: DollarSign, href: '/admin/accounting' },
+    '/financial-reporting': { label: 'Financial Management Report', category: 'Analytics & Reports', icon: DollarSign, href: '/financial-reporting' },
     '/admin/mailbox': { label: 'AI Mailbox', category: 'Dashboards', icon: Sparkles, href: '/admin/mailbox' },
 
     // Sales & CRM
@@ -1181,6 +1182,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       case 'finance-accounting':
         return canAccessAccounting ? [
           { href: '/admin/financial-dashboard', label: 'Accounting & Bills', icon: DollarSign },
+          { href: '/financial-reporting', label: 'Financial Management Report', icon: DollarSign },
           { href: '/admin/services', label: 'Service Commissions', icon: Package },
           { href: '/admin/customer-invoicing', label: 'Customer Invoicing', icon: FileText },
         ] : [];
@@ -1340,6 +1342,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         }
         if (canViewAccountManagerPipeline) items.push({ href: '/account-manager/reports', label: 'AM Reporting', icon: BarChart3 });
         if (canViewRevenueAnalysis) items.push({ href: '/revenue-analysis', label: 'Revenue Analysis', icon: DollarSign });
+        if (canAccessAccounting) items.push({ href: '/financial-reporting', label: 'Financial Management Report', icon: DollarSign });
         if (canViewCustomerSuccessPipeline) items.push({ href: '/customer-success/reporting', label: 'CS Reporting', icon: BarChart3 });
         if (canViewCancellationReporting) items.push({ href: '/customer-success/cancellation-reporting', label: 'Cancellation Reporting', icon: TrendingDown });
         if (canViewTickets) items.push({ href: '/admin/tickets/reporting', label: 'Ticket Reporting', icon: BarChart2 });
@@ -2933,6 +2936,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuButton>
                           </SidebarMenuItem>
                         )}
+                        {canAccessAccounting && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton asChild isActive={isActive("/financial-reporting")} tooltip="Financial Management Report">
+                              <Link href="/financial-reporting">
+                                <DollarSign className="text-emerald-300" />
+                                <span>Financial Reporting</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
                         {canViewCustomerSuccessPipeline && (
                           <SidebarMenuItem>
                             <SidebarMenuButton asChild isActive={isActive("/customer-success/reporting")} tooltip="CS Reporting">
@@ -3200,6 +3213,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             <Link href="/admin/financial-dashboard" title="Financial & Accounting">
                               <DollarSign className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Financial &amp; Accounting</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton asChild isActive={isActive('/financial-reporting')}>
+                            <Link href="/financial-reporting" title="Financial Management Report">
+                              <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Financial Reporting</span>
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
@@ -3831,7 +3852,9 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     path === '/admin/accounting' ||
     path.startsWith('/admin/accounting/') ||
     path === '/admin/services' ||
-    path.startsWith('/admin/services/')
+    path.startsWith('/admin/services/') ||
+    path === '/financial-reporting' ||
+    path.startsWith('/financial-reporting/')
   ) {
     return !canAccessAccountingAndFinance(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
@@ -3843,6 +3866,7 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
   if (isFranchisee) {
     const blockedFranchiseePaths = [
       '/ask',
+      '/financial-reporting',
       '/reports',
       '/revenue-analysis',
       '/outbound-dialer-performance',
@@ -3902,6 +3926,7 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/admin/in-review-leads') return 'In Review Leads';
   if (path === '/admin/customer-invoicing') return 'Customer Invoicing';
   if (path === '/admin/financial-dashboard' || path === '/admin/accounting') return 'Financial & Accounting';
+  if (path === '/financial-reporting') return 'Financial Management Report';
   if (path === '/admin/services') return 'Service Commissions & GL';
   if (path === '/leads/archive') return 'Archived Leads';
   if (path === '/leads/map') return 'Territory Map';

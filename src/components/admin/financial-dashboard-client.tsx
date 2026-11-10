@@ -704,6 +704,18 @@ export default function FinancialDashboardClient({
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="h-9 bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50 text-xs font-semibold gap-1.5 cursor-pointer"
+            >
+              <Link href="/financial-reporting">
+                <BarChart3 className="h-3.5 w-3.5 text-emerald-600" />
+                Financial Management Report
+              </Link>
+            </Button>
+
+            <Button
               variant="outline"
               size="sm"
               onClick={() => loadAccountingData(true)}
