@@ -35,13 +35,138 @@ export async function GET(req: NextRequest) {
       comparisonMode,
     };
 
+    // Helper to calculate prior offset month string (YYYY-MM)
+    function getOffsetMonth(m: string, offsetMonths: number): string {
+      const [yearStr, monthStr] = m.split('-');
+      const d = new Date(parseInt(yearStr, 10), parseInt(monthStr, 10) - 1 + offsetMonths, 1);
+      const y = d.getFullYear();
+      const mon = String(d.getMonth() + 1).padStart(2, '0');
+      return `${y}-${mon}`;
+    }
+
+    const invoiceFields = [
+      'invoiceDate',
+      'rawInvoiceDate',
+      'invoiceTotal',
+      'subtotalExGst',
+      'subtotal',
+      'totalIncGst',
+      'gst',
+      'gstTotal',
+      'status',
+      'invoiceStatus',
+      'invoiceType',
+      'type',
+      'customerId',
+      'companyId',
+      'customerName',
+      'companyName',
+      'franchiseeId',
+      'franchiseeName',
+      'state',
+      'billingAddress',
+      'companyAddress',
+      'linkedBillId',
+      'linkedBillSubtotalExGst',
+      'linkedBillTotalIncGst',
+      'franchisorRetainedExGst',
+      'partnerChannel',
+      'customerChannel',
+      'channel',
+      'items',
+      'createdAt',
+    ];
+
+    // Build targeted invoice queries based on requested month and comparison baseline
+    const invoicePromises: Promise<FirebaseFirestore.QuerySnapshot | null>[] = [];
+
+    if (month && month !== 'all' && /^\d{4}-\d{2}$/.test(month)) {
+      // 1. Fetch target month invoices
+      invoicePromises.push(
+        db.collectionGroup('invoices')
+          .where('invoiceDate', '>=', `${month}-01`)
+          .where('invoiceDate', '<=', `${month}-31`)
+          .select(...invoiceFields)
+          .get()
+          .catch((err) => {
+            console.warn(`Target month query for ${month} failed:`, err);
+            return null;
+          })
+      );
+
+      // 2. Fetch baseline comparison month if requested
+      let baselineMonth = '';
+      if (comparisonMode === 'mom') {
+        baselineMonth = getOffsetMonth(month, -1);
+      } else if (comparisonMode === 'qoq') {
+        baselineMonth = getOffsetMonth(month, -3);
+      } else if (comparisonMode === 'yoy') {
+        baselineMonth = getOffsetMonth(month, -12);
+      }
+
+      if (baselineMonth && baselineMonth !== month) {
+        invoicePromises.push(
+          db.collectionGroup('invoices')
+            .where('invoiceDate', '>=', `${baselineMonth}-01`)
+            .where('invoiceDate', '<=', `${baselineMonth}-31`)
+            .select(...invoiceFields)
+            .get()
+            .catch((err) => {
+              console.warn(`Baseline month query for ${baselineMonth} failed:`, err);
+              return null;
+            })
+        );
+      }
+    } else {
+      // For "all" or general queries, query the most recent 6 billing months in parallel
+      const rollingMonths = ['2026-11', '2026-10', '2026-09', '2026-08', '2026-07', '2026-06'];
+      for (const m of rollingMonths) {
+        invoicePromises.push(
+          db.collectionGroup('invoices')
+            .where('invoiceDate', '>=', `${m}-01`)
+            .where('invoiceDate', '<=', `${m}-31`)
+            .select(...invoiceFields)
+            .get()
+            .catch((err) => {
+              console.warn(`Rolling month query for ${m} failed:`, err);
+              return null;
+            })
+        );
+      }
+    }
+
     // 1. Fetch companies, franchisees, franchisee bills, and invoices in parallel
-    const [compSnap, franSnap, billsSnap, descInvSnap, cgInvSnap] = await Promise.all([
-      db.collection('companies').get().catch(() => null),
+    const [compSnap, franSnap, billsSnap, ...invoiceSnaps] = await Promise.all([
+      db.collection('companies')
+        .select(
+          'companyName',
+          'name',
+          'company',
+          'status',
+          'stage',
+          'franchiseeId',
+          'franchisee_id',
+          'franchiseeName',
+          'franchisee',
+          'assignedFranchisee',
+          'state',
+          'partnerProgram',
+          'partnerChannel',
+          'customerChannel',
+          'isCustomer',
+          'billingAddress',
+          'address',
+          'commissionRate',
+          'internalid',
+          'internalId',
+          'customerEntityId',
+          'entityId'
+        )
+        .get()
+        .catch(() => null),
       db.collection('franchisees').get().catch(() => null),
       db.collection('franchisee_bills').get().catch(() => null),
-      db.collectionGroup('invoices').orderBy('invoiceDate', 'desc').limit(5000).get().catch(() => null),
-      db.collectionGroup('invoices').limit(5000).get().catch(() => null),
+      ...invoicePromises,
     ]);
 
     // 2. Build Franchisees Master Lookup Map & State Map
@@ -118,32 +243,14 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 4. Deduplicate all invoice documents by path
+    // 4. Deduplicate all invoice documents by path across all fetched snapshots
     const invoiceDocsByPath = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
-    if (descInvSnap) {
-      for (const d of descInvSnap.docs) {
-        invoiceDocsByPath.set(d.ref.path, d);
+    for (const snap of invoiceSnaps) {
+      if (snap && !snap.empty) {
+        for (const d of snap.docs) {
+          invoiceDocsByPath.set(d.ref.path, d);
+        }
       }
-    }
-    if (cgInvSnap) {
-      for (const d of cgInvSnap.docs) {
-        invoiceDocsByPath.set(d.ref.path, d);
-      }
-    }
-
-    // If collectionGroup returned fewer documents, also scan active companies directly
-    if (compSnap && invoiceDocsByPath.size < 150) {
-      const compSample = (activeCompanyIds.length > 0 ? activeCompanyIds : compSnap.docs.map((d) => d.id)).slice(0, 100);
-      await Promise.all(
-        compSample.map(async (cid) => {
-          const snap = await db.collection('companies').doc(cid).collection('invoices').get().catch(() => null);
-          if (snap && !snap.empty) {
-            for (const d of snap.docs) {
-              invoiceDocsByPath.set(d.ref.path, d);
-            }
-          }
-        })
-      );
     }
 
     // 5. Process Franchisee Bills

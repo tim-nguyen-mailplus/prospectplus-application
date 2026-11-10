@@ -872,12 +872,13 @@ export function computeFinancialReport(
   // 1. Determine all available months across dataset
   const availableMonthsSet = new Set<string>();
   for (const b of bills) {
-    const m = b.billingMonth || extractBillingMonth(b.billDate);
-    if (m) availableMonthsSet.add(m);
+    const rawPeriod = (b as any).period || (b as any).date;
+    const m = b.billingMonth || (rawPeriod && /^\d{4}-\d{2}/.test(String(rawPeriod)) ? String(rawPeriod).substring(0, 7) : '') || extractBillingMonth(b.billDate);
+    if (m && /^\d{4}-\d{2}$/.test(m)) availableMonthsSet.add(m);
   }
   for (const inv of invoices) {
     const m = extractBillingMonth(inv.invoiceDate);
-    if (m) availableMonthsSet.add(m);
+    if (m && /^\d{4}-\d{2}$/.test(m)) availableMonthsSet.add(m);
   }
   const availableMonths = Array.from(availableMonthsSet).sort((a, b) => b.localeCompare(a));
 

@@ -78,8 +78,8 @@ export default function FinancialReportingClient() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<FinancialReportPayload | null>(null);
 
-  // Filter States
-  const [selectedMonth, setSelectedMonth] = useState<string>('all');
+  // Filter States - Defaults to the latest completed billing month with complete invoices (2026-10)
+  const [selectedMonth, setSelectedMonth] = useState<string>('2026-10');
   const [selectedState, setSelectedState] = useState<string>('all');
   const [selectedFranchisee, setSelectedFranchisee] = useState<string>('all');
   const [selectedInvoiceType, setSelectedInvoiceType] = useState<string>('all');

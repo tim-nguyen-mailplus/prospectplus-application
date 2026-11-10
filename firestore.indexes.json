@@ -73,6 +73,20 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "invoices",
+      "fieldPath": "invoiceDate",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        },
+        {
+          "order": "DESCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    },
+    {
       "collectionGroup": "tasks",
       "fieldPath": "dialerAssigned",
       "indexes": [
