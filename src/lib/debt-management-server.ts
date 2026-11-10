@@ -213,7 +213,10 @@ export function isInvoiceOverdue(invoice: any, asOfDateStr?: string): boolean {
   if (
     isPaidStatus ||
     invoice.paidAt ||
+    invoice.paidDate ||
     invoice.isPaid === true ||
+    invoice.isPaid === 'yes' ||
+    invoice.isPaid === 'Yes' ||
     invoice.accountingPaid === true
   ) {
     return false;

@@ -45,6 +45,13 @@ export interface RawInvoiceRow {
   'Invoice Due Date'?: string;
   'Payment Due Date'?: string;
 
+  'Paid Date'?: string;
+  paidDate?: string;
+  paidAt?: string;
+  'Date Paid'?: string;
+  'Paid At'?: string;
+  'Payment Date'?: string;
+
   'Document Number'?: string;
   documentNumber?: string;
   invoiceDocumentID?: string;
@@ -101,6 +108,10 @@ export interface GroupedInvoiceImportPayload {
   rawDueDate?: string;
   dueDate?: string;
   invoiceDueDate?: string;
+  rawPaidDate?: string;
+  paidDate?: string;
+  paidAt?: string;
+  isPaid?: boolean;
   invoiceType?: string;
   invoiceStatus?: string;
   companyName?: string;
@@ -121,6 +132,7 @@ export interface InvoiceColumnMapping {
   invoiceInternalIdColumn?: string;
   invoiceDateColumn?: string;
   dueDateColumn?: string;
+  paidDateColumn?: string;
   invoiceTypeColumn?: string;
   invoiceStatusColumn?: string;
   itemColumn?: string;
@@ -182,6 +194,23 @@ export const STANDARD_INVOICE_FIELDS: StandardFieldConfig[] = [
     required: false,
     description: 'Payment due date for the invoice (e.g. 15/5/2026).',
     defaultAliases: ['due date', 'duedate', 'invoice due date', 'payment due date', 'invoice duedate', 'due_date']
+  },
+  {
+    key: 'paidDateColumn',
+    label: 'Paid Date',
+    required: false,
+    description: 'Payment settlement date for the invoice (e.g. 10/5/2026).',
+    defaultAliases: [
+      'paid date',
+      'paiddate',
+      'date paid',
+      'paid at',
+      'paidat',
+      'payment date',
+      'paymentdate',
+      'paid_date',
+      'date_paid'
+    ]
   },
   {
     key: 'itemColumn',
@@ -373,6 +402,48 @@ export function computeInvoiceDueDate(
 }
 
 /**
+ * Normalizes an Australian or arbitrary date string into an ISO YYYY-MM-DD paid date string.
+ * Returns null if rawPaidDate is empty or whitespace.
+ */
+export function normalizeInvoicePaidDate(rawPaidDate?: string): string | null {
+  if (!rawPaidDate || !String(rawPaidDate).trim()) {
+    return null;
+  }
+  const { isoDate } = normalizeInvoiceDate(rawPaidDate);
+  return isoDate || null;
+}
+
+/**
+ * Determines whether an imported invoice is marked as paid (boolean true | false).
+ * Business rules:
+ * - If status is "Paid in Full" (or "Paid", "Closed - Paid", etc.) -> true
+ * - If status is "Voided" (or "Void") -> true
+ * - If a paid date is provided -> true
+ * - Otherwise -> false
+ */
+export function resolveInvoiceIsPaid(
+  invoiceStatus?: string,
+  paidDate?: string | null
+): boolean {
+  const statusLower = String(invoiceStatus || '').trim().toLowerCase();
+
+  if (
+    statusLower === 'paid in full' ||
+    statusLower === 'paid' ||
+    statusLower === 'voided' ||
+    statusLower === 'void' ||
+    statusLower === 'closed - paid' ||
+    statusLower === 'fully paid' ||
+    statusLower.includes('paid in full') ||
+    Boolean(paidDate && String(paidDate).trim())
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Normalizes invoice type names to standard ProspectPlus categories.
  * User requirement: if it is "Invoice Type", then the invoice type stored in the database
  * needs to be "Service" and anything else in the csv import should be taken as it is.
@@ -500,6 +571,7 @@ export function groupCsvRowsIntoInvoices(
     let docId = '';
     let rawDate = '';
     let rawDueDate = '';
+    let rawPaidDate = '';
     let invoiceType = '';
     let invoiceStatus = '';
     let companyName = '';
@@ -534,6 +606,9 @@ export function groupCsvRowsIntoInvoices(
       if (row.length > 14) {
         rawDueDate = parseStr(row[14]);
       }
+      if (row.length > 15) {
+        rawPaidDate = parseStr(row[15]);
+      }
       // Document ID defaults to the Internal ID from CSV:
       docId = invoiceInternalId || documentNumber;
     } else if (mapping) {
@@ -556,6 +631,17 @@ export function groupCsvRowsIntoInvoices(
               row['Invoice Due Date'] ||
               row['Payment Due Date']
       );
+      rawPaidDate = parseStr(
+        mapping.paidDateColumn
+          ? row[mapping.paidDateColumn]
+          : row['Paid Date'] ||
+              row['paid date'] ||
+              row.paidDate ||
+              row.paidAt ||
+              row['Date Paid'] ||
+              row['Paid At'] ||
+              row['Payment Date']
+      );
       invoiceType = parseStr(mapping.invoiceTypeColumn ? row[mapping.invoiceTypeColumn] : row['Invoice Type']);
       invoiceStatus = parseStr(mapping.invoiceStatusColumn ? row[mapping.invoiceStatusColumn] : row['Invoice Status'] || row.Status);
       companyName = parseStr(mapping.companyNameColumn ? row[mapping.companyNameColumn] : row['Company Name']);
@@ -574,6 +660,15 @@ export function groupCsvRowsIntoInvoices(
           row.invoiceDueDate ||
           row['Invoice Due Date'] ||
           row['Payment Due Date']
+      );
+      rawPaidDate = parseStr(
+        row['Paid Date'] ||
+          row['paid date'] ||
+          row.paidDate ||
+          row.paidAt ||
+          row['Date Paid'] ||
+          row['Paid At'] ||
+          row['Payment Date']
       );
       invoiceType = parseStr(row['Invoice Type'] || row.invoiceType || row['Type'] || row.type);
       invoiceStatus = parseStr(row['Invoice Status'] || row.invoiceStatus || row.status || row['Status']);
@@ -598,6 +693,9 @@ export function groupCsvRowsIntoInvoices(
     if (!invoiceMap.has(groupKey)) {
       const { isoDate } = normalizeInvoiceDate(rawDate);
       const isoDueDate = rawDueDate ? normalizeInvoiceDueDate(rawDueDate) : null;
+      const isoPaidDate = rawPaidDate ? normalizeInvoicePaidDate(rawPaidDate) : null;
+      const isPaid = resolveInvoiceIsPaid(invoiceStatus, isoPaidDate || rawPaidDate);
+
       invoiceMap.set(groupKey, {
         customerInternalId,
         documentNumber: documentNumber || docId,
@@ -608,6 +706,10 @@ export function groupCsvRowsIntoInvoices(
         rawDueDate: rawDueDate || undefined,
         dueDate: isoDueDate || undefined,
         invoiceDueDate: isoDueDate || undefined,
+        rawPaidDate: rawPaidDate || undefined,
+        paidDate: isoPaidDate || undefined,
+        paidAt: isoPaidDate || undefined,
+        isPaid,
         invoiceType: normalizeInvoiceType(invoiceType),
         invoiceStatus: invoiceStatus || 'Paid In Full',
         companyName,
@@ -632,6 +734,18 @@ export function groupCsvRowsIntoInvoices(
         const normDueDate = normalizeInvoiceDueDate(rawDueDate);
         existing.dueDate = normDueDate || undefined;
         existing.invoiceDueDate = normDueDate || undefined;
+      }
+      if (!existing.rawPaidDate && rawPaidDate) {
+        existing.rawPaidDate = rawPaidDate;
+        const normPaidDate = normalizeInvoicePaidDate(rawPaidDate);
+        existing.paidDate = normPaidDate || undefined;
+        existing.paidAt = normPaidDate || undefined;
+      }
+      if (!existing.isPaid) {
+        existing.isPaid = resolveInvoiceIsPaid(
+          invoiceStatus || existing.invoiceStatus,
+          existing.paidDate || rawPaidDate
+        );
       }
       if (!existing.companyName && companyName) {
         existing.companyName = companyName;
@@ -731,6 +845,31 @@ export function buildInvoiceDocumentPayload(
     computeInvoiceDueDate(isoDate, resolvedTerms) ||
     null;
 
+  const resolvedInvoiceStatus =
+    inv.invoiceStatus || existingData.invoiceStatus || 'Paid In Full';
+
+  const resolvedPaidDate =
+    (inv.rawPaidDate || inv.paidDate
+      ? normalizeInvoicePaidDate(inv.rawPaidDate || inv.paidDate)
+      : null) ||
+    existingData.paidDate ||
+    null;
+
+  // User Requirement: if the status of the invoice being imported is "Paid in Full"
+  // then the field isPaid in the invoice subcollection needs to be marked as true (boolean)
+  // and also for invoice status as "Voided".
+  const resolvedIsPaid =
+    typeof inv.isPaid === 'boolean'
+      ? inv.isPaid
+      : typeof existingData.isPaid === 'boolean'
+      ? existingData.isPaid
+      : resolveInvoiceIsPaid(resolvedInvoiceStatus, resolvedPaidDate);
+
+  const effectivePaidAt =
+    resolvedPaidDate ||
+    existingData.paidAt ||
+    (resolvedIsPaid ? isoDate : null);
+
   const payload: Record<string, any> = {
     id: targetDocId,
     documentId: targetDocId,
@@ -745,9 +884,15 @@ export function buildInvoiceDocumentPayload(
     ...(inv.rawDueDate || existingData.rawDueDate
       ? { rawDueDate: inv.rawDueDate || existingData.rawDueDate }
       : {}),
+    paidDate: resolvedPaidDate,
+    paidAt: effectivePaidAt,
+    isPaid: resolvedIsPaid,
+    ...(inv.rawPaidDate || existingData.rawPaidDate
+      ? { rawPaidDate: inv.rawPaidDate || existingData.rawPaidDate }
+      : {}),
     invoiceType: normalizedType,
-    invoiceStatus: inv.invoiceStatus || existingData.invoiceStatus || 'Paid In Full',
-    status: inv.invoiceStatus || existingData.status || 'Paid In Full',
+    invoiceStatus: resolvedInvoiceStatus,
+    status: inv.invoiceStatus || existingData.status || resolvedInvoiceStatus,
     subtotal: Number(subtotalExGst.toFixed(2)),
     subtotalExGst: Number(subtotalExGst.toFixed(2)),
     gst: gstTotal,

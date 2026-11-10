@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {
   normalizeInvoiceDate,
   normalizeInvoiceDueDate,
+  normalizeInvoicePaidDate,
+  resolveInvoiceIsPaid,
   computeInvoiceDueDate,
   normalizeInvoiceType,
   formatInvoiceLineItem,
@@ -216,6 +218,122 @@ function runTests() {
   assert.equal(payloadWithDue.dueDate, '2026-05-16');
   assert.equal(payloadWithDue.invoiceDueDate, '2026-05-16');
   assert.equal(payloadWithDue.rawDueDate, '16/05/2026');
+  passed++;
+
+  // 11. Paid date normalization and isPaid resolution rules
+  assert.equal(normalizeInvoicePaidDate('20/5/2026'), '2026-05-20');
+  assert.equal(normalizeInvoicePaidDate('2026-05-20'), '2026-05-20');
+  assert.equal(normalizeInvoicePaidDate(''), null);
+  assert.equal(normalizeInvoicePaidDate(undefined), null);
+
+  // Status "Paid in Full" -> isPaid: true
+  assert.equal(resolveInvoiceIsPaid('Paid in Full'), true);
+  assert.equal(resolveInvoiceIsPaid('Paid In Full'), true);
+  assert.equal(resolveInvoiceIsPaid('paid in full'), true);
+  assert.equal(resolveInvoiceIsPaid('Paid'), true);
+
+  // Status "Voided" -> isPaid: true
+  assert.equal(resolveInvoiceIsPaid('Voided'), true);
+  assert.equal(resolveInvoiceIsPaid('voided'), true);
+  assert.equal(resolveInvoiceIsPaid('Void'), true);
+
+  // Status "Open" without paidDate -> isPaid: false
+  assert.equal(resolveInvoiceIsPaid('Open'), false);
+  assert.equal(resolveInvoiceIsPaid('Unpaid'), false);
+  assert.equal(resolveInvoiceIsPaid('Pending'), false);
+
+  // Status "Open" WITH paidDate -> isPaid: true
+  assert.equal(resolveInvoiceIsPaid('Open', '2026-05-20'), true);
+  passed++;
+
+  // 12. Column auto-detection for Paid Date
+  const detectedWithPaid = autoDetectColumnMappings([
+    'Customer Internal ID', 'Document Number', 'Invoice Internal ID',
+    'Last Invoice Date', 'Due Date', 'Paid Date', 'Item', 'Item Rate', 'Quantity', 'Amount'
+  ]);
+  assert.equal(detectedWithPaid.paidDateColumn, 'Paid Date');
+  assert.equal(detectedWithPaid.dueDateColumn, 'Due Date');
+  passed++;
+
+  // 13. Import with Paid in Full status and explicit Paid Date
+  const paidInvoiceRows = [
+    {
+      'Customer Internal ID': '410620',
+      'Document Number': 'INV111111',
+      'Invoice Internal ID': '777777',
+      'Last Invoice Date': '01/05/2026',
+      'Due Date': '16/05/2026',
+      'Paid Date': '10/05/2026',
+      'Invoice Status': 'Paid in Full',
+      'Item': 'Express Courier',
+      'Item Rate': '100.00',
+      'Quantity': '1',
+      'Amount': '100.00'
+    }
+  ];
+
+  const groupedPaid = groupCsvRowsIntoInvoices(paidInvoiceRows, detectedWithPaid);
+  assert.equal(groupedPaid.length, 1);
+  assert.equal(groupedPaid[0].rawPaidDate, '10/05/2026');
+  assert.equal(groupedPaid[0].paidDate, '2026-05-10');
+  assert.equal(groupedPaid[0].isPaid, true);
+
+  const payloadPaid = buildInvoiceDocumentPayload(groupedPaid[0]);
+  assert.equal(payloadPaid.isPaid, true);
+  assert.equal(payloadPaid.paidDate, '2026-05-10');
+  assert.equal(payloadPaid.paidAt, '2026-05-10');
+  assert.equal(payloadPaid.rawPaidDate, '10/05/2026');
+  passed++;
+
+  // 14. Import with Voided status -> isPaid marked as true
+  const voidedInvoiceRows = [
+    {
+      'Customer Internal ID': '410620',
+      'Document Number': 'INV222222',
+      'Invoice Internal ID': '888888',
+      'Last Invoice Date': '01/05/2026',
+      'Due Date': '16/05/2026',
+      'Invoice Status': 'Voided',
+      'Item': 'Service Admin Fee',
+      'Item Rate': '10.00',
+      'Quantity': '1',
+      'Amount': '10.00'
+    }
+  ];
+
+  const groupedVoided = groupCsvRowsIntoInvoices(voidedInvoiceRows, detectedWithPaid);
+  assert.equal(groupedVoided.length, 1);
+  assert.equal(groupedVoided[0].isPaid, true);
+
+  const payloadVoided = buildInvoiceDocumentPayload(groupedVoided[0]);
+  assert.equal(payloadVoided.invoiceStatus, 'Voided');
+  assert.equal(payloadVoided.isPaid, true);
+  passed++;
+
+  // 15. Import with Open status without paid date -> isPaid marked as false
+  const openInvoiceRows = [
+    {
+      'Customer Internal ID': '410620',
+      'Document Number': 'INV333333',
+      'Invoice Internal ID': '999999',
+      'Last Invoice Date': '01/05/2026',
+      'Due Date': '16/05/2026',
+      'Invoice Status': 'Open',
+      'Item': 'Standard Pickup',
+      'Item Rate': '30.00',
+      'Quantity': '1',
+      'Amount': '30.00'
+    }
+  ];
+
+  const groupedOpen = groupCsvRowsIntoInvoices(openInvoiceRows, detectedWithPaid);
+  assert.equal(groupedOpen.length, 1);
+  assert.equal(groupedOpen[0].isPaid, false);
+
+  const payloadOpen = buildInvoiceDocumentPayload(groupedOpen[0]);
+  assert.equal(payloadOpen.invoiceStatus, 'Open');
+  assert.equal(payloadOpen.isPaid, false);
+  assert.equal(payloadOpen.paidDate, null);
   passed++;
 
   console.log(`✓ All ${passed} invoice-import-helper tests passed!`);

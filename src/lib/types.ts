@@ -469,6 +469,9 @@ export interface Invoice {
     invoiceInternalID?: string;
     invoiceDate?: string;
     dueDate?: string;
+    paidDate?: string | null;
+    rawPaidDate?: string | null;
+    isPaid?: boolean;
     terms?: string;
     customerInvoiceTerms?: string;
     maapBankAcctNo?: string;
