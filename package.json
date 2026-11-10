@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test:sms": "npx tsx --env-file=.env.local scripts/test-sms.ts",
     "import:invoices": "npx tsx --env-file=.env.local scripts/import-invoices-csv.ts",
+    "tickets:extract": "npx tsx --env-file=.env.local scripts/extract-barcode-tickets.ts",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"
   },

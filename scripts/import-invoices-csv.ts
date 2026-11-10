@@ -28,6 +28,7 @@ import {
   GroupedInvoiceImportPayload,
   formatInvoiceLineItem,
   normalizeInvoiceDate,
+  normalizeInvoiceDueDate,
   normalizeInvoiceType,
   buildInvoiceDocumentPayload
 } from '../src/lib/invoice-import-helper';
@@ -308,6 +309,7 @@ async function main() {
   const allSkippedRecords: { customerId: string; docNum: string; reason: string }[] = [];
 
   const stream = fs.createReadStream(filePath);
+  let dueDateColIndex = -1;
 
   await new Promise<void>((resolve, reject) => {
     Papa.parse(stream, {
@@ -317,7 +319,16 @@ async function main() {
         totalRowsRead++;
 
         if (totalRowsRead === 1) {
-          // Skip header row
+          const headerRow = (results.data as string[]).map((h) => String(h || '').trim().toLowerCase());
+          dueDateColIndex = headerRow.findIndex(
+            (h) =>
+              h === 'due date' ||
+              h === 'duedate' ||
+              h === 'invoice due date' ||
+              h === 'payment due date' ||
+              h === 'invoice duedate' ||
+              h === 'due_date'
+          );
           return;
         }
 
@@ -333,6 +344,12 @@ async function main() {
         const documentNumber = String(row[7] || '').trim();
         const invoiceType = String(row[8] || '').trim();
         const invoiceStatus = String(row[13] || '').trim();
+        const rawDueDate =
+          dueDateColIndex !== -1 && row[dueDateColIndex]
+            ? String(row[dueDateColIndex] || '').trim()
+            : row.length > 14
+            ? String(row[14] || '').trim()
+            : '';
 
         if (!customerInternalId || !documentNumber) return;
 
@@ -352,12 +369,16 @@ async function main() {
 
         if (!activeInvoiceMap.has(groupKey)) {
           const { isoDate } = normalizeInvoiceDate(rawDate);
+          const isoDueDate = rawDueDate ? normalizeInvoiceDueDate(rawDueDate) : null;
           activeInvoiceMap.set(groupKey, {
             customerInternalId,
             documentNumber,
             invoiceInternalId,
             rawDate,
             invoiceDate: isoDate,
+            rawDueDate: rawDueDate || undefined,
+            dueDate: isoDueDate || undefined,
+            invoiceDueDate: isoDueDate || undefined,
             invoiceType: normalizeInvoiceType(invoiceType),
             invoiceStatus: invoiceStatus || 'Paid In Full',
             companyName,
@@ -369,6 +390,12 @@ async function main() {
         } else {
           const existing = activeInvoiceMap.get(groupKey)!;
           existing.items.push(lineItem);
+          if (!existing.rawDueDate && rawDueDate) {
+            existing.rawDueDate = rawDueDate;
+            const normDue = normalizeInvoiceDueDate(rawDueDate);
+            existing.dueDate = normDue || undefined;
+            existing.invoiceDueDate = normDue || undefined;
+          }
           if (invoiceType) {
             const norm = normalizeInvoiceType(invoiceType);
             if (!existing.invoiceType || (existing.invoiceType === 'Service' && norm !== 'Service')) {

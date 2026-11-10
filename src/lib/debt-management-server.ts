@@ -1,0 +1,891 @@
+import {
+  DebtAccount,
+  DebtInvoice,
+  DebtAgingBucket,
+  DebtAgingSummary,
+  DebtAssignedUser,
+  DebtCallNote,
+  DebtStatus,
+  DebtCallOutcome,
+  LogCallNoteRequest,
+  AdjustPricingRequest,
+  SendCancellationEscalationRequest,
+} from './debt-management-types';
+import { sendCancellationNotificationEmail } from './cancellation-email';
+import { differenceInCalendarDays, parseISO, isValid, format } from 'date-fns';
+import { Firestore } from 'firebase-admin/firestore';
+
+/**
+ * Standard date string format: YYYY-MM-DD
+ */
+export function getTodayDateString(date: Date = new Date()): string {
+  return format(date, 'yyyy-MM-dd');
+}
+
+/**
+ * Normalizes any date representation (ISO YYYY-MM-DD, Australian DD/MM/YYYY,
+ * Firestore Timestamp, seconds timestamp, Date object) to standard YYYY-MM-DD string,
+ * or null if unparseable.
+ */
+export function normalizeDateString(dateVal: any): string | null {
+  if (!dateVal) return null;
+
+  // 1. Firestore Timestamp or object with .toDate()
+  if (typeof dateVal === 'object' && typeof dateVal.toDate === 'function') {
+    try {
+      const d = dateVal.toDate();
+      if (isValid(d)) return format(d, 'yyyy-MM-dd');
+    } catch {
+      return null;
+    }
+  }
+
+  // 2. Serialized timestamp with _seconds or seconds
+  if (typeof dateVal === 'object') {
+    const sec = dateVal._seconds ?? dateVal.seconds;
+    if (typeof sec === 'number' && !isNaN(sec)) {
+      const d = new Date(sec * 1000);
+      if (isValid(d)) return format(d, 'yyyy-MM-dd');
+    }
+  }
+
+  // 3. Date instance
+  if (dateVal instanceof Date) {
+    if (isValid(dateVal)) return format(dateVal, 'yyyy-MM-dd');
+    return null;
+  }
+
+  // 4. String format parsing
+  if (typeof dateVal === 'string') {
+    const trimmed = dateVal.trim();
+    if (!trimmed) return null;
+
+    // ISO: YYYY-MM-DD...
+    if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+      return trimmed.slice(0, 10);
+    }
+
+    // Australian / UK: DD/MM/YYYY or D/M/YYYY
+    if (trimmed.includes('/')) {
+      const parts = trimmed.split('/');
+      if (parts.length === 3) {
+        const d = parseInt(parts[0], 10);
+        const m = parseInt(parts[1], 10);
+        let y = parseInt(parts[2], 10);
+        if (y < 100) y += 2000;
+        if (!isNaN(d) && !isNaN(m) && !isNaN(y) && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+          return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        }
+      }
+    }
+
+    // DD-MM-YYYY or D-M-YYYY
+    if (/^\d{1,2}-\d{1,2}-\d{4}$/.test(trimmed)) {
+      const parts = trimmed.split('-');
+      const d = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10);
+      const y = parseInt(parts[2], 10);
+      if (!isNaN(d) && !isNaN(m) && !isNaN(y) && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      }
+    }
+
+    // Fallback: standard Date parse
+    const parsed = new Date(trimmed);
+    if (isValid(parsed) && !isNaN(parsed.getTime())) {
+      return format(parsed, 'yyyy-MM-dd');
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Resolves the effective due date for an invoice.
+ * Checks multiple aliases (dueDate, invoiceDueDate, due_date, paymentDueDate, due).
+ * If missing, derives from invoiceDate / date / periodEndDate + terms (defaults to 14 days).
+ */
+export function resolveInvoiceDueDate(invoice: any): string | null {
+  if (!invoice) return null;
+
+  // Direct due date fields
+  const directDue =
+    invoice.dueDate ||
+    invoice.invoiceDueDate ||
+    invoice.due_date ||
+    invoice.paymentDueDate ||
+    invoice.due;
+  const normDirect = normalizeDateString(directDue);
+  if (normDirect) return normDirect;
+
+  // Derive from invoiceDate + payment terms
+  const invoiceDateStr =
+    invoice.invoiceDate ||
+    invoice.date ||
+    invoice.periodEndDate ||
+    invoice.endDate ||
+    invoice.createdAt;
+  const normInvDate = normalizeDateString(invoiceDateStr);
+  if (normInvDate) {
+    let days = 14; // Default MailPlus credit terms
+    const rawTerms = String(
+      invoice.invoiceTerms ||
+      invoice.terms ||
+      invoice.paymentTerms ||
+      invoice.customerInvoiceTerms ||
+      ''
+    ).toLowerCase();
+
+    if (rawTerms.includes('receipt') || rawTerms.includes('immediate') || rawTerms.includes('cod')) {
+      days = 0;
+    } else {
+      const match = rawTerms.match(/\d+/);
+      if (match) {
+        days = parseInt(match[0], 10);
+      }
+    }
+
+    try {
+      const invDateObj = parseISO(normInvDate);
+      if (isValid(invDateObj)) {
+        const derivedDue = new Date(invDateObj.getTime() + days * 86400000);
+        return format(derivedDue, 'yyyy-MM-dd');
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Calculates days overdue relative to an as-of date (defaults to today).
+ * Positive number = days past due date.
+ * 0 or negative = not overdue yet.
+ */
+export function calculateDaysOverdue(dueDateStr: string, asOfDateStr?: string): number {
+  const normDue = normalizeDateString(dueDateStr);
+  if (!normDue) return 0;
+  const asOf = asOfDateStr ? parseISO(asOfDateStr) : new Date();
+  const due = parseISO(normDue);
+  if (!isValid(due) || !isValid(asOf)) return 0;
+  return differenceInCalendarDays(asOf, due);
+}
+
+/**
+ * Determines aging bucket based on days overdue
+ */
+export function getAgingBucket(daysOverdue: number): DebtAgingBucket {
+  if (daysOverdue <= 15) return '1-15';
+  if (daysOverdue <= 30) return '16-30';
+  if (daysOverdue <= 60) return '31-60';
+  return '60+';
+}
+
+/**
+ * Gate check: Is invoice unpaid and past its due date?
+ * Rule: Unpaid invoices show on the debt collection list ONLY strictly after their due date.
+ */
+export function isInvoiceOverdue(invoice: any, asOfDateStr?: string): boolean {
+  if (!invoice) return false;
+
+  const rawStatus = String(invoice.status || invoice.invoiceStatus || '').trim().toLowerCase();
+  if (rawStatus === 'paid' || invoice.paidAt || invoice.isPaid === true) {
+    return false;
+  }
+
+  // If status is voided or cancelled, exclude
+  if (rawStatus === 'void' || rawStatus === 'voided' || rawStatus === 'cancelled') {
+    return false;
+  }
+
+  // Check if invoice has positive balance or total (exclude $0 drafts or credit notes)
+  const total = Number(invoice.invoiceTotal ?? invoice.totalIncGst ?? invoice.amount ?? invoice.total ?? 0);
+  const balance = Number(invoice.balanceDue ?? invoice.balance ?? invoice.amountDue ?? total);
+  if (total <= 0 && balance <= 0) {
+    return false;
+  }
+
+  const normDue = resolveInvoiceDueDate(invoice);
+  if (!normDue) return false;
+
+  const asOf = asOfDateStr || getTodayDateString();
+  // Strictly after due date: dueDate < asOf (i.e. due date has passed)
+  return normDue < asOf;
+}
+
+/**
+ * Round-robin distributes accounts evenly across selected team members.
+ */
+export function distributeAccountsEvenly(
+  accountIds: string[],
+  teamMembers: Array<{ uid: string; name: string; email: string }>
+): Array<{ companyId: string; assignedTo: DebtAssignedUser }> {
+  if (!accountIds.length || !teamMembers.length) return [];
+
+  return accountIds.map((companyId, index) => {
+    const member = teamMembers[index % teamMembers.length];
+    return {
+      companyId,
+      assignedTo: {
+        uid: member.uid,
+        name: member.name,
+        email: member.email,
+        assignedAt: new Date().toISOString(),
+      },
+    };
+  });
+}
+
+/**
+ * Aggregates high-level KPIs across accounts for executive and team visibility.
+ */
+export function computeDebtSummary(accounts: DebtAccount[], asOfDateStr?: string): DebtAgingSummary {
+  const today = asOfDateStr || getTodayDateString();
+
+  const summary: DebtAgingSummary = {
+    totalOverdueAmount: 0,
+    totalOverdueAccounts: accounts.length,
+    totalOverdueInvoices: 0,
+    bucket1to15: { count: 0, amount: 0 },
+    bucket16to30: { count: 0, amount: 0 },
+    bucket31to60: { count: 0, amount: 0 },
+    bucket60Plus: { count: 0, amount: 0 },
+    callbacksDueToday: 0,
+    promisesDueToday: 0,
+    brokenPromises: 0,
+  };
+
+  for (const acc of accounts) {
+    summary.totalOverdueAmount += acc.totalOverdueBalance;
+    summary.totalOverdueInvoices += acc.overdueInvoicesCount;
+
+    switch (acc.agingBucket) {
+      case '1-15':
+        summary.bucket1to15.count += 1;
+        summary.bucket1to15.amount += acc.totalOverdueBalance;
+        break;
+      case '16-30':
+        summary.bucket16to30.count += 1;
+        summary.bucket16to30.amount += acc.totalOverdueBalance;
+        break;
+      case '31-60':
+        summary.bucket31to60.count += 1;
+        summary.bucket31to60.amount += acc.totalOverdueBalance;
+        break;
+      case '60+':
+        summary.bucket60Plus.count += 1;
+        summary.bucket60Plus.amount += acc.totalOverdueBalance;
+        break;
+    }
+
+    if (acc.nextCallbackDate && acc.nextCallbackDate <= today) {
+      summary.callbacksDueToday += 1;
+    }
+
+    if (acc.promiseToPayDate) {
+      if (acc.promiseToPayDate === today) {
+        summary.promisesDueToday += 1;
+      } else if (acc.promiseToPayDate < today && acc.debtStatus !== 'Resolved') {
+        summary.brokenPromises += 1;
+      }
+    }
+  }
+
+  summary.totalOverdueAmount = Number(summary.totalOverdueAmount.toFixed(2));
+  summary.bucket1to15.amount = Number(summary.bucket1to15.amount.toFixed(2));
+  summary.bucket16to30.amount = Number(summary.bucket16to30.amount.toFixed(2));
+  summary.bucket31to60.amount = Number(summary.bucket31to60.amount.toFixed(2));
+  summary.bucket60Plus.amount = Number(summary.bucket60Plus.amount.toFixed(2));
+
+  return summary;
+}
+
+/**
+ * Server-side loader to fetch and organize all overdue accounts and delinquent invoices.
+ * Rule: Shows invoices strictly AFTER their due date.
+ */
+export async function loadOverdueDebtAccounts(
+  db: Firestore,
+  asOfDateStr?: string
+): Promise<DebtAccount[]> {
+  const today = asOfDateStr || getTodayDateString();
+  const invoiceDocsByPath = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+
+  // 1. Parallel Collection Group Queries
+  // Strategy A: Rolling 6 months (matches ISO 'YYYY-MM-DD' dates)
+  const recentMonths: string[] = [];
+  const curr = parseISO(today);
+  const baseDate = isValid(curr) ? curr : new Date();
+  for (let offset = 0; offset <= 6; offset++) {
+    const d = new Date(baseDate.getFullYear(), baseDate.getMonth() - offset, 1);
+    recentMonths.push(format(d, 'yyyy-MM'));
+  }
+
+  const monthQueries = recentMonths.map((m) =>
+    db
+      .collectionGroup('invoices')
+      .where('invoiceDate', '>=', `${m}-01`)
+      .where('invoiceDate', '<=', `${m}-31`)
+      .limit(1000)
+      .get()
+      .catch(() => null)
+  );
+
+  // Strategy B: Order by invoiceDate desc (up to 2500)
+  const descQuery = db
+    .collectionGroup('invoices')
+    .orderBy('invoiceDate', 'desc')
+    .limit(2500)
+    .get()
+    .catch(() => null);
+
+  // Strategy C: Matches Australian string dates starting with DD/MM/YYYY (where 'invoiceDate' < '2000' in Firestore lexical order)
+  const ddMmQuery = db
+    .collectionGroup('invoices')
+    .where('invoiceDate', '<', '2000')
+    .limit(1500)
+    .get()
+    .catch(() => null);
+
+  const [descSnap, ddMmSnap, ...monthSnaps] = await Promise.all([
+    descQuery,
+    ddMmQuery,
+    ...monthQueries,
+  ]);
+
+  if (descSnap && !descSnap.empty) {
+    for (const d of descSnap.docs) {
+      invoiceDocsByPath.set(d.ref.path, d);
+    }
+  }
+
+  if (ddMmSnap && !ddMmSnap.empty) {
+    for (const d of ddMmSnap.docs) {
+      invoiceDocsByPath.set(d.ref.path, d);
+    }
+  }
+
+  for (const mSnap of monthSnaps) {
+    if (mSnap && !mSnap.empty) {
+      for (const d of mSnap.docs) {
+        invoiceDocsByPath.set(d.ref.path, d);
+      }
+    }
+  }
+
+  // Fallback if collectionGroup index queries returned few docs
+  if (invoiceDocsByPath.size < 50) {
+    const fallbackSnap = await db
+      .collectionGroup('invoices')
+      .limit(2500)
+      .get()
+      .catch(() => null);
+    if (fallbackSnap && !fallbackSnap.empty) {
+      for (const d of fallbackSnap.docs) {
+        invoiceDocsByPath.set(d.ref.path, d);
+      }
+    }
+  }
+
+  // 2. Direct subcollection queries from companies to guarantee zero missing invoices
+  if (invoiceDocsByPath.size < 100) {
+    try {
+      const compSnap = await db.collection('companies').limit(300).get().catch(() => null);
+      if (compSnap && !compSnap.empty) {
+        const BATCH = 30;
+        for (let i = 0; i < compSnap.docs.length; i += BATCH) {
+          const chunk = compSnap.docs.slice(i, i + BATCH);
+          await Promise.all(
+            chunk.map(async (cDoc) => {
+              const invs = await cDoc.ref.collection('invoices').get().catch(() => null);
+              if (invs && !invs.empty) {
+                for (const d of invs.docs) {
+                  invoiceDocsByPath.set(d.ref.path, d);
+                }
+              }
+            })
+          );
+        }
+      }
+    } catch (e) {
+      console.warn('[loadOverdueDebtAccounts] direct company query fallback warning:', e);
+    }
+  }
+
+  // 3. Filter strictly for overdue invoices
+  const rawOverdueInvoices: any[] = [];
+  for (const docSnap of invoiceDocsByPath.values()) {
+    const invData = docSnap.data() || {};
+    if (isInvoiceOverdue(invData, today)) {
+      const parentId = String(
+        docSnap.ref.parent?.parent?.id ||
+        invData.companyId ||
+        invData.customerId ||
+        invData.leadId ||
+        ''
+      ).trim();
+
+      rawOverdueInvoices.push({
+        id: docSnap.id,
+        refPath: docSnap.ref.path,
+        companyRefId: parentId || 'unassigned-company',
+        ...invData,
+      });
+    }
+  }
+
+  if (!rawOverdueInvoices.length) {
+    return [];
+  }
+
+  // Group invoices by company ID
+  const companyInvoicesMap = new Map<string, any[]>();
+  for (const inv of rawOverdueInvoices) {
+    const compId = inv.companyRefId || inv.companyId || inv.customerId || inv.leadId || 'unassigned-company';
+    if (!companyInvoicesMap.has(compId)) {
+      companyInvoicesMap.set(compId, []);
+    }
+    companyInvoicesMap.get(compId)!.push(inv);
+  }
+
+  const uniqueCompanyIds = Array.from(companyInvoicesMap.keys()).filter(
+    (id) => id && id !== 'unassigned-company'
+  );
+
+  // 4. Fetch associated company and lead documents plus debt metadata in batches
+  const companyDataMap = new Map<string, any>();
+  const debtMetaMap = new Map<string, any>();
+
+  const CHUNK_SIZE = 40;
+  for (let i = 0; i < uniqueCompanyIds.length; i += CHUNK_SIZE) {
+    const chunk = uniqueCompanyIds.slice(i, i + CHUNK_SIZE);
+    
+    // Check companies collection
+    const compRefs = chunk.map((id) => db.collection('companies').doc(id));
+    const compDocs = await db.getAll(...compRefs).catch(() => []);
+    const missingCompIds: string[] = [];
+    
+    compDocs.forEach((docSnap) => {
+      if (docSnap.exists) {
+        companyDataMap.set(docSnap.id, docSnap.data() || {});
+      } else {
+        missingCompIds.push(docSnap.id);
+      }
+    });
+
+    // For any IDs not found in companies, check leads collection
+    if (missingCompIds.length > 0) {
+      const leadRefs = missingCompIds.map((id) => db.collection('leads').doc(id));
+      const leadDocs = await db.getAll(...leadRefs).catch(() => []);
+      leadDocs.forEach((docSnap) => {
+        if (docSnap.exists) {
+          companyDataMap.set(docSnap.id, docSnap.data() || {});
+        }
+      });
+    }
+
+    // Fetch debt_metadata
+    const metaRefs = chunk.map((id) => db.collection('debt_metadata').doc(id));
+    const metaDocs = await db.getAll(...metaRefs).catch(() => []);
+    metaDocs.forEach((docSnap) => {
+      if (docSnap.exists) {
+        debtMetaMap.set(docSnap.id, docSnap.data() || {});
+      }
+    });
+  }
+
+  // 5. Assemble DebtAccount models
+  const accounts: DebtAccount[] = [];
+
+  for (const [companyId, rawInvoices] of Array.from(companyInvoicesMap.entries())) {
+    const comp = companyDataMap.get(companyId) || {};
+    const meta = debtMetaMap.get(companyId) || {};
+
+    let totalOverdue = 0;
+    let oldestDue = today;
+    let maxDays = 0;
+
+    const invoices: DebtInvoice[] = rawInvoices.map((inv) => {
+      // Calculate total: invoiceTotal, totalIncGst, amountDue, balanceDue, total, amount
+      let invTotal = Number(
+        inv.invoiceTotal ??
+        inv.totalIncGst ??
+        inv.amountDue ??
+        inv.balanceDue ??
+        inv.total ??
+        inv.amount ??
+        0
+      );
+
+      // If header total is 0 or NaN, sum line items if available
+      if (isNaN(invTotal) || invTotal <= 0) {
+        if (Array.isArray(inv.lines) && inv.lines.length > 0) {
+          invTotal = inv.lines.reduce((sum: number, line: any) => {
+            const lineAmt = Number(line.totalAmount ?? line.amount ?? (Number(line.qty || 1) * Number(line.rate || 0)));
+            return sum + (isNaN(lineAmt) ? 0 : lineAmt);
+          }, 0);
+        }
+      }
+
+      totalOverdue += invTotal;
+
+      const normDue = resolveInvoiceDueDate(inv) || today;
+      const days = calculateDaysOverdue(normDue, today);
+
+      if (normDue < oldestDue) {
+        oldestDue = normDue;
+      }
+      if (days > maxDays) {
+        maxDays = days;
+      }
+
+      return {
+        id: inv.id,
+        invoiceDocumentID: inv.invoiceDocumentID || inv.documentId || inv.invoiceNum || inv.id,
+        invoiceDate: normalizeDateString(inv.invoiceDate || inv.date || inv.periodEndDate) || '',
+        dueDate: normDue,
+        daysOverdue: Math.max(1, days),
+        invoiceTotal: Number(invTotal.toFixed(2)),
+        subtotalExGst: inv.subtotalExGst ? Number(inv.subtotalExGst) : undefined,
+        gstTotal: inv.gstTotal ? Number(inv.gstTotal) : undefined,
+        status: inv.status || 'Unpaid',
+        invoiceStatus: inv.invoiceStatus || 'Open',
+        companyId,
+        companyName:
+          comp.companyName ||
+          comp.company ||
+          comp.customerName ||
+          comp.name ||
+          inv.companyName ||
+          inv.customerName ||
+          'Customer ' + companyId,
+        franchiseeId: inv.franchiseeId || comp.franchiseeId || comp.franchisee_id,
+        franchiseeName:
+          inv.franchiseeName ||
+          comp.franchiseeName ||
+          comp.franchisee ||
+          comp.assignedFranchisee,
+        includeFuelSurcharge: inv.includeFuelSurcharge,
+        fuelSurchargePercent: inv.fuelSurchargePercent,
+        fuelSurchargeAmount: inv.fuelSurchargeAmount,
+        includeAdminFee: inv.includeAdminFee,
+        adminFeeRows: inv.adminFeeRows,
+      };
+    });
+
+    const agingBucket = getAgingBucket(maxDays);
+
+    const defaultDebtStatus: DebtStatus = meta.debtStatus || (
+      meta.promiseToPayDate ? 'Promise to Pay' :
+      meta.nextCallbackDate ? 'Callback Scheduled' :
+      'Pending Call'
+    );
+
+    const resolvedCompanyName =
+      comp.companyName ||
+      comp.company ||
+      comp.customerName ||
+      comp.name ||
+      rawInvoices[0]?.companyName ||
+      rawInvoices[0]?.customerName ||
+      (companyId !== 'unassigned-company' ? 'Customer #' + companyId : 'Unassigned Customer');
+
+    const resolvedAccountNumber =
+      comp.accountNumber ||
+      comp.netsuiteId ||
+      comp.customerEntityId ||
+      comp.internalid ||
+      comp.internalId ||
+      comp.entityId ||
+      rawInvoices[0]?.customerPO ||
+      rawInvoices[0]?.poNumber ||
+      companyId;
+
+    const resolvedPhone =
+      comp.phone ||
+      comp.companyPhone ||
+      comp.billingPhone ||
+      comp.mobile ||
+      rawInvoices[0]?.phone ||
+      rawInvoices[0]?.contactPhone ||
+      '';
+
+    const resolvedEmail =
+      comp.email ||
+      comp.billingEmail ||
+      comp.accountsEmail ||
+      rawInvoices[0]?.email ||
+      rawInvoices[0]?.billingEmail ||
+      '';
+
+    const resolvedContactName =
+      comp.contactName ||
+      comp.primaryContact ||
+      comp.accountsContact ||
+      rawInvoices[0]?.contactName ||
+      '';
+
+    accounts.push({
+      companyId,
+      companyName: resolvedCompanyName,
+      accountNumber: resolvedAccountNumber,
+      phone: resolvedPhone,
+      email: resolvedEmail,
+      contactName: resolvedContactName,
+      franchiseeId: comp.franchiseeId || comp.franchisee_id || rawInvoices[0]?.franchiseeId,
+      franchiseeName: comp.franchiseeName || comp.franchisee || comp.assignedFranchisee || rawInvoices[0]?.franchiseeName,
+      serviceFuelSurcharge: comp.serviceFuelSurcharge || 'Yes',
+      serviceFuelSurchargeValue: comp.serviceFuelSurchargeValue ?? '',
+      accountAdminFee: comp.accountAdminFee || 'Yes',
+      accountAdminFeeNotApplicable: comp.accountAdminFeeNotApplicable || 'No',
+      assignedTo: meta.assignedTo || null,
+      debtStatus: defaultDebtStatus,
+      nextCallbackDate: normalizeDateString(meta.nextCallbackDate),
+      promiseToPayDate: normalizeDateString(meta.promiseToPayDate),
+      promisedAmount: meta.promisedAmount !== undefined && meta.promisedAmount !== null ? Number(meta.promisedAmount) : null,
+      totalOverdueBalance: Number(totalOverdue.toFixed(2)),
+      overdueInvoicesCount: invoices.length,
+      oldestDueDate: oldestDue,
+      maxDaysOverdue: maxDays,
+      agingBucket,
+      lastContactedAt: meta.lastContactedAt || null,
+      lastContactOutcome: meta.lastContactOutcome || null,
+      lastNoteSnippet: meta.lastNoteSnippet || null,
+      cancellationRequested: Boolean(meta.cancellationRequested || comp.cancellationRequested),
+      cancellationRequestId: meta.cancellationRequestId,
+      invoices,
+      updatedAt: meta.updatedAt || comp.updatedAt,
+    });
+  }
+
+  // Sort by highest overdue balance descending
+  accounts.sort((a, b) => b.totalOverdueBalance - a.totalOverdueBalance);
+  return accounts;
+}
+
+/**
+ * Logs a collection call attempt and updates customer debt metadata.
+ */
+export async function recordDebtCallNote(
+  db: Firestore,
+  request: LogCallNoteRequest,
+  author: { uid: string; name: string; email: string }
+): Promise<DebtCallNote> {
+  const { companyId, note, outcome, nextCallbackDate, promiseToPayDate, promisedAmount } = request;
+  const nowIso = new Date().toISOString();
+
+  let derivedStatus: DebtStatus = 'Pending Call';
+  if (outcome === 'Spoke - Payment Promised' || promiseToPayDate) {
+    derivedStatus = 'Promise to Pay';
+  } else if (outcome === 'Spoke - Payment Disputed') {
+    derivedStatus = 'Disputed';
+  } else if (outcome === 'Escalated to CS') {
+    derivedStatus = 'Escalated to CS';
+  } else if (nextCallbackDate) {
+    derivedStatus = 'Callback Scheduled';
+  }
+
+  const noteRef = db.collection('companies').doc(companyId).collection('debt_notes').doc();
+  const noteData: DebtCallNote = {
+    id: noteRef.id,
+    companyId,
+    note: note.trim(),
+    outcome,
+    nextCallbackDate: normalizeDateString(nextCallbackDate),
+    promiseToPayDate: normalizeDateString(promiseToPayDate),
+    promisedAmount: promisedAmount != null ? Number(promisedAmount) : null,
+    authorUid: author.uid,
+    authorName: author.name,
+    authorEmail: author.email,
+    createdAt: nowIso,
+  };
+
+  const metaRef = db.collection('debt_metadata').doc(companyId);
+
+  const batch = db.batch();
+  batch.set(noteRef, noteData);
+  batch.set(
+    metaRef,
+    {
+      companyId,
+      debtStatus: derivedStatus,
+      lastContactedAt: nowIso,
+      lastContactOutcome: outcome,
+      lastNoteSnippet: note.slice(0, 150),
+      ...(nextCallbackDate ? { nextCallbackDate: normalizeDateString(nextCallbackDate) } : {}),
+      ...(promiseToPayDate ? { promiseToPayDate: normalizeDateString(promiseToPayDate) } : {}),
+      ...(promisedAmount != null ? { promisedAmount: Number(promisedAmount) } : {}),
+      updatedAt: nowIso,
+    },
+    { merge: true }
+  );
+
+  await batch.commit();
+  return noteData;
+}
+
+/**
+ * Adjusts customer rates (Fuel Surcharge reduction / Admin Fee waiver) with automatic audit logging.
+ */
+export async function applyCustomerPricingAdjustment(
+  db: Firestore,
+  request: AdjustPricingRequest,
+  author: { uid: string; name: string; email: string }
+): Promise<{ success: boolean; changes: string[] }> {
+  const {
+    companyId,
+    serviceFuelSurcharge,
+    serviceFuelSurchargeValue,
+    accountAdminFeeNotApplicable,
+    customAuditNote,
+  } = request;
+
+  const compRef = db.collection('companies').doc(companyId);
+  const compSnap = await compRef.get();
+  const compData = compSnap.exists ? compSnap.data() || {} : {};
+
+  const updates: Record<string, any> = {
+    updatedAt: new Date().toISOString(),
+  };
+  const auditChanges: string[] = [];
+
+  if (serviceFuelSurcharge !== undefined) {
+    updates.serviceFuelSurcharge = serviceFuelSurcharge;
+    auditChanges.push(`Service Fuel Surcharge set to "${serviceFuelSurcharge}"`);
+  }
+
+  if (serviceFuelSurchargeValue !== undefined) {
+    updates.serviceFuelSurchargeValue = serviceFuelSurchargeValue;
+    auditChanges.push(`Fuel Surcharge Rate set to ${serviceFuelSurchargeValue}%`);
+  }
+
+  if (accountAdminFeeNotApplicable !== undefined) {
+    updates.accountAdminFeeNotApplicable = accountAdminFeeNotApplicable;
+    auditChanges.push(
+      accountAdminFeeNotApplicable === 'Yes'
+        ? 'Account Admin Fee marked WAIVED (Not Applicable)'
+        : 'Account Admin Fee marked APPLICABLE'
+    );
+  }
+
+  const batch = db.batch();
+  batch.set(compRef, updates, { merge: true });
+
+  // Record audit note in collection timeline
+  const noteRef = compRef.collection('debt_notes').doc();
+  const auditText = [
+    `[Pricing Concession Applied by ${author.name}]`,
+    ...auditChanges,
+    customAuditNote ? `Reason / Note: ${customAuditNote}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  batch.set(noteRef, {
+    id: noteRef.id,
+    companyId,
+    note: auditText,
+    outcome: 'Fee Concession Applied',
+    authorUid: author.uid,
+    authorName: author.name,
+    authorEmail: author.email,
+    createdAt: new Date().toISOString(),
+  });
+
+  await batch.commit();
+  return { success: true, changes: auditChanges };
+}
+
+/**
+ * Submits a high-priority Cancellation Request to Sarah Hart in Customer Success.
+ */
+export async function escalateDebtCancellationRequest(
+  db: Firestore,
+  request: SendCancellationEscalationRequest,
+  author: { uid: string; name: string; email: string }
+): Promise<{ success: boolean; cancellationId: string }> {
+  const { companyId, cancellationReason, cancellationNotes, requestedEffectiveDate } = request;
+
+  const compSnap = await db.collection('companies').doc(companyId).get();
+  const compData = compSnap.exists ? compSnap.data() || {} : {};
+
+  const cancelRef = db.collection('cancellations').doc();
+  const cancelId = cancelRef.id;
+  const nowIso = new Date().toISOString();
+
+  const cancelDoc = {
+    id: cancelId,
+    companyId,
+    leadId: companyId,
+    companyName: compData.companyName || 'Customer ' + companyId,
+    contactName: compData.contactName || compData.primaryContact || '',
+    contactEmail: compData.email || compData.billingEmail || '',
+    contactPhone: compData.phone || compData.companyPhone || '',
+    franchisee: compData.franchiseeName || compData.franchisee || 'Unassigned',
+    cancellationTheme: 'Debt Collection Escalation',
+    cancellationWhy: 'Unpaid Overdue Invoices',
+    cancellationReason: cancellationReason || 'Non-Payment / Delinquent Debt',
+    cancellationNotes: cancellationNotes || 'Escalated by Debt Management Team due to delinquent overdue balance.',
+    cancellationDate: requestedEffectiveDate || getTodayDateString(),
+    requestedBy: author.name,
+    capturedBy: `Debt Team (${author.name})`,
+    processedBy: author.email,
+    status: 'Pending',
+    source: 'Debt Management Workbench',
+    createdAt: nowIso,
+  };
+
+  const batch = db.batch();
+  batch.set(cancelRef, cancelDoc);
+
+  // Update debt_metadata
+  const metaRef = db.collection('debt_metadata').doc(companyId);
+  batch.set(
+    metaRef,
+    {
+      cancellationRequested: true,
+      cancellationRequestId: cancelId,
+      debtStatus: 'Escalated to CS',
+      updatedAt: nowIso,
+    },
+    { merge: true }
+  );
+
+  // Log note in timeline
+  const noteRef = db.collection('companies').doc(companyId).collection('debt_notes').doc();
+  batch.set(noteRef, {
+    id: noteRef.id,
+    companyId,
+    note: `[Cancellation Escalated to Sarah Hart (Customer Success)]\nReason: ${cancellationReason}\nEffective Date: ${requestedEffectiveDate || 'Immediate'}\nNotes: ${cancellationNotes || 'None'}`,
+    outcome: 'Escalated to CS',
+    authorUid: author.uid,
+    authorName: author.name,
+    authorEmail: author.email,
+    createdAt: nowIso,
+  });
+
+  await batch.commit();
+
+  // Send formal email to Sarah Hart (sarah.hart@mailplus.com.au)
+  try {
+    await sendCancellationNotificationEmail({
+      leadId: companyId,
+      companyName: compData.companyName || 'Customer ' + companyId,
+      contactName: compData.contactName || '',
+      contactEmail: compData.email || '',
+      contactPhone: compData.phone || '',
+      cancellationTheme: 'Debt Collection Escalation',
+      cancellationWhy: 'Delinquent Overdue Invoices',
+      cancellationReason: cancellationReason || 'Delinquent Overdue Invoices',
+      cancellationNotes: cancellationNotes || 'Escalated directly from the Debt Collection workbench by ' + author.name,
+      cancellationDate: requestedEffectiveDate || getTodayDateString(),
+      processedBy: `Debt Management Team (${author.name})`,
+    });
+  } catch (emailErr) {
+    console.warn('[escalateDebtCancellationRequest] Email notification warning:', emailErr);
+  }
+
+  return { success: true, cancellationId: cancelId };
+}

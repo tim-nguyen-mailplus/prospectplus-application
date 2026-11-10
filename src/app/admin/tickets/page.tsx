@@ -10,7 +10,7 @@ import { firestore as db } from "@/lib/firebase";
 import { getAllUsers } from "@/services/firebase";
 import { BulkUploadDialog } from "./components/bulk-upload-dialog";
 import Link from "next/link";
-import { PlusCircle, FileSpreadsheet, Search, RefreshCw } from "lucide-react";
+import { PlusCircle, FileSpreadsheet, Search, RefreshCw, Barcode } from "lucide-react";
 import { toast } from "sonner";
 
 export default function TicketsListPage() {
@@ -408,6 +408,11 @@ export default function TicketsListPage() {
           </h1>
         </div>
         <div className="flex items-center gap-3">
+          <Link href="/admin/tickets/extract">
+            <button className="inline-flex items-center gap-2 bg-white text-[#0E3D3B] border border-[#C3D2C2] px-4 py-2 rounded-xl text-sm font-semibold hover:bg-[#EAF1E7] transition-all shadow-sm">
+              <Barcode className="h-4 w-4 text-[#095c7b]" /> Barcode & Notes Extractor
+            </button>
+          </Link>
           <button
             onClick={() => setShowBulkUpload(true)}
             className="inline-flex items-center gap-2 bg-white text-[#0E3D3B] border border-[#C3D2C2] px-4 py-2 rounded-xl text-sm font-semibold hover:bg-[#EAF1E7] transition-all shadow-sm"

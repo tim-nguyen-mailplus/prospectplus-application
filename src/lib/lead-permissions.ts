@@ -1075,6 +1075,117 @@ export function canAccessAskProspectPlus(
   return Boolean(userProfile.uid || userProfile.email);
 }
 
+/**
+ * Checks whether a user is authorized to access the Debt Management System.
+ * Accessible strictly to: Superadmins, Admins, Finance Manager, and Finance.
+ * All other roles are strictly excluded.
+ */
+export function canAccessDebtManagement(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  const uid = String(userProfile?.uid || fallbackUid || '').trim();
+  const emailLower = String(userProfile?.email || '').trim().toLowerCase();
+
+  if (
+    (uid && EXCLUDED_ACCOUNTING_UIDS.includes(uid)) ||
+    emailLower === 'aleyna.harnett@mailplus.com.au'
+  ) {
+    return false;
+  }
+
+  if (!userProfile && !isSuperAdmin) return false;
+
+  const allowedDebtRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super_admin',
+    'super user',
+    'finance manager',
+    'finanace manager',
+    'finance',
+  ];
+
+  const activeRoleLower = String(
+    userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  // If activeRole is set, strictly enforce it
+  if (activeRoleLower) {
+    if (allowedDebtRoles.includes(activeRoleLower)) {
+      return true;
+    }
+    return false;
+  }
+
+  if (
+    isSuperAdmin ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin) ||
+    Boolean(userProfile?.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid))
+  ) {
+    return true;
+  }
+
+  const assignedRoles = Array.isArray(userProfile?.assignedRoles)
+    ? userProfile.assignedRoles.map((r) => String(r).toLowerCase().trim())
+    : [];
+
+  return assignedRoles.some((r) => allowedDebtRoles.includes(r));
+}
+
+/**
+ * Checks whether a user can manage debt workload allocations (Round-Robin Even Split).
+ * Restricted strictly to Finance Managers, Admins, and SuperAdmins.
+ */
+export function canManageDebtAllocations(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  if (!userProfile && !isSuperAdmin) return false;
+
+  const managerRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super_admin',
+    'super user',
+    'finance manager',
+    'finanace manager',
+  ];
+
+  const activeRoleLower = String(
+    userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  if (activeRoleLower) {
+    return managerRoles.includes(activeRoleLower);
+  }
+
+  if (
+    isSuperAdmin ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin) ||
+    Boolean(userProfile?.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid))
+  ) {
+    return true;
+  }
+
+  const assignedRoles = Array.isArray(userProfile?.assignedRoles)
+    ? userProfile.assignedRoles.map((r) => String(r).toLowerCase().trim())
+    : [];
+
+  return assignedRoles.some((r) => managerRoles.includes(r));
+}
+
+
 
 
 

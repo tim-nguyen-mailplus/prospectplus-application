@@ -10,7 +10,9 @@ import {
   Mail,
   MapPin,
   CheckCircle2,
-  Database
+  Database,
+  Barcode,
+  MessageSquare
 } from "lucide-react";
 import Link from "next/link";
 import { getStatusColor } from "@/lib/status-colors";
@@ -115,6 +117,17 @@ export function RecordPreviewDrawer({
               </Link>
             </Button>
           )}
+          {collection === "tickets" && (
+            <Button asChild size="sm" variant="outline" className="border-[#095c7b] text-[#095c7b] hover:bg-sky-50 text-xs gap-1.5 cursor-pointer">
+              <Link
+                href={`/admin/tickets/extract?barcodes=${encodeURIComponent(record.trackingIdentifier || '')}`}
+                target="_blank"
+              >
+                <Barcode className="h-3.5 w-3.5" aria-hidden="true" />
+                Dossier & Notes
+              </Link>
+            </Button>
+          )}
           {onOpenTaskModal && (
             <Button
               type="button"
@@ -128,6 +141,72 @@ export function RecordPreviewDrawer({
             </Button>
           )}
         </div>
+
+        {/* Dedicated Tickets & Notes Panel */}
+        {collection === "tickets" && (
+          <div className="flex flex-col gap-2.5 text-xs bg-sky-50/60 border border-sky-200 rounded-xl p-3.5 space-y-2">
+            <div className="flex items-center justify-between border-b border-sky-200/80 pb-2">
+              <span className="font-bold text-[#095c7b] uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                <Barcode className="h-3.5 w-3.5" />
+                Ticket Investigation & Notes
+              </span>
+              {record.trackingIdentifier && (
+                <span className="font-mono font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200">
+                  {record.trackingIdentifier}
+                </span>
+              )}
+            </div>
+
+            {record.customerCompany && (
+              <div>
+                <span className="text-[10px] text-slate-500 block">Customer</span>
+                <span className="font-bold text-slate-800">
+                  {record.customerCompany} {record.customerAccountNumber ? `(${record.customerAccountNumber})` : ''}
+                </span>
+              </div>
+            )}
+
+            {record.description && (
+              <div>
+                <span className="text-[10px] text-slate-500 block font-semibold">Primary Issue / Problem</span>
+                <p className="text-slate-800 bg-white p-2.5 rounded-lg border border-slate-200 whitespace-pre-wrap leading-relaxed">
+                  {record.description}
+                </p>
+              </div>
+            )}
+
+            {record.notes && record.notes !== record.description && (
+              <div>
+                <span className="text-[10px] text-slate-500 block font-semibold">Customer Intake Notes</span>
+                <p className="text-slate-700 bg-white p-2.5 rounded-lg border border-slate-200 whitespace-pre-wrap leading-relaxed">
+                  {record.notes}
+                </p>
+              </div>
+            )}
+
+            {record.staffNotes && (
+              <div>
+                <span className="text-[10px] text-sky-800 block font-bold flex items-center gap-1">
+                  <MessageSquare className="h-3 w-3" /> Recent Staff Notes
+                </span>
+                <p className="text-slate-800 bg-white p-2.5 rounded-lg border border-sky-200 whitespace-pre-wrap leading-relaxed font-sans">
+                  {record.staffNotes}
+                </p>
+              </div>
+            )}
+
+            {(record.receiverName || record.receiverAddress) && (
+              <div className="pt-1 text-[11px] text-slate-600 border-t border-sky-100 flex items-center justify-between">
+                <span><strong className="text-slate-700">Receiver:</strong> {record.receiverName || 'N/A'}</span>
+                {record.status && (
+                  <Badge variant="outline" className="text-[10px] bg-white">
+                    {record.status}
+                  </Badge>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Key Metrics / Score Card */}
         {(record.totalScore !== undefined ||

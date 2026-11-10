@@ -38,7 +38,12 @@ const FIELD_ALIASES: Record<string, Record<string, string>> = {
     territory: 'territoryRaw'
   },
   tickets: {
-    assignee: 'assignedUser'
+    assignee: 'assignedUser',
+    company: 'customerCompany',
+    companyName: 'customerCompany',
+    customer: 'customerCompany',
+    accountNumber: 'customerAccountNumber',
+    barcode: 'trackingIdentifier'
   },
   services: {
     name: 'netsuiteItemName',
@@ -87,8 +92,8 @@ const PRIORITY_COLUMNS: Record<string, string[]> = {
     'requestedByName', 'isLpoPlus', 'requestedAt', 'completedAt'
   ],
   tickets: [
-    'ticketNumber', 'customerCompany', 'trackingIdentifier', 'enquiryType',
-    'status', 'priority', 'assignedUser', 'franchisee', 'createdAt'
+    'ticketNumber', 'customerCompany', 'customerAccountNumber', 'trackingIdentifier', 'status',
+    'priority', 'enquiryType', 'description', 'notes', 'staffNotes', 'assignedUser', 'franchisee', 'createdAt'
   ],
   packages: [
     'code', 'customer_name', 'franchisee_name', 'delivery_speed',
@@ -832,6 +837,35 @@ export async function POST(request: NextRequest) {
         }
         return { id: doc.id, ...data };
       });
+
+      // For tickets queries, enrich with latest internal staff notes
+      if (spec.collection === 'tickets') {
+        const topTicketRows = rows.slice(0, 30);
+        await Promise.all(
+          topTicketRows.map(async (row) => {
+            try {
+              const notesSnap = await db
+                .collection('tickets')
+                .doc(row.id)
+                .collection('staffNotes')
+                .orderBy('timestamp', 'desc')
+                .limit(3)
+                .get();
+              if (!notesSnap.empty) {
+                const notesList = notesSnap.docs
+                  .map((d) => {
+                    const dData = d.data();
+                    return `[${dData.author || 'Staff'}]: ${dData.content}`;
+                  })
+                  .filter(Boolean);
+                row.staffNotes = notesList.join(' | ');
+              }
+            } catch (e) {
+              // non-blocking
+            }
+          })
+        );
+      }
     }
 
     // Apply Franchisee post-fetch filter for subcollections

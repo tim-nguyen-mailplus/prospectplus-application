@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import {
   normalizeInvoiceDate,
+  normalizeInvoiceDueDate,
+  computeInvoiceDueDate,
   normalizeInvoiceType,
   formatInvoiceLineItem,
   groupCsvRowsIntoInvoices,
-  buildInvoiceDocumentPayload
+  buildInvoiceDocumentPayload,
+  autoDetectColumnMappings
 } from './invoice-import-helper';
 
 function runTests() {
@@ -166,6 +169,53 @@ function runTests() {
   assert.equal(docPayload.subtotalExGst, 205.88);
   assert.equal(docPayload.gstTotal, 20.59);
   assert.equal(docPayload.invoiceTotal, 226.47);
+  // Default fallback due date computed when not in CSV
+  assert.equal(docPayload.dueDate, '2026-01-15');
+  assert.equal(docPayload.invoiceDueDate, '2026-01-15');
+  passed++;
+
+  // 9. Due date normalization and calculation
+  assert.equal(normalizeInvoiceDueDate('15/5/2026'), '2026-05-15');
+  assert.equal(normalizeInvoiceDueDate('2026-06-30'), '2026-06-30');
+  assert.equal(normalizeInvoiceDueDate(''), null);
+  assert.equal(normalizeInvoiceDueDate(undefined), null);
+
+  assert.equal(computeInvoiceDueDate('2026-04-30', 'Net 15 Days'), '2026-05-15');
+  assert.equal(computeInvoiceDueDate('2026-04-30', 'Net 30 Days'), '2026-05-30');
+  assert.equal(computeInvoiceDueDate('2026-04-30', 'Due on Receipt'), '2026-04-30');
+  assert.equal(computeInvoiceDueDate('2026-04-30', 'COD'), '2026-04-30');
+  passed++;
+
+  // 10. Due date column auto-detection and grouping from CSV row
+  const detected = autoDetectColumnMappings([
+    'Customer Internal ID', 'Document Number', 'Invoice Internal ID',
+    'Last Invoice Date', 'Due Date', 'Item', 'Item Rate', 'Quantity', 'Amount'
+  ]);
+  assert.equal(detected.dueDateColumn, 'Due Date');
+
+  const rowsWithDueDate = [
+    {
+      'Customer Internal ID': '410620',
+      'Document Number': 'INV999999',
+      'Invoice Internal ID': '888888',
+      'Last Invoice Date': '01/05/2026',
+      'Due Date': '16/05/2026',
+      'Item': 'Standard Pickup',
+      'Item Rate': '50.00',
+      'Quantity': '1',
+      'Amount': '50.00'
+    }
+  ];
+
+  const groupedWithDue = groupCsvRowsIntoInvoices(rowsWithDueDate, detected);
+  assert.equal(groupedWithDue.length, 1);
+  assert.equal(groupedWithDue[0].rawDueDate, '16/05/2026');
+  assert.equal(groupedWithDue[0].dueDate, '2026-05-16');
+
+  const payloadWithDue = buildInvoiceDocumentPayload(groupedWithDue[0]);
+  assert.equal(payloadWithDue.dueDate, '2026-05-16');
+  assert.equal(payloadWithDue.invoiceDueDate, '2026-05-16');
+  assert.equal(payloadWithDue.rawDueDate, '16/05/2026');
   passed++;
 
   console.log(`✓ All ${passed} invoice-import-helper tests passed!`);

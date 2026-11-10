@@ -80,7 +80,8 @@ COLLECTIONS AND ALLOW-LISTED FIELDS:
    Fields: name, code, carrier, productType, productWeight, pricePlan, deliverySpeed, isActive (boolean), salesPriceExcGst (number), salesPriceIncGst (number), purchasePriceExcGst (number), partnerCommissionRate (number), rate (number), lastUpdatedAt.
 
 10. tickets: Customer Service tracking & parcel enquiry cases.
-    Fields: ticketNumber, trackingIdentifier (barcode), connoteNumber, customerCompany, customerName, customerEmail, customerTier, enquiryType, issueCategory, status, currentStatus, priority, assignedUser, assignee, franchisee, raisedBy, source, isMasterCase (boolean), freightSafeEligible (boolean), followUpDate, createdViaWebsiteApi (boolean), createdAt, updatedAt.
+    Fields: ticketNumber, trackingIdentifier (barcode), connoteNumber, customerCompany (or companyName), customerAccountNumber, customerName, customerEmail, customerTier, receiverName, receiverAddress, enquiryType, issueCategory, status, currentStatus, priority, assignedUser, assignee, franchisee, description (primary issue description / problem), notes (intake/customer notes), staffNotes (internal investigation notes), raisedBy, source, isMasterCase (boolean), freightSafeEligible (boolean), followUpDate, createdViaWebsiteApi (boolean), createdAt, updatedAt.
+    - Note on Signed Customers: If the user asks for tickets or issues related to a signed customer/company (e.g. "show tickets for customer Acme", "list tickets and notes for signed client XYZ"), set collection to 'tickets' and filter by customerCompany (or customerAccountNumber).
 
 11. packages: Parcel & barcode scan tracking records.
     Fields: code (barcode), order_number, sync_date, latest_scan_at, order_date, manifested_at, customer_name, franchisee_name, real_time_status.status, is_delivered (boolean), delivery_speed, sendle_service_product, connote_number, invoiceNumber, package_price (number), order_total_price (number), weight (number).

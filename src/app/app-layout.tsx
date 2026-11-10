@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu } from "lucide-react"
+import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneCall, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu, Barcode } from "lucide-react"
 import { useAuth } from "@/hooks/use-auth"
 import { useToast } from "@/hooks/use-toast"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -58,7 +58,7 @@ import { AskChatbot } from "@/components/ask/ask-chatbot"
 import { useDialingSession } from "@/hooks/use-dialing-session"
 import { usePerformance } from "@/hooks/use-performance"
 import { cn } from "@/lib/utils"
-import { canAccessCustomerInvoicing, canManageRunSchedules, canAccessAccountingAndFinance, canAccessAskProspectPlus } from "@/lib/lead-permissions"
+import { canAccessCustomerInvoicing, canManageRunSchedules, canAccessAccountingAndFinance, canAccessAskProspectPlus, canAccessDebtManagement } from "@/lib/lead-permissions"
 
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
@@ -205,6 +205,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   };
   
   const getActiveGroupForPath = (path: string): string | null => {
+    if (path.startsWith('/admin/debt-management')) {
+      return 'debt-management';
+    }
     if (path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/financial-reporting')) {
       return 'finance-accounting';
     }
@@ -507,6 +510,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/financial-dashboard': { label: 'Financial & Accounting', category: 'Dashboards', icon: DollarSign, href: '/admin/financial-dashboard' },
     '/admin/accounting': { label: 'Accounting & Franchisee Bills', category: 'Dashboards', icon: DollarSign, href: '/admin/accounting' },
     '/financial-reporting': { label: 'Financial Management Report', category: 'Analytics & Reports', icon: DollarSign, href: '/financial-reporting' },
+    '/admin/debt-management': { label: 'Debt Management & Collections', category: 'Dashboards', icon: PhoneCall, href: '/admin/debt-management' },
     '/admin/mailbox': { label: 'AI Mailbox', category: 'Dashboards', icon: Sparkles, href: '/admin/mailbox' },
 
     // Sales & CRM
@@ -576,6 +580,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     // Service Desk
     '/admin/tickets': { label: 'All Tickets', category: 'Service Desk', icon: Ticket, href: '/admin/tickets' },
     '/admin/tickets/create': { label: 'Create Ticket', category: 'Service Desk', icon: PlusCircle, href: '/admin/tickets/create' },
+    '/admin/tickets/extract': { label: 'Barcode & Notes Extractor', category: 'Service Desk', icon: Barcode, href: '/admin/tickets/extract' },
     '/admin/tickets/operations': { label: 'Operations Tickets', category: 'Service Desk', icon: Settings, href: '/admin/tickets/operations' },
     '/admin/tickets/it': { label: 'IT Tickets', category: 'Service Desk', icon: Laptop, href: '/admin/tickets/it' },
     '/admin/tickets/archived': { label: 'Archived Tickets', category: 'Service Desk', icon: Archive, href: '/admin/tickets/archived' },
@@ -1104,6 +1109,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewCustomers = canView('signedCustomers');
   const canViewCustomerInvoicing = canAccessCustomerInvoicing(userProfile, isSuperAdmin) || canView('customerInvoicing');
   const canAccessAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
+  const canDebt = canAccessDebtManagement(userProfile, isSuperAdmin, user?.uid);
   const canViewRunSchedules = canManageRunSchedules(userProfile, isSuperAdmin) || canView('runSchedules');
   const canViewFranchiseeLeaveRegister =
     isSuperAdmin ||
@@ -1179,13 +1185,20 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canAccessMailbox) items.push({ href: '/admin/mailbox', label: 'AI Mailbox', icon: Sparkles });
         return items;
       }
-      case 'finance-accounting':
-        return canAccessAccounting ? [
-          { href: '/admin/financial-dashboard', label: 'Accounting & Bills', icon: DollarSign },
-          { href: '/financial-reporting', label: 'Financial Management Report', icon: DollarSign },
-          { href: '/admin/services', label: 'Service Commissions', icon: Package },
-          { href: '/admin/customer-invoicing', label: 'Customer Invoicing', icon: FileText },
+      case 'debt-management':
+        return canDebt ? [
+          { href: '/admin/debt-management', label: 'Debt Management & Collections', icon: PhoneCall },
         ] : [];
+      case 'finance-accounting': {
+        const financeItems: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        if (canAccessAccounting) {
+          financeItems.push({ href: '/admin/financial-dashboard', label: 'Accounting & Bills', icon: DollarSign });
+          financeItems.push({ href: '/financial-reporting', label: 'Financial Management Report', icon: DollarSign });
+          financeItems.push({ href: '/admin/services', label: 'Service Commissions', icon: Package });
+          financeItems.push({ href: '/admin/customer-invoicing', label: 'Customer Invoicing', icon: FileText });
+        }
+        return financeItems;
+      }
       case 'search-ai': {
         const items: Array<{ href: string; label: string; icon: React.ElementType }> = [
           { href: '/account-lookup', label: 'Universal Lookup', icon: Search },
@@ -1296,6 +1309,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         return canViewTickets ? [
           { href: '/admin/tickets', label: 'All Tickets', icon: Ticket },
           { href: '/admin/tickets/create', label: 'Create Ticket', icon: PlusCircle },
+          { href: '/admin/tickets/extract', label: 'Barcode & Notes Extractor', icon: Barcode },
           { href: '/admin/tickets/operations', label: 'Operations Tickets', icon: Settings },
           { href: '/admin/tickets/it', label: 'IT Tickets', icon: Laptop },
           { href: '/admin/tickets/archived', label: 'Archived Tickets', icon: Archive },
@@ -1343,6 +1357,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canViewAccountManagerPipeline) items.push({ href: '/account-manager/reports', label: 'AM Reporting', icon: BarChart3 });
         if (canViewRevenueAnalysis) items.push({ href: '/revenue-analysis', label: 'Revenue Analysis', icon: DollarSign });
         if (canAccessAccounting) items.push({ href: '/financial-reporting', label: 'Financial Management Report', icon: DollarSign });
+        if (canDebt) items.push({ href: '/admin/debt-management', label: 'Debt Management & Collections', icon: PhoneCall });
         if (canViewCustomerSuccessPipeline) items.push({ href: '/customer-success/reporting', label: 'CS Reporting', icon: BarChart3 });
         if (canViewCancellationReporting) items.push({ href: '/customer-success/cancellation-reporting', label: 'Cancellation Reporting', icon: TrendingDown });
         if (canViewTickets) items.push({ href: '/admin/tickets/reporting', label: 'Ticket Reporting', icon: BarChart2 });
@@ -1795,6 +1810,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {canAccessAccounting &&
                 renderCollapsedFlyoutItem('finance-accounting', 'Finance & Accounting', DollarSign)}
 
+              {/* Group 1C: DEBT MANAGEMENT */}
+              {canDebt &&
+                renderCollapsedFlyoutItem('debt-management', 'Debt Management', PhoneCall, 'text-rose-400')}
+
               {/* Group 2: SEARCH & AI */}
               {renderCollapsedFlyoutItem('search-ai', 'Search & AI', Sparkles, 'text-[#eaf143]')}
 
@@ -2069,6 +2088,31 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             <Link href="/admin/customer-invoicing">
                               <FileText />
                               <span>Customer Invoicing</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      </SidebarMenu>
+                    </SidebarGroupContent>
+                  )}
+                </SidebarGroup>
+              )}
+
+              {/* Group 1C: DEBT MANAGEMENT (Dedicated Main Menu Item - Superadmins, Admins, Finance Manager, Finance) */}
+              {canDebt && (
+                <SidebarGroup>
+                  {renderGroupHeader('debt-management', 'Debt Management', PhoneCall, true)}
+                  {!isGroupCollapsed('debt-management') && (
+                    <SidebarGroupContent className="pt-1">
+                      <SidebarMenu>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton
+                            asChild
+                            isActive={isActive("/admin/debt-management")}
+                            tooltip="Debt Management & Collections"
+                          >
+                            <Link href="/admin/debt-management">
+                              <PhoneCall className="text-rose-400" />
+                              <span>Debt Collection Queue</span>
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -2655,7 +2699,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
                         <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/tickets") && !isActive("/admin/tickets/create") && !isActive("/admin/tickets/archived") && !isActive("/admin/tickets/operations") && !isActive("/admin/tickets/it") && !isActive("/admin/tickets/reporting")} tooltip="All Tickets">
+                          <SidebarMenuButton asChild isActive={isActive("/admin/tickets") && !isActive("/admin/tickets/create") && !isActive("/admin/tickets/extract") && !isActive("/admin/tickets/archived") && !isActive("/admin/tickets/operations") && !isActive("/admin/tickets/it") && !isActive("/admin/tickets/reporting")} tooltip="All Tickets">
                             <Link href="/admin/tickets">
                               <Ticket />
                               <span>All Tickets</span>
@@ -2667,6 +2711,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             <Link href="/admin/tickets/create">
                               <PlusCircle />
                               <span>Create Ticket</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton asChild isActive={isActive("/admin/tickets/extract")} tooltip="Barcode & Notes Extractor">
+                            <Link href="/admin/tickets/extract">
+                              <Barcode />
+                              <span>Barcode Extractor</span>
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -3224,6 +3276,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
+                        {canDebt && (
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton asChild isActive={isActive('/admin/debt-management')}>
+                              <Link href="/admin/debt-management" title="Debt Management & Collections">
+                                <PhoneCall className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+                                <span>Debt Management</span>
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        )}
                         <SidebarMenuSubItem>
                           <SidebarMenuSubButton asChild isActive={isActive('/admin/services')}>
                             <Link href="/admin/services" title="Service Line Items & Commissions">
@@ -3859,6 +3921,11 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     return !canAccessAccountingAndFinance(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
 
+  // Strictly lock Debt Management to authorized debt specialists, Finance Managers, and Admins
+  if (path === '/admin/debt-management' || path.startsWith('/admin/debt-management/')) {
+    return !canAccessDebtManagement(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+
   const isFranchisee = role === 'Franchisee' || role?.toLowerCase() === 'franchisee';
   if (!isFranchisee && (path === '/my-franchise' || path.startsWith('/my-franchise/'))) {
     return true;
@@ -3867,6 +3934,7 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     const blockedFranchiseePaths = [
       '/ask',
       '/financial-reporting',
+      '/admin/debt-management',
       '/reports',
       '/revenue-analysis',
       '/outbound-dialer-performance',
@@ -3927,6 +3995,7 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/admin/customer-invoicing') return 'Customer Invoicing';
   if (path === '/admin/financial-dashboard' || path === '/admin/accounting') return 'Financial & Accounting';
   if (path === '/financial-reporting') return 'Financial Management Report';
+  if (path === '/admin/debt-management') return 'Debt Management & Collections';
   if (path === '/admin/services') return 'Service Commissions & GL';
   if (path === '/leads/archive') return 'Archived Leads';
   if (path === '/leads/map') return 'Territory Map';

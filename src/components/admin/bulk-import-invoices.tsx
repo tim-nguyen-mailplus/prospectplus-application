@@ -126,6 +126,7 @@ export function BulkImportInvoices() {
       'Company Status',
       'Invoice Internal ID',
       'Last Invoice Date',
+      'Due Date',
       'Document Number',
       'Invoice Type',
       'Item',
@@ -144,6 +145,7 @@ export function BulkImportInvoices() {
         'CUSTOMER-Signed',
         '5271068',
         '31/12/2025',
+        '15/01/2026',
         'INV1307228',
         '- None -',
         'Account Admin Fee',
@@ -160,6 +162,7 @@ export function BulkImportInvoices() {
         'CUSTOMER-Signed',
         '5271068',
         '31/12/2025',
+        '15/01/2026',
         'INV1307228',
         '- None -',
         'Express Banking',
@@ -176,6 +179,7 @@ export function BulkImportInvoices() {
         'CUSTOMER-Signed',
         '5271068',
         '31/12/2025',
+        '15/01/2026',
         'INV1307228',
         '- None -',
         'Fuel Surcharge',
@@ -670,6 +674,7 @@ export function BulkImportInvoices() {
                       <TableHead className="font-semibold text-slate-700">Doc Number</TableHead>
                       <TableHead className="font-semibold text-slate-700">Type</TableHead>
                       <TableHead className="font-semibold text-slate-700">Date</TableHead>
+                      <TableHead className="font-semibold text-slate-700">Due Date</TableHead>
                       <TableHead className="font-semibold text-slate-700">Status</TableHead>
                       <TableHead className="font-semibold text-slate-700">Items Count</TableHead>
                       <TableHead className="font-semibold text-slate-700 text-right">Subtotal (Ex GST)</TableHead>
@@ -690,6 +695,7 @@ export function BulkImportInvoices() {
                           </Badge>
                         </TableCell>
                         <TableCell>{inv.invoiceDate || inv.rawDate}</TableCell>
+                        <TableCell className="text-slate-600">{inv.dueDate || inv.rawDueDate || '-'}</TableCell>
                         <TableCell>
                           <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
                             {inv.invoiceStatus || 'Paid In Full'}
