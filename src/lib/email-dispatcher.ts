@@ -670,6 +670,41 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
         }
       }
 
+      // If primary send returned 404, it may be a Shared Mailbox whose userPrincipalName differs from primary SMTP.
+      // Resolve its User ID/UPN via OData filter and retry sendMail.
+      if (!graphRes.ok && graphRes.status === 404) {
+        try {
+          console.log(`[Email Dispatcher] Direct send as ${finalSender} returned 404. Attempting shared mailbox resolution...`);
+          const filterUrl = `https://graph.microsoft.com/v1.0/users?$filter=mail eq '${finalSender}' or userPrincipalName eq '${finalSender}'&$select=id,displayName,mail,userPrincipalName`;
+          const fRes = await fetch(filterUrl, {
+            headers: { Authorization: `Bearer ${accessToken}` }
+          });
+          if (fRes.ok) {
+            const fData = await fRes.json();
+            const smUser = fData.value && fData.value[0];
+            if (smUser && (smUser.id || smUser.userPrincipalName)) {
+              const smIdentifier = smUser.id || smUser.userPrincipalName;
+              console.log(`[Email Dispatcher] Resolved shared mailbox '${finalSender}' to ID/UPN: ${smIdentifier}. Retrying direct send...`);
+              const smSendUrl = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(smIdentifier)}/sendMail`;
+              const smRes = await fetch(smSendUrl, {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Bearer ${accessToken}`,
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(mailPayload)
+              });
+              if (smRes.ok) {
+                graphRes = smRes;
+                console.log(`[Email Dispatcher] Shared mailbox dispatch via ${finalSender} (${smIdentifier}) succeeded! Sent email saved to its Sent Items.`);
+              }
+            }
+          }
+        } catch (smErr) {
+          console.warn('[Email Dispatcher] Shared mailbox resolution failed:', smErr);
+        }
+      }
+
       if (!graphRes.ok) {
         const errText = await graphRes.text();
         console.warn(`[Email Dispatcher] Send as ${finalSender} failed (Status: ${graphRes.status}): ${errText}`);

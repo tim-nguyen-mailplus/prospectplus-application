@@ -255,13 +255,14 @@ export function BulkImportInvoices() {
         if (index === 13) return 'Invoice Status';
         return header.trim();
       },
-      step: (row) => {
-        previewRows.push(row.data);
-      },
       complete: (results) => {
-        detectedHeaders = (results.meta.fields || []).map((h) => h.trim());
+        let detectedHeaders = (results.meta.fields || []).map((h) => h.trim());
+        // Fallback: extract keys from the first row if meta.fields is empty
+        if (detectedHeaders.length === 0 && Array.isArray(results.data) && results.data.length > 0) {
+          detectedHeaders = Object.keys(results.data[0] || {}).map((h) => h.trim());
+        }
         setCsvHeaders(detectedHeaders);
-        setRawSampleRows(previewRows);
+        setRawSampleRows((results.data as any[]) || []);
 
         // Auto-detect mappings based on standard aliases
         const initialMapping = autoDetectColumnMappings(detectedHeaders);

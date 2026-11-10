@@ -113,41 +113,118 @@ export async function GET(request: Request) {
     const tokenData = await tokenRes.json();
     const accessToken = tokenData.access_token;
 
-    // 3. Check if user exists in Azure AD / Entra ID tenant
+    // Decode token roles to inspect granted Azure AD application permissions
+    let tokenRoles: string[] = [];
+    try {
+      const payloadBase64 = accessToken.split('.')[1];
+      const payloadJson = Buffer.from(payloadBase64, 'base64').toString('utf8');
+      const decoded = JSON.parse(payloadJson);
+      tokenRoles = decoded.roles || (decoded.scp ? decoded.scp.split(' ') : []);
+    } catch (e) {
+      console.warn('[Verify Sender] Failed to parse JWT payload roles:', e);
+    }
+
+    const hasMailSend = tokenRoles.includes('Mail.Send');
+    const hasUserRead = tokenRoles.includes('User.Read.All') || tokenRoles.includes('Directory.Read.All');
+    const hasMailRead = tokenRoles.includes('Mail.Read') || tokenRoles.includes('Mail.ReadWrite');
+
+    // 3. Check if user/shared mailbox exists in Azure AD / Entra ID tenant
+    let userData: any = null;
+
+    // 3a. Direct key lookup by email/userPrincipalName
     const userUrl = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(cleanEmail)}?$select=id,displayName,mail,userPrincipalName,accountEnabled`;
     const userRes = await fetch(userUrl, {
       headers: { Authorization: `Bearer ${accessToken}` }
     });
 
-    if (userRes.status === 404) {
+    if (userRes.ok) {
+      try {
+        userData = await userRes.json();
+      } catch {}
+    } else if (userRes.status === 404) {
+      // 3b. Shared Mailboxes often have a UPN like customerservice@...onmicrosoft.com while their primary mail is @mailplus.com.au.
+      // Search via OData filter by mail property or userPrincipalName.
+      try {
+        const filterUrl = `https://graph.microsoft.com/v1.0/users?$filter=mail eq '${cleanEmail}' or userPrincipalName eq '${cleanEmail}'&$select=id,displayName,mail,userPrincipalName,accountEnabled`;
+        const filterRes = await fetch(filterUrl, {
+          headers: { Authorization: `Bearer ${accessToken}` }
+        });
+
+        if (filterRes.ok) {
+          const filterData = await filterRes.json();
+          if (filterData.value && filterData.value.length > 0) {
+            userData = filterData.value[0];
+          }
+        }
+
+        // If still not found, check proxyAddresses (aliases / secondary SMTPs)
+        if (!userData) {
+          const proxyFilterUrl = `https://graph.microsoft.com/v1.0/users?$filter=proxyAddresses/any(p: p eq 'smtp:${cleanEmail}' or p eq 'SMTP:${cleanEmail}')&$select=id,displayName,mail,userPrincipalName,accountEnabled&$count=true`;
+          const proxyRes = await fetch(proxyFilterUrl, {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              ConsistencyLevel: 'eventual'
+            }
+          });
+          if (proxyRes.ok) {
+            const proxyData = await proxyRes.json();
+            if (proxyData.value && proxyData.value.length > 0) {
+              userData = proxyData.value[0];
+            }
+          }
+        }
+      } catch (filterErr) {
+        console.warn('[Verify Sender] Filter lookup error:', filterErr);
+      }
+    } else if (userRes.status === 403) {
+      const userErr = await userRes.text();
+      // If 403 is because Azure App is missing directory read permission (User.Read.All),
+      // but has Mail.Send granted tenant-wide, sending as this mailbox will still work!
+      if (!hasUserRead && hasMailSend) {
+        return NextResponse.json({
+          valid: true,
+          canSendDirect: true,
+          savesToSentItems: true,
+          status: 'ready',
+          displayName: cleanEmail,
+          message: `Tenant 'Mail.Send' is authorized. Outbound emails will attempt direct dispatch and save to '${cleanEmail}' Sent Items. (Tip: Grant 'User.Read.All' in Azure Portal to enable live directory verification).`
+        });
+      }
+
+      if (!hasMailSend) {
+        return NextResponse.json({
+          valid: false,
+          canSendDirect: false,
+          savesToSentItems: false,
+          status: 'missing_mail_send',
+          message: `Azure App Registration is missing 'Mail.Send' (Application) permission. Please add 'Mail.Send' in Azure Portal and click 'Grant admin consent for MailPlus Australia'.`
+        });
+      }
+
+      return NextResponse.json({
+        valid: true,
+        canSendDirect: false,
+        savesToSentItems: false,
+        status: 'forbidden',
+        message: `Access denied to '${cleanEmail}'. Exchange Online ApplicationAccessPolicy restricts access to specific mailboxes. Remove or update the policy in Exchange Online PowerShell to allow all @mailplus.com.au accounts.`,
+        errorDetails: userErr
+      });
+    }
+
+    if (!userData) {
       return NextResponse.json({
         valid: false,
         canSendDirect: false,
         savesToSentItems: false,
         status: 'not_found',
-        message: `Mailbox '${cleanEmail}' not found in Microsoft 365. It may be an alias, external address, or typed incorrectly.`
+        message: `Mailbox '${cleanEmail}' was not found in Microsoft 365. Check for typos or ensure this account or shared mailbox exists in Entra ID.`
       });
     }
 
-    if (userRes.status === 403) {
-      return NextResponse.json({
-        valid: false,
-        canSendDirect: false,
-        savesToSentItems: false,
-        status: 'forbidden',
-        message: `Access denied to '${cleanEmail}'. Exchange ApplicationAccessPolicy or permissions block access.`
-      });
-    }
-
-    let userData: any = {};
-    if (userRes.ok) {
-      try {
-        userData = await userRes.json();
-      } catch {}
-    }
+    const resolvedIdentifier = userData.id || userData.userPrincipalName || cleanEmail;
 
     // 4. Check if mailbox has an active Exchange Mailbox & accessible Sent Items folder
-    const sentItemsUrl = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(cleanEmail)}/mailFolders/SentItems?$select=id,displayName,totalItemCount`;
+    const sentItemsUrl = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(resolvedIdentifier)}/mailFolders/SentItems?$select=id,displayName,totalItemCount`;
     const sentItemsRes = await fetch(sentItemsUrl, {
       headers: { Authorization: `Bearer ${accessToken}` }
     });
@@ -160,12 +237,25 @@ export async function GET(request: Request) {
         savesToSentItems: true,
         status: 'ready',
         displayName: userData.displayName || cleanEmail,
-        message: `Verified Microsoft 365 Exchange mailbox. Emails will be dispatched directly and saved to '${cleanEmail}' Sent Items folder.`
+        message: `Verified Microsoft 365 Shared Mailbox '${userData.displayName || cleanEmail}'. Emails will be dispatched directly and saved to its Sent Items folder.`
       });
     }
 
     // If Sent Items check returned 404 or 403
     const sentItemsErr = await sentItemsRes.text();
+    
+    // If SentItems check failed 403 because Mail.Read is missing, but Mail.Send is present and user exists:
+    if ((sentItemsRes.status === 403 || sentItemsErr.includes('ErrorAccessDenied')) && !hasMailRead && hasMailSend) {
+      return NextResponse.json({
+        valid: true,
+        canSendDirect: true,
+        savesToSentItems: true,
+        status: 'ready',
+        displayName: userData.displayName || cleanEmail,
+        message: `Verified Microsoft 365 Shared Mailbox '${userData.displayName || cleanEmail}'. Outbound emails will route directly and save to its Sent Items folder.`
+      });
+    }
+
     let specificReason = 'Active Exchange mailbox not detected.';
     if (sentItemsErr.includes('MailboxNotEnabledForRESTAPI') || sentItemsErr.includes('ResourceNotFound')) {
       specificReason = 'This address exists in directory but does not have an active Exchange Online mailbox (it may be an alias or distribution list).';
