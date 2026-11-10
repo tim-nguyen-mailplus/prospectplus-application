@@ -1,5 +1,6 @@
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { ServiceSelection } from '@/lib/types';
+import { resolveCancellationHierarchy } from '@/lib/cancellation-reasons-mapper';
 
 export interface CSRequestNotificationData {
   requestType: 'change_of_service' | 'cancellation';
@@ -31,6 +32,8 @@ export interface CSRequestNotificationData {
   notes?: string;
   processedBy?: string;
   baseUrl?: string;
+  subject?: string;
+  subjectPrefix?: string;
 }
 
 export async function sendCSRequestNotificationEmail(data: CSRequestNotificationData) {
@@ -54,6 +57,7 @@ export async function sendCSRequestNotificationEmail(data: CSRequestNotification
       cancellationReason,
       cancellationDate,
       trueServiceCancellationDate,
+      cancellationNotes,
       attachments = [],
       notes,
       processedBy,
@@ -67,7 +71,26 @@ export async function sendCSRequestNotificationEmail(data: CSRequestNotification
 
     const isCancellation = requestType === 'cancellation';
     const titleText = isCancellation ? 'New Cancellation Request' : 'New Change of Service Request';
-    const subject = `${isCancellation ? 'Cancellation Request' : 'Service Change Request'}: ${companyName}${leadId ? ` (ID: #${leadId})` : ''}`;
+    const subject = data.subject || `${isCancellation ? (data.subjectPrefix || 'Cancellation Request') : 'Service Change Request'}: ${companyName}${leadId ? ` (ID: #${leadId})` : ''}`;
+
+    const resolvedHierarchy = isCancellation ? resolveCancellationHierarchy({
+      theme: cancellationTheme,
+      why: cancellationWhy,
+      reason: cancellationReason,
+    }) : null;
+
+    const displayTheme = resolvedHierarchy?.theme || cancellationTheme || '';
+    const displayWhy = resolvedHierarchy?.why && resolvedHierarchy.why !== 'N/A' ? resolvedHierarchy.why : cancellationWhy || '';
+    const displayReason = resolvedHierarchy?.reason || cancellationReason || 'Other';
+    const cancellationProcessNotes = (cancellationNotes || notes || '').trim();
+
+    const submissionSource = processedBy === 'API'
+      ? 'via API / NetSuite Integration.'
+      : processedBy && processedBy !== 'Customer Online Portal' && processedBy !== 'Customer Portal'
+      ? `by internal staff (${processedBy}).`
+      : 'via the customer portal.';
+
+    const submittedByDisplay = processedBy === 'API' ? 'API (NetSuite Integration)' : (processedBy || 'Customer Online Portal');
 
     // Format services table rows for email
     let servicesHtml = '';
@@ -138,7 +161,7 @@ export async function sendCSRequestNotificationEmail(data: CSRequestNotification
               </div>
               
               <p style="margin: 0 0 16px; font-size: 15px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.6;">
-                A new <strong>${isCancellation ? 'Cancellation' : 'Change of Service'}</strong> request has been submitted for <strong>${companyName}</strong> via the public customer portal.
+                A new <strong>${isCancellation ? 'Cancellation' : 'Change of Service'}</strong> request has been submitted for <strong>${companyName}</strong> ${submissionSource}
               </p>
               
               <!-- Structured Details Box -->
@@ -156,11 +179,12 @@ export async function sendCSRequestNotificationEmail(data: CSRequestNotification
                     <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 12px 0;" />
                     
                     ${isCancellation ? `
-                      ${cancellationTheme ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Theme:</strong> ${cancellationTheme}</p>` : ''}
-                      <p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Primary Reason:</strong> ${cancellationReason || 'Other'}</p>
-                      ${cancellationWhy ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Category / Feedback:</strong> ${cancellationWhy}</p>` : ''}
+                      ${displayTheme ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Cancellation Theme:</strong> ${displayTheme}</p>` : ''}
+                      ${displayWhy ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Cancellation Why:</strong> ${displayWhy}</p>` : ''}
+                      <p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Cancellation Reason:</strong> ${displayReason}</p>
                       <p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Requested Stop Date:</strong> ${cancellationDate || 'N/A'}</p>
                       ${trueServiceCancellationDate ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">True Stop Date:</strong> ${trueServiceCancellationDate}</p>` : ''}
+                      ${cancellationProcessNotes ? `<p style="margin: 8px 0 0;"><strong style="color: #095c7b;">Cancellation Notes:</strong> ${cancellationProcessNotes}</p>` : ''}
                     ` : `
                       ${serviceChangeCategories.length > 0 ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Change Categories:</strong> ${serviceChangeCategories.map(c => c.replace('_', ' ')).join(', ')}</p>` : ''}
                       <p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Requested Effective Start Date:</strong> ${effectiveDate || 'N/A'}</p>
@@ -170,9 +194,8 @@ export async function sendCSRequestNotificationEmail(data: CSRequestNotification
                           ${servicesHtml}
                         </ul>
                       ` : ''}
+                      ${notes ? `<p style="margin: 8px 0 0;"><strong style="color: #095c7b;">Additional Customer Notes:</strong> ${notes}</p>` : ''}
                     `}
-
-                    ${notes ? `<p style="margin: 8px 0 0;"><strong style="color: #095c7b;">Additional Customer Notes:</strong> ${notes}</p>` : ''}
                     
                     ${attachmentsHtml ? `
                       <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 12px 0;" />
@@ -183,7 +206,7 @@ export async function sendCSRequestNotificationEmail(data: CSRequestNotification
                     ` : ''}
 
                     <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 12px 0;" />
-                    <p style="margin: 0;"><strong style="color: #095c7b;">Submitted By:</strong> ${processedBy || 'Customer Online Portal'}</p>
+                    <p style="margin: 0;"><strong style="color: #095c7b;">Submitted By:</strong> ${submittedByDisplay}</p>
                   </td>
                 </tr>
               </table>

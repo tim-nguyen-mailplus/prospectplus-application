@@ -124,12 +124,15 @@ export async function processScheduledCancellations(): Promise<{
                   'Unassigned',
                 processedBy: schedCancel.processedBy || 'System (Scheduled Cancellation)',
                 cancellationTheme: schedCancel.cancellationTheme || data.cancellationTheme || '',
+                cancellationThemeId: schedCancel.cancellationThemeId || data.cancellationThemeId || '',
                 cancellationWhy:
                   schedCancel.cancellationCategory ||
                   schedCancel.cancellationWhy ||
                   data.cancellationCategory ||
                   '',
+                cancellationWhyId: schedCancel.cancellationWhyId || data.cancellationWhyId || '',
                 cancellationReason: schedCancel.cancellationReason || data.cancellationReason || 'Other',
+                cancellationReasonId: schedCancel.cancellationReasonId || data.cancellationReasonId || '',
                 cancellationDate: cancellationDateStr,
                 cancellationNotes: schedCancel.notes || data.cancellationNotes || '',
               });

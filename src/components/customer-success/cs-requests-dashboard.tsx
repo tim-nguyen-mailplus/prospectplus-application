@@ -1714,6 +1714,7 @@ export default function CSRequestsDashboard() {
               }
             : {
                 customerStatus: 'Lost Customer',
+                netsuiteLeadStatus: 'Customer - Lost',
                 status: 'Lost Customer',
                 scheduledCancellation: null,
               }),
@@ -1779,8 +1780,11 @@ export default function CSRequestsDashboard() {
               linkedSalesRep: leadData?.salesRepAssigned || leadData?.accountManagerAssigned || 'Unassigned',
               processedBy: userDisplayName,
               cancellationTheme: themeName,
+              cancellationThemeId: selectedThemeId,
               cancellationWhy: whyName,
+              cancellationWhyId: selectedWhyId,
               cancellationReason: reasonName,
+              cancellationReasonId: selectedReasonId,
               cancellationDate: trueCancellationDate,
               cancellationNotes: cancelNotes,
             });

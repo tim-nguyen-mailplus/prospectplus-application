@@ -276,6 +276,7 @@ export function CancelCustomerDialog({
               }
             : {
                 customerStatus: 'Lost Customer',
+                netsuiteLeadStatus: 'Customer - Lost',
                 status: 'Lost Customer',
                 scheduledCancellation: null,
               }),
@@ -383,31 +384,36 @@ export function CancelCustomerDialog({
           })
         }).catch(err => console.error("Error triggering franchisee cancellation email notification:", err));
 
-        // Trigger email notification to CS Team
-        fetch('/api/notifications/email', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            type: 'cancellation_request',
-            payload: {
-              leadId: lead.id,
-              netsuiteId: leadAny.netsuiteId || '',
-              companyName: lead.companyName || `${leadAny.firstName || ''} ${leadAny.lastName || ''}`.trim(),
-              contactName: lead.contacts?.[0]?.name || leadAny.contactName || '',
-              contactEmail: lead.customerServiceEmail || leadAny.email || '',
-              contactPhone: lead.customerPhone || leadAny.phone || '',
-              requestedBy: requestedBy.trim(),
-              capturedBy: capturedBy.trim(),
-              cancellationTheme: themeName,
-              cancellationWhy: whyName,
-              cancellationReason: reasonName,
-              cancellationNotes: '',
-              cancellationDate,
-              trueServiceCancellationDate: cancellationDate,
-              processedBy: `${staffName} (${userEmail})`,
-            }
-          })
-        }).catch(err => console.error("Error triggering cancellation email notification:", err));
+        // Trigger email notification to CS Team (only for same-day / backdated; future ones are emailed at 6:00 PM the day before via scheduled job)
+        if (!isFutureCancellation) {
+          fetch('/api/notifications/email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: 'cancellation_request',
+              payload: {
+                leadId: lead.id,
+                netsuiteId: leadAny.netsuiteId || '',
+                companyName: lead.companyName || `${leadAny.firstName || ''} ${leadAny.lastName || ''}`.trim(),
+                contactName: lead.contacts?.[0]?.name || leadAny.contactName || '',
+                contactEmail: lead.customerServiceEmail || leadAny.email || '',
+                contactPhone: lead.customerPhone || leadAny.phone || '',
+                requestedBy: requestedBy.trim(),
+                capturedBy: capturedBy.trim(),
+                cancellationTheme: themeName,
+                cancellationThemeId: selectedThemeId || '',
+                cancellationWhy: whyName,
+                cancellationWhyId: selectedWhyId || '',
+                cancellationReason: reasonName,
+                cancellationReasonId: selectedReasonId || '',
+                cancellationNotes: '',
+                cancellationDate,
+                trueServiceCancellationDate: cancellationDate,
+                processedBy: `${staffName} (${userEmail})`,
+              }
+            })
+          }).catch(err => console.error("Error triggering cancellation email notification:", err));
+        }
 
         if (!isFutureCancellation) {
           // Call NetSuite outcome sync with Customer - Lost outcome (same API as Customer Success)
@@ -418,8 +424,11 @@ export function CancelCustomerDialog({
               linkedSalesRep: leadData?.salesRepAssigned || (lead as any)?.salesRepAssigned || 'Unassigned',
               processedBy: staffName,
               cancellationTheme: themeName,
+              cancellationThemeId: selectedThemeId || '',
               cancellationWhy: whyName,
+              cancellationWhyId: selectedWhyId || '',
               cancellationReason: reasonName,
+              cancellationReasonId: selectedReasonId || '',
               cancellationDate: cancellationDate,
               cancellationNotes: `Direct cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}.`,
             });

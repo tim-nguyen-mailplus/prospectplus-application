@@ -448,6 +448,168 @@ export function autoMapLostOutcome(outcome: string): CancellationHierarchyMatch 
   return null;
 }
 
+export interface ResolvedCancellationHierarchy {
+  theme: string;
+  themeId: string;
+  why: string;
+  whyId: string;
+  reason: string;
+  reasonId: string;
+}
+
+export function resolveCancellationHierarchy(input: {
+  theme?: string;
+  themeId?: string;
+  why?: string;
+  whyId?: string;
+  category?: string;
+  reason?: string;
+  reasonId?: string;
+}): ResolvedCancellationHierarchy {
+  const norm = (str?: string) => (str || '').trim().toLowerCase();
+  const themeInput = (input.theme || '').trim();
+  const whyInput = (input.why || input.category || '').trim();
+  const reasonInput = (input.reason || '').trim();
+
+  // 0. Normalize inputs and support numeric ID inputs
+  const effectiveThemeId = input.themeId || (/^\d+$/.test(themeInput) ? themeInput : undefined);
+  const effectiveWhyId = input.whyId || (/^\d+$/.test(whyInput) ? whyInput : undefined);
+  const effectiveReasonId = input.reasonId || (/^\d+$/.test(reasonInput) ? reasonInput : undefined);
+
+  // 1. Check if themeInput matches a known hierarchy theme (by name or ID)
+  const existingTheme = DEFAULT_CANCELLATION_HIERARCHY.find(
+    t => norm(t.name) === norm(themeInput) || (effectiveThemeId && t.id === String(effectiveThemeId))
+  );
+
+  const isGenericTheme = !themeInput || norm(themeInput) === 'prospect+' || norm(themeInput) === 'customer portal request' || norm(themeInput) === 'netsuite request' || norm(themeInput) === 'external request';
+
+  if (existingTheme && !isGenericTheme) {
+    const matchingWhy = existingTheme.whys.find(w => norm(w.name) === norm(whyInput) || (effectiveWhyId && w.id === String(effectiveWhyId)));
+    const matchingReason = matchingWhy?.reasons.find(r => norm(r.name) === norm(reasonInput) || (effectiveReasonId && r.id === String(effectiveReasonId)));
+    return {
+      theme: existingTheme.name,
+      themeId: existingTheme.id,
+      why: matchingWhy ? matchingWhy.name : (whyInput || 'N/A'),
+      whyId: matchingWhy ? matchingWhy.id : (effectiveWhyId || ''),
+      reason: matchingReason ? matchingReason.name : (reasonInput || 'Other'),
+      reasonId: matchingReason ? matchingReason.id : (effectiveReasonId || ''),
+    };
+  }
+
+  // 2. Match by IDs
+  for (const t of DEFAULT_CANCELLATION_HIERARCHY) {
+    for (const w of t.whys) {
+      if (effectiveWhyId && w.id === String(effectiveWhyId)) {
+        const matchingReason = w.reasons.find(r => (effectiveReasonId && r.id === String(effectiveReasonId)) || norm(r.name) === norm(reasonInput));
+        return {
+          theme: t.name,
+          themeId: t.id,
+          why: w.name,
+          whyId: w.id,
+          reason: matchingReason ? matchingReason.name : (reasonInput || 'Other'),
+          reasonId: matchingReason ? matchingReason.id : (effectiveReasonId || ''),
+        };
+      }
+      for (const r of w.reasons) {
+        if (effectiveReasonId && r.id === String(effectiveReasonId)) {
+          return {
+            theme: t.name,
+            themeId: t.id,
+            why: w.name,
+            whyId: w.id,
+            reason: r.name,
+            reasonId: r.id,
+          };
+        }
+      }
+    }
+  }
+
+  // 3. Known common text heuristics (e.g. incorrect contact, wrong number, disconnected)
+  const targetText = `${whyInput} ${reasonInput}`.toLowerCase();
+  if (targetText.includes('wrong contact') || targetText.includes('wrong number') || targetText.includes('incorrect phone') || targetText.includes('contact is incorrect')) {
+    return {
+      theme: 'Poor Engagement / Follow Up',
+      themeId: '30',
+      why: 'Invalid Contact Information',
+      whyId: '78',
+      reason: reasonInput || 'Incorrect phone number provided / wrong contact',
+      reasonId: '80',
+    };
+  }
+
+  if (targetText.includes('disconnected')) {
+    return {
+      theme: 'Poor Engagement / Follow Up',
+      themeId: '30',
+      why: 'Invalid Contact Information',
+      whyId: '78',
+      reason: reasonInput || 'Phone number disconnected / invalid line',
+      reasonId: '79',
+    };
+  }
+
+  if (targetText.includes('no contact') || targetText.includes('not responsive') || targetText.includes('no response') || targetText.includes('gatekeeper')) {
+    return {
+      theme: 'Poor Engagement / Follow Up',
+      themeId: '30',
+      why: 'Not responsive',
+      whyId: '72',
+      reason: reasonInput || 'Unable to establish contact / gatekeeper blocking',
+      reasonId: '82',
+    };
+  }
+
+  if (targetText.includes('do not call') || targetText.includes('stop list') || targetText.includes('stoplist') || targetText.includes('dnc')) {
+    return {
+      theme: 'Poor Engagement / Follow Up',
+      themeId: '30',
+      why: 'Customer Request / Preference',
+      whyId: '83',
+      reason: reasonInput || 'Customer requested Do Not Call / Do Not Contact',
+      reasonId: '84',
+    };
+  }
+
+  // 4. Search across all hierarchy themes & whys
+  for (const t of DEFAULT_CANCELLATION_HIERARCHY) {
+    for (const w of t.whys) {
+      if (whyInput && (norm(w.name) === norm(whyInput) || norm(whyInput).includes(norm(w.name)) || norm(w.name).includes(norm(whyInput)))) {
+        const matchingReason = w.reasons.find(r => norm(r.name) === norm(reasonInput) || (input.reasonId && r.id === String(input.reasonId)));
+        return {
+          theme: t.name,
+          themeId: t.id,
+          why: w.name,
+          whyId: w.id,
+          reason: matchingReason ? matchingReason.name : (reasonInput || 'Other'),
+          reasonId: matchingReason ? matchingReason.id : (input.reasonId || ''),
+        };
+      }
+      for (const r of w.reasons) {
+        if (reasonInput && (norm(r.name) === norm(reasonInput) || norm(reasonInput).includes(norm(r.name)) || norm(r.name).includes(norm(reasonInput)))) {
+          return {
+            theme: t.name,
+            themeId: t.id,
+            why: w.name,
+            whyId: w.id,
+            reason: r.name,
+            reasonId: r.id,
+          };
+        }
+      }
+    }
+  }
+
+  return {
+    theme: !isGenericTheme ? themeInput : 'Poor Engagement / Follow Up',
+    themeId: input.themeId || (!isGenericTheme ? '' : '30'),
+    why: whyInput || 'N/A',
+    whyId: input.whyId || '',
+    reason: reasonInput || 'Other',
+    reasonId: input.reasonId || '',
+  };
+}
+
 export type CancellationType = 'GREY' | 'GREEN' | 'YELLOW' | 'RED';
 
 export interface CancellationTypeInfo {

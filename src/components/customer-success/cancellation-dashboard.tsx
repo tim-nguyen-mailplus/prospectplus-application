@@ -854,6 +854,7 @@ export default function CancellationDashboard() {
             }
           : {
               customerStatus: 'Lost Customer',
+              netsuiteLeadStatus: 'Customer - Lost',
               status: 'Lost Customer',
               scheduledCancellation: null,
             }),
@@ -932,8 +933,11 @@ export default function CancellationDashboard() {
             linkedSalesRep: leadData?.salesRepAssigned || 'Unassigned',
             processedBy: userDisplayName,
             cancellationTheme: selectedThemeObj?.name || '',
+            cancellationThemeId: selectedThemeId,
             cancellationWhy: selectedWhyObj?.name || '',
+            cancellationWhyId: selectedWhyId,
             cancellationReason: selectedReasonObj?.name || cancelReason,
+            cancellationReasonId: selectedReasonId,
             cancellationDate: trueCancellationDate,
             cancellationNotes: cancelNotes
           });

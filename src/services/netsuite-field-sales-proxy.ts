@@ -1,17 +1,22 @@
 'use server';
 
+import { resolveCancellationHierarchy } from '@/lib/cancellation-reasons-mapper';
+
 /**
  * @fileoverview Server action to proxy Field Sales outcomes to NetSuite.
  */
 
-interface FieldSalesOutcomePayload {
+export interface FieldSalesOutcomePayload {
   leadId: string;
   outcome: string;
   linkedSalesRep: string;
   processedBy?: string;
   cancellationTheme?: string;
+  cancellationThemeId?: string;
   cancellationWhy?: string;
+  cancellationWhyId?: string;
   cancellationReason?: string;
+  cancellationReasonId?: string;
   cancellationDate?: string;
   cancellationNotes?: string;
 }
@@ -32,8 +37,11 @@ export async function sendFieldSalesOutcomeToNetSuite(payload: FieldSalesOutcome
         linkedSalesRep, 
         processedBy,
         cancellationTheme,
+        cancellationThemeId,
         cancellationWhy,
+        cancellationWhyId,
         cancellationReason,
+        cancellationReasonId,
         cancellationDate,
         cancellationNotes
     } = payload;
@@ -58,15 +66,40 @@ export async function sendFieldSalesOutcomeToNetSuite(payload: FieldSalesOutcome
     if (processedBy) {
         params.append("processedBy", processedBy);
     }
-    if (cancellationTheme) {
-        params.append("cancellationTheme", cancellationTheme);
+
+    // Resolve 3-tier cancellation hierarchy codes (NetSuite list IDs)
+    const resolved = resolveCancellationHierarchy({
+        theme: cancellationTheme,
+        themeId: cancellationThemeId,
+        why: cancellationWhy,
+        whyId: cancellationWhyId,
+        reason: cancellationReason,
+        reasonId: cancellationReasonId,
+    });
+
+    const themeCode = cancellationThemeId || resolved.themeId || (cancellationTheme && /^\d+$/.test(cancellationTheme.trim()) ? cancellationTheme.trim() : '');
+    const whyCode = cancellationWhyId || resolved.whyId || (cancellationWhy && /^\d+$/.test(cancellationWhy.trim()) ? cancellationWhy.trim() : '');
+    const reasonCode = cancellationReasonId || resolved.reasonId || (cancellationReason && /^\d+$/.test(cancellationReason.trim()) ? cancellationReason.trim() : '');
+
+    // Send NetSuite list option code/ID for custom select fields
+    if (themeCode || cancellationTheme) {
+        params.append("cancellationTheme", themeCode || cancellationTheme || '');
+        if (themeCode) params.append("cancellationThemeId", themeCode);
     }
-    if (cancellationWhy) {
-        params.append("cancellationWhy", cancellationWhy);
+    if (whyCode || cancellationWhy) {
+        params.append("cancellationWhy", whyCode || cancellationWhy || '');
+        if (whyCode) params.append("cancellationWhyId", whyCode);
     }
-    if (cancellationReason) {
-        params.append("cancellationReason", cancellationReason);
+    if (reasonCode || cancellationReason) {
+        params.append("cancellationReason", reasonCode || cancellationReason || '');
+        if (reasonCode) params.append("cancellationReasonId", reasonCode);
     }
+
+    // Also supply human-readable names if resolved
+    if (resolved.theme) params.append("cancellationThemeName", resolved.theme);
+    if (resolved.why) params.append("cancellationWhyName", resolved.why);
+    if (resolved.reason) params.append("cancellationReasonName", resolved.reason);
+
     if (cancellationDate) {
         params.append("cancellationDate", cancellationDate);
     }
