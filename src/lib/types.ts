@@ -101,6 +101,7 @@ export interface EmailRecord {
   recipient: string;
   status: string;
   campaignId?: string;
+  attachments?: Array<{ name: string; url: string; size?: number }>;
 }
 
 export interface Activity {

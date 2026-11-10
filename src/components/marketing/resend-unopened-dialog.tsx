@@ -27,7 +27,8 @@ import {
   CheckCircle2, 
   ShieldAlert,
   Sparkles,
-  ArrowRight
+  ArrowRight,
+  Paperclip
 } from 'lucide-react';
 
 interface EligibleRecipient {
@@ -50,6 +51,7 @@ interface ResendPreviewData {
   originalSubject: string;
   currentWave: number;
   nextWave: number;
+  attachments?: Array<{ name: string; url: string; size?: number }>;
   summary: {
     totalInitialDispatched: number;
     alreadyOpened: number;
@@ -354,6 +356,25 @@ export function ResendUnopenedDialog({
               <p className="text-[11px] text-slate-500 italic">
                 Tip: Adding &quot;Reminder:&quot; or a fresh subject angle significantly increases re-open rates.
               </p>
+
+              {data.attachments && data.attachments.length > 0 && (
+                <div className="bg-emerald-50/90 border border-emerald-200 rounded-lg p-2.5 text-xs text-emerald-900 flex items-center justify-between mt-2">
+                  <div className="flex items-center gap-2 truncate">
+                    <Paperclip className="h-4 w-4 text-emerald-700 shrink-0" />
+                    <div className="truncate">
+                      <span className="font-semibold">
+                        Campaign Attachments Preserved ({data.attachments.length}):
+                      </span>{' '}
+                      <span className="text-emerald-800">
+                        {data.attachments.map(a => a.name).join(', ')}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-semibold bg-emerald-200/70 text-emerald-900 px-2 py-0.5 rounded-full shrink-0">
+                    Included in Resend
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Recipient Review & Filter Table */}

@@ -685,7 +685,8 @@ export async function executeCampaignSend(
               customFrom: campaignData.senderName ? `${campaignData.senderName} <${task.leadSenderEmail}>` : task.leadSenderEmail,
               campaignId,
               campaignName: campaignData.name,
-              skipTracking: true
+              skipTracking: true,
+              attachments: Array.isArray(campaignData.attachments) && campaignData.attachments.length > 0 ? campaignData.attachments : undefined
             });
 
             if (!sendResult.success) {
@@ -716,6 +717,7 @@ export async function executeCampaignSend(
             sentAt: nowStr,
             status,
             bounceType: isBounced ? 'hard' : null,
+            attachments: Array.isArray(campaignData.attachments) && campaignData.attachments.length > 0 ? campaignData.attachments : null,
             openedAt: [],
             clickedAt: [],
             clickEvents: [],
@@ -726,7 +728,7 @@ export async function executeCampaignSend(
           await task.docSnap.ref.collection('activity').add({
             type: 'Email',
             date: nowStr,
-            notes: `Outbound campaign email sent: '${campaignData.subjectLine}'. Status: ${status === 'bounced' ? `Bounced${isRealBounced ? ` (Error: ${errorMessage})` : ' (Hard)'}` : 'Delivered (Outlook MailPlus network)'}.`,
+            notes: `Outbound campaign email sent: '${campaignData.subjectLine}'${Array.isArray(campaignData.attachments) && campaignData.attachments.length > 0 ? ` with ${campaignData.attachments.length} attachment(s) (${campaignData.attachments.map((a: any) => a.name).join(', ')})` : ''}. Status: ${status === 'bounced' ? `Bounced${isRealBounced ? ` (Error: ${errorMessage})` : ' (Hard)'}` : 'Delivered (Outlook MailPlus network)'}.`,
             author: campaignData.senderName || 'Outbound Campaign Engine'
           }).catch((err: any) => console.warn('Activity log write error:', err));
 
@@ -737,7 +739,8 @@ export async function executeCampaignSend(
             sender: campaignData.senderEmail || 'info@mailplus.com.au',
             recipient: task.rec.email,
             status: status,
-            campaignId: campaignId
+            campaignId: campaignId,
+            attachments: Array.isArray(campaignData.attachments) && campaignData.attachments.length > 0 ? campaignData.attachments : undefined
           }, task.sourceCollection).catch((err: any) => console.warn('Email log write error:', err));
 
           totalSent++;

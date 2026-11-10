@@ -5,6 +5,7 @@ import {
   computeFinancialReport,
   FilterOptions,
   normalizeState,
+  resolveCustomerPartnerChannel,
   RawInvoiceData,
   RawFranchiseeBillData,
 } from '@/lib/financial-reporting-helper';
@@ -21,6 +22,8 @@ export async function GET(req: NextRequest) {
     const franchiseeId = (searchParams.get('franchiseeId') || 'all').trim();
     const invoiceType = (searchParams.get('invoiceType') || 'all').trim();
     const status = (searchParams.get('status') || 'all').trim();
+    const partnerChannel = (searchParams.get('partnerChannel') || 'all').trim();
+    const comparisonMode = ((searchParams.get('comparisonMode') || searchParams.get('compare') || 'mom').trim() as any);
 
     const filters: FilterOptions = {
       month,
@@ -28,6 +31,8 @@ export async function GET(req: NextRequest) {
       franchiseeId,
       invoiceType,
       status,
+      partnerChannel,
+      comparisonMode,
     };
 
     // 1. Fetch companies, franchisees, franchisee bills, and invoices in parallel
@@ -262,6 +267,9 @@ export async function GET(req: NextRequest) {
       // Franchisee commission rate
       const commRate = matchedFran?.commissionRate || comp.commissionRate || 70;
 
+      // Resolve Partner Program / Customer Channel (Secure Cash, NeoPost, Iron Mountain, Standard)
+      const partnerChannel = resolveCustomerPartnerChannel(comp, data);
+
       rawInvoices.push({
         id: doc.id,
         documentId: data.documentId || data.invoiceDocumentID || doc.id,
@@ -284,6 +292,7 @@ export async function GET(req: NextRequest) {
         linkedBillTotalIncGst: data.linkedBillTotalIncGst,
         franchisorRetainedExGst: data.franchisorRetainedExGst,
         commissionRate: commRate,
+        partnerChannel,
         items: data.items,
       });
     }

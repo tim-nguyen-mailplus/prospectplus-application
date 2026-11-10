@@ -192,6 +192,7 @@ export async function GET(request: Request) {
       originalSubject: campaignData.subjectLine || '',
       currentWave: maxWave,
       nextWave: maxWave + 1,
+      attachments: Array.isArray(campaignData.attachments) ? campaignData.attachments : [],
       summary: {
         totalInitialDispatched,
         alreadyOpened: alreadyOpenedCount,
@@ -563,7 +564,8 @@ export async function POST(request: Request) {
           customFrom: leadSenderEmail,
           campaignId,
           campaignName: campaignData.name,
-          skipTracking: true
+          skipTracking: true,
+          attachments: Array.isArray(campaignData.attachments) && campaignData.attachments.length > 0 ? campaignData.attachments : undefined
         });
 
         if (!sendResult.success) {
@@ -592,6 +594,7 @@ export async function POST(request: Request) {
         companyName: parentDel.companyName,
         salesRepName: salesRepAssigned,
         subject: compiledSubject,
+        attachments: Array.isArray(campaignData.attachments) && campaignData.attachments.length > 0 ? campaignData.attachments : null,
         sentAt: nowStr,
         status,
         bounceType: isBounced ? 'hard' : null,
@@ -608,7 +611,7 @@ export async function POST(request: Request) {
           await db.collection(resolvedColName).doc(targetDocId).collection('activity').add({
             type: 'Email',
             date: nowStr,
-            notes: `Outbound campaign email resent (Wave ${nextWave}): '${compiledSubject}'. Status: ${status === 'bounced' ? `Bounced${isRealBounced ? ` (Error: ${errorMessage})` : ' (Hard)'}` : 'Delivered (Outlook MailPlus network)'}.`,
+            notes: `Outbound campaign email resent (Wave ${nextWave}): '${compiledSubject}'${Array.isArray(campaignData.attachments) && campaignData.attachments.length > 0 ? ` with ${campaignData.attachments.length} attachment(s) (${campaignData.attachments.map((a: any) => a.name).join(', ')})` : ''}. Status: ${status === 'bounced' ? `Bounced${isRealBounced ? ` (Error: ${errorMessage})` : ' (Hard)'}` : 'Delivered (Outlook MailPlus network)'}.`,
             author: campaignData.senderName || 'Outbound Campaign Engine'
           });
 
@@ -619,7 +622,8 @@ export async function POST(request: Request) {
             sender: leadSenderEmail,
             recipient: parentDel.leadEmail,
             status,
-            campaignId
+            campaignId,
+            attachments: Array.isArray(campaignData.attachments) && campaignData.attachments.length > 0 ? campaignData.attachments : undefined
           }, resolvedColName);
         } catch (actErr) {
           console.error(`[Resend Engine] Error logging activity for target ${targetDocId}:`, actErr);

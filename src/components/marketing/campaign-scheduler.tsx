@@ -7,9 +7,10 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem, SelectGr
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
-import { firestore } from '@/lib/firebase';
+import { firestore, storage } from '@/lib/firebase';
 import { collection, getDocs, addDoc, doc, setDoc, deleteDoc, updateDoc } from 'firebase/firestore';
-import { CalendarIcon, Plus, Users, Send, Clock, Trash2, Edit3, X, Eye, FileText, CheckCircle2, ChevronRight, ListFilter, Play, FileDown, Search, Loader2, ShieldAlert, MailOpen, CheckCircle, Folder, Save, Smartphone, Mail, TestTube, RefreshCw, AlertTriangle } from 'lucide-react';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { CalendarIcon, Plus, Users, Send, Clock, Trash2, Edit3, X, Eye, FileText, CheckCircle2, ChevronRight, ListFilter, Play, FileDown, Search, Loader2, ShieldAlert, MailOpen, CheckCircle, Folder, Save, Smartphone, Mail, TestTube, RefreshCw, AlertTriangle, Paperclip, ExternalLink } from 'lucide-react';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { salesReps } from '@/lib/constants';
 import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
@@ -45,6 +46,7 @@ interface Campaign {
   replyToEmail?: string;
   senderEmail?: string;
   subjectLine?: string;
+  attachments?: { name: string; url: string; size?: number }[];
   schedulingType?: 'instant' | 'scheduled' | 'draft';
   scheduledAt?: string;
   status: 'draft' | 'queued' | 'sending' | 'sent' | 'failed' | 'active';
@@ -199,11 +201,15 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const [testEmailSubject, setTestEmailSubject] = useState('');
   const [testEmailBody, setTestEmailBody] = useState('');
   const [testSmsBody, setTestSmsBody] = useState('');
+  const [testAttachments, setTestAttachments] = useState<{ name: string; url: string; size?: number }[]>([]);
+  const [isUploadingTestAttachments, setIsUploadingTestAttachments] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
 
   // Form states
   const [campaignName, setCampaignName] = useState('');
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [attachments, setAttachments] = useState<{ name: string; url: string; size?: number }[]>([]);
+  const [isUploadingAttachments, setIsUploadingAttachments] = useState(false);
   const groupedTemplates = useMemo(() => {
     const groups: { campaignId: string; campaignName: string; templates: Template[] }[] = [];
     
@@ -350,6 +356,118 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setScannedSuppressed(0);
   }, [filterCampaign, filterSalesRep, filterDialer, filterFranchisee, filterSelectedFranchisees, filterFranchiseeState, filterMarketingList, targetAudience, filterLeadStatus]);
 
+  // Attachment format and upload handlers
+  const formatFileSize = (bytes?: number): string => {
+    if (!bytes || bytes <= 0) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setIsUploadingAttachments(true);
+    try {
+      const newAttachments: { name: string; url: string; size?: number }[] = [];
+      for (const file of Array.from(files)) {
+        if (file.size > 25 * 1024 * 1024) {
+          toast({
+            variant: 'destructive',
+            title: 'File Too Large',
+            description: `${file.name} exceeds the 25MB attachment limit.`
+          });
+          continue;
+        }
+        const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, '_');
+        const storagePath = `campaigns/attachments/${Date.now()}_${safeName}`;
+        const storageRef = ref(storage, storagePath);
+
+        await uploadBytes(storageRef, file);
+        const downloadUrl = await getDownloadURL(storageRef);
+
+        newAttachments.push({
+          name: file.name,
+          url: downloadUrl,
+          size: file.size
+        });
+      }
+
+      if (newAttachments.length > 0) {
+        setAttachments(prev => [...prev, ...newAttachments]);
+        toast({
+          title: 'Attachment(s) Added',
+          description: `${newAttachments.length} file(s) attached to campaign.`
+        });
+      }
+    } catch (err: any) {
+      console.error('Error uploading campaign attachment:', err);
+      toast({
+        variant: 'destructive',
+        title: 'Upload Failed',
+        description: err?.message || 'Failed to upload attachments.'
+      });
+    } finally {
+      setIsUploadingAttachments(false);
+      e.target.value = '';
+    }
+  };
+
+  const removeAttachment = (indexToRemove: number) => {
+    setAttachments(prev => prev.filter((_, idx) => idx !== indexToRemove));
+  };
+
+  const handleTestFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setIsUploadingTestAttachments(true);
+    try {
+      const newAttachments: { name: string; url: string; size?: number }[] = [];
+      for (const file of Array.from(files)) {
+        if (file.size > 25 * 1024 * 1024) {
+          toast({
+            variant: 'destructive',
+            title: 'File Too Large',
+            description: `${file.name} exceeds the 25MB attachment limit.`
+          });
+          continue;
+        }
+        const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, '_');
+        const storagePath = `campaigns/test_attachments/${Date.now()}_${safeName}`;
+        const storageRef = ref(storage, storagePath);
+
+        await uploadBytes(storageRef, file);
+        const downloadUrl = await getDownloadURL(storageRef);
+
+        newAttachments.push({
+          name: file.name,
+          url: downloadUrl,
+          size: file.size
+        });
+      }
+
+      if (newAttachments.length > 0) {
+        setTestAttachments(prev => [...prev, ...newAttachments]);
+      }
+    } catch (err: any) {
+      console.error('Error uploading test attachment:', err);
+      toast({
+        variant: 'destructive',
+        title: 'Upload Failed',
+        description: err?.message || 'Failed to upload test attachment.'
+      });
+    } finally {
+      setIsUploadingTestAttachments(false);
+      e.target.value = '';
+    }
+  };
+
+  const removeTestAttachment = (indexToRemove: number) => {
+    setTestAttachments(prev => prev.filter((_, idx) => idx !== indexToRemove));
+  };
+
   const fetchCampaignsAndTemplates = async () => {
     setLoading(true);
     try {
@@ -422,6 +540,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       setTestEmailBody(tmpl?.body || '');
       setTestSenderName((senderName || editingCampaign?.senderName || 'MailPlus Outbound Marketing').trim());
       setTestSenderEmail(resolveCampaignSenderEmail());
+      const campaignAtts = attachments.length > 0 ? attachments : editingCampaign?.attachments ? editingCampaign.attachments : [];
+      setTestAttachments(campaignAtts ? [...campaignAtts] : []);
     } else {
       setTestSelectedSmsTemplateId(selectedSmsTemplateId || '');
       setTestSmsBody(smsMessage || '');
@@ -493,7 +613,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           html: htmlToSend,
           customFrom,
           authorName: effectiveSenderName,
-          isTemplate: true
+          isTemplate: true,
+          attachments: testAttachments.length > 0 ? testAttachments : undefined
         })
       });
       const result = await res.json();
@@ -1142,6 +1263,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setSelectedEmailTemplateIds(c.emailTemplateIds || []);
     setSelectedSmsTemplateIds(c.smsTemplateIds || []);
     setSelectedSmsTemplateId(c.smsTemplateIds?.[0] || '');
+    setAttachments(c.attachments ? [...c.attachments] : []);
     setIsOpen(true);
   };
  
@@ -1259,6 +1381,11 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
         campaignData.replyToEmail = replyToEmail;
         campaignData.senderEmail = replyToEmail;
         campaignData.subjectLine = subjectLine;
+        campaignData.attachments = attachments.map(a => ({
+          name: a.name,
+          url: a.url,
+          ...(a.size ? { size: a.size } : {})
+        }));
       } else if (campaignType === 'sms') {
         campaignData.smsMessage = smsMessage;
       }
@@ -1414,6 +1541,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setSenderName('MailPlus Outbound Marketing');
     setReplyToEmail('marketing@mailplus.com.au');
     setSubjectLine('');
+    setAttachments([]);
     setSchedulingType('draft');
     setScheduledDate('');
     setScheduledTime('');
@@ -1776,6 +1904,79 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                   onChange={(e) => setSubjectLine(e.target.value)}
                                   className="bg-white h-9 text-xs"
                                 />
+                              </div>
+
+                              {/* Email Attachments Section */}
+                              <div className="space-y-2 pt-2 border-t border-slate-200/80">
+                                <div className="flex items-center justify-between">
+                                  <label className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
+                                    <Paperclip className="h-3.5 w-3.5 text-[#095c7b]" />
+                                    <span>Campaign Attachments</span>
+                                    {attachments.length > 0 && (
+                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#095c7b]/10 text-[#095c7b]">
+                                        {attachments.length}
+                                      </span>
+                                    )}
+                                  </label>
+                                  <label className="text-[11px] font-semibold text-[#095c7b] hover:text-[#074b64] cursor-pointer flex items-center gap-1">
+                                    {isUploadingAttachments ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Plus className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>{isUploadingAttachments ? 'Uploading...' : 'Add Attachment(s)'}</span>
+                                    <input
+                                      type="file"
+                                      multiple
+                                      onChange={handleFileUpload}
+                                      className="hidden"
+                                      disabled={isUploadingAttachments}
+                                    />
+                                  </label>
+                                </div>
+
+                                {attachments.length > 0 ? (
+                                  <div className="space-y-1.5 bg-white p-2.5 rounded-lg border border-slate-200">
+                                    {attachments.map((file, idx) => (
+                                      <div key={`${file.url}-${idx}`} className="flex items-center justify-between text-xs py-1 px-1.5 rounded hover:bg-slate-50 transition-colors">
+                                        <div className="flex items-center gap-2 truncate max-w-[80%]">
+                                          <Paperclip className="h-3 w-3 text-slate-400 shrink-0" />
+                                          <span className="font-medium text-slate-700 truncate" title={file.name}>
+                                            {file.name}
+                                          </span>
+                                          {file.size && (
+                                            <span className="text-[10px] text-slate-400 shrink-0 font-normal">
+                                              ({formatFileSize(file.size)})
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          <a
+                                            href={file.url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="text-slate-400 hover:text-[#095c7b] p-1 rounded"
+                                            title="View / Download attachment"
+                                          >
+                                            <ExternalLink className="h-3.5 w-3.5" />
+                                          </a>
+                                          <button
+                                            type="button"
+                                            onClick={() => removeAttachment(idx)}
+                                            className="text-slate-400 hover:text-red-500 p-1 rounded cursor-pointer"
+                                            title="Remove attachment"
+                                          >
+                                            <X className="h-3.5 w-3.5" />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <p className="text-[10.5px] text-slate-400 italic">
+                                    No attachments added. Click &ldquo;Add Attachment(s)&rdquo; to attach multiple brochures, flyers, or collateral.
+                                  </p>
+                                )}
                               </div>
                             </>
                           )}
@@ -2566,6 +2767,15 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                 Email
                               </span>
                             )}
+                            {c.attachments && c.attachments.length > 0 && (
+                              <span
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                title={`${c.attachments.length} attachment(s): ${c.attachments.map(a => a.name).join(', ')}`}
+                              >
+                                <Paperclip className="h-3 w-3 text-emerald-600" />
+                                {c.attachments.length}
+                              </span>
+                            )}
                             {c.campaignType === 'sms' && (
                               <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-purple-100 text-purple-800">
                                 SMS
@@ -2599,7 +2809,15 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                               )}
                             </div>
                           ) : (
-                            c.templateName || 'Unknown Template'
+                            <div className="flex flex-col gap-0.5">
+                              <span>{c.templateName || 'Unknown Template'}</span>
+                              {c.attachments && c.attachments.length > 0 && (
+                                <span className="text-[10px] text-slate-500 flex items-center gap-1 font-normal">
+                                  <Paperclip className="h-3 w-3 text-slate-400" />
+                                  {c.attachments.length} attachment{c.attachments.length > 1 ? 's' : ''}
+                                </span>
+                              )}
+                            </div>
                           )}
                         </td>
                         <td className="p-4 max-w-[240px]">
@@ -2832,6 +3050,9 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                           if (linkedCamp.senderEmail || linkedCamp.replyToEmail) {
                             setTestSenderEmail((linkedCamp.senderEmail || linkedCamp.replyToEmail)!);
                           }
+                          if (linkedCamp.attachments && linkedCamp.attachments.length > 0) {
+                            setTestAttachments([...linkedCamp.attachments]);
+                          }
                         }
                       }
                     }}
@@ -2865,6 +3086,57 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                     onChange={(e) => setTestEmailBody(e.target.value)}
                     placeholder="HTML Body..."
                   />
+                </div>
+
+                {/* Test Attachments Section */}
+                <div className="space-y-1.5 pt-2 border-t border-slate-200">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                      <Paperclip className="h-3.5 w-3.5 text-[#095c7b]" />
+                      <span>Test Attachments</span>
+                      {testAttachments.length > 0 && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#095c7b]/10 text-[#095c7b]">
+                          {testAttachments.length}
+                        </span>
+                      )}
+                    </label>
+                    <label className="text-xs font-semibold text-[#095c7b] hover:text-[#074b64] cursor-pointer flex items-center gap-1">
+                      {isUploadingTestAttachments ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Plus className="h-3.5 w-3.5" />
+                      )}
+                      <span>{isUploadingTestAttachments ? 'Uploading...' : 'Add Attachment'}</span>
+                      <input
+                        type="file"
+                        multiple
+                        onChange={handleTestFileUpload}
+                        className="hidden"
+                        disabled={isUploadingTestAttachments}
+                      />
+                    </label>
+                  </div>
+                  {testAttachments.length > 0 ? (
+                    <div className="space-y-1 bg-slate-50 p-2 rounded-lg border border-slate-200">
+                      {testAttachments.map((file, idx) => (
+                        <div key={`${file.url}-${idx}`} className="flex items-center justify-between text-xs py-0.5 px-1">
+                          <span className="truncate max-w-[80%] text-slate-700 font-medium">
+                            {file.name} {file.size ? `(${formatFileSize(file.size)})` : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removeTestAttachment(idx)}
+                            className="text-slate-400 hover:text-red-500 p-0.5 cursor-pointer"
+                            title="Remove attachment"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-400 italic">No attachments attached to test email.</p>
+                  )}
                 </div>
               </div>
             ) : (

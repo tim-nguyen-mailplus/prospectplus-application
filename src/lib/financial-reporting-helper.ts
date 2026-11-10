@@ -26,6 +26,7 @@ export interface RawInvoiceData {
   linkedBillTotalIncGst?: number;
   franchisorRetainedExGst?: number;
   commissionRate?: number;
+  partnerChannel?: CustomerPartnerChannel;
   items?: Array<{
     service?: string;
     item?: string;
@@ -145,9 +146,24 @@ export interface InvoiceTypeBreakdownRow {
   shareOfTotalPercent: number;
 }
 
+export type CustomerPartnerChannel = 'Secure Cash' | 'NeoPost' | 'Iron Mountain' | 'Standard (BAU)';
+
+export interface PartnerChannelBreakdownRow {
+  channel: CustomerPartnerChannel;
+  customersCount: number;
+  invoicesCount: number;
+  totalInvoicedExGst: number;
+  totalInvoicedIncGst: number;
+  totalCommissionExGst: number;
+  franchisorRetainedExGst: number;
+  marginPercent: number;
+  shareOfTotalPercent: number;
+}
+
 export interface CustomerBreakdownRow {
   customerId: string;
   customerName: string;
+  partnerChannel: CustomerPartnerChannel;
   state: string;
   franchiseeName: string;
   invoicesCount: number;
@@ -156,6 +172,81 @@ export interface CustomerBreakdownRow {
   franchisorRetainedExGst: number;
   marginPercent: number;
   shareOfTotalPercent: number;
+}
+
+export interface CustomerPortfolioSummary {
+  totalCustomersCount: number;
+  top10ConcentrationPercent: number; // percentage of total revenue held by top 10 accounts
+  top20ConcentrationPercent: number;
+  averageSpendPerCustomerExGst: number;
+  medianSpendPerCustomerExGst: number;
+  singleInvoiceCustomersCount: number;
+  recurringCustomersCount: number;
+  recurringPercentage: number;
+}
+
+export interface VarianceMetric {
+  current: number;
+  prior: number;
+  delta: number;
+  percentDelta: number;
+  favorable: boolean;
+}
+
+export interface AccountMovementItem {
+  customerId: string;
+  customerName: string;
+  partnerChannel: CustomerPartnerChannel;
+  state: string;
+  currentInvoicedExGst: number;
+  priorInvoicedExGst: number;
+  deltaExGst: number;
+  percentDelta: number;
+  status: 'new' | 'expanding' | 'contracting' | 'churned' | 'stable';
+}
+
+export interface PeriodComparisonReport {
+  mode: 'mom' | 'qoq' | 'yoy';
+  baselinePeriodLabel: string;
+  currentPeriodLabel: string;
+  revenueExGst: VarianceMetric;
+  revenueIncGst: VarianceMetric;
+  commissionsExGst: VarianceMetric;
+  retainedMarginExGst: VarianceMetric;
+  effectiveMarginPercent: {
+    current: number;
+    prior: number;
+    deltaBps: number; // basis points delta
+    favorable: boolean;
+  };
+  invoicesCount: VarianceMetric;
+  activeCustomersCount: VarianceMetric;
+  averageInvoiceValueExGst: VarianceMetric;
+  topExpandingAccounts: AccountMovementItem[];
+  topContractingAccounts: AccountMovementItem[];
+}
+
+export interface QuarterlyTrendRow {
+  quarter: string; // e.g. '2026-Q4'
+  label: string; // e.g. 'Q4 2026'
+  invoicedExGst: number;
+  commissionExGst: number;
+  retainedExGst: number;
+  marginPercent: number;
+  invoicesCount: number;
+  customersCount: number;
+  qoqGrowthPercent: number;
+}
+
+export interface YearlyTrendRow {
+  year: string; // e.g. '2026'
+  label: string; // e.g. 'FY 2026'
+  invoicedExGst: number;
+  commissionExGst: number;
+  retainedExGst: number;
+  marginPercent: number;
+  invoicesCount: number;
+  yoyGrowthPercent: number;
 }
 
 export interface MonthlyTrendRow {
@@ -172,12 +263,17 @@ export interface FinancialReportPayload {
   selectedMonth: string;
   availableMonths: string[];
   kpis: FinancialSummaryKPIs;
+  periodComparison?: PeriodComparisonReport | null;
   byFranchisee: FranchiseeBreakdownRow[];
   byState: StateBreakdownRow[];
   byService: ServiceLineBreakdownRow[];
   byInvoiceType: InvoiceTypeBreakdownRow[];
-  byCustomer: CustomerBreakdownRow[];
+  byCustomer: CustomerBreakdownRow[]; // FULL list of all customers without 50 truncation
+  customerPortfolio: CustomerPortfolioSummary;
+  byPartnerChannel: PartnerChannelBreakdownRow[];
   monthlyTrends: MonthlyTrendRow[];
+  quarterlyTrends: QuarterlyTrendRow[];
+  yearlyTrends: YearlyTrendRow[];
   executiveCommentary: string[];
   generatedAt: string;
 }
@@ -188,6 +284,8 @@ export interface FilterOptions {
   franchiseeId?: string; // 'all' or id/name
   invoiceType?: string; // 'all' or 'Service', 'MP Products'
   status?: string; // 'all', 'paid', 'awaiting'
+  partnerChannel?: string; // 'all' or 'Secure Cash', 'NeoPost', 'Iron Mountain', 'Standard (BAU)'
+  comparisonMode?: 'none' | 'mom' | 'qoq' | 'yoy'; // comparison mode for variance analysis
 }
 
 /**
@@ -238,6 +336,119 @@ export function categorizeServiceLine(serviceName: string): string {
 }
 
 /**
+ * Resolves the partner program / customer channel for an account or invoice:
+ * - Secure Cash
+ * - NeoPost
+ * - Iron Mountain
+ * - Standard (BAU)
+ */
+export function resolveCustomerPartnerChannel(
+  company: any = {},
+  invoiceData: any = {}
+): CustomerPartnerChannel {
+  const compName = String(
+    company.companyName || company.name || invoiceData.companyName || invoiceData.customerName || ''
+  )
+    .toLowerCase()
+    .trim();
+  const rawType = String(company.accountType || invoiceData.accountType || '')
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .trim();
+  const specType = String(company.specialCustomerType || invoiceData.specialCustomerType || '')
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .trim();
+  const bucket = String(company.bucket || company.leadBucket || '')
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .trim();
+  const source = String(company.source || company.leadSource || '')
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .trim();
+  const scfNumber = String(company.scfNumber || company.signedScfNumber || '').toLowerCase().trim();
+
+  // Check invoice items / services
+  const items = invoiceData.items || [];
+  const hasCounterBanking = items.some((it: any) => {
+    const s = String(it.service || it.item || it.itemName || '').toLowerCase();
+    return s.includes('counter banking') || s.startsWith('cb -') || s.startsWith('cb-');
+  });
+  const hasIronMountainService = items.some((it: any) => {
+    const s = String(it.service || it.item || it.itemName || '').toLowerCase();
+    return s.includes('iron mountain') || s.startsWith('im -') || s.startsWith('im-');
+  });
+  const hasNeopostService = items.some((it: any) => {
+    const s = String(it.service || it.item || it.itemName || '').toLowerCase();
+    return s.includes('neopost') || s.startsWith('np -') || s.startsWith('np-');
+  });
+
+  // 1. Secure Cash Check
+  if (
+    specType === 'secure cash' ||
+    rawType === 'secure cash' ||
+    rawType === 'securecash' ||
+    rawType === 'sc' ||
+    bucket === 'secure_cash' ||
+    bucket === 'securecash' ||
+    source.includes('secure cash') ||
+    source.includes('securecash') ||
+    compName.startsWith('sc -') ||
+    compName.startsWith('sc-') ||
+    compName.startsWith('[sc]') ||
+    compName.includes('secure cash') ||
+    scfNumber.startsWith('sc-') ||
+    scfNumber.includes('sc-') ||
+    hasCounterBanking
+  ) {
+    return 'Secure Cash';
+  }
+
+  // 2. NeoPost Check
+  if (
+    specType === 'neopost' ||
+    rawType === 'neopost' ||
+    bucket === 'neopost' ||
+    source.includes('neopost') ||
+    compName.startsWith('neo -') ||
+    compName.startsWith('neo-') ||
+    compName.startsWith('neopost') ||
+    compName.startsWith('np -') ||
+    compName.startsWith('np-') ||
+    compName.startsWith('[neo]') ||
+    compName.includes('neopost') ||
+    scfNumber.startsWith('neo-') ||
+    scfNumber.startsWith('np-') ||
+    hasNeopostService
+  ) {
+    return 'NeoPost';
+  }
+
+  // 3. Iron Mountain Check
+  if (
+    specType === 'iron mountain' ||
+    rawType === 'iron mountain' ||
+    rawType === 'ironmountain' ||
+    rawType === 'im' ||
+    bucket === 'iron_mountain' ||
+    bucket === 'ironmountain' ||
+    source.includes('iron mountain') ||
+    source.includes('ironmountain') ||
+    compName.startsWith('im -') ||
+    compName.startsWith('im-') ||
+    compName.startsWith('[im]') ||
+    compName.includes('iron mountain') ||
+    compName.includes('ironmountain') ||
+    hasIronMountainService
+  ) {
+    return 'Iron Mountain';
+  }
+
+  return 'Standard (BAU)';
+}
+
+/**
  * Extracts month 'YYYY-MM' from invoice or bill date.
  */
 export function extractBillingMonth(dateStr?: string): string {
@@ -258,14 +469,387 @@ export function extractBillingMonth(dateStr?: string): string {
 }
 
 /**
- * Formats YYYY-MM into friendly month label (e.g. 'Oct 2026')
- */
+472:  * Formats YYYY-MM into friendly month label (e.g. 'Oct 2026')
+473:  */
 export function formatMonthLabel(monthIso: string): string {
   if (!monthIso || monthIso === 'all') return 'All Available Periods';
   if (!/^\d{4}-\d{2}$/.test(monthIso)) return monthIso || 'All Available Periods';
   const [year, month] = monthIso.split('-');
   const date = new Date(parseInt(year, 10), parseInt(month, 10) - 1, 1);
   return date.toLocaleString('en-AU', { month: 'short', year: 'numeric' });
+}
+
+/**
+ * Computes Quarterly rollups (Q1, Q2, Q3, Q4) and QoQ growth from monthly trends.
+ */
+export function computeQuarterlyTrends(monthlyTrends: MonthlyTrendRow[]): QuarterlyTrendRow[] {
+  const qMap = new Map<string, {
+    quarter: string;
+    label: string;
+    invoicedExGst: number;
+    commissionExGst: number;
+    retainedExGst: number;
+    invoicesCount: number;
+  }>();
+
+  for (const m of monthlyTrends) {
+    const [yearStr, monthStr] = m.month.split('-');
+    if (!yearStr || !monthStr) continue;
+    const year = parseInt(yearStr, 10);
+    const monthNum = parseInt(monthStr, 10);
+    const qNum = Math.ceil(monthNum / 3);
+    const qKey = `${year}-Q${qNum}`;
+    const qLabel = `Q${qNum} ${year}`;
+
+    const curr = qMap.get(qKey) || {
+      quarter: qKey,
+      label: qLabel,
+      invoicedExGst: 0,
+      commissionExGst: 0,
+      retainedExGst: 0,
+      invoicesCount: 0,
+    };
+    curr.invoicedExGst += m.invoicedExGst;
+    curr.commissionExGst += m.commissionExGst;
+    curr.retainedExGst += m.retainedExGst;
+    curr.invoicesCount += m.invoicesCount;
+    qMap.set(qKey, curr);
+  }
+
+  const sortedQuarters = Array.from(qMap.values()).sort((a, b) => a.quarter.localeCompare(b.quarter));
+  return sortedQuarters.map((q, idx) => {
+    const retained = Math.max(0, q.invoicedExGst - q.commissionExGst);
+    const marginPct = q.invoicedExGst > 0 ? Math.round((retained / q.invoicedExGst) * 1000) / 10 : 0;
+    const prevQ = idx > 0 ? sortedQuarters[idx - 1] : null;
+    let growth = 0;
+    if (prevQ && prevQ.invoicedExGst > 0) {
+      growth = Math.round(((q.invoicedExGst - prevQ.invoicedExGst) / prevQ.invoicedExGst) * 1000) / 10;
+    }
+    return {
+      quarter: q.quarter,
+      label: q.label,
+      invoicedExGst: Math.round(q.invoicedExGst * 100) / 100,
+      commissionExGst: Math.round(q.commissionExGst * 100) / 100,
+      retainedExGst: Math.round(retained * 100) / 100,
+      marginPercent: marginPct,
+      invoicesCount: q.invoicesCount,
+      customersCount: 0,
+      qoqGrowthPercent: growth,
+    };
+  });
+}
+
+/**
+ * Computes Yearly rollups and YoY growth from monthly trends.
+ */
+export function computeYearlyTrends(monthlyTrends: MonthlyTrendRow[]): YearlyTrendRow[] {
+  const yMap = new Map<string, {
+    year: string;
+    label: string;
+    invoicedExGst: number;
+    commissionExGst: number;
+    retainedExGst: number;
+    invoicesCount: number;
+  }>();
+
+  for (const m of monthlyTrends) {
+    const [yearStr] = m.month.split('-');
+    if (!yearStr) continue;
+    const yKey = yearStr;
+    const yLabel = `FY ${yearStr}`;
+
+    const curr = yMap.get(yKey) || {
+      year: yKey,
+      label: yLabel,
+      invoicedExGst: 0,
+      commissionExGst: 0,
+      retainedExGst: 0,
+      invoicesCount: 0,
+    };
+    curr.invoicedExGst += m.invoicedExGst;
+    curr.commissionExGst += m.commissionExGst;
+    curr.retainedExGst += m.retainedExGst;
+    curr.invoicesCount += m.invoicesCount;
+    yMap.set(yKey, curr);
+  }
+
+  const sortedYears = Array.from(yMap.values()).sort((a, b) => a.year.localeCompare(b.year));
+  return sortedYears.map((y, idx) => {
+    const retained = Math.max(0, y.invoicedExGst - y.commissionExGst);
+    const marginPct = y.invoicedExGst > 0 ? Math.round((retained / y.invoicedExGst) * 1000) / 10 : 0;
+    const prevY = idx > 0 ? sortedYears[idx - 1] : null;
+    let growth = 0;
+    if (prevY && prevY.invoicedExGst > 0) {
+      growth = Math.round(((y.invoicedExGst - prevY.invoicedExGst) / prevY.invoicedExGst) * 1000) / 10;
+    }
+    return {
+      year: y.year,
+      label: y.label,
+      invoicedExGst: Math.round(y.invoicedExGst * 100) / 100,
+      commissionExGst: Math.round(y.commissionExGst * 100) / 100,
+      retainedExGst: Math.round(retained * 100) / 100,
+      marginPercent: marginPct,
+      invoicesCount: y.invoicesCount,
+      yoyGrowthPercent: growth,
+    };
+  });
+}
+
+/**
+ * Computes period movement and variance analysis (MoM, QoQ, YoY).
+ */
+export function computePeriodComparison(
+  invoices: RawInvoiceData[],
+  bills: RawFranchiseeBillData[],
+  franchiseeStateMap: Map<string, string>,
+  activeMonth: string,
+  availableMonths: string[],
+  mode: 'mom' | 'qoq' | 'yoy' = 'mom',
+  options: FilterOptions = {}
+): PeriodComparisonReport | null {
+  if (invoices.length === 0) return null;
+
+  const billsByInvoiceId = new Map<string, RawFranchiseeBillData>();
+  for (const b of bills) {
+    if (b.linkedInvoiceId) billsByInvoiceId.set(b.linkedInvoiceId, b);
+  }
+
+  // Anchor month determination
+  const anchorMonth = (activeMonth && activeMonth !== 'all' && /^\d{4}-\d{2}$/.test(activeMonth))
+    ? activeMonth
+    : (availableMonths[0] || extractBillingMonth(invoices[0]?.invoiceDate) || '2026-10');
+
+  const [anchorYearStr, anchorMonthStr] = anchorMonth.split('-');
+  const anchorYear = parseInt(anchorYearStr, 10);
+  const anchorMonthNum = parseInt(anchorMonthStr, 10);
+
+  let currentMonths: string[] = [];
+  let baselineMonths: string[] = [];
+  let currentLabel = '';
+  let baselineLabel = '';
+
+  if (mode === 'mom') {
+    currentMonths = [anchorMonth];
+    currentLabel = formatMonthLabel(anchorMonth);
+    // Prior month calculation
+    const priorDate = new Date(anchorYear, anchorMonthNum - 2, 1);
+    const priorY = priorDate.getFullYear();
+    const priorM = String(priorDate.getMonth() + 1).padStart(2, '0');
+    const priorMonthIso = `${priorY}-${priorM}`;
+    baselineMonths = [priorMonthIso];
+    baselineLabel = formatMonthLabel(priorMonthIso);
+  } else if (mode === 'qoq') {
+    const qNum = Math.ceil(anchorMonthNum / 3);
+    const qStartMonth = (qNum - 1) * 3 + 1;
+    currentMonths = [
+      `${anchorYear}-${String(qStartMonth).padStart(2, '0')}`,
+      `${anchorYear}-${String(qStartMonth + 1).padStart(2, '0')}`,
+      `${anchorYear}-${String(qStartMonth + 2).padStart(2, '0')}`,
+    ];
+    currentLabel = `Q${qNum} ${anchorYear}`;
+
+    const priorQNum = qNum === 1 ? 4 : qNum - 1;
+    const priorQYear = qNum === 1 ? anchorYear - 1 : anchorYear;
+    const priorQStartMonth = (priorQNum - 1) * 3 + 1;
+    baselineMonths = [
+      `${priorQYear}-${String(priorQStartMonth).padStart(2, '0')}`,
+      `${priorQYear}-${String(priorQStartMonth + 1).padStart(2, '0')}`,
+      `${priorQYear}-${String(priorQStartMonth + 2).padStart(2, '0')}`,
+    ];
+    baselineLabel = `Q${priorQNum} ${priorQYear}`;
+  } else if (mode === 'yoy') {
+    if (activeMonth === 'all') {
+      currentMonths = availableMonths.filter((m) => m.startsWith(String(anchorYear)));
+      baselineMonths = availableMonths.filter((m) => m.startsWith(String(anchorYear - 1)));
+      currentLabel = `FY ${anchorYear}`;
+      baselineLabel = `FY ${anchorYear - 1}`;
+    } else {
+      currentMonths = [anchorMonth];
+      currentLabel = formatMonthLabel(anchorMonth);
+      const priorYearMonth = `${anchorYear - 1}-${anchorMonthStr}`;
+      baselineMonths = [priorYearMonth];
+      baselineLabel = formatMonthLabel(priorYearMonth);
+    }
+  }
+
+  const aggregateMonths = (targetMonths: string[]) => {
+    const targetSet = new Set(targetMonths);
+    let invoicedEx = 0;
+    let invoicedInc = 0;
+    let commissionEx = 0;
+    let invoicesCount = 0;
+    const customerMap = new Map<string, {
+      customerId: string;
+      customerName: string;
+      partnerChannel: CustomerPartnerChannel;
+      state: string;
+      invoicedEx: number;
+    }>();
+
+    for (const inv of invoices) {
+      const m = extractBillingMonth(inv.invoiceDate);
+      if (!m || !targetSet.has(m)) continue;
+
+      const franId = String(inv.franchiseeId || '').trim();
+      const franName = String(inv.franchiseeName || '').trim();
+      if (options.franchiseeId && options.franchiseeId !== 'all') {
+        const target = options.franchiseeId.toLowerCase();
+        if (franId.toLowerCase() !== target && franName.toLowerCase() !== target) continue;
+      }
+
+      const resolvedState = normalizeState(
+        inv.billingAddress?.state || inv.companyAddress?.state || inv.state || franchiseeStateMap.get(franId)
+      );
+      if (options.state && options.state !== 'all' && resolvedState !== options.state.toUpperCase()) {
+        continue;
+      }
+
+      const normType = normalizeInvoiceType(inv.invoiceType);
+      if (options.invoiceType && options.invoiceType !== 'all' && normType.toLowerCase() !== options.invoiceType.toLowerCase()) {
+        continue;
+      }
+
+      const channel = inv.partnerChannel || 'Standard (BAU)';
+      if (options.partnerChannel && options.partnerChannel !== 'all') {
+        const target = options.partnerChannel.toLowerCase().replace(/[^a-z]/g, '');
+        const current = channel.toLowerCase().replace(/[^a-z]/g, '');
+        if (target !== current) continue;
+      }
+
+      const linkedBill = inv.id ? billsByInvoiceId.get(inv.id) : undefined;
+      const isPaid = (inv.invoiceStatus === 'Paid' || inv.status === 'Paid' || linkedBill?.status === 'Paid');
+      if (options.status === 'paid' && !isPaid) continue;
+      if (options.status === 'awaiting' && isPaid) continue;
+
+      const totalInc = Number(inv.invoiceTotal || 0);
+      const subtotalEx = linkedBill?.customerInvoiceSubtotalExGst ?? (totalInc > 0 ? totalInc / 1.1 : 0);
+
+      let commEx = 0;
+      if (linkedBill?.billSubtotalExGst !== undefined && linkedBill.billSubtotalExGst > 0) {
+        commEx = Number(linkedBill.billSubtotalExGst);
+      } else if (inv.linkedBillSubtotalExGst !== undefined && inv.linkedBillSubtotalExGst > 0) {
+        commEx = Number(inv.linkedBillSubtotalExGst);
+      } else {
+        const rate = inv.commissionRate !== undefined && inv.commissionRate > 0
+          ? (inv.commissionRate > 1 ? inv.commissionRate / 100 : inv.commissionRate)
+          : 0.70;
+        commEx = Math.round(subtotalEx * rate * 100) / 100;
+      }
+
+      invoicedEx += subtotalEx;
+      invoicedInc += totalInc;
+      commissionEx += commEx;
+      invoicesCount += 1;
+
+      const cid = String(inv.customerId || inv.companyId || 'unassigned');
+      const cname = String(inv.customerName || inv.companyName || 'Corporate Client').trim();
+      const currCust = customerMap.get(cid) || {
+        customerId: cid,
+        customerName: cname,
+        partnerChannel: (inv.partnerChannel as CustomerPartnerChannel) || 'Standard (BAU)',
+        state: resolvedState,
+        invoicedEx: 0,
+      };
+      currCust.invoicedEx += subtotalEx;
+      customerMap.set(cid, currCust);
+    }
+
+    const retainedEx = Math.max(0, invoicedEx - commissionEx);
+    const marginPct = invoicedEx > 0 ? Math.round((retainedEx / invoicedEx) * 1000) / 10 : 0;
+    const avgInvoiceVal = invoicesCount > 0 ? Math.round((invoicedEx / invoicesCount) * 100) / 100 : 0;
+
+    return {
+      invoicedEx: Math.round(invoicedEx * 100) / 100,
+      invoicedInc: Math.round(invoicedInc * 100) / 100,
+      commissionEx: Math.round(commissionEx * 100) / 100,
+      retainedEx: Math.round(retainedEx * 100) / 100,
+      marginPct,
+      invoicesCount,
+      customersCount: customerMap.size,
+      avgInvoiceVal,
+      customers: customerMap,
+    };
+  };
+
+  const curr = aggregateMonths(currentMonths);
+  const prior = aggregateMonths(baselineMonths);
+
+  const buildMetric = (currVal: number, priorVal: number, isCost: boolean = false): VarianceMetric => {
+    const delta = Math.round((currVal - priorVal) * 100) / 100;
+    const percentDelta = priorVal > 0 ? Math.round((delta / priorVal) * 1000) / 10 : (currVal > 0 ? 100 : 0);
+    const favorable = isCost ? delta <= 0 : delta >= 0;
+    return {
+      current: currVal,
+      prior: priorVal,
+      delta,
+      percentDelta,
+      favorable,
+    };
+  };
+
+  const deltaBps = Math.round((curr.marginPct - prior.marginPct) * 100);
+
+  // Compute Account Movements (Growth vs Churn Risk)
+  const allCustIds = new Set([...Array.from(curr.customers.keys()), ...Array.from(prior.customers.keys())]);
+  const accountMovements: AccountMovementItem[] = [];
+
+  for (const cid of Array.from(allCustIds)) {
+    const cData = curr.customers.get(cid);
+    const pData = prior.customers.get(cid);
+    const cEx = cData ? Math.round(cData.invoicedEx * 100) / 100 : 0;
+    const pEx = pData ? Math.round(pData.invoicedEx * 100) / 100 : 0;
+    const delta = Math.round((cEx - pEx) * 100) / 100;
+    const pctDelta = pEx > 0 ? Math.round((delta / pEx) * 1000) / 10 : (cEx > 0 ? 100 : 0);
+
+    let status: 'new' | 'expanding' | 'contracting' | 'churned' | 'stable' = 'stable';
+    if (pEx === 0 && cEx > 0) status = 'new';
+    else if (cEx === 0 && pEx > 0) status = 'churned';
+    else if (delta > 0) status = 'expanding';
+    else if (delta < 0) status = 'contracting';
+
+    accountMovements.push({
+      customerId: cid,
+      customerName: cData?.customerName || pData?.customerName || cid,
+      partnerChannel: cData?.partnerChannel || pData?.partnerChannel || 'Standard (BAU)',
+      state: cData?.state || pData?.state || 'Other / National',
+      currentInvoicedExGst: cEx,
+      priorInvoicedExGst: pEx,
+      deltaExGst: delta,
+      percentDelta: pctDelta,
+      status,
+    });
+  }
+
+  const topExpandingAccounts = accountMovements
+    .filter((a) => a.deltaExGst > 0)
+    .sort((a, b) => b.deltaExGst - a.deltaExGst)
+    .slice(0, 5);
+
+  const topContractingAccounts = accountMovements
+    .filter((a) => a.deltaExGst < 0)
+    .sort((a, b) => a.deltaExGst - b.deltaExGst)
+    .slice(0, 5);
+
+  return {
+    mode,
+    baselinePeriodLabel: baselineLabel,
+    currentPeriodLabel: currentLabel,
+    revenueExGst: buildMetric(curr.invoicedEx, prior.invoicedEx),
+    revenueIncGst: buildMetric(curr.invoicedInc, prior.invoicedInc),
+    commissionsExGst: buildMetric(curr.commissionEx, prior.commissionEx, true),
+    retainedMarginExGst: buildMetric(curr.retainedEx, prior.retainedEx),
+    effectiveMarginPercent: {
+      current: curr.marginPct,
+      prior: prior.marginPct,
+      deltaBps,
+      favorable: deltaBps >= 0,
+    },
+    invoicesCount: buildMetric(curr.invoicesCount, prior.invoicesCount),
+    activeCustomersCount: buildMetric(curr.customersCount, prior.customersCount),
+    averageInvoiceValueExGst: buildMetric(curr.avgInvoiceVal, prior.avgInvoiceVal),
+    topExpandingAccounts,
+    topContractingAccounts,
+  };
 }
 
 /**
@@ -283,6 +867,7 @@ export function computeFinancialReport(
   const selectedFranchisee = options.franchiseeId && options.franchiseeId !== 'all' ? options.franchiseeId.toLowerCase() : 'all';
   const selectedInvoiceType = options.invoiceType && options.invoiceType !== 'all' ? options.invoiceType.toLowerCase() : 'all';
   const selectedStatus = options.status && options.status !== 'all' ? options.status.toLowerCase() : 'all';
+  const selectedPartnerChannel = options.partnerChannel && options.partnerChannel !== 'all' ? options.partnerChannel.trim() : 'all';
 
   // 1. Determine all available months across dataset
   const availableMonthsSet = new Set<string>();
@@ -394,6 +979,13 @@ export function computeFinancialReport(
     const normType = normalizeInvoiceType(inv.invoiceType);
     if (selectedInvoiceType !== 'all' && normType.toLowerCase() !== selectedInvoiceType) {
       continue;
+    }
+
+    const channel = inv.partnerChannel || 'Standard (BAU)';
+    if (selectedPartnerChannel !== 'all') {
+      const target = selectedPartnerChannel.toLowerCase().replace(/[^a-z]/g, '');
+      const current = channel.toLowerCase().replace(/[^a-z]/g, '');
+      if (target !== current) continue;
     }
 
     const linkedBill = inv.id ? billsByInvoiceId.get(inv.id) : undefined;
@@ -708,6 +1300,7 @@ export function computeFinancialReport(
   const customerMap = new Map<string, {
     customerId: string;
     customerName: string;
+    partnerChannel: CustomerPartnerChannel;
     state: string;
     franchiseeName: string;
     invoicesCount: number;
@@ -720,10 +1313,12 @@ export function computeFinancialReport(
     const cid = String(item.inv.customerId || item.inv.companyId || 'unassigned');
     const cname = String(item.inv.customerName || item.inv.companyName || 'Corporate Client').trim();
     const fname = String(item.inv.franchiseeName || item.bill?.franchiseeName || 'MailPlus').trim();
+    const ch = (item.inv.partnerChannel as CustomerPartnerChannel) || 'Standard (BAU)';
 
     const curr = customerMap.get(cid) || {
       customerId: cid,
       customerName: cname,
+      partnerChannel: ch,
       state: item.state,
       franchiseeName: fname,
       invoicesCount: 0,
@@ -745,6 +1340,7 @@ export function computeFinancialReport(
       return {
         customerId: c.customerId,
         customerName: c.customerName,
+        partnerChannel: c.partnerChannel,
         state: c.state,
         franchiseeName: c.franchiseeName,
         invoicesCount: c.invoicesCount,
@@ -755,10 +1351,134 @@ export function computeFinancialReport(
         shareOfTotalPercent: sharePct,
       };
     })
-    .sort((a, b) => b.totalInvoicedExGst - a.totalInvoicedExGst)
-    .slice(0, 50); // Top 50 key accounts
+    .sort((a, b) => b.totalInvoicedExGst - a.totalInvoicedExGst);
+  // Full list of customers returned (no slice limit) for complete ledger audit
 
-  // 10. Generate Automated Executive Commentary
+  // Compute Customer Portfolio Health & Concentration Metrics
+  const totalCustomersCount = byCustomer.length;
+  let top10InvoicedExGst = 0;
+  let top20InvoicedExGst = 0;
+  let singleInvoiceCount = 0;
+  let recurringCount = 0;
+
+  for (let i = 0; i < byCustomer.length; i++) {
+    const c = byCustomer[i];
+    if (i < 10) top10InvoicedExGst += c.totalInvoicedExGst;
+    if (i < 20) top20InvoicedExGst += c.totalInvoicedExGst;
+    if (c.invoicesCount === 1) {
+      singleInvoiceCount++;
+    } else {
+      recurringCount++;
+    }
+  }
+
+  const top10ConcentrationPercent = totalInvoicedExGst > 0
+    ? Math.round((top10InvoicedExGst / totalInvoicedExGst) * 1000) / 10
+    : 0;
+  const top20ConcentrationPercent = totalInvoicedExGst > 0
+    ? Math.round((top20InvoicedExGst / totalInvoicedExGst) * 1000) / 10
+    : 0;
+  const avgSpend = totalCustomersCount > 0
+    ? Math.round((totalInvoicedExGst / totalCustomersCount) * 100) / 100
+    : 0;
+
+  const sortedSpends = byCustomer.map((c) => c.totalInvoicedExGst).sort((a, b) => a - b);
+  const mid = Math.floor(sortedSpends.length / 2);
+  const medianSpend = sortedSpends.length === 0
+    ? 0
+    : sortedSpends.length % 2 !== 0
+    ? sortedSpends[mid]
+    : Math.round(((sortedSpends[mid - 1] + sortedSpends[mid]) / 2) * 100) / 100;
+
+  const customerPortfolio: CustomerPortfolioSummary = {
+    totalCustomersCount,
+    top10ConcentrationPercent,
+    top20ConcentrationPercent,
+    averageSpendPerCustomerExGst: avgSpend,
+    medianSpendPerCustomerExGst: medianSpend,
+    singleInvoiceCustomersCount: singleInvoiceCount,
+    recurringCustomersCount: recurringCount,
+    recurringPercentage: totalCustomersCount > 0 ? Math.round((recurringCount / totalCustomersCount) * 1000) / 10 : 0,
+  };
+
+  // 10. Compute Quarterly and Yearly Trends
+  const quarterlyTrends = computeQuarterlyTrends(monthlyTrends);
+  const yearlyTrends = computeYearlyTrends(monthlyTrends);
+
+  // 11. Compute Period Comparison (MoM / QoQ / YoY Movement)
+  const comparisonMode = options.comparisonMode && options.comparisonMode !== 'none'
+    ? options.comparisonMode
+    : 'mom';
+  const periodComparison = computePeriodComparison(
+    invoices,
+    bills,
+    franchiseeStateMap,
+    activeMonth,
+    availableMonths,
+    comparisonMode,
+    options
+  );
+
+  // 10. Group by Partner Channel (Secure Cash, NeoPost, Iron Mountain, Standard BAU)
+  const partnerChannelMap = new Map<CustomerPartnerChannel, {
+    customers: Set<string>;
+    invoicesCount: number;
+    invoicedEx: number;
+    invoicedInc: number;
+    commissionEx: number;
+    retainedEx: number;
+  }>();
+
+  const channels: CustomerPartnerChannel[] = ['Secure Cash', 'NeoPost', 'Iron Mountain', 'Standard (BAU)'];
+  for (const ch of channels) {
+    partnerChannelMap.set(ch, {
+      customers: new Set<string>(),
+      invoicesCount: 0,
+      invoicedEx: 0,
+      invoicedInc: 0,
+      commissionEx: 0,
+      retainedEx: 0,
+    });
+  }
+
+  for (const item of filteredInvoices) {
+    const ch = (item.inv.partnerChannel as CustomerPartnerChannel) || 'Standard (BAU)';
+    const curr = partnerChannelMap.get(ch) || {
+      customers: new Set<string>(),
+      invoicesCount: 0,
+      invoicedEx: 0,
+      invoicedInc: 0,
+      commissionEx: 0,
+      retainedEx: 0,
+    };
+    const custKey = item.inv.customerId || item.inv.companyId || item.inv.customerName || '';
+    if (custKey) curr.customers.add(custKey);
+    curr.invoicesCount++;
+    curr.invoicedEx += item.subtotalExGst;
+    curr.invoicedInc += item.totalIncGst;
+    curr.commissionEx += item.commissionExGst;
+    curr.retainedEx += item.retainedExGst;
+    partnerChannelMap.set(ch, curr);
+  }
+
+  const byPartnerChannel: PartnerChannelBreakdownRow[] = channels.map((channel) => {
+    const data = partnerChannelMap.get(channel)!;
+    const marginPct = data.invoicedEx > 0 ? Math.round((data.retainedEx / data.invoicedEx) * 1000) / 10 : 0;
+    const sharePct = totalInvoicedExGst > 0 ? Math.round((data.invoicedEx / totalInvoicedExGst) * 1000) / 10 : 0;
+    return {
+      channel,
+      customersCount: data.customers.size,
+      invoicesCount: data.invoicesCount,
+      totalInvoicedExGst: Math.round(data.invoicedEx * 100) / 100,
+      totalInvoicedIncGst: Math.round(data.invoicedInc * 100) / 100,
+      totalCommissionExGst: Math.round(data.commissionEx * 100) / 100,
+      franchisorRetainedExGst: Math.round(data.retainedEx * 100) / 100,
+      marginPercent: marginPct,
+      shareOfTotalPercent: sharePct,
+    };
+  });
+
+  // 11. Generate Automated Executive Commentary
   const monthTitle = formatMonthLabel(activeMonth);
   const commentary: string[] = [];
 
@@ -776,6 +1496,19 @@ export function computeFinancialReport(
     );
   }
 
+  // Partner channel insights
+  const partnerSummaries: string[] = [];
+  byPartnerChannel.forEach((p) => {
+    if (p.channel !== 'Standard (BAU)' && p.totalInvoicedExGst > 0) {
+      partnerSummaries.push(
+        `${p.channel}: $${p.totalInvoicedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2 })} (${p.invoicesCount} invoices, ${p.customersCount} accounts)`
+      );
+    }
+  });
+  if (partnerSummaries.length > 0) {
+    commentary.push(`Partner program billing breakdown: ${partnerSummaries.join(' • ')}.`);
+  }
+
   if (byState.length > 0) {
     const topState = byState[0];
     commentary.push(
@@ -787,6 +1520,14 @@ export function computeFinancialReport(
     const topService = byService[0];
     commentary.push(
       `Leading revenue service line was "${topService.serviceName}" contributing $${topService.totalBilledExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${topService.shareOfTotalPercent}% share) with ${topService.quantity.toLocaleString()} billable units.`
+    );
+  }
+
+  if (periodComparison && periodComparison.revenueExGst.prior > 0) {
+    const sign = periodComparison.revenueExGst.delta >= 0 ? '+' : '';
+    const modeLabel = periodComparison.mode.toUpperCase();
+    commentary.splice(1, 0,
+      `Movement vs ${periodComparison.baselinePeriodLabel} (${modeLabel}): Revenue changed by ${sign}$${Math.abs(periodComparison.revenueExGst.delta).toLocaleString('en-AU', { minimumFractionDigits: 2 })} (${sign}${periodComparison.revenueExGst.percentDelta}%), with retained franchisor margin shifting by ${periodComparison.effectiveMarginPercent.deltaBps >= 0 ? '+' : ''}${periodComparison.effectiveMarginPercent.deltaBps} bps.`
     );
   }
 
@@ -811,12 +1552,17 @@ export function computeFinancialReport(
     selectedMonth: activeMonth,
     availableMonths,
     kpis,
+    periodComparison,
     byFranchisee,
     byState,
     byService,
     byInvoiceType,
     byCustomer,
+    customerPortfolio,
+    byPartnerChannel,
     monthlyTrends,
+    quarterlyTrends,
+    yearlyTrends,
     executiveCommentary: commentary,
     generatedAt: new Date().toISOString(),
   };

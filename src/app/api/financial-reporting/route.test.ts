@@ -4,6 +4,7 @@ import {
   normalizeInvoiceType,
   extractBillingMonth,
   formatMonthLabel,
+  resolveCustomerPartnerChannel,
   computeFinancialReport,
   RawInvoiceData,
   RawFranchiseeBillData,
@@ -257,6 +258,290 @@ async function runTests() {
   assert.equal(allMonthsReport.selectedMonth, 'all');
   assert.ok(allMonthsReport.availableMonths.includes('2026-10'));
   assert.ok(allMonthsReport.availableMonths.includes('2026-11'));
+  passed++;
+
+  // 12. Test resolveCustomerPartnerChannel logic
+  assert.equal(
+    resolveCustomerPartnerChannel({ specialCustomerType: 'secure_cash', companyName: 'ANZ Branch' }, {}),
+    'Secure Cash'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel({ companyName: 'SC - Westpac Alexandria' }, {}),
+    'Secure Cash'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel({}, { items: [{ service: 'Counter Banking Satchel Run' }] }),
+    'Secure Cash'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel({ companyName: 'NeoPost - Sydney Hub' }, {}),
+    'NeoPost'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel({ accountType: 'neopost' }, {}),
+    'NeoPost'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel({ companyName: 'IM - Iron Mountain VIC Archive' }, {}),
+    'Iron Mountain'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel({ specialCustomerType: 'iron_mountain' }, {}),
+    'Iron Mountain'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel({ companyName: 'General Logistics Co' }, {}),
+    'Standard (BAU)'
+  );
+  passed++;
+
+  // 13. Test Partner Channel Aggregation & Filtering in computeFinancialReport
+  const partnerInvoices: RawInvoiceData[] = [
+    {
+      id: 'INV-SC-01',
+      invoiceDate: '2026-10-02',
+      invoiceTotal: 1100, // 1000 ex GST
+      invoiceType: 'Service',
+      invoiceStatus: 'Paid',
+      customerId: 'CUST-SC-01',
+      customerName: 'SC - Westpac Sydney',
+      partnerChannel: 'Secure Cash',
+      franchiseeId: 'FRAN-ALEX',
+      franchiseeName: 'MailPlus Alexandria',
+      billingAddress: { state: 'NSW' },
+    },
+    {
+      id: 'INV-NP-01',
+      invoiceDate: '2026-10-03',
+      invoiceTotal: 550, // 500 ex GST
+      invoiceType: 'MP Products',
+      invoiceStatus: 'Paid',
+      customerId: 'CUST-NP-01',
+      customerName: 'NeoPost - Franking NSW',
+      partnerChannel: 'NeoPost',
+      franchiseeId: 'FRAN-ALEX',
+      franchiseeName: 'MailPlus Alexandria',
+      billingAddress: { state: 'NSW' },
+    },
+    {
+      id: 'INV-IM-01',
+      invoiceDate: '2026-10-04',
+      invoiceTotal: 330, // 300 ex GST
+      invoiceType: 'Service',
+      invoiceStatus: 'Paid',
+      customerId: 'CUST-IM-01',
+      customerName: 'IM - Iron Mountain VIC Storage',
+      partnerChannel: 'Iron Mountain',
+      franchiseeId: 'FRAN-WAT',
+      franchiseeName: 'MailPlus Waterloo',
+      billingAddress: { state: 'VIC' },
+    },
+    {
+      id: 'INV-STD-01',
+      invoiceDate: '2026-10-05',
+      invoiceTotal: 220, // 200 ex GST
+      invoiceType: 'Service',
+      invoiceStatus: 'Paid',
+      customerId: 'CUST-STD-01',
+      customerName: 'Standard Customer Pty Ltd',
+      partnerChannel: 'Standard (BAU)',
+      franchiseeId: 'FRAN-WAT',
+      franchiseeName: 'MailPlus Waterloo',
+      billingAddress: { state: 'NSW' },
+    },
+  ];
+
+  const partnerReport = computeFinancialReport(partnerInvoices, [], stateMap, { month: '2026-10' });
+  assert.equal(partnerReport.byPartnerChannel.length, 4);
+  const scRow = partnerReport.byPartnerChannel.find((p) => p.channel === 'Secure Cash');
+  assert.ok(scRow);
+  assert.equal(scRow.totalInvoicedExGst, 1000);
+  assert.equal(scRow.invoicesCount, 1);
+  assert.equal(scRow.customersCount, 1);
+
+  const npRow = partnerReport.byPartnerChannel.find((p) => p.channel === 'NeoPost');
+  assert.ok(npRow);
+  assert.equal(npRow.totalInvoicedExGst, 500);
+
+  const imRow = partnerReport.byPartnerChannel.find((p) => p.channel === 'Iron Mountain');
+  assert.ok(imRow);
+  assert.equal(imRow.totalInvoicedExGst, 300);
+
+  const stdRow = partnerReport.byPartnerChannel.find((p) => p.channel === 'Standard (BAU)');
+  assert.ok(stdRow);
+  assert.equal(stdRow.totalInvoicedExGst, 200);
+
+  // Test filtering specifically by Secure Cash channel
+  const scFilteredReport = computeFinancialReport(partnerInvoices, [], stateMap, {
+    month: '2026-10',
+    partnerChannel: 'Secure Cash',
+  });
+  assert.equal(scFilteredReport.kpis.totalInvoicesCount, 1);
+  assert.equal(scFilteredReport.kpis.totalInvoicedExGst, 1000);
+  assert.equal(scFilteredReport.byCustomer[0].customerName, 'SC - Westpac Sydney');
+  assert.equal(scFilteredReport.byCustomer[0].partnerChannel, 'Secure Cash');
+  passed++;
+
+  // 14. Full Customer Ledger test (> 50 customers without truncation) & Portfolio KPIs
+  const largeCustomerInvoices: RawInvoiceData[] = [];
+  for (let i = 1; i <= 65; i++) {
+    largeCustomerInvoices.push({
+      id: `INV-CUST-${i}`,
+      invoiceDate: '2026-10-15',
+      invoiceTotal: 110 * i, // gives distinct spend to test Pareto / concentration
+      invoiceType: 'Service',
+      invoiceStatus: 'Paid',
+      customerId: `CUST-${i}`,
+      customerName: `Corporate Client ${i}`,
+      franchiseeId: 'FRAN-ALEX',
+      franchiseeName: 'MailPlus Alexandria',
+      billingAddress: { state: 'NSW' },
+    });
+  }
+  // Add a recurring invoice for client 1
+  largeCustomerInvoices.push({
+    id: `INV-CUST-1-EXTRA`,
+    invoiceDate: '2026-10-25',
+    invoiceTotal: 550,
+    invoiceType: 'Service',
+    invoiceStatus: 'Paid',
+    customerId: 'CUST-1',
+    customerName: 'Corporate Client 1',
+    franchiseeId: 'FRAN-ALEX',
+    franchiseeName: 'MailPlus Alexandria',
+    billingAddress: { state: 'NSW' },
+  });
+
+  const fullLedgerReport = computeFinancialReport(largeCustomerInvoices, [], stateMap, { month: '2026-10' });
+  // Verify all 65 unique customers are returned (no 50 truncation limit!)
+  assert.equal(fullLedgerReport.byCustomer.length, 65);
+  // Verify customer 1 has 2 invoices
+  const c1 = fullLedgerReport.byCustomer.find((c) => c.customerId === 'CUST-1');
+  assert.ok(c1);
+  assert.equal(c1.invoicesCount, 2);
+
+  // Verify Portfolio health summary
+  assert.equal(fullLedgerReport.customerPortfolio.totalCustomersCount, 65);
+  assert.equal(fullLedgerReport.customerPortfolio.singleInvoiceCustomersCount, 64);
+  assert.equal(fullLedgerReport.customerPortfolio.recurringCustomersCount, 1);
+  assert.ok(fullLedgerReport.customerPortfolio.top10ConcentrationPercent > 0);
+  assert.ok(fullLedgerReport.customerPortfolio.averageSpendPerCustomerExGst > 0);
+  assert.ok(fullLedgerReport.customerPortfolio.medianSpendPerCustomerExGst > 0);
+  passed++;
+
+  // 15. Quarterly & Yearly rollups
+  const multiPeriodInvoices: RawInvoiceData[] = [
+    {
+      id: 'INV-Q1-1',
+      invoiceDate: '2026-02-10',
+      invoiceTotal: 1100, // 1000 ex GST
+      invoiceType: 'Service',
+      customerId: 'C1',
+    },
+    {
+      id: 'INV-Q2-1',
+      invoiceDate: '2026-05-15',
+      invoiceTotal: 2200, // 2000 ex GST
+      invoiceType: 'Service',
+      customerId: 'C2',
+    },
+    {
+      id: 'INV-Q3-1',
+      invoiceDate: '2026-08-20',
+      invoiceTotal: 3300, // 3000 ex GST
+      invoiceType: 'Service',
+      customerId: 'C3',
+    },
+    {
+      id: 'INV-Q4-1',
+      invoiceDate: '2026-10-05',
+      invoiceTotal: 4400, // 4000 ex GST
+      invoiceType: 'Service',
+      customerId: 'C4',
+    },
+  ];
+
+  const trendReport = computeFinancialReport(multiPeriodInvoices, [], stateMap, { month: 'all' });
+  assert.ok(trendReport.quarterlyTrends.length >= 4);
+  const q4 = trendReport.quarterlyTrends.find((q) => q.quarter === '2026-Q4');
+  assert.ok(q4);
+  assert.equal(q4.invoicedExGst, 4000);
+  assert.ok(trendReport.yearlyTrends.length >= 1);
+  const y26 = trendReport.yearlyTrends.find((y) => y.year === '2026');
+  assert.ok(y26);
+  assert.equal(y26.invoicedExGst, 10000);
+  passed++;
+
+  // 16. Period Comparison & Movement Analysis (MoM / QoQ / YoY)
+  const comparisonInvoices: RawInvoiceData[] = [
+    // Prior Month (Sep 2026)
+    {
+      id: 'INV-SEP-01',
+      invoiceDate: '2026-09-10',
+      invoiceTotal: 1100, // 1000 ex
+      invoiceType: 'Service',
+      customerId: 'CUST-EXP',
+      customerName: 'Expanding Corp',
+      partnerChannel: 'Secure Cash',
+      franchiseeId: 'FRAN-ALEX',
+      billingAddress: { state: 'NSW' },
+    },
+    {
+      id: 'INV-SEP-02',
+      invoiceDate: '2026-09-15',
+      invoiceTotal: 1650, // 1500 ex
+      invoiceType: 'Service',
+      customerId: 'CUST-CONT',
+      customerName: 'Contracting Corp',
+      partnerChannel: 'Standard (BAU)',
+      franchiseeId: 'FRAN-ALEX',
+      billingAddress: { state: 'NSW' },
+    },
+    // Current Month (Oct 2026)
+    {
+      id: 'INV-OCT-01',
+      invoiceDate: '2026-10-10',
+      invoiceTotal: 3300, // 3000 ex (+2000 growth)
+      invoiceType: 'Service',
+      customerId: 'CUST-EXP',
+      customerName: 'Expanding Corp',
+      partnerChannel: 'Secure Cash',
+      franchiseeId: 'FRAN-ALEX',
+      billingAddress: { state: 'NSW' },
+    },
+    {
+      id: 'INV-OCT-02',
+      invoiceDate: '2026-10-15',
+      invoiceTotal: 550, // 500 ex (-1000 contraction)
+      invoiceType: 'Service',
+      customerId: 'CUST-CONT',
+      customerName: 'Contracting Corp',
+      partnerChannel: 'Standard (BAU)',
+      franchiseeId: 'FRAN-ALEX',
+      billingAddress: { state: 'NSW' },
+    },
+  ];
+
+  const momReport = computeFinancialReport(comparisonInvoices, [], stateMap, {
+    month: '2026-10',
+    comparisonMode: 'mom',
+  });
+  assert.ok(momReport.periodComparison);
+  assert.equal(momReport.periodComparison?.mode, 'mom');
+  assert.equal(momReport.periodComparison?.revenueExGst.current, 3500); // 3000 + 500
+  assert.equal(momReport.periodComparison?.revenueExGst.prior, 2500); // 1000 + 1500
+  assert.equal(momReport.periodComparison?.revenueExGst.delta, 1000); // +1000
+  assert.equal(momReport.periodComparison?.revenueExGst.percentDelta, 40); // +40%
+  assert.equal(momReport.periodComparison?.revenueExGst.favorable, true);
+
+  // Check Account Movement drivers
+  assert.ok(momReport.periodComparison?.topExpandingAccounts.length > 0);
+  assert.equal(momReport.periodComparison?.topExpandingAccounts[0].customerId, 'CUST-EXP');
+  assert.equal(momReport.periodComparison?.topExpandingAccounts[0].deltaExGst, 2000);
+
+  assert.ok(momReport.periodComparison?.topContractingAccounts.length > 0);
+  assert.equal(momReport.periodComparison?.topContractingAccounts[0].customerId, 'CUST-CONT');
+  assert.equal(momReport.periodComparison?.topContractingAccounts[0].deltaExGst, -1000);
   passed++;
 
   console.log(`✓ All ${passed} financial reporting helper and aggregation tests passed!`);
