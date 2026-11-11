@@ -20,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { DebtAccount } from '@/lib/debt-management-types';
+import { DebtAccount, formatCurrency } from '@/lib/debt-management-types';
 import { AlertTriangle, Send, Loader2, Mail, ShieldAlert } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
@@ -60,8 +60,8 @@ export function DebtCancellationDialog({
   React.useEffect(() => {
     if (open && account) {
       setNotes(
-        `Debt collection team escalation:\nCustomer has ${account.overdueInvoicesCount} overdue invoice(s) totaling $${account.totalOverdueBalance.toFixed(
-          2
+        `Debt collection team escalation:\nCustomer has ${account.overdueInvoicesCount} overdue invoice(s) totaling ${formatCurrency(
+          account.totalOverdueBalance
         )} with max age ${account.maxDaysOverdue} days.\n` +
           (account.lastNoteSnippet ? `Latest call note: "${account.lastNoteSnippet}"\n` : '') +
           `Multiple payment attempts exhausted.`
@@ -164,7 +164,7 @@ export function DebtCancellationDialog({
             </div>
             <div className="text-right">
               <div className="font-extrabold text-rose-600 text-sm">
-                ${account.totalOverdueBalance.toFixed(2)}
+                {formatCurrency(account.totalOverdueBalance)}
               </div>
               <div className="text-[11px] text-slate-500 font-medium">
                 {account.overdueInvoicesCount} invs ({account.maxDaysOverdue}d overdue)

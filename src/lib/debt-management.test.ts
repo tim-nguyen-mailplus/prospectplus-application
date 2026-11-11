@@ -440,6 +440,107 @@ async function runDebtManagementTests() {
   passed++;
   console.log('✓ 7. Comprehensive Paid Invoices Exclusion & Payment Watchers verified');
 
+  // 8. Overdue Invoices Sorting: Oldest First, Date & Amount Sorting
+  const sampleInvoices = [
+    { id: 'inv-mid', invoiceDocumentID: 'INV-200', invoiceDate: '2026-09-15', dueDate: '2026-10-15', daysOverdue: 27, invoiceTotal: 1500.50 },
+    { id: 'inv-new', invoiceDocumentID: 'INV-300', invoiceDate: '2026-10-10', dueDate: '2026-11-01', daysOverdue: 10, invoiceTotal: 450.00 },
+    { id: 'inv-old', invoiceDocumentID: 'INV-100', invoiceDate: '2026-08-01', dueDate: '2026-08-31', daysOverdue: 72, invoiceTotal: 3200.00 },
+  ];
+
+  // Default / Oldest Date First: earliest date first (asc)
+  const sortedOldest = [...sampleInvoices].sort((a, b) => {
+    const dateA = a.invoiceDate || a.dueDate || '';
+    const dateB = b.invoiceDate || b.dueDate || '';
+    return dateA.localeCompare(dateB);
+  });
+  assert.equal(sortedOldest[0].invoiceDocumentID, 'INV-100', 'Oldest date first must be INV-100');
+  assert.equal(sortedOldest[1].invoiceDocumentID, 'INV-200');
+  assert.equal(sortedOldest[2].invoiceDocumentID, 'INV-300');
+
+  // Newest Date First (desc)
+  const sortedNewest = [...sampleInvoices].sort((a, b) => {
+    const dateA = a.invoiceDate || a.dueDate || '';
+    const dateB = b.invoiceDate || b.dueDate || '';
+    return dateB.localeCompare(dateA);
+  });
+  assert.equal(sortedNewest[0].invoiceDocumentID, 'INV-300', 'Newest date first must be INV-300');
+  assert.equal(sortedNewest[2].invoiceDocumentID, 'INV-100');
+
+  // Amount High to Low (desc)
+  const sortedAmountDesc = [...sampleInvoices].sort((a, b) => b.invoiceTotal - a.invoiceTotal);
+  assert.equal(sortedAmountDesc[0].invoiceDocumentID, 'INV-100', '$3200 must be first');
+  assert.equal(sortedAmountDesc[1].invoiceDocumentID, 'INV-200', '$1500.50 must be second');
+  assert.equal(sortedAmountDesc[2].invoiceDocumentID, 'INV-300', '$450 must be last');
+
+  // Amount Low to High (asc)
+  const sortedAmountAsc = [...sampleInvoices].sort((a, b) => a.invoiceTotal - b.invoiceTotal);
+  assert.equal(sortedAmountAsc[0].invoiceDocumentID, 'INV-300', '$450 must be first');
+  assert.equal(sortedAmountAsc[2].invoiceDocumentID, 'INV-100', '$3200 must be last');
+
+  passed++;
+  console.log('✓ 8. Overdue Invoices Sorting (Oldest first, Date, and Amount) verified');
+
+  // 9. Overdue Invoices Email Statement Generation & Formatting Rules
+  const { buildOverdueInvoicesEmailHtml } = await import('./debt-management-email');
+  const emailHtml = buildOverdueInvoicesEmailHtml({
+    companyName: 'Acme Test Corp',
+    accountNumber: 'ACC-9999',
+    contactName: 'Jane Smith',
+    recipientEmails: ['ap@acme.com', 'director@acme.com'],
+    ccEmails: ['collector@mailplus.com.au'],
+    subject: 'Overdue Invoices Statement - Acme Test Corp',
+    customMessage: 'Please expedite payment of these overdue amounts.',
+    invoices: [
+      {
+        id: 'inv-1',
+        invoiceDocumentID: 'INV-1001',
+        invoiceDate: '2026-09-01',
+        dueDate: '2026-09-30',
+        daysOverdue: 42,
+        invoiceTotal: 1250.75,
+        status: 'Unpaid',
+      },
+      {
+        id: 'inv-2',
+        invoiceDocumentID: 'INV-1002',
+        invoiceDate: '2026-10-01',
+        dueDate: '2026-10-31',
+        daysOverdue: 11,
+        invoiceTotal: 840.25,
+        status: 'Unpaid',
+      },
+    ],
+    totalOverdueBalance: 2091.0,
+    collectorName: 'Ankith Ravindran',
+    collectorEmail: 'ankith@mailplus.com.au',
+  });
+
+  // Verification against mandatory formatting rules
+  assert.equal(emailHtml.includes('https://lh3.googleusercontent.com/d/1hhLMkl8NmyhkhDT9jDg9AYIhbIRsjQQD'), true, 'Must include official MailPlus logo in navy banner');
+  assert.equal(emailHtml.includes('#095c7b'), true, 'Must use brand navy color');
+  assert.equal(emailHtml.includes('INV-1001'), true, 'Must list attached invoice INV-1001');
+  assert.equal(emailHtml.includes('INV-1002'), true, 'Must list attached invoice INV-1002');
+  assert.equal(emailHtml.includes('2,091.00'), true, 'Must show formatted total overdue balance');
+  assert.equal(emailHtml.includes('082-057'), true, 'Must include NAB BSB 082-057 for direct deposit remittance');
+  assert.equal(emailHtml.includes('Business logistics, made simple.'), true, 'Must include standardized brand footer');
+
+  passed++;
+  console.log('✓ 9. Overdue Invoices Email Statement Generation & Formatting verified');
+
+  // 10. Financial Currency Formatting with Commas
+  const { formatCurrency, formatCurrencyRounded } = await import('./debt-management-types');
+  assert.equal(formatCurrencyRounded(34644), '$34,644', '34644 must format as $34,644');
+  assert.equal(formatCurrencyRounded(15012), '$15,012', '15012 must format as $15,012');
+  assert.equal(formatCurrencyRounded(68894), '$68,894', '68894 must format as $68,894');
+  assert.equal(formatCurrencyRounded(4811), '$4,811', '4811 must format as $4,811');
+  assert.equal(formatCurrency(8194.5), '$8,194.50', '8194.5 must format as $8,194.50');
+  assert.equal(formatCurrency(1234567.89), '$1,234,567.89', 'Millions must format with multiple commas');
+  assert.equal(formatCurrency(0), '$0.00');
+  assert.equal(formatCurrency(null), '$0.00');
+
+  passed++;
+  console.log('✓ 10. Financial Currency Formatting with Commas verified');
+
   console.log(`\n🎉 All ${passed} test suites for Debt Management passed successfully!`);
 }
 

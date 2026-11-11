@@ -11,6 +11,7 @@ import {
   toggleInvoicePaymentWatch,
   notifyInvoicePaymentWatchers,
 } from '@/lib/debt-management-server';
+import { sendOverdueInvoicesEmail } from '@/lib/debt-management-email';
 import { DebtManagementPostRequest, DebtAssignedUser } from '@/lib/debt-management-types';
 import { canManageDebtAllocations } from '@/lib/lead-permissions';
 
@@ -367,6 +368,103 @@ export async function POST(req: NextRequest) {
           message: res.isWatching
             ? `Tagged! You will be notified via email & in-app as soon as this invoice is paid.`
             : 'Payment alert untagged.',
+        });
+      }
+
+      case 'send_invoices_email': {
+        const {
+          companyId,
+          companyName,
+          accountNumber,
+          contactName,
+          recipientEmails,
+          ccEmails,
+          subject,
+          customMessage,
+          invoices,
+          totalOverdueBalance,
+        } = body as any;
+
+        if (!companyId) {
+          return NextResponse.json(
+            { success: false, message: 'Missing companyId.' },
+            { status: 400 }
+          );
+        }
+
+        if (!recipientEmails || !Array.isArray(recipientEmails) || recipientEmails.length === 0) {
+          return NextResponse.json(
+            { success: false, message: 'Please provide at least one recipient email address.' },
+            { status: 400 }
+          );
+        }
+
+        if (!invoices || !Array.isArray(invoices) || invoices.length === 0) {
+          return NextResponse.json(
+            { success: false, message: 'Please select at least one invoice to attach.' },
+            { status: 400 }
+          );
+        }
+
+        // Lookup MAAP account number from company doc if not provided
+        let maapBankAcctNo = (body as any).maapBankAcctNo;
+        if (!maapBankAcctNo) {
+          const compDoc = await db.collection('companies').doc(companyId).get().catch(() => null);
+          if (compDoc && compDoc.exists) {
+            const cData = compDoc.data();
+            maapBankAcctNo = cData?.maapBankAcctNo || cData?.maap_bank_acct_no || cData?.accountNumber;
+          }
+        }
+
+        const calculatedTotal =
+          totalOverdueBalance ??
+          invoices.reduce((sum: number, inv: any) => sum + (Number(inv.invoiceTotal) || 0), 0);
+        const invoiceIdsList = invoices.map((inv: any) => inv.invoiceDocumentID || inv.id).join(', ');
+
+        const effectiveSubject =
+          subject ||
+          `Overdue Invoices Statement - ${companyName || 'MailPlus Customer'} (${invoices.length} invoice(s))`;
+
+        // Dispatch Email
+        const dispatchRes = await sendOverdueInvoicesEmail({
+          companyName: companyName || 'Valued Customer',
+          accountNumber: accountNumber || '',
+          contactName: contactName || '',
+          recipientEmails,
+          ccEmails,
+          subject: effectiveSubject,
+          customMessage,
+          invoices,
+          totalOverdueBalance: calculatedTotal,
+          collectorName: author.name || 'MailPlus Credit Management',
+          collectorEmail: author.email || 'accounts@mailplus.com.au',
+          maapBankAcctNo,
+        });
+
+        // Record a DebtCallNote in the audit trail
+        const noteText = `Emailed statement with ${invoices.length} attached invoice(s) [${invoiceIdsList}] totaling $${calculatedTotal.toFixed(
+          2
+        )} to ${recipientEmails.join(', ')}${ccEmails?.length ? ` (CC: ${ccEmails.join(', ')})` : ''}.${
+          customMessage ? `\n\nNotes: "${customMessage}"` : ''
+        }`;
+
+        await recordDebtCallNote(
+          db,
+          {
+            action: 'log_call_note',
+            companyId,
+            note: noteText,
+            outcome: 'Sent Email / SMS',
+          },
+          author
+        );
+
+        return NextResponse.json({
+          success: true,
+          message: `Statement email with ${invoices.length} invoice(s) sent successfully to ${recipientEmails.join(
+            ', '
+          )}.`,
+          simulated: dispatchRes.simulated,
         });
       }
 

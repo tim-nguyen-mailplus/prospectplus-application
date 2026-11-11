@@ -79,6 +79,7 @@ export interface DebtAccount {
   phone: string;
   email: string;
   contactName: string;
+  abn?: string;
   franchiseeId?: string;
   franchiseeName?: string;
   serviceFuelSurcharge?: string;
@@ -177,6 +178,21 @@ export interface MarkInvoicePaidRequest {
   paymentNotes?: string;
 }
 
+export interface SendInvoicesEmailRequest {
+  action: 'send_invoices_email';
+  companyId: string;
+  companyName?: string;
+  accountNumber?: string;
+  contactName?: string;
+  recipientEmails: string[];
+  ccEmails?: string[];
+  subject?: string;
+  customMessage?: string;
+  invoices: DebtInvoice[];
+  totalOverdueBalance?: number;
+  maapBankAcctNo?: string;
+}
+
 export type DebtManagementPostRequest =
   | AssignEvenSplitRequest
   | AssignSingleRequest
@@ -184,4 +200,34 @@ export type DebtManagementPostRequest =
   | AdjustPricingRequest
   | SendCancellationEscalationRequest
   | ToggleInvoicePaymentWatchRequest
-  | MarkInvoicePaidRequest;
+  | MarkInvoicePaidRequest
+  | SendInvoicesEmailRequest;
+
+/**
+ * Formats a financial amount as Australian currency with commas.
+ * e.g. 34644.5 -> "$34,644.50"
+ */
+export function formatCurrency(
+  val: number | string | undefined | null,
+  options?: { minimumFractionDigits?: number; maximumFractionDigits?: number }
+): string {
+  const num = Number(val);
+  if (val === undefined || val === null || isNaN(num)) return '$0.00';
+  const minDigits = options?.minimumFractionDigits ?? 2;
+  const maxDigits = options?.maximumFractionDigits ?? 2;
+  return (
+    '$' +
+    num.toLocaleString('en-AU', {
+      minimumFractionDigits: minDigits,
+      maximumFractionDigits: maxDigits,
+    })
+  );
+}
+
+/**
+ * Formats a financial amount rounded to whole dollars with commas.
+ * e.g. 34644 -> "$34,644"
+ */
+export function formatCurrencyRounded(val: number | string | undefined | null): string {
+  return formatCurrency(val, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+}

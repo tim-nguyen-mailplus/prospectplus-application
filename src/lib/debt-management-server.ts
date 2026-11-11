@@ -638,6 +638,16 @@ export async function loadOverdueDebtAccounts(
       };
     });
 
+    // Sort overdue invoices by default: oldest first (earliest invoiceDate or earliest dueDate)
+    invoices.sort((a, b) => {
+      const dateA = a.invoiceDate || a.dueDate || '';
+      const dateB = b.invoiceDate || b.dueDate || '';
+      if (dateA && dateB && dateA !== dateB) {
+        return dateA.localeCompare(dateB); // Ascending = oldest date first
+      }
+      return b.daysOverdue - a.daysOverdue; // Higher days overdue = older
+    });
+
     const agingBucket = getAgingBucket(maxDays);
 
     const defaultDebtStatus: DebtStatus = meta.debtStatus || (
@@ -690,6 +700,13 @@ export async function loadOverdueDebtAccounts(
       rawInvoices[0]?.contactName ||
       '';
 
+    const resolvedAbn =
+      comp.abn ||
+      comp.companyAbn ||
+      rawInvoices[0]?.abn ||
+      rawInvoices[0]?.companyAbn ||
+      '';
+
     accounts.push({
       companyId,
       companyName: resolvedCompanyName,
@@ -697,6 +714,7 @@ export async function loadOverdueDebtAccounts(
       phone: resolvedPhone,
       email: resolvedEmail,
       contactName: resolvedContactName,
+      abn: resolvedAbn,
       franchiseeId: comp.franchiseeId || comp.franchisee_id || rawInvoices[0]?.franchiseeId,
       franchiseeName: comp.franchiseeName || comp.franchisee || comp.assignedFranchisee || rawInvoices[0]?.franchiseeName,
       serviceFuelSurcharge: comp.serviceFuelSurcharge || 'Yes',

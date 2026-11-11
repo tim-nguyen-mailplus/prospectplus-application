@@ -8,6 +8,8 @@ import {
   DebtAssignedUser,
   DebtAgingBucket,
   DebtStatus,
+  formatCurrency,
+  formatCurrencyRounded,
 } from '@/lib/debt-management-types';
 import {
   DollarSign,
@@ -21,7 +23,10 @@ import {
   Shuffle,
   PhoneCall,
   Calendar,
+  ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   ShieldAlert,
   ArrowUpDown,
   ArrowUp,
@@ -57,7 +62,7 @@ import { canManageDebtAllocations } from '@/lib/lead-permissions';
 import { useToast } from '@/hooks/use-toast';
 
 type WorkflowTab = 'all' | 'action_today' | 'my_accounts' | 'unassigned' | 'critical_60';
-type SortField = 'balance' | 'days_overdue' | 'name' | 'invoices_count' | 'invoice_id';
+type SortField = 'balance' | 'days_overdue' | 'name' | 'invoices_count' | 'invoice_id' | 'oldest_due_date';
 type SortDirection = 'asc' | 'desc';
 
 export default function DebtManagementDashboard() {
@@ -247,6 +252,10 @@ export default function DebtManagementDashboard() {
         const idA = a.invoices[0]?.invoiceDocumentID || '';
         const idB = b.invoices[0]?.invoiceDocumentID || '';
         comparison = idA.localeCompare(idB);
+      } else if (sortField === 'oldest_due_date') {
+        const dateA = a.oldestDueDate || a.invoices[0]?.dueDate || a.invoices[0]?.invoiceDate || '';
+        const dateB = b.oldestDueDate || b.invoices[0]?.dueDate || b.invoices[0]?.invoiceDate || '';
+        comparison = dateA.localeCompare(dateB);
       }
       return sortDirection === 'asc' ? comparison : -comparison;
     });
@@ -273,6 +282,39 @@ export default function DebtManagementDashboard() {
   const selectedAccounts = useMemo(() => {
     return visibleAccounts.filter((a) => selectedCompanyIds.includes(a.companyId));
   }, [visibleAccounts, selectedCompanyIds]);
+
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(25);
+
+  const getInitials = (name: string) => {
+    if (!name) return 'MP';
+    const words = name.replace(/[^\w\s]/g, '').trim().split(/\s+/).filter(Boolean);
+    if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+    return (words[0][0] + words[1][0]).toUpperCase();
+  };
+
+  // Reset to page 1 whenever any filter changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeTab, search, assigneeFilter, agingFilter, statusFilter, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(processedAccounts.length / pageSize));
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [totalPages, currentPage]);
+
+  const paginatedAccounts = useMemo(() => {
+    const startIndex = (currentPage - 1) * pageSize;
+    return processedAccounts.slice(startIndex, startIndex + pageSize);
+  }, [processedAccounts, currentPage, pageSize]);
+
+  const filteredTotalBalance = useMemo(() => {
+    return processedAccounts.reduce((sum, a) => sum + a.totalOverdueBalance, 0);
+  }, [processedAccounts]);
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
@@ -554,11 +596,11 @@ export default function DebtManagementDashboard() {
   const getAgingBadgeClass = (bucket: DebtAgingBucket) => {
     switch (bucket) {
       case '1-15':
-        return 'bg-amber-50 text-amber-900 border-amber-300';
+        return 'bg-amber-50 text-amber-900 border-amber-300/80';
       case '16-30':
-        return 'bg-orange-50 text-orange-900 border-orange-300';
+        return 'bg-orange-50 text-orange-900 border-orange-300/80';
       case '31-60':
-        return 'bg-rose-50 text-rose-900 border-rose-300';
+        return 'bg-rose-50 text-rose-900 border-rose-300/80';
       case '60+':
         return 'bg-red-600 text-white border-red-700 shadow-2xs font-extrabold';
     }
@@ -567,16 +609,41 @@ export default function DebtManagementDashboard() {
   const getStatusBadge = (status: DebtStatus) => {
     switch (status) {
       case 'Promise to Pay':
-        return <Badge className="bg-emerald-600 text-white font-semibold shadow-xs">Promise to Pay</Badge>;
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300 shadow-2xs">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            Promise to Pay
+          </span>
+        );
       case 'Callback Scheduled':
-        return <Badge className="bg-sky-600 text-white font-semibold shadow-xs">Callback Due</Badge>;
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-300 shadow-2xs">
+            <span className="w-1.5 h-1.5 rounded-full bg-sky-500"></span>
+            Callback Due
+          </span>
+        );
       case 'Disputed':
-        return <Badge className="bg-amber-600 text-white font-semibold shadow-xs">Disputed</Badge>;
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-300 shadow-2xs">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+            Disputed
+          </span>
+        );
       case 'Escalated to CS':
-        return <Badge variant="destructive" className="font-bold shadow-xs">Escalated to CS</Badge>;
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-800 border border-rose-300 shadow-2xs">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
+            Escalated to CS
+          </span>
+        );
       case 'Pending Call':
       default:
-        return <Badge variant="outline" className="text-slate-600 border-slate-300 bg-slate-50/50">Pending Call</Badge>;
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+            <span className="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+            Pending Call
+          </span>
+        );
     }
   };
 
@@ -749,21 +816,24 @@ export default function DebtManagementDashboard() {
               <AlertTriangle className="w-4 h-4" />
             </div>
           </div>
-          <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+          <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
             <div
               onClick={() => {
                 setAgingFilter(agingFilter === '1-15' ? 'all' : '1-15');
                 setActiveTab('all');
               }}
-              className={`p-1.5 rounded-lg border cursor-pointer transition-all ${
+              className={`p-2 rounded-xl border cursor-pointer transition-all active:scale-[0.98] ${
                 agingFilter === '1-15'
-                  ? 'bg-amber-100 border-amber-400 font-bold ring-1 ring-amber-400'
-                  : 'bg-slate-50 border-slate-200/80 hover:bg-slate-100/70'
+                  ? 'bg-amber-100/90 border-amber-400 font-bold ring-2 ring-amber-400/40 shadow-xs'
+                  : 'bg-amber-50/50 border-amber-200/80 hover:bg-amber-100/60'
               }`}
             >
-              <div className="text-[10px] text-slate-500 font-semibold">1-15 Days</div>
-              <div className="font-bold text-amber-900 font-mono">
-                ${summary?.bucket1to15.amount.toFixed(0) || '0'}
+              <div className="flex items-center justify-between text-[10px] text-amber-800 font-semibold">
+                <span>1-15 Days</span>
+                <span className="text-[9px] text-amber-700/80 font-mono">{summary?.bucket1to15.count ?? 0} accs</span>
+              </div>
+              <div className="font-extrabold text-amber-950 font-mono text-sm mt-0.5 tracking-tight">
+                {formatCurrencyRounded(summary?.bucket1to15.amount ?? 0)}
               </div>
             </div>
 
@@ -772,15 +842,18 @@ export default function DebtManagementDashboard() {
                 setAgingFilter(agingFilter === '16-30' ? 'all' : '16-30');
                 setActiveTab('all');
               }}
-              className={`p-1.5 rounded-lg border cursor-pointer transition-all ${
+              className={`p-2 rounded-xl border cursor-pointer transition-all active:scale-[0.98] ${
                 agingFilter === '16-30'
-                  ? 'bg-orange-100 border-orange-400 font-bold ring-1 ring-orange-400'
-                  : 'bg-slate-50 border-slate-200/80 hover:bg-slate-100/70'
+                  ? 'bg-orange-100/90 border-orange-400 font-bold ring-2 ring-orange-400/40 shadow-xs'
+                  : 'bg-orange-50/50 border-orange-200/80 hover:bg-orange-100/60'
               }`}
             >
-              <div className="text-[10px] text-slate-500 font-semibold">16-30 Days</div>
-              <div className="font-bold text-orange-900 font-mono">
-                ${summary?.bucket16to30.amount.toFixed(0) || '0'}
+              <div className="flex items-center justify-between text-[10px] text-orange-800 font-semibold">
+                <span>16-30 Days</span>
+                <span className="text-[9px] text-orange-700/80 font-mono">{summary?.bucket16to30.count ?? 0} accs</span>
+              </div>
+              <div className="font-extrabold text-orange-950 font-mono text-sm mt-0.5 tracking-tight">
+                {formatCurrencyRounded(summary?.bucket16to30.amount ?? 0)}
               </div>
             </div>
 
@@ -789,15 +862,18 @@ export default function DebtManagementDashboard() {
                 setAgingFilter(agingFilter === '31-60' ? 'all' : '31-60');
                 setActiveTab('all');
               }}
-              className={`p-1.5 rounded-lg border cursor-pointer transition-all ${
+              className={`p-2 rounded-xl border cursor-pointer transition-all active:scale-[0.98] ${
                 agingFilter === '31-60'
-                  ? 'bg-rose-100 border-rose-400 font-bold ring-1 ring-rose-400'
-                  : 'bg-slate-50 border-slate-200/80 hover:bg-slate-100/70'
+                  ? 'bg-rose-100/90 border-rose-400 font-bold ring-2 ring-rose-400/40 shadow-xs'
+                  : 'bg-rose-50/50 border-rose-200/80 hover:bg-rose-100/60'
               }`}
             >
-              <div className="text-[10px] text-slate-500 font-semibold">31-60 Days</div>
-              <div className="font-bold text-rose-900 font-mono">
-                ${summary?.bucket31to60.amount.toFixed(0) || '0'}
+              <div className="flex items-center justify-between text-[10px] text-rose-800 font-semibold">
+                <span>31-60 Days</span>
+                <span className="text-[9px] text-rose-700/80 font-mono">{summary?.bucket31to60.count ?? 0} accs</span>
+              </div>
+              <div className="font-extrabold text-rose-950 font-mono text-sm mt-0.5 tracking-tight">
+                {formatCurrencyRounded(summary?.bucket31to60.amount ?? 0)}
               </div>
             </div>
 
@@ -806,15 +882,24 @@ export default function DebtManagementDashboard() {
                 setAgingFilter(agingFilter === '60+' ? 'all' : '60+');
                 setActiveTab('all');
               }}
-              className={`p-1.5 rounded-lg border cursor-pointer transition-all ${
+              className={`p-2 rounded-xl border cursor-pointer transition-all active:scale-[0.98] ${
                 agingFilter === '60+'
-                  ? 'bg-red-600 text-white border-red-700 font-bold ring-2 ring-red-400'
-                  : 'bg-slate-50 border-slate-200/80 hover:bg-slate-100/70'
+                  ? 'bg-red-600 text-white border-red-700 font-bold ring-2 ring-red-400 shadow-xs'
+                  : 'bg-red-50/60 border-red-200 hover:bg-red-100/70'
               }`}
             >
-              <div className={`text-[10px] font-semibold ${agingFilter === '60+' ? 'text-white/80' : 'text-slate-500'}`}>60+ Days</div>
-              <div className={`font-bold font-mono ${agingFilter === '60+' ? 'text-white' : 'text-red-700'}`}>
-                ${summary?.bucket60Plus.amount.toFixed(0) || '0'}
+              <div className="flex items-center justify-between text-[10px] font-semibold">
+                <span className={agingFilter === '60+' ? 'text-white/90' : 'text-red-900'}>60+ Days</span>
+                <span className={`text-[9px] font-mono ${agingFilter === '60+' ? 'text-white/80' : 'text-red-700/80'}`}>
+                  {summary?.bucket60Plus.count ?? 0} accs
+                </span>
+              </div>
+              <div
+                className={`font-extrabold font-mono text-sm mt-0.5 tracking-tight ${
+                  agingFilter === '60+' ? 'text-white' : 'text-red-950'
+                }`}
+              >
+                {formatCurrencyRounded(summary?.bucket60Plus.amount ?? 0)}
               </div>
             </div>
           </div>
@@ -1031,12 +1116,12 @@ export default function DebtManagementDashboard() {
         )}
 
         {/* Accounts Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-bold">
+        <div className="overflow-x-auto relative">
+          <table className="w-full text-left text-xs min-w-[1020px]">
+            <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs border-b border-slate-200/90 text-slate-700 uppercase tracking-wider text-[11px] font-bold shadow-2xs">
               <tr>
                 {canDistribute && (
-                  <th className="py-3.5 px-4 w-10">
+                  <th className="py-3 px-4 w-10">
                     <Checkbox
                       checked={
                         processedAccounts.length > 0 &&
@@ -1049,94 +1134,163 @@ export default function DebtManagementDashboard() {
                 )}
                 <th
                   onClick={() => toggleSort('name')}
-                  className="py-3.5 px-4 cursor-pointer hover:bg-slate-100/70 transition-colors select-none"
+                  className={`py-3 px-4 cursor-pointer select-none transition-colors duration-150 ${
+                    sortField === 'name'
+                      ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
+                      : 'hover:bg-slate-100/80 text-slate-700'
+                  }`}
+                  title="Sort by Customer Name"
                 >
                   <div className="flex items-center gap-1.5">
                     <span>Customer Account</span>
                     {sortField === 'name' && (
-                      sortDirection === 'asc' ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
+                      sortDirection === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#095c7b] shrink-0" /> : <ArrowDown className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
                     )}
                   </div>
                 </th>
                 <th
                   onClick={() => toggleSort('balance')}
-                  className="py-3.5 px-4 text-right cursor-pointer hover:bg-slate-100/70 transition-colors select-none"
+                  className={`py-3 px-4 text-right cursor-pointer select-none transition-colors duration-150 ${
+                    sortField === 'balance'
+                      ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
+                      : 'hover:bg-slate-100/80 text-slate-700'
+                  }`}
+                  title="Sort by Overdue Balance"
                 >
                   <div className="flex items-center justify-end gap-1.5">
                     <span>Overdue Balance</span>
                     {sortField === 'balance' && (
-                      sortDirection === 'asc' ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
+                      sortDirection === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#095c7b] shrink-0" /> : <ArrowDown className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
                     )}
                   </div>
                 </th>
                 <th
                   onClick={() => toggleSort('invoice_id')}
-                  className="py-3.5 px-4 cursor-pointer hover:bg-slate-100/70 transition-colors select-none"
+                  className={`py-3 px-4 cursor-pointer select-none transition-colors duration-150 ${
+                    sortField === 'invoice_id'
+                      ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
+                      : 'hover:bg-slate-100/80 text-slate-700'
+                  }`}
+                  title="Sort by Invoice ID"
                 >
                   <div className="flex items-center gap-1.5">
                     <Receipt className="w-3.5 h-3.5 text-[#095c7b]" />
                     <span>Overdue Invoice ID(s)</span>
                     {sortField === 'invoice_id' && (
-                      sortDirection === 'asc' ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
+                      sortDirection === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#095c7b] shrink-0" /> : <ArrowDown className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
                     )}
                   </div>
                 </th>
                 <th
                   onClick={() => toggleSort('days_overdue')}
-                  className="py-3.5 px-4 cursor-pointer hover:bg-slate-100/70 transition-colors select-none"
+                  className={`py-3 px-4 cursor-pointer select-none transition-colors duration-150 ${
+                    sortField === 'days_overdue'
+                      ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
+                      : 'hover:bg-slate-100/80 text-slate-700'
+                  }`}
+                  title="Sort by Days Overdue"
                 >
                   <div className="flex items-center gap-1.5">
                     <span>Aging Tier</span>
                     {sortField === 'days_overdue' && (
-                      sortDirection === 'asc' ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
+                      sortDirection === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#095c7b] shrink-0" /> : <ArrowDown className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
                     )}
                   </div>
                 </th>
-                <th className="py-3.5 px-4">Assigned Collector</th>
-                <th className="py-3.5 px-4">Follow-up / Promise</th>
-                <th className="py-3.5 px-4 text-center">Status</th>
-                <th className="py-3.5 px-4 text-right">Action</th>
+                <th className="py-3 px-4 text-left">Assigned Collector</th>
+                <th className="py-3 px-4 text-left">Follow-up / Promise</th>
+                <th className="py-3 px-4 text-center">Status</th>
+                <th className="py-3 px-4 text-right">Action</th>
               </tr>
             </thead>
 
             <tbody className="divide-y divide-slate-100 text-slate-700">
               {loading ? (
-                <tr>
-                  <td colSpan={canDistribute ? 9 : 8} className="py-20 text-center text-slate-400">
-                    <div className="flex flex-col items-center justify-center gap-2">
-                      <RefreshCw className="w-6 h-6 animate-spin text-[#095c7b]" />
-                      <span className="font-semibold text-slate-600">Loading live debt collection queue...</span>
-                    </div>
-                  </td>
-                </tr>
+                Array.from({ length: 6 }).map((_, idx) => (
+                  <tr key={idx} className="animate-pulse border-b border-slate-100">
+                    {canDistribute && (
+                      <td className="py-3 px-4 w-10">
+                        <div className="w-4 h-4 bg-slate-200 rounded" />
+                      </td>
+                    )}
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-slate-200 shrink-0" />
+                        <div className="space-y-1.5 flex-1">
+                          <div className="h-3.5 bg-slate-200 rounded w-40" />
+                          <div className="h-2.5 bg-slate-100 rounded w-28" />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <div className="h-4 bg-slate-200 rounded w-20 ml-auto" />
+                      <div className="h-2 bg-slate-100 rounded w-10 ml-auto mt-1" />
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="h-6 bg-slate-200 rounded-md w-28" />
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="h-5 bg-slate-200 rounded-full w-24" />
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="h-7 bg-slate-200 rounded-md w-32" />
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="h-5 bg-slate-200 rounded w-24" />
+                    </td>
+                    <td className="py-3 px-4 text-center">
+                      <div className="h-5 bg-slate-200 rounded-full w-20 mx-auto" />
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <div className="h-8 bg-slate-200 rounded-lg w-28 ml-auto" />
+                    </td>
+                  </tr>
+                ))
               ) : processedAccounts.length === 0 ? (
                 <tr>
                   <td colSpan={canDistribute ? 9 : 8} className="py-20 text-center text-slate-400">
-                    <div className="flex flex-col items-center justify-center gap-2">
-                      <div className="p-3 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200">
+                    <div className="flex flex-col items-center justify-center gap-2.5 max-w-md mx-auto">
+                      <div className="p-3.5 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200 shadow-xs">
                         <CheckCircle2 className="w-8 h-8" />
                       </div>
-                      <span className="font-bold text-slate-800 text-sm">
+                      <span className="font-bold text-slate-900 text-sm">
                         No overdue accounts found in this view!
                       </span>
-                      <span className="text-xs text-slate-500 max-w-sm">
-                        All invoices are current or paid up. Switch tabs or clear search filters to view other records.
+                      <span className="text-xs text-slate-500 leading-relaxed">
+                        All invoices are current or paid up. Switch tabs or clear your search filters to explore other delinquent records.
                       </span>
+                      {(search || assigneeFilter !== 'all' || agingFilter !== 'all' || statusFilter !== 'all' || activeTab !== 'all') && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setSearch('');
+                            setActiveTab('all');
+                            setAssigneeFilter('all');
+                            setAgingFilter('all');
+                            setStatusFilter('all');
+                          }}
+                          className="mt-2 text-xs text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/10 font-bold"
+                        >
+                          Clear Active Filters
+                        </Button>
+                      )}
                     </div>
                   </td>
                 </tr>
               ) : (
-                processedAccounts.map((acc) => {
+                paginatedAccounts.map((acc) => {
                   const isSelected = selectedCompanyIds.includes(acc.companyId);
                   return (
                     <tr
                       key={acc.companyId}
-                      className={`hover:bg-slate-50/90 transition-colors ${
-                        isSelected ? 'bg-[#095c7b]/5' : ''
+                      className={`hover:bg-slate-50/90 transition-colors duration-150 ${
+                        isSelected ? 'bg-[#095c7b]/[0.06] ring-1 ring-inset ring-[#095c7b]/20' : ''
                       }`}
                     >
                       {canDistribute && (
-                        <td className="py-3.5 px-4">
+                        <td className="py-3 px-4 w-10">
                           <Checkbox
                             checked={isSelected}
                             onCheckedChange={() => toggleSelectRow(acc.companyId)}
@@ -1146,65 +1300,98 @@ export default function DebtManagementDashboard() {
                       )}
 
                       {/* Customer Name & Account */}
-                      <td className="py-3.5 px-4">
-                        <div
-                          className="font-bold text-slate-900 hover:text-[#095c7b] cursor-pointer leading-snug flex items-center gap-1.5"
-                          onClick={() => openActionDrawer(acc)}
-                        >
-                          <span>{acc.companyName}</span>
-                          {acc.cancellationRequested && (
-                            <span className="text-[10px] font-black uppercase px-1.5 py-0.2 rounded bg-rose-500 text-white animate-pulse">
-                              Cancelled
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
-                          <span
-                            onClick={() => copyToClipboard(acc.accountNumber, acc.accountNumber)}
-                            className="font-mono hover:text-slate-800 cursor-pointer inline-flex items-center gap-0.5 text-slate-500 font-semibold"
-                            title="Click to copy account number"
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2.5">
+                          {/* Company Initials Avatar */}
+                          <div
+                            onClick={() => openActionDrawer(acc)}
+                            className="w-8 h-8 rounded-lg bg-[#095c7b]/10 text-[#095c7b] border border-[#095c7b]/20 font-black text-xs flex items-center justify-center shrink-0 select-none cursor-pointer hover:bg-[#095c7b]/20 transition-colors"
+                            title={`Open ${acc.companyName}`}
                           >
-                            {acc.accountNumber}
-                            {copiedId === acc.accountNumber ? (
-                              <Check className="w-2.5 h-2.5 text-emerald-600" />
-                            ) : (
-                              <Copy className="w-2.5 h-2.5 text-slate-400 opacity-60" />
-                            )}
-                          </span>
-                          <span>•</span>
-                          <span>{acc.franchiseeName || 'MailPlus'}</span>
-                          {acc.phone && (
-                            <>
-                              <span>•</span>
-                              <a
-                                href={`tel:${acc.phone.replace(/\s+/g, '')}`}
-                                className="font-semibold text-slate-700 hover:text-[#095c7b] inline-flex items-center gap-1"
+                            {getInitials(acc.companyName)}
+                          </div>
+
+                          <div className="min-w-0">
+                            <div
+                              className="font-bold text-slate-900 hover:text-[#095c7b] cursor-pointer leading-tight flex items-center gap-1.5 text-xs group"
+                              onClick={() => openActionDrawer(acc)}
+                              title={acc.companyName}
+                            >
+                              <span className="truncate max-w-[260px] group-hover:underline">
+                                {acc.companyName}
+                              </span>
+                              {acc.cancellationRequested && (
+                                <Badge
+                                  variant="destructive"
+                                  className="text-[9px] uppercase px-1.5 py-0 h-4 font-black tracking-wider animate-pulse shrink-0"
+                                >
+                                  Cancellation Req
+                                </Badge>
+                              )}
+                            </div>
+
+                            <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 font-medium">
+                              {/* Account Number Copy Pill */}
+                              <span
+                                onClick={() => copyToClipboard(acc.accountNumber, acc.accountNumber)}
+                                className="font-mono text-slate-700 hover:text-[#095c7b] cursor-pointer inline-flex items-center gap-0.5 font-bold bg-slate-100 hover:bg-slate-200/90 px-1.5 py-0.2 rounded text-[10.5px] border border-slate-200/80 transition-colors"
+                                title="Click to copy account number"
                               >
-                                <Phone className="w-2.5 h-2.5 text-slate-400" />
-                                {acc.phone}
-                              </a>
-                            </>
-                          )}
+                                {acc.accountNumber}
+                                {copiedId === acc.accountNumber ? (
+                                  <Check className="w-2.5 h-2.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-2.5 h-2.5 text-slate-400 opacity-60" />
+                                )}
+                              </span>
+                              <span className="text-slate-300">•</span>
+                              <span
+                                className="text-slate-600 text-[11px] truncate max-w-[130px]"
+                                title={acc.franchiseeName || 'MailPlus'}
+                              >
+                                {acc.franchiseeName || 'MailPlus'}
+                              </span>
+                              {acc.phone && (
+                                <>
+                                  <span className="text-slate-300">•</span>
+                                  <a
+                                    href={`tel:${acc.phone.replace(/\s+/g, '')}`}
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="font-semibold text-slate-700 hover:text-[#095c7b] inline-flex items-center gap-1 hover:underline transition-colors"
+                                    title={`Call ${acc.phone}`}
+                                  >
+                                    <Phone className="w-2.5 h-2.5 text-slate-400" />
+                                    <span>{acc.phone}</span>
+                                  </a>
+                                </>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </td>
 
                       {/* Overdue Balance */}
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="font-black text-slate-900 text-sm font-mono">
-                          ${acc.totalOverdueBalance.toFixed(2)}
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="font-black text-slate-900 text-sm font-mono tracking-tight">
+                          ${acc.totalOverdueBalance.toLocaleString('en-AU', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
                         </div>
-                        <div className="text-[10px] text-slate-400 uppercase font-semibold">inc GST</div>
+                        <div className="text-[10px] text-slate-400 uppercase font-semibold tracking-wider">
+                          inc GST
+                        </div>
                       </td>
 
                       {/* Overdue Invoice ID(s) */}
-                      <td className="py-3.5 px-4">
+                      <td className="py-3 px-4">
                         {acc.invoices && acc.invoices.length > 0 ? (
                           <div className="flex flex-col items-start gap-1">
-                            <div className="flex flex-wrap items-center gap-1.5 max-w-[240px]">
+                            <div className="flex flex-wrap items-center gap-1.5 max-w-[250px]">
                               {acc.invoices.slice(0, 2).map((inv) => (
                                 <div
                                   key={inv.id}
-                                  className="inline-flex items-center rounded-md border border-slate-200/90 overflow-hidden shadow-2xs"
+                                  className="inline-flex items-center rounded-md border border-slate-200/90 overflow-hidden shadow-2xs bg-white text-xs"
                                 >
                                   {/* 1-Click Copy Badge */}
                                   <button
@@ -1213,7 +1400,7 @@ export default function DebtManagementDashboard() {
                                       e.stopPropagation();
                                       copyToClipboard(inv.invoiceDocumentID, inv.invoiceDocumentID);
                                     }}
-                                    className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 px-2 py-0.5 cursor-pointer transition-all active:scale-95"
+                                    className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 px-2 py-0.5 cursor-pointer transition-colors active:scale-95"
                                     title={`Click to copy Invoice ID: ${inv.invoiceDocumentID}`}
                                   >
                                     <Receipt className="w-2.5 h-2.5 text-[#095c7b]" />
@@ -1232,7 +1419,7 @@ export default function DebtManagementDashboard() {
                                       e.stopPropagation();
                                       handleToggleWatch(acc.companyId, inv.id, inv.invoiceDocumentID);
                                     }}
-                                    className={`inline-flex items-center justify-center px-1.5 py-0.5 border-l cursor-pointer transition-all active:scale-95 ${
+                                    className={`inline-flex items-center justify-center px-1.5 py-0.5 border-l cursor-pointer transition-colors active:scale-95 ${
                                       inv.isTaggedByCurrentUser
                                         ? 'bg-emerald-100 border-emerald-300 text-emerald-800 hover:bg-emerald-200'
                                         : 'bg-slate-100/90 border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-200'
@@ -1272,7 +1459,17 @@ export default function DebtManagementDashboard() {
                                 {acc.overdueInvoicesCount} {acc.overdueInvoicesCount === 1 ? 'inv' : 'invs'}
                               </span>
                               <span>•</span>
-                              <span>Due {acc.oldestDueDate}</span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleSort('oldest_due_date');
+                                }}
+                                className="hover:text-[#095c7b] hover:underline cursor-pointer transition-colors"
+                                title="Click to sort table by oldest due date"
+                              >
+                                Due {acc.oldestDueDate}
+                              </button>
                             </div>
                           </div>
                         ) : (
@@ -1281,41 +1478,55 @@ export default function DebtManagementDashboard() {
                       </td>
 
                       {/* Aging Badge */}
-                      <td className="py-3.5 px-4">
+                      <td className="py-3 px-4 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getAgingBadgeClass(
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border shadow-2xs ${getAgingBadgeClass(
                             acc.agingBucket
                           )}`}
                         >
-                          {acc.maxDaysOverdue}d overdue
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              acc.agingBucket === '60+'
+                                ? 'bg-white animate-pulse'
+                                : acc.agingBucket === '31-60'
+                                ? 'bg-rose-500'
+                                : acc.agingBucket === '16-30'
+                                ? 'bg-orange-500'
+                                : 'bg-amber-500'
+                            }`}
+                          />
+                          <span>{acc.maxDaysOverdue}d overdue</span>
                         </span>
                       </td>
 
                       {/* Assigned Collector / Inline Reassignment */}
-                      <td className="py-3.5 px-4">
+                      <td className="py-3 px-4">
                         {canDistribute ? (
                           <Select
                             value={acc.assignedTo?.uid || 'none'}
                             onValueChange={(val) => handleInlineReassign(acc.companyId, val)}
                           >
-                            <SelectTrigger className="h-7 text-xs bg-white border-slate-200 w-34 shadow-2xs">
+                            <SelectTrigger className="h-7.5 text-xs bg-white border-slate-200 w-36 shadow-2xs hover:border-slate-300">
                               <SelectValue placeholder="Unassigned" />
                             </SelectTrigger>
                             <SelectContent className="bg-white">
-                              <SelectItem value="none" className="text-xs text-amber-800">
+                              <SelectItem value="none" className="text-xs text-amber-800 font-semibold">
                                 Unassigned
                               </SelectItem>
                               {teamMembers.map((m) => (
                                 <SelectItem key={m.uid} value={m.uid} className="text-xs">
-                                  {m.name}
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                    <span>{m.name}</span>
+                                  </div>
                                 </SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
                         ) : acc.assignedTo ? (
                           <div className="flex items-center gap-1.5">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                            <span className="font-semibold text-slate-800">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                            <span className="font-semibold text-slate-800 text-xs truncate max-w-[130px]">
                               {acc.assignedTo.name}
                             </span>
                           </div>
@@ -1327,44 +1538,64 @@ export default function DebtManagementDashboard() {
                       </td>
 
                       {/* Follow-up / Promise */}
-                      <td className="py-3.5 px-4">
+                      <td className="py-3 px-4 min-w-[130px]">
                         {acc.promiseToPayDate ? (
-                          <div className="text-emerald-800">
-                            <div className="font-bold flex items-center gap-1 text-xs">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              Pay: {acc.promiseToPayDate}
+                          <div
+                            className={`p-1.5 rounded-lg border text-xs ${
+                              acc.promiseToPayDate < todayStr
+                                ? 'bg-rose-50/90 border-rose-200 text-rose-950'
+                                : acc.promiseToPayDate === todayStr
+                                ? 'bg-amber-50/90 border-amber-200 text-amber-950 font-bold'
+                                : 'bg-emerald-50/90 border-emerald-200 text-emerald-950'
+                            }`}
+                          >
+                            <div className="font-bold flex items-center gap-1 text-[11px]">
+                              <CheckCircle2
+                                className={`w-3 h-3 shrink-0 ${
+                                  acc.promiseToPayDate < todayStr ? 'text-rose-600' : 'text-emerald-600'
+                                }`}
+                              />
+                              <span>Pay: {acc.promiseToPayDate}</span>
                             </div>
-                            <div className="text-[10px] text-emerald-600 font-mono font-bold">
-                              ${(acc.promisedAmount ?? acc.totalOverdueBalance).toFixed(2)}
+                            <div className="text-[10px] font-mono font-bold mt-0.5 text-slate-700">
+                              {formatCurrency(acc.promisedAmount ?? acc.totalOverdueBalance)}
                             </div>
                           </div>
                         ) : acc.nextCallbackDate ? (
-                          <div className="text-sky-900">
-                            <div className="font-bold flex items-center gap-1 text-xs">
-                              <Clock className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                              Call: {acc.nextCallbackDate}
+                          <div
+                            className={`p-1.5 rounded-lg border text-xs ${
+                              acc.nextCallbackDate < todayStr
+                                ? 'bg-rose-50/90 border-rose-200 text-rose-950'
+                                : acc.nextCallbackDate === todayStr
+                                ? 'bg-sky-50/90 border-sky-300 text-sky-950 font-bold'
+                                : 'bg-slate-50 border-slate-200 text-slate-800'
+                            }`}
+                          >
+                            <div className="font-bold flex items-center gap-1 text-[11px]">
+                              <Clock className="w-3 h-3 text-sky-600 shrink-0" />
+                              <span>Call: {acc.nextCallbackDate}</span>
                             </div>
                           </div>
                         ) : (
-                          <span className="text-slate-400 italic">No schedule set</span>
+                          <span className="text-slate-400 italic text-[11px]">No follow-up set</span>
                         )}
                       </td>
 
                       {/* Status */}
-                      <td className="py-3.5 px-4 text-center">
+                      <td className="py-3 px-4 text-center whitespace-nowrap">
                         {getStatusBadge(acc.debtStatus)}
                       </td>
 
                       {/* Action */}
-                      <td className="py-3.5 px-4 text-right">
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
                         <Button
                           type="button"
                           size="sm"
                           onClick={() => openActionDrawer(acc)}
-                          className="bg-slate-900 hover:bg-[#095c7b] text-white text-xs h-7.5 px-3 font-bold shadow-xs gap-1.5 active:scale-95 transition-all"
+                          className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs h-8 px-3 font-bold shadow-xs gap-1.5 active:scale-95 transition-all cursor-pointer"
                         >
                           <PhoneCall className="w-3 h-3" />
-                          Work Account
+                          <span>Work Account</span>
                         </Button>
                       </td>
                     </tr>
@@ -1375,15 +1606,144 @@ export default function DebtManagementDashboard() {
           </table>
         </div>
 
-        {/* Footer info bar */}
-        <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-          <div>
-            Showing <strong>{processedAccounts.length}</strong> of <strong>{visibleAccounts.length}</strong> delinquent accounts
+        {/* Polished Pagination & Summary Bar */}
+        <div className="p-4 bg-slate-50/90 border-t border-slate-200 flex flex-col md:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+          {/* Left: Row counts, Page Size Selector, and Filtered Total */}
+          <div className="flex flex-wrap items-center gap-3">
+            <span>
+              Showing{' '}
+              <strong>
+                {processedAccounts.length === 0
+                  ? 0
+                  : (currentPage - 1) * pageSize + 1}
+                –{Math.min(currentPage * pageSize, processedAccounts.length)}
+              </strong>{' '}
+              of <strong>{processedAccounts.length}</strong> delinquent accounts
+              {processedAccounts.length !== visibleAccounts.length && (
+                <span className="text-slate-400 ml-1">
+                  (filtered from {visibleAccounts.length})
+                </span>
+              )}
+            </span>
+
+            <span className="text-slate-300 hidden sm:inline">|</span>
+
+            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+              <span>Per page:</span>
+              <Select
+                value={String(pageSize)}
+                onValueChange={(val) => {
+                  setPageSize(Number(val));
+                  setCurrentPage(1);
+                }}
+              >
+                <SelectTrigger className="h-7 w-16 text-xs bg-white border-slate-200">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="bg-white">
+                  <SelectItem value="15" className="text-xs">15</SelectItem>
+                  <SelectItem value="25" className="text-xs">25</SelectItem>
+                  <SelectItem value="50" className="text-xs">50</SelectItem>
+                  <SelectItem value="100" className="text-xs">100</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <span className="text-slate-300 hidden sm:inline">|</span>
+
+            <div className="text-xs text-slate-600">
+              <span>Filtered Balance: </span>
+              <strong className="font-mono text-slate-900 font-bold">
+                ${filteredTotalBalance.toLocaleString('en-AU', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </strong>
+            </div>
           </div>
-          <div className="text-slate-400 flex items-center gap-2">
-            <span>MailPlus Debt Engine</span>
-            <span>•</span>
-            <span>{canDistribute ? 'Manager View (All Accounts)' : 'Collector View (My Assigned Invoices)'}</span>
+
+          {/* Right: Page Navigation Buttons */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-slate-500 mr-2 font-medium">
+              Page {currentPage} of {totalPages}
+            </span>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={currentPage <= 1}
+              onClick={() => setCurrentPage(1)}
+              className="h-7 w-7 p-0 bg-white hover:bg-slate-100 disabled:opacity-40"
+              title="First Page"
+            >
+              <ChevronsLeft className="w-3.5 h-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={currentPage <= 1}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              className="h-7 w-7 p-0 bg-white hover:bg-slate-100 disabled:opacity-40"
+              title="Previous Page"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </Button>
+
+            {/* Page number buttons */}
+            {Array.from({ length: Math.min(5, totalPages) }, (_, idx) => {
+              let pageNum = currentPage;
+              if (totalPages <= 5) {
+                pageNum = idx + 1;
+              } else if (currentPage <= 3) {
+                pageNum = idx + 1;
+              } else if (currentPage >= totalPages - 2) {
+                pageNum = totalPages - 4 + idx;
+              } else {
+                pageNum = currentPage - 2 + idx;
+              }
+
+              return (
+                <Button
+                  key={pageNum}
+                  type="button"
+                  size="sm"
+                  variant={currentPage === pageNum ? 'default' : 'outline'}
+                  onClick={() => setCurrentPage(pageNum)}
+                  className={`h-7 w-7 p-0 text-xs font-bold ${
+                    currentPage === pageNum
+                      ? 'bg-[#095c7b] hover:bg-[#074760] text-white shadow-2xs'
+                      : 'bg-white hover:bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {pageNum}
+                </Button>
+              );
+            })}
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={currentPage >= totalPages}
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              className="h-7 w-7 p-0 bg-white hover:bg-slate-100 disabled:opacity-40"
+              title="Next Page"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={currentPage >= totalPages}
+              onClick={() => setCurrentPage(totalPages)}
+              className="h-7 w-7 p-0 bg-white hover:bg-slate-100 disabled:opacity-40"
+              title="Last Page"
+            >
+              <ChevronsRight className="w-3.5 h-3.5" />
+            </Button>
           </div>
         </div>
       </div>
