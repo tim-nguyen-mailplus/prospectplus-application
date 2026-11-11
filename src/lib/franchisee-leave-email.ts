@@ -2,6 +2,7 @@ import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import {
   formatAusDateDisplay,
   FranchiseeLeaveEntry,
+  normalizeOperatorsOnLeave,
 } from '@/lib/franchisee-leave-types';
 
 export const FRANCHISEE_LEAVE_NOTIFICATION_RECIPIENTS = [
@@ -43,9 +44,24 @@ export async function sendFranchiseeLeaveNotificationEmail(params: {
       ? 'Updated'
       : 'New Submission';
 
+  const operatorsOnLeave = normalizeOperatorsOnLeave(
+    entry.operatorsOnLeave,
+    entry.coveringOperators,
+    entry.franchiseeName,
+    entry.hasOperatorCovering,
+    entry.noCoveragePlan
+  );
+
+  const operatorsCount = operatorsOnLeave.length;
+  const coveredCount = operatorsOnLeave.filter((op) => op.hasReliefDriver).length;
+  const anyUncovered = operatorsOnLeave.some((op) => !op.hasReliefDriver);
+
   const attentionFlags: string[] = [];
   if (entry.isOnlyPublicHolidays && eventType !== 'cancelled') {
     attentionFlags.push(`PUBLIC HOLIDAYS ONLY (${entry.franchiseeState || 'AU'})`);
+  }
+  if (anyUncovered && eventType !== 'cancelled') {
+    attentionFlags.push('UNCOVERED OPERATOR(S)');
   }
   if (!entry.hasOperatorCovering && eventType !== 'cancelled') {
     attentionFlags.push('NO OPERATOR COVER');
@@ -60,54 +76,137 @@ export async function sendFranchiseeLeaveNotificationEmail(params: {
   const flagPrefix =
     attentionFlags.length > 0 ? `[${attentionFlags.join(' | ')}] ` : '';
 
+  const operatorNamesSummary = operatorsOnLeave
+    .map((o) => o.operatorName)
+    .join(', ');
+
   const subject = `${flagPrefix}Franchisee Leave Register (${actionLabel}): ${
     entry.franchiseeName || entry.franchiseeId
-  } (${startFormatted} - ${endFormatted})`;
+  }${operatorNamesSummary ? ` [${operatorNamesSummary}]` : ''} (${startFormatted} - ${endFormatted})`;
 
   const operatorsRowsHtml =
-    entry.hasOperatorCovering && entry.coveringOperators.length > 0
-      ? entry.coveringOperators
+    operatorsOnLeave.length > 0
+      ? operatorsOnLeave
           .map(
             (op, idx) => `
               <tr>
-                <td style="padding: 12px 14px; border-top: 1px solid #e2e8f0; background-color: #ffffff; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                <td style="padding: 16px 18px; border-top: ${
+                  idx > 0 ? '2px solid #edf2f7' : '1px solid #e2e8f0'
+                }; background-color: #ffffff; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
                   <table width="100%" border="0" cellpadding="0" cellspacing="0">
+                    <!-- Operator on Leave Header -->
                     <tr>
-                      <td width="32" valign="top" style="font-size: 13px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                        #${idx + 1}
-                      </td>
-                      <td valign="top" style="font-size: 13px; color: #2d3748; line-height: 1.5; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                        <p style="margin: 0 0 4px; font-size: 14px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                          ${escapeHtml(op.name)}
-                          <span style="font-size: 11px; font-weight: 600; color: #095c7b; background-color: #e6f2f7; padding: 2px 8px; border-radius: 4px; margin-left: 6px;">
-                            ${escapeHtml(op.shiftScope)}
-                          </span>
-                        </p>
-                        <p style="margin: 0 0 2px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                          <strong style="color: #2d3748;">Phone:</strong> ${escapeHtml(
-                            op.phone || 'N/A'
-                          )} &nbsp;|&nbsp; <strong style="color: #2d3748;">Email:</strong> ${escapeHtml(
-              op.email || 'N/A'
-            )}
-                        </p>
-                        ${
-                          op.roleOrRelationship
-                            ? `<p style="margin: 0 0 2px; font-size: 12px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;"><strong style="color: #2d3748;">Arrangement:</strong> ${escapeHtml(
-                                op.roleOrRelationship
-                              )}${
-                                op.operatorInternalId
-                                  ? ` (Operator ID: ${escapeHtml(op.operatorInternalId)})`
+                      <td style="padding-bottom: 10px;">
+                        <table width="100%" border="0" cellpadding="0" cellspacing="0">
+                          <tr>
+                            <td width="32" valign="top" style="font-size: 13px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                              #${idx + 1}
+                            </td>
+                            <td valign="top" style="font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                              <p style="margin: 0 0 2px; font-size: 14px; font-weight: 700; color: #095c7b;">
+                                <span style="font-size: 11px; font-weight: 700; color: #ffffff; background-color: #095c7b; padding: 2px 7px; border-radius: 4px; margin-right: 6px; text-transform: uppercase;">
+                                  ${op.isOwner ? 'Franchisee Owner' : 'Operator on Leave'}
+                                </span>
+                                ${escapeHtml(op.operatorName)}
+                                ${
+                                  op.roleOrTitle
+                                    ? `<span style="font-size: 12px; font-weight: 600; color: #4a5568; margin-left: 4px;">(${escapeHtml(
+                                        op.roleOrTitle
+                                      )})</span>`
+                                    : ''
+                                }
+                              </p>
+                              ${
+                                op.operatorPhone || op.operatorEmail
+                                  ? `<p style="margin: 0; font-size: 12px; color: #718096;">
+                                      ${
+                                        op.operatorPhone
+                                          ? `<strong>Phone:</strong> ${escapeHtml(
+                                              op.operatorPhone
+                                            )} &nbsp;|&nbsp; `
+                                          : ''
+                                      }
+                                      ${
+                                        op.operatorEmail
+                                          ? `<strong>Email:</strong> ${escapeHtml(
+                                              op.operatorEmail
+                                            )}`
+                                          : ''
+                                      }
+                                    </p>`
                                   : ''
-                              }</p>`
-                            : ''
-                        }
-                        ${
-                          op.coverageNotes
-                            ? `<p style="margin: 4px 0 0; font-size: 12px; color: #4a5568; font-style: italic; font-family: 'Inter', system-ui, -apple-system, sans-serif;"><strong style="color: #2d3748; font-style: normal;">Coverage Notes:</strong> ${escapeHtml(
+                              }
+                            </td>
+                          </tr>
+                        </table>
+                      </td>
+                    </tr>
+
+                    <!-- Relief Coverage Sub-Card -->
+                    <tr>
+                      <td style="padding-left: 32px;">
+                        <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: ${
+                          op.hasReliefDriver ? '#f0f7fa' : '#fffaf0'
+                        }; border: 1px solid ${
+              op.hasReliefDriver ? '#bee3f8' : '#feebc8'
+            }; border-left: 4px solid ${
+              op.hasReliefDriver ? '#095c7b' : '#dd6b20'
+            }; border-radius: 6px;">
+                          <tr>
+                            <td style="padding: 12px 14px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                              <p style="margin: 0 0 4px; font-size: 11px; font-weight: 700; color: ${
+                                op.hasReliefDriver ? '#095c7b' : '#c05621'
+                              }; text-transform: uppercase; letter-spacing: 0.5px;">
+                                ${
+                                  op.hasReliefDriver
+                                    ? '✓ Designated Relief Driver'
+                                    : '⚠ No Relief Driver Covering'
+                                }
+                              </p>
+                              ${
+                                op.hasReliefDriver
+                                  ? `
+                              <p style="margin: 0 0 4px; font-size: 14px; font-weight: 700; color: #1a202c;">
+                                ${escapeHtml(op.reliefDriverName || 'Relief Driver')}
+                                <span style="font-size: 11px; font-weight: 600; color: #095c7b; background-color: #ffffff; border: 1px solid #bee3f8; padding: 2px 7px; border-radius: 4px; margin-left: 6px;">
+                                  ${escapeHtml(op.shiftScope)}
+                                </span>
+                              </p>
+                              <p style="margin: 0 0 2px; font-size: 12px; color: #4a5568;">
+                                <strong>Contact Phone:</strong> ${escapeHtml(
+                                  op.reliefDriverPhone || 'N/A'
+                                )}
+                                ${
+                                  op.reliefDriverEmail
+                                    ? ` &nbsp;|&nbsp; <strong>Email:</strong> ${escapeHtml(
+                                        op.reliefDriverEmail
+                                      )}`
+                                    : ''
+                                }
+                              </p>
+                              ${
                                 op.coverageNotes
-                              )}</p>`
-                            : ''
-                        }
+                                  ? `<p style="margin: 4px 0 0; font-size: 12px; color: #4a5568; font-style: italic;">
+                                      <strong style="font-style: normal; color: #2d3748;">Handover Notes:</strong> ${escapeHtml(
+                                        op.coverageNotes
+                                      )}
+                                    </p>`
+                                  : ''
+                              }
+                              `
+                                  : `
+                              <p style="margin: 0; font-size: 12px; color: #744210; line-height: 1.4;">
+                                <strong>Plan during leave:</strong> ${escapeHtml(
+                                  op.noReliefPlan ||
+                                    entry.noCoveragePlan ||
+                                    'No relief driver assigned for this operator. Customer runs may be paused or merged.'
+                                )}
+                              </p>
+                              `
+                              }
+                            </td>
+                          </tr>
+                        </table>
                       </td>
                     </tr>
                   </table>
@@ -215,6 +314,12 @@ export async function sendFranchiseeLeaveNotificationEmail(params: {
                         )}</td>
                       </tr>
                       <tr>
+                        <td width="160" style="padding-bottom: 8px; font-size: 13px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif;">Operators on Leave:</td>
+                        <td style="padding-bottom: 8px; font-size: 13px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${escapeHtml(
+                          operatorNamesSummary || 'Not specified'
+                        )} (${operatorsCount} Person${operatorsCount === 1 ? '' : 's'})</td>
+                      </tr>
+                      <tr>
                         <td width="160" style="${entry.isOnlyPublicHolidays ? 'padding-bottom: 8px;' : ''} font-size: 13px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif;">Emergency Mobile:</td>
                         <td style="${entry.isOnlyPublicHolidays ? 'padding-bottom: 8px;' : ''} font-size: 13px; font-weight: 600; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${escapeHtml(
                           entry.emergencyContactPhone || 'Not provided'
@@ -244,19 +349,17 @@ export async function sendFranchiseeLeaveNotificationEmail(params: {
                 </tr>
               </table>
 
-              <!-- 2. Operator / Driver Coverage Table -->
+              <!-- 2. Operators on Leave & Relief Coverage Table -->
               <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 20px;">
                 <tr>
                   <td style="padding: 12px 16px; background-color: ${
-                    entry.hasOperatorCovering ? '#095c7b' : '#c05621'
+                    anyUncovered ? '#c05621' : '#095c7b'
                   }; color: #ffffff; font-size: 13px; font-weight: 700; border-radius: 7px 7px 0 0; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                    2. Operator / Driver Coverage: ${
-                      entry.hasOperatorCovering
-                        ? `YES (${entry.coveringOperators.length} Covering Driver${
-                            entry.coveringOperators.length === 1 ? '' : 's'
-                          })`
-                        : 'NO OPERATOR / DRIVER COVERING'
-                    }
+                    2. Operators on Leave &amp; Relief Coverage: ${operatorsCount} Operator${
+                      operatorsCount === 1 ? '' : 's'
+                    } (${coveredCount} with Relief Driver${coveredCount === 1 ? '' : 's'}${
+                      anyUncovered ? `, ${operatorsCount - coveredCount} Uncovered` : ''
+                    })
                   </td>
                 </tr>
                 ${operatorsRowsHtml}

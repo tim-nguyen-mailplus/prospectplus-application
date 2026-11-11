@@ -3,6 +3,7 @@
  * Provides data aggregation, dimensional grouping, and executive metrics calculations
  * for management reporting.
  */
+import { getAustralianPublicHolidays, type HolidayDetail, type AustralianState } from '@/lib/australian-state-holidays';
 
 export interface RawInvoiceData {
   id?: string;
@@ -27,10 +28,16 @@ export interface RawInvoiceData {
   franchisorRetainedExGst?: number;
   commissionRate?: number;
   partnerChannel?: CustomerPartnerChannel;
+  includeFuelSurcharge?: boolean;
+  fuelSurchargePercent?: number;
+  fuelSurchargeAmount?: number;
   items?: Array<{
     service?: string;
     item?: string;
     itemName?: string;
+    itemId?: string;
+    itemCode?: string;
+    description?: string;
     rate?: number;
     qty?: number;
     quantity?: number;
@@ -75,6 +82,19 @@ export interface RawFranchiseeBillData {
   }>;
 }
 
+export interface FuelSurchargeMetrics {
+  totalFuelSurchargeExGst: number;
+  totalFuelSurchargeGst: number;
+  totalFuelSurchargeIncGst: number;
+  serviceRevenueWithFuelExGst: number;
+  serviceRevenueWithFuelIncGst: number;
+  serviceRevenueWithoutFuelExGst: number;
+  serviceRevenueWithoutFuelIncGst: number;
+  fuelSurchargeEffectiveRatePercent: number;
+  serviceInvoicesWithFuelCount: number;
+  totalServiceInvoicesCount: number;
+}
+
 export interface FinancialSummaryKPIs {
   totalInvoicedExGst: number;
   totalInvoicedGst: number;
@@ -89,6 +109,7 @@ export interface FinancialSummaryKPIs {
   paidInvoicesCount: number;
   awaitingInvoicesCount: number;
   collectionRatePercent: number;
+  fuelSurcharge?: FuelSurchargeMetrics;
   topFranchisee: {
     id: string;
     name: string;
@@ -259,11 +280,87 @@ export interface MonthlyTrendRow {
   invoicesCount: number;
 }
 
+export interface StateWorkingDaysSummary {
+  state: string; // 'NSW', 'VIC', 'QLD', etc.
+  invoicesCount: number;
+  customersCount: number;
+  totalInvoicedExGst: number;
+  totalInvoicedIncGst: number;
+  commissionExGst: number;
+  franchisorRetainedExGst: number;
+  effectiveMarginPercent: number;
+  calendarDays: number;
+  workingDays: number;
+  publicHolidaysCount: number;
+  publicHolidays: Array<{ date: string; name: string }>;
+  avgDailyRevenueExGst: number;
+  avgDailyRevenueIncGst: number;
+  avgDailyCommissionExGst: number;
+  avgDailyRetainedExGst: number;
+}
+
+export interface DailyRevenueRow {
+  date: string; // 'YYYY-MM-DD'
+  dayLabel: string; // e.g. 'Sat, 31 Oct'
+  dayOfWeek: string; // 'Monday', 'Tuesday', etc.
+  isWeekend: boolean;
+  isWorkingDay: boolean;
+  isPublicHoliday: boolean;
+  publicHolidayNames?: string[];
+  publicHolidayStates?: string[];
+  invoicesCount: number;
+  customersCount: number;
+  customerInvoicedExGst: number;
+  customerInvoicedGst: number;
+  customerInvoicedIncGst: number;
+  commissionExGst: number;
+  franchisorRetainedExGst: number;
+  effectiveMarginPercent: number;
+  shareOfPeriodPercent: number;
+}
+
+export interface DailyRevenueSummary {
+  totalCalendarDays: number;
+  totalWorkingDays: number;
+  totalDaysWithRevenue: number;
+  averageDailyRevenueExGst: number;
+  averageDailyRevenueIncGst: number;
+  averageDailyCommissionExGst: number;
+  averageDailyRetainedExGst: number;
+  averageDailyEffectiveMarginPercent: number;
+  peakDay: {
+    date: string;
+    dayLabel: string;
+    invoicedExGst: number;
+    invoicesCount: number;
+  } | null;
+  lowestDay: {
+    date: string;
+    dayLabel: string;
+    invoicedExGst: number;
+    invoicesCount: number;
+  } | null;
+  weekdayRevenueExGst: number;
+  weekendRevenueExGst: number;
+  weekdayPercentage: number;
+  stateWorkingDays: StateWorkingDaysSummary[];
+}
+
+export interface FranchiseeOption {
+  franchiseeId: string;
+  franchiseeName: string;
+  state: string;
+  invoicesCount?: number;
+}
+
 export interface FinancialReportPayload {
   selectedMonth: string;
   availableMonths: string[];
+  availableFranchisees: FranchiseeOption[];
   kpis: FinancialSummaryKPIs;
   periodComparison?: PeriodComparisonReport | null;
+  fuelSurchargeMetrics: FuelSurchargeMetrics;
+  fuelSurchargeMode: 'with_fuel' | 'without_fuel';
   byFranchisee: FranchiseeBreakdownRow[];
   byState: StateBreakdownRow[];
   byService: ServiceLineBreakdownRow[];
@@ -271,6 +368,8 @@ export interface FinancialReportPayload {
   byCustomer: CustomerBreakdownRow[]; // FULL list of all customers without 50 truncation
   customerPortfolio: CustomerPortfolioSummary;
   byPartnerChannel: PartnerChannelBreakdownRow[];
+  dailyRevenue: DailyRevenueRow[];
+  dailyRevenueSummary: DailyRevenueSummary;
   monthlyTrends: MonthlyTrendRow[];
   quarterlyTrends: QuarterlyTrendRow[];
   yearlyTrends: YearlyTrendRow[];
@@ -280,12 +379,33 @@ export interface FinancialReportPayload {
 
 export interface FilterOptions {
   month?: string; // 'YYYY-MM' or 'all'
-  state?: string; // 'all' or 'NSW', 'VIC', etc.
-  franchiseeId?: string; // 'all' or id/name
+  state?: string | string[]; // 'all' or 'NSW' or ['NSW', 'VIC'] or 'NSW,VIC'
+  franchiseeId?: string | string[]; // 'all' or id/name or ['FRAN-1', 'FRAN-2'] or 'FRAN-1,FRAN-2'
+  customerId?: string; // 'all' or specific customerId / name
   invoiceType?: string; // 'all' or 'Service', 'MP Products'
   status?: string; // 'all', 'paid', 'awaiting'
   partnerChannel?: string; // 'all' or 'Secure Cash', 'NeoPost', 'Iron Mountain', 'Standard (BAU)'
   comparisonMode?: 'none' | 'mom' | 'qoq' | 'yoy'; // comparison mode for variance analysis
+  fuelSurchargeMode?: 'with_fuel' | 'without_fuel';
+}
+
+/**
+ * Parses a single or multi-select filter value into a lowercase Set of matched strings.
+ * Returns null if the filter represents 'all', empty, or unset (meaning no filtering applied).
+ */
+export function parseMultiSelectSet(value?: string | string[]): Set<string> | null {
+  if (!value) return null;
+  const items = Array.isArray(value) ? value : value.split(',');
+  const normalized = new Set<string>();
+  for (const item of items) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    if (trimmed.toLowerCase() === 'all') {
+      return null;
+    }
+    normalized.add(trimmed.toLowerCase());
+  }
+  return normalized.size > 0 ? normalized : null;
 }
 
 /**
@@ -323,10 +443,111 @@ export function normalizeInvoiceType(raw?: string): string {
 }
 
 /**
+ * Determines whether the line items in an invoice are priced Ex GST or Inc GST.
+ * Compares the sum of items against invoiceTotal vs invoiceTotal / 1.1.
+ */
+export function areInvoiceItemsExGst(inv: RawInvoiceData): boolean {
+  if (!Array.isArray(inv.items) || inv.items.length === 0) return true;
+  const totalInc = Number(inv.invoiceTotal || 0);
+  if (totalInc <= 0) return true;
+  const itemsSum = inv.items.reduce((acc, it) => acc + Number(it.totalAmount ?? it.amount ?? (Number(it.qty || 1) * Number(it.rate || 0))), 0);
+  const subtotalEx = totalInc / 1.1;
+  const diffFromInc = Math.abs(itemsSum - totalInc);
+  const diffFromEx = Math.abs(itemsSum - subtotalEx);
+  return diffFromEx < diffFromInc;
+}
+
+/**
+ * Checks whether an invoice line item represents a Fuel Surcharge.
+ */
+export function isFuelSurchargeItem(item: any): boolean {
+  if (!item || typeof item !== 'object') return false;
+  const id = String(item.itemId || item.id || '').toLowerCase().trim();
+  const code = String(item.itemCode || item.code || '').toLowerCase().trim();
+  const name = String(
+    item.service ||
+      item.itemName ||
+      item.item ||
+      item.name ||
+      item.description ||
+      item.memo ||
+      item.serviceName ||
+      ''
+  )
+    .toLowerCase()
+    .trim();
+
+  return (
+    id === 'fuel_surcharge' ||
+    id.includes('fuel_surcharge') ||
+    code === 'fuel_surcharge' ||
+    code.includes('fuel_surcharge') ||
+    name.includes('fuel surcharge') ||
+    name.includes('fuel levy') ||
+    name.includes('fuel index')
+  );
+}
+
+/**
+ * Extracts and calculates the fuel surcharge components for an invoice.
+ * Inspects line items first, falling back to header fields (fuelSurchargeAmount / fuelSurchargePercent).
+ */
+export function extractInvoiceFuelSurcharge(inv: RawInvoiceData): {
+  hasFuelSurcharge: boolean;
+  fuelSurchargeExGst: number;
+  fuelSurchargeGst: number;
+  fuelSurchargeIncGst: number;
+  fuelSurchargePercent: number;
+} {
+  let fuelEx = 0;
+  let fuelPct = Number(inv.fuelSurchargePercent || 0);
+  const itemsAreEx = areInvoiceItemsExGst(inv);
+
+  // 1. Inspect line items
+  if (Array.isArray(inv.items) && inv.items.length > 0) {
+    for (const it of inv.items) {
+      if (isFuelSurchargeItem(it)) {
+        const amt = Number(it.totalAmount ?? it.amount ?? (Number(it.qty || 1) * Number(it.rate || 0)));
+        if (amt > 0) {
+          fuelEx += itemsAreEx ? amt : (amt / 1.1);
+        }
+      }
+    }
+  }
+
+  // 2. Fall back to header fields if not found in lines
+  if (fuelEx === 0 && (inv.includeFuelSurcharge || Number(inv.fuelSurchargeAmount || 0) > 0)) {
+    const headerAmt = Number(inv.fuelSurchargeAmount || 0);
+    if (headerAmt > 0) {
+      fuelEx = headerAmt;
+    }
+  }
+
+  // Calculate effective rate % if missing and subtotal exists
+  const totalInc = Number(inv.invoiceTotal || 0);
+  const subtotal = totalInc > 0 ? totalInc / 1.1 : 0;
+  if (fuelEx > 0 && fuelPct === 0 && subtotal > fuelEx) {
+    fuelPct = Math.round((fuelEx / (subtotal - fuelEx)) * 10000) / 100;
+  }
+
+  const fuelGst = Math.round(fuelEx * 0.10 * 100) / 100;
+  const fuelInc = Math.round((fuelEx + fuelGst) * 100) / 100;
+
+  return {
+    hasFuelSurcharge: fuelEx > 0,
+    fuelSurchargeExGst: Math.round(fuelEx * 100) / 100,
+    fuelSurchargeGst: fuelGst,
+    fuelSurchargeIncGst: fuelInc,
+    fuelSurchargePercent: fuelPct,
+  };
+}
+
+/**
  * Categorizes a service line name.
  */
 export function categorizeServiceLine(serviceName: string): string {
   const s = serviceName.toLowerCase();
+  if (s.includes('fuel') || s.includes('surcharge') || s.includes('levy')) return 'Fuel Surcharge';
   if (s.includes('express') || s.includes('courier') || s.includes('air')) return 'Express Courier';
   if (s.includes('parcel') || s.includes('lodgement') || s.includes('drop')) return 'Parcel Logistics';
   if (s.includes('mail') || s.includes('postal') || s.includes('dx') || s.includes('po box')) return 'Mail Services';
@@ -672,6 +893,10 @@ export function computePeriodComparison(
     }
   }
 
+  const selectedStatesSet = parseMultiSelectSet(options.state);
+  const selectedFransSet = parseMultiSelectSet(options.franchiseeId);
+  const selectedCustomerId = options.customerId && options.customerId !== 'all' ? options.customerId.trim().toLowerCase() : null;
+
   const aggregateMonths = (targetMonths: string[]) => {
     const targetSet = new Set(targetMonths);
     let invoicedEx = 0;
@@ -692,16 +917,23 @@ export function computePeriodComparison(
 
       const franId = String(inv.franchiseeId || '').trim();
       const franName = String(inv.franchiseeName || '').trim();
-      if (options.franchiseeId && options.franchiseeId !== 'all') {
-        const target = options.franchiseeId.toLowerCase();
-        if (franId.toLowerCase() !== target && franName.toLowerCase() !== target) continue;
+      if (selectedFransSet && !selectedFransSet.has(franId.toLowerCase()) && !selectedFransSet.has(franName.toLowerCase())) {
+        continue;
       }
 
       const resolvedState = normalizeState(
         inv.billingAddress?.state || inv.companyAddress?.state || inv.state || franchiseeStateMap.get(franId)
       );
-      if (options.state && options.state !== 'all' && resolvedState !== options.state.toUpperCase()) {
+      if (selectedStatesSet && !selectedStatesSet.has(resolvedState.toLowerCase())) {
         continue;
+      }
+
+      if (selectedCustomerId) {
+        const cid = String(inv.customerId || inv.companyId || '').trim().toLowerCase();
+        const cname = String(inv.customerName || inv.companyName || '').trim().toLowerCase();
+        if (cid !== selectedCustomerId && cname !== selectedCustomerId && !cname.includes(selectedCustomerId)) {
+          continue;
+        }
       }
 
       const normType = normalizeInvoiceType(inv.invoiceType);
@@ -736,9 +968,22 @@ export function computePeriodComparison(
         commEx = Math.round(subtotalEx * rate * 100) / 100;
       }
 
-      invoicedEx += subtotalEx;
-      invoicedInc += totalInc;
-      commissionEx += commEx;
+      let effectiveSubtotalEx = subtotalEx;
+      let effectiveTotalInc = totalInc;
+      let effectiveCommEx = commEx;
+
+      if (options.fuelSurchargeMode === 'without_fuel') {
+        const fuel = extractInvoiceFuelSurcharge(inv);
+        if (fuel.hasFuelSurcharge) {
+          effectiveSubtotalEx = Math.max(0, subtotalEx - fuel.fuelSurchargeExGst);
+          effectiveTotalInc = Math.max(0, totalInc - fuel.fuelSurchargeIncGst);
+          effectiveCommEx = subtotalEx > 0 ? Math.round(commEx * (effectiveSubtotalEx / subtotalEx) * 100) / 100 : commEx;
+        }
+      }
+
+      invoicedEx += effectiveSubtotalEx;
+      invoicedInc += effectiveTotalInc;
+      commissionEx += effectiveCommEx;
       invoicesCount += 1;
 
       const cid = String(inv.customerId || inv.companyId || 'unassigned');
@@ -750,7 +995,7 @@ export function computePeriodComparison(
         state: resolvedState,
         invoicedEx: 0,
       };
-      currCust.invoicedEx += subtotalEx;
+      currCust.invoicedEx += effectiveSubtotalEx;
       customerMap.set(cid, currCust);
     }
 
@@ -852,6 +1097,435 @@ export function computePeriodComparison(
   };
 }
 
+const STANDARD_AUSTRALIAN_STATES: AustralianState[] = ['NSW', 'VIC', 'QLD', 'WA', 'SA', 'TAS', 'ACT', 'NT'];
+
+interface StateMonthWorkingDaysInfo {
+  state: string;
+  year: number;
+  month: number;
+  monthStr: string;
+  calendarDaysCount: number;
+  workingDaysCount: number;
+  workingDaysSet: Set<string>;
+  publicHolidays: Array<{ date: string; name: string }>;
+  holidayDatesSet: Set<string>;
+}
+
+function getOrComputeStateWorkingDays(
+  monthStr: string,
+  state: string,
+  cache: Map<string, StateMonthWorkingDaysInfo>
+): StateMonthWorkingDaysInfo {
+  const normState = normalizeState(state);
+  const cacheKey = `${monthStr}_${normState}`;
+  if (cache.has(cacheKey)) {
+    return cache.get(cacheKey)!;
+  }
+
+  const [yStr, mStr] = monthStr.split('-');
+  const year = parseInt(yStr, 10);
+  const month = parseInt(mStr, 10);
+  const calendarDaysCount = new Date(year, month, 0).getDate();
+
+  // Fetch state public holidays for this year
+  const allHolidays = getAustralianPublicHolidays(year, normState);
+  const publicHolidays: Array<{ date: string; name: string }> = [];
+  const holidayDatesSet = new Set<string>();
+
+  for (const h of allHolidays) {
+    if (h.date.startsWith(monthStr)) {
+      publicHolidays.push({ date: h.date, name: h.name });
+      holidayDatesSet.add(h.date);
+    }
+  }
+
+  const workingDaysSet = new Set<string>();
+  for (let day = 1; day <= calendarDaysCount; day++) {
+    const dt = `${monthStr}-${String(day).padStart(2, '0')}`;
+    const dObj = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+    const dow = dObj.getUTCDay();
+    const isWeekend = dow === 0 || dow === 6;
+    if (!isWeekend && !holidayDatesSet.has(dt)) {
+      workingDaysSet.add(dt);
+    }
+  }
+
+  const info: StateMonthWorkingDaysInfo = {
+    state: normState,
+    year,
+    month,
+    monthStr,
+    calendarDaysCount,
+    workingDaysCount: workingDaysSet.size,
+    workingDaysSet,
+    publicHolidays,
+    holidayDatesSet,
+  };
+
+  cache.set(cacheKey, info);
+  return info;
+}
+
+/**
+ * Calculates daily revenue as an average based on monthly invoice value divided by
+ * actual working days in the month, dynamically accounting for state-specific public holidays.
+ */
+export function computeDailyRevenue(
+  filteredInvoices: Array<{
+    inv: RawInvoiceData;
+    subtotalExGst: number;
+    gstAmount: number;
+    totalIncGst: number;
+    commissionExGst: number;
+    retainedExGst: number;
+    month?: string;
+    state?: string;
+  }>,
+  activeMonth: string,
+  totalInvoicedExGst: number,
+  totalInvoicedIncGst: number = 0,
+  totalCommissionExGst: number = 0,
+  franchisorRetainedExGst: number = 0,
+  selectedStatesSet?: Set<string> | null
+): { dailyRevenue: DailyRevenueRow[]; dailyRevenueSummary: DailyRevenueSummary } {
+  const stateWorkingDaysCache = new Map<string, StateMonthWorkingDaysInfo>();
+
+  let monthsToProcess: string[] = [];
+  if (activeMonth !== 'all' && /^\d{4}-\d{2}$/.test(activeMonth)) {
+    monthsToProcess = [activeMonth];
+  } else {
+    const distinct = new Set<string>();
+    for (const item of filteredInvoices) {
+      const m = item.month || extractBillingMonth(item.inv.invoiceDate);
+      if (m && /^\d{4}-\d{2}$/.test(m)) distinct.add(m);
+    }
+    monthsToProcess = Array.from(distinct).sort();
+    if (monthsToProcess.length === 0) {
+      monthsToProcess = ['2026-10'];
+    }
+  }
+
+  interface DayAccumulator {
+    date: string;
+    invoicesSet: Set<string>;
+    customersSet: Set<string>;
+    activeStatesSet: Set<string>;
+    invoicedEx: number;
+    invoicedGst: number;
+    invoicedInc: number;
+    commissionEx: number;
+    retainedEx: number;
+  }
+
+  const dailyAccumulatorMap = new Map<string, DayAccumulator>();
+  const holidaysByDate = new Map<string, Array<{ state: string; name: string }>>();
+  const allWorkingDays = new Set<string>();
+
+  for (const mStr of monthsToProcess) {
+    const [yStr, mmStr] = mStr.split('-');
+    const y = parseInt(yStr, 10);
+    const m = parseInt(mmStr, 10);
+    const daysInMonth = new Date(y, m, 0).getDate();
+
+    // Cache schedules for standard Australian states
+    for (const st of STANDARD_AUSTRALIAN_STATES) {
+      const sInfo = getOrComputeStateWorkingDays(mStr, st, stateWorkingDaysCache);
+      for (const h of sInfo.publicHolidays) {
+        const list = holidaysByDate.get(h.date) || [];
+        list.push({ state: st, name: h.name });
+        holidaysByDate.set(h.date, list);
+      }
+      for (const wDay of sInfo.workingDaysSet) {
+        allWorkingDays.add(wDay);
+      }
+    }
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dt = `${mStr}-${String(day).padStart(2, '0')}`;
+      if (!dailyAccumulatorMap.has(dt)) {
+        dailyAccumulatorMap.set(dt, {
+          date: dt,
+          invoicesSet: new Set<string>(),
+          customersSet: new Set<string>(),
+          activeStatesSet: new Set<string>(),
+          invoicedEx: 0,
+          invoicedGst: 0,
+          invoicedInc: 0,
+          commissionEx: 0,
+          retainedEx: 0,
+        });
+      }
+    }
+  }
+
+  // Allocate each invoice evenly across its state's working days in its billing month
+  for (const item of filteredInvoices) {
+    const invMonth =
+      (activeMonth !== 'all' && /^\d{4}-\d{2}$/.test(activeMonth))
+        ? activeMonth
+        : (item.month || extractBillingMonth(item.inv.invoiceDate) || monthsToProcess[0]);
+
+    const invState = normalizeState(
+      item.state ||
+      item.inv.billingAddress?.state ||
+      item.inv.companyAddress?.state ||
+      item.inv.state
+    );
+
+    const schedule = getOrComputeStateWorkingDays(invMonth, invState, stateWorkingDaysCache);
+    const wDays = schedule.workingDaysSet;
+    const wCount = wDays.size > 0 ? wDays.size : 22;
+
+    const dailySubtotalEx = item.subtotalExGst / wCount;
+    const dailyGstAmt = item.gstAmount / wCount;
+    const dailyTotalInc = item.totalIncGst / wCount;
+    const dailyCommEx = item.commissionExGst / wCount;
+    const dailyRetainedEx = item.retainedExGst / wCount;
+
+    const cid = String(item.inv.customerId || item.inv.companyId || item.inv.customerName || item.inv.id || '').trim();
+    const invId = String(item.inv.id || item.inv.documentId || cid || `inv-${Math.random()}`);
+
+    for (const workingDate of wDays) {
+      const acc = dailyAccumulatorMap.get(workingDate);
+      if (acc) {
+        acc.invoicedEx += dailySubtotalEx;
+        acc.invoicedGst += dailyGstAmt;
+        acc.invoicedInc += dailyTotalInc;
+        acc.commissionEx += dailyCommEx;
+        acc.retainedEx += dailyRetainedEx;
+        if (cid) acc.customersSet.add(cid);
+        acc.invoicesSet.add(invId);
+        acc.activeStatesSet.add(invState);
+      }
+    }
+  }
+
+  // Compute state working days and daily average metrics
+  const primaryMonth = monthsToProcess[0];
+  const stateSummaryMap = new Map<string, {
+    invoicesCount: number;
+    customersSet: Set<string>;
+    invoicedEx: number;
+    invoicedInc: number;
+    commissionEx: number;
+    retainedEx: number;
+  }>();
+
+  for (const item of filteredInvoices) {
+    const invState = normalizeState(
+      item.state ||
+      item.inv.billingAddress?.state ||
+      item.inv.companyAddress?.state ||
+      item.inv.state
+    );
+    const curr = stateSummaryMap.get(invState) || {
+      invoicesCount: 0,
+      customersSet: new Set<string>(),
+      invoicedEx: 0,
+      invoicedInc: 0,
+      commissionEx: 0,
+      retainedEx: 0,
+    };
+    curr.invoicesCount++;
+    const cid = String(item.inv.customerId || item.inv.companyId || item.inv.customerName || item.inv.id || '').trim();
+    if (cid) curr.customersSet.add(cid);
+    curr.invoicedEx += item.subtotalExGst;
+    curr.invoicedInc += item.totalIncGst;
+    curr.commissionEx += item.commissionExGst;
+    curr.retainedEx += item.retainedExGst;
+    stateSummaryMap.set(invState, curr);
+  }
+
+  const stateWorkingDays: StateWorkingDaysSummary[] = STANDARD_AUSTRALIAN_STATES
+    .map((st) => {
+      const schedule = getOrComputeStateWorkingDays(primaryMonth, st, stateWorkingDaysCache);
+      const data = stateSummaryMap.get(st) || {
+        invoicesCount: 0,
+        customersSet: new Set<string>(),
+        invoicedEx: 0,
+        invoicedInc: 0,
+        commissionEx: 0,
+        retainedEx: 0,
+      };
+
+      const wCount = schedule.workingDaysCount;
+      const calCount = schedule.calendarDaysCount;
+      const marginPct = data.invoicedEx > 0 ? Math.round((data.retainedEx / data.invoicedEx) * 1000) / 10 : 0;
+
+      const avgDailyRevEx = wCount > 0 ? Math.round((data.invoicedEx / wCount) * 100) / 100 : 0;
+      const avgDailyRevInc = wCount > 0 ? Math.round((data.invoicedInc / wCount) * 100) / 100 : 0;
+      const avgDailyCommEx = wCount > 0 ? Math.round((data.commissionEx / wCount) * 100) / 100 : 0;
+      const avgDailyRetainedEx = wCount > 0 ? Math.round((data.retainedEx / wCount) * 100) / 100 : 0;
+
+      return {
+        state: st,
+        invoicesCount: data.invoicesCount,
+        customersCount: data.customersSet.size,
+        totalInvoicedExGst: Math.round(data.invoicedEx * 100) / 100,
+        totalInvoicedIncGst: Math.round(data.invoicedInc * 100) / 100,
+        commissionExGst: Math.round(data.commissionEx * 100) / 100,
+        franchisorRetainedExGst: Math.round(data.retainedEx * 100) / 100,
+        effectiveMarginPercent: marginPct,
+        calendarDays: calCount,
+        workingDays: wCount,
+        publicHolidaysCount: schedule.publicHolidays.length,
+        publicHolidays: schedule.publicHolidays,
+        avgDailyRevenueExGst: avgDailyRevEx,
+        avgDailyRevenueIncGst: avgDailyRevInc,
+        avgDailyCommissionExGst: avgDailyCommEx,
+        avgDailyRetainedExGst: avgDailyRetainedEx,
+      };
+    })
+    .filter((s) => s.invoicesCount > 0 || (selectedStatesSet && selectedStatesSet.has(s.state.toLowerCase())))
+    .sort((a, b) => b.totalInvoicedExGst - a.totalInvoicedExGst);
+
+  const daysAbbr = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const fullDays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const monthsAbbr = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  const sortedDailyEntries = Array.from(dailyAccumulatorMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+
+  const dailyRevenue: DailyRevenueRow[] = sortedDailyEntries.map((curr) => {
+    const [y, m, d] = curr.date.split('-').map(Number);
+    const dObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    const dayOfWeekIndex = dObj.getUTCDay();
+    const isWeekend = dayOfWeekIndex === 0 || dayOfWeekIndex === 6;
+    const dayOfWeek = fullDays[dayOfWeekIndex];
+    const dayLabel = `${daysAbbr[dayOfWeekIndex]}, ${String(d).padStart(2, '0')} ${monthsAbbr[m - 1]}`;
+
+    const holidaysOnThisDate = holidaysByDate.get(curr.date) || [];
+    const isPublicHoliday = holidaysOnThisDate.length > 0;
+    const publicHolidayNames = Array.from(new Set(holidaysOnThisDate.map((h) => `${h.name} (${h.state})`)));
+    const publicHolidayStates = Array.from(new Set(holidaysOnThisDate.map((h) => h.state)));
+
+    const invoicedEx = Math.round(curr.invoicedEx * 100) / 100;
+    const invoicedGst = Math.round(curr.invoicedGst * 100) / 100;
+    const invoicedInc = Math.round(curr.invoicedInc * 100) / 100;
+    const commissionEx = Math.round(curr.commissionEx * 100) / 100;
+    const retainedEx = Math.round(curr.retainedEx * 100) / 100;
+
+    const isWorkingDay = !isWeekend && (invoicedEx > 0 || !isPublicHoliday);
+    const marginPct = invoicedEx > 0 ? Math.round((retainedEx / invoicedEx) * 1000) / 10 : 0;
+    const sharePct = totalInvoicedExGst > 0 ? Math.round((invoicedEx / totalInvoicedExGst) * 1000) / 10 : 0;
+
+    return {
+      date: curr.date,
+      dayLabel,
+      dayOfWeek,
+      isWeekend,
+      isWorkingDay,
+      isPublicHoliday,
+      publicHolidayNames: publicHolidayNames.length > 0 ? publicHolidayNames : undefined,
+      publicHolidayStates: publicHolidayStates.length > 0 ? publicHolidayStates : undefined,
+      invoicesCount: curr.invoicesSet.size,
+      customersCount: curr.customersSet.size,
+      customerInvoicedExGst: invoicedEx,
+      customerInvoicedGst: invoicedGst,
+      customerInvoicedIncGst: invoicedInc,
+      commissionExGst: commissionEx,
+      franchisorRetainedExGst: retainedEx,
+      effectiveMarginPercent: marginPct,
+      shareOfPeriodPercent: sharePct,
+    };
+  });
+
+  let peakDay: DailyRevenueRow | null = null;
+  let lowestBillingDay: DailyRevenueRow | null = null;
+
+  for (const row of dailyRevenue) {
+    if (row.customerInvoicedExGst > 0) {
+      if (!peakDay || row.customerInvoicedExGst > peakDay.customerInvoicedExGst) {
+        peakDay = row;
+      }
+      if (!lowestBillingDay || row.customerInvoicedExGst < lowestBillingDay.customerInvoicedExGst) {
+        lowestBillingDay = row;
+      }
+    }
+  }
+
+  const activeDaysWithRevenue = dailyRevenue.filter((d) => d.customerInvoicedExGst > 0).length;
+
+  const statesWithInvoices = Array.from(stateSummaryMap.keys()).filter(
+    (st) => (stateSummaryMap.get(st)?.invoicesCount || 0) > 0
+  );
+
+  let effectiveWorkingDaysCount = 0;
+  if (selectedStatesSet && selectedStatesSet.size === 1) {
+    const singleState = Array.from(selectedStatesSet)[0];
+    const sInfo = getOrComputeStateWorkingDays(primaryMonth, singleState, stateWorkingDaysCache);
+    effectiveWorkingDaysCount = sInfo.workingDaysCount;
+  } else if (selectedStatesSet && selectedStatesSet.size > 0) {
+    const unionWorkingDays = new Set<string>();
+    for (const st of selectedStatesSet) {
+      const sInfo = getOrComputeStateWorkingDays(primaryMonth, st, stateWorkingDaysCache);
+      for (const d of sInfo.workingDaysSet) unionWorkingDays.add(d);
+    }
+    effectiveWorkingDaysCount = unionWorkingDays.size;
+  } else if (statesWithInvoices.length === 1) {
+    const singleState = statesWithInvoices[0];
+    const sInfo = getOrComputeStateWorkingDays(primaryMonth, singleState, stateWorkingDaysCache);
+    effectiveWorkingDaysCount = sInfo.workingDaysCount;
+  } else if (statesWithInvoices.length > 1) {
+    const unionWorkingDays = new Set<string>();
+    for (const st of statesWithInvoices) {
+      const sInfo = getOrComputeStateWorkingDays(primaryMonth, st, stateWorkingDaysCache);
+      for (const d of sInfo.workingDaysSet) unionWorkingDays.add(d);
+    }
+    effectiveWorkingDaysCount = unionWorkingDays.size;
+  } else {
+    effectiveWorkingDaysCount = allWorkingDays.size;
+  }
+
+  if (effectiveWorkingDaysCount === 0) {
+    effectiveWorkingDaysCount = Math.max(1, activeDaysWithRevenue);
+  }
+
+  const avgDailyRevenueExGst = effectiveWorkingDaysCount > 0
+    ? Math.round((totalInvoicedExGst / effectiveWorkingDaysCount) * 100) / 100
+    : 0;
+  const avgDailyRevenueIncGst = effectiveWorkingDaysCount > 0
+    ? Math.round((totalInvoicedIncGst / effectiveWorkingDaysCount) * 100) / 100
+    : 0;
+  const avgDailyCommissionExGst = effectiveWorkingDaysCount > 0
+    ? Math.round((totalCommissionExGst / effectiveWorkingDaysCount) * 100) / 100
+    : 0;
+  const avgDailyRetainedExGst = effectiveWorkingDaysCount > 0
+    ? Math.round((franchisorRetainedExGst / effectiveWorkingDaysCount) * 100) / 100
+    : 0;
+  const avgDailyEffectiveMarginPercent = totalInvoicedExGst > 0
+    ? Math.round((franchisorRetainedExGst / totalInvoicedExGst) * 1000) / 10
+    : 0;
+
+  const dailyRevenueSummary: DailyRevenueSummary = {
+    totalCalendarDays: dailyRevenue.length,
+    totalWorkingDays: effectiveWorkingDaysCount,
+    totalDaysWithRevenue: activeDaysWithRevenue,
+    averageDailyRevenueExGst: avgDailyRevenueExGst,
+    averageDailyRevenueIncGst: avgDailyRevenueIncGst,
+    averageDailyCommissionExGst: avgDailyCommissionExGst,
+    averageDailyRetainedExGst: avgDailyRetainedExGst,
+    averageDailyEffectiveMarginPercent: avgDailyEffectiveMarginPercent,
+    peakDay: peakDay ? {
+      date: peakDay.date,
+      dayLabel: peakDay.dayLabel,
+      invoicedExGst: peakDay.customerInvoicedExGst,
+      invoicesCount: peakDay.invoicesCount,
+    } : null,
+    lowestDay: lowestBillingDay ? {
+      date: lowestBillingDay.date,
+      dayLabel: lowestBillingDay.dayLabel,
+      invoicedExGst: lowestBillingDay.customerInvoicedExGst,
+      invoicesCount: lowestBillingDay.invoicesCount,
+    } : null,
+    weekdayRevenueExGst: totalInvoicedExGst,
+    weekendRevenueExGst: 0,
+    weekdayPercentage: 100,
+    stateWorkingDays,
+  };
+
+  return { dailyRevenue, dailyRevenueSummary };
+}
+
 /**
  * Core calculation function that aggregates raw invoices and franchisee bills into
  * the complete management reporting payload.
@@ -863,24 +1537,69 @@ export function computeFinancialReport(
   options: FilterOptions = {}
 ): FinancialReportPayload {
   const selectedMonth = options.month && options.month !== 'all' ? options.month : 'all';
-  const selectedState = options.state && options.state !== 'all' ? options.state.toUpperCase() : 'all';
-  const selectedFranchisee = options.franchiseeId && options.franchiseeId !== 'all' ? options.franchiseeId.toLowerCase() : 'all';
+  const selectedStatesSet = parseMultiSelectSet(options.state);
+  const selectedFransSet = parseMultiSelectSet(options.franchiseeId);
   const selectedInvoiceType = options.invoiceType && options.invoiceType !== 'all' ? options.invoiceType.toLowerCase() : 'all';
   const selectedStatus = options.status && options.status !== 'all' ? options.status.toLowerCase() : 'all';
   const selectedPartnerChannel = options.partnerChannel && options.partnerChannel !== 'all' ? options.partnerChannel.trim() : 'all';
+  const selectedCustomerId = options.customerId && options.customerId !== 'all' ? options.customerId.trim().toLowerCase() : 'all';
 
-  // 1. Determine all available months across dataset
+  // 1. Determine all available months & unique franchisees across dataset before filters
   const availableMonthsSet = new Set<string>();
+  const availableFranchiseesMap = new Map<string, FranchiseeOption>();
+
   for (const b of bills) {
     const rawPeriod = (b as any).period || (b as any).date;
     const m = b.billingMonth || (rawPeriod && /^\d{4}-\d{2}/.test(String(rawPeriod)) ? String(rawPeriod).substring(0, 7) : '') || extractBillingMonth(b.billDate);
     if (m && /^\d{4}-\d{2}$/.test(m)) availableMonthsSet.add(m);
+
+    const fid = String(b.franchiseeId || '').trim();
+    const fname = String(b.franchiseeName || '').trim();
+    if (fid || fname) {
+      const resolvedFid = fid || fname;
+      const resolvedFname = fname || fid;
+      const key = resolvedFid.toLowerCase();
+      if (!availableFranchiseesMap.has(key)) {
+        availableFranchiseesMap.set(key, {
+          franchiseeId: resolvedFid,
+          franchiseeName: resolvedFname,
+          state: franchiseeStateMap.get(fid) || 'NSW',
+          invoicesCount: 0,
+        });
+      }
+    }
   }
+
   for (const inv of invoices) {
     const m = extractBillingMonth(inv.invoiceDate);
     if (m && /^\d{4}-\d{2}$/.test(m)) availableMonthsSet.add(m);
+
+    const fid = String(inv.franchiseeId || '').trim();
+    const fname = String(inv.franchiseeName || '').trim();
+    if (fid || fname) {
+      const resolvedFid = fid || fname;
+      const resolvedFname = fname || fid;
+      const resolvedState = normalizeState(
+        inv.billingAddress?.state || inv.companyAddress?.state || inv.state || franchiseeStateMap.get(fid)
+      );
+      const key = resolvedFid.toLowerCase();
+      const existing = availableFranchiseesMap.get(key);
+      if (existing) {
+        existing.invoicesCount = (existing.invoicesCount || 0) + 1;
+      } else {
+        availableFranchiseesMap.set(key, {
+          franchiseeId: resolvedFid,
+          franchiseeName: resolvedFname,
+          state: resolvedState,
+          invoicesCount: 1,
+        });
+      }
+    }
   }
+
   const availableMonths = Array.from(availableMonthsSet).sort((a, b) => b.localeCompare(a));
+  const availableFranchisees: FranchiseeOption[] = Array.from(availableFranchiseesMap.values())
+    .sort((a, b) => a.franchiseeName.localeCompare(b.franchiseeName, undefined, { sensitivity: 'base' }));
 
   // If selectedMonth is 'all', activeMonth is 'all' (all available periods).
   // If selectedMonth is a specific 'YYYY-MM', filter to that month.
@@ -943,6 +1662,18 @@ export function computeFinancialReport(
     }));
 
   // 3. Filter invoices and linked bills for the active reporting period & filters
+  const fuelSurchargeMode = options.fuelSurchargeMode === 'without_fuel' ? 'without_fuel' : 'with_fuel';
+
+  let totalFuelSurchargeExGst = 0;
+  let totalFuelSurchargeGst = 0;
+  let totalFuelSurchargeIncGst = 0;
+  let serviceRevenueWithFuelExGst = 0;
+  let serviceRevenueWithFuelIncGst = 0;
+  let serviceRevenueWithoutFuelExGst = 0;
+  let serviceRevenueWithoutFuelIncGst = 0;
+  let serviceInvoicesWithFuelCount = 0;
+  let totalServiceInvoicesCount = 0;
+
   const filteredInvoices: Array<{
     inv: RawInvoiceData;
     bill?: RawFranchiseeBillData;
@@ -964,16 +1695,14 @@ export function computeFinancialReport(
 
     const franId = String(inv.franchiseeId || '').trim();
     const franName = String(inv.franchiseeName || '').trim();
-    if (selectedFranchisee !== 'all') {
-      if (franId.toLowerCase() !== selectedFranchisee && franName.toLowerCase() !== selectedFranchisee) {
-        continue;
-      }
+    if (selectedFransSet && !selectedFransSet.has(franId.toLowerCase()) && !selectedFransSet.has(franName.toLowerCase())) {
+      continue;
     }
 
     const resolvedState = normalizeState(
       inv.billingAddress?.state || inv.companyAddress?.state || inv.state || franchiseeStateMap.get(franId)
     );
-    if (selectedState !== 'all' && resolvedState !== selectedState) {
+    if (selectedStatesSet && !selectedStatesSet.has(resolvedState.toLowerCase())) {
       continue;
     }
 
@@ -987,6 +1716,14 @@ export function computeFinancialReport(
       const target = selectedPartnerChannel.toLowerCase().replace(/[^a-z]/g, '');
       const current = channel.toLowerCase().replace(/[^a-z]/g, '');
       if (target !== current) continue;
+    }
+
+    if (selectedCustomerId !== 'all') {
+      const cid = String(inv.customerId || inv.companyId || '').trim().toLowerCase();
+      const cname = String(inv.customerName || inv.companyName || '').trim().toLowerCase();
+      if (cid !== selectedCustomerId && cname !== selectedCustomerId && !cname.includes(selectedCustomerId)) {
+        continue;
+      }
     }
 
     const linkedBill = inv.id ? billsByInvoiceId.get(inv.id) : undefined;
@@ -1014,18 +1751,59 @@ export function computeFinancialReport(
     const commInc = linkedBill?.billTotalIncGst ?? (commEx * 1.1);
     const retainedEx = linkedBill?.franchisorRetainedExGst ?? Math.max(0, subtotalEx - commEx);
 
+    // Fuel surcharge extraction and accounting for service invoices
+    const fuel = extractInvoiceFuelSurcharge(inv);
+    const isService = normType === 'Service' || fuel.hasFuelSurcharge;
+
+    if (isService) {
+      totalServiceInvoicesCount++;
+      serviceRevenueWithFuelExGst += subtotalEx;
+      serviceRevenueWithFuelIncGst += totalInc;
+
+      if (fuel.hasFuelSurcharge) {
+        totalFuelSurchargeExGst += fuel.fuelSurchargeExGst;
+        totalFuelSurchargeGst += fuel.fuelSurchargeGst;
+        totalFuelSurchargeIncGst += fuel.fuelSurchargeIncGst;
+        serviceInvoicesWithFuelCount++;
+
+        const baseEx = Math.max(0, subtotalEx - fuel.fuelSurchargeExGst);
+        const baseInc = Math.max(0, totalInc - fuel.fuelSurchargeIncGst);
+        serviceRevenueWithoutFuelExGst += baseEx;
+        serviceRevenueWithoutFuelIncGst += baseInc;
+      } else {
+        serviceRevenueWithoutFuelExGst += subtotalEx;
+        serviceRevenueWithoutFuelIncGst += totalInc;
+      }
+    }
+
+    let effectiveSubtotalEx = subtotalEx;
+    let effectiveTotalInc = totalInc;
+    let effectiveGstAmt = gstAmt;
+    let effectiveCommEx = commEx;
+    let effectiveCommInc = commInc;
+    let effectiveRetainedEx = retainedEx;
+
+    if (fuelSurchargeMode === 'without_fuel' && fuel.hasFuelSurcharge) {
+      effectiveSubtotalEx = Math.max(0, subtotalEx - fuel.fuelSurchargeExGst);
+      effectiveTotalInc = Math.max(0, totalInc - fuel.fuelSurchargeIncGst);
+      effectiveGstAmt = Math.max(0, effectiveTotalInc - effectiveSubtotalEx);
+      effectiveCommEx = subtotalEx > 0 ? Math.round(commEx * (effectiveSubtotalEx / subtotalEx) * 100) / 100 : commEx;
+      effectiveCommInc = Math.round(effectiveCommEx * 1.1 * 100) / 100;
+      effectiveRetainedEx = Math.max(0, effectiveSubtotalEx - effectiveCommEx);
+    }
+
     filteredInvoices.push({
       inv,
       bill: linkedBill,
       month: m,
       state: resolvedState,
       normalizedType: normType,
-      subtotalExGst: subtotalEx,
-      gstAmount: gstAmt,
-      totalIncGst: totalInc,
-      commissionExGst: commEx,
-      commissionIncGst: commInc,
-      retainedExGst: retainedEx,
+      subtotalExGst: effectiveSubtotalEx,
+      gstAmount: effectiveGstAmt,
+      totalIncGst: effectiveTotalInc,
+      commissionExGst: effectiveCommEx,
+      commissionIncGst: effectiveCommInc,
+      retainedExGst: effectiveRetainedEx,
       isPaid,
     });
   }
@@ -1184,6 +1962,9 @@ export function computeFinancialReport(
 
     if (billLines.length > 0) {
       for (const bl of billLines) {
+        if (fuelSurchargeMode === 'without_fuel' && isFuelSurchargeItem(bl)) {
+          continue;
+        }
         const sName = bl.itemName || bl.itemCode || 'General Postal Service';
         const cat = categorizeServiceLine(sName);
         const qty = Number(bl.qty || 1);
@@ -1203,12 +1984,16 @@ export function computeFinancialReport(
         serviceMap.set(sName, curr);
       }
     } else if (invItems.length > 0) {
+      const itemsAreEx = areInvoiceItemsExGst(item.inv);
       for (const ii of invItems) {
+        if (fuelSurchargeMode === 'without_fuel' && isFuelSurchargeItem(ii)) {
+          continue;
+        }
         const sName = ii.service || ii.item || ii.itemName || 'Standard Service';
         const cat = categorizeServiceLine(sName);
         const qty = Number(ii.qty || ii.quantity || 1);
         const amount = Number(ii.totalAmount || ii.amount || 0);
-        const amountEx = amount > 0 ? amount / 1.1 : 0;
+        const amountEx = itemsAreEx ? amount : (amount > 0 ? amount / 1.1 : 0);
         // Estimate commission at typical 70% if unlinked
         const comm = amountEx * 0.70;
 
@@ -1223,6 +2008,30 @@ export function computeFinancialReport(
         curr.totalAmount += amountEx;
         curr.commissionAmount += comm;
         serviceMap.set(sName, curr);
+      }
+
+      // If fuel surcharge was defined at header level on invoice and not in items array,
+      // and we are in with_fuel mode, ensure it's recorded in serviceMap
+      if (fuelSurchargeMode === 'with_fuel') {
+        const hasFuelInItems = invItems.some(isFuelSurchargeItem);
+        if (!hasFuelInItems && (item.inv.includeFuelSurcharge || Number(item.inv.fuelSurchargeAmount || 0) > 0)) {
+          const fuelAmt = Number(item.inv.fuelSurchargeAmount || 0);
+          if (fuelAmt > 0) {
+            const sName = 'Fuel Surcharge';
+            const cat = 'Fuel Surcharge';
+            const curr = serviceMap.get(sName) || {
+              serviceName: sName,
+              category: cat,
+              quantity: 0,
+              totalAmount: 0,
+              commissionAmount: 0,
+            };
+            curr.quantity += 1;
+            curr.totalAmount += fuelAmt;
+            curr.commissionAmount += (fuelAmt * 0.70);
+            serviceMap.set(sName, curr);
+          }
+        }
       }
     } else {
       // Single line fallback
@@ -1388,8 +2197,8 @@ export function computeFinancialReport(
   const medianSpend = sortedSpends.length === 0
     ? 0
     : sortedSpends.length % 2 !== 0
-    ? sortedSpends[mid]
-    : Math.round(((sortedSpends[mid - 1] + sortedSpends[mid]) / 2) * 100) / 100;
+      ? sortedSpends[mid]
+      : Math.round(((sortedSpends[mid - 1] + sortedSpends[mid]) / 2) * 100) / 100;
 
   const customerPortfolio: CustomerPortfolioSummary = {
     totalCustomersCount,
@@ -1532,6 +2341,50 @@ export function computeFinancialReport(
     );
   }
 
+  // 12. Compute Daily Revenue as working day average accounting for state public holidays
+  const { dailyRevenue, dailyRevenueSummary } = computeDailyRevenue(
+    filteredInvoices,
+    activeMonth,
+    totalInvoicedExGst,
+    totalInvoicedIncGst,
+    totalCommissionExGst,
+    franchisorRetainedExGst,
+    selectedStatesSet
+  );
+
+  commentary.push(
+    `Working day average revenue was $${dailyRevenueSummary.averageDailyRevenueExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ex GST across ${dailyRevenueSummary.totalWorkingDays} working days in ${formatMonthLabel(activeMonth)}, adjusted for state-specific public holidays.`
+  );
+
+  const fuelSurchargeEffectiveRatePercent = serviceRevenueWithoutFuelExGst > 0
+    ? Math.round((totalFuelSurchargeExGst / serviceRevenueWithoutFuelExGst) * 10000) / 100
+    : 0;
+
+  const fuelSurchargeMetrics: FuelSurchargeMetrics = {
+    totalFuelSurchargeExGst: Math.round(totalFuelSurchargeExGst * 100) / 100,
+    totalFuelSurchargeGst: Math.round(totalFuelSurchargeGst * 100) / 100,
+    totalFuelSurchargeIncGst: Math.round(totalFuelSurchargeIncGst * 100) / 100,
+    serviceRevenueWithFuelExGst: Math.round(serviceRevenueWithFuelExGst * 100) / 100,
+    serviceRevenueWithFuelIncGst: Math.round(serviceRevenueWithFuelIncGst * 100) / 100,
+    serviceRevenueWithoutFuelExGst: Math.round(serviceRevenueWithoutFuelExGst * 100) / 100,
+    serviceRevenueWithoutFuelIncGst: Math.round(serviceRevenueWithoutFuelIncGst * 100) / 100,
+    fuelSurchargeEffectiveRatePercent,
+    serviceInvoicesWithFuelCount,
+    totalServiceInvoicesCount,
+  };
+
+  if (fuelSurchargeMetrics.totalFuelSurchargeExGst > 0) {
+    if (fuelSurchargeMode === 'without_fuel') {
+      commentary.push(
+        `Report viewed in Base Service Mode (Without Fuel Surcharge). Pure service billing totaled $${fuelSurchargeMetrics.serviceRevenueWithoutFuelExGst.toLocaleString('en-AU', { minimumFractionDigits: 2 })} ex GST, with $${fuelSurchargeMetrics.totalFuelSurchargeExGst.toLocaleString('en-AU', { minimumFractionDigits: 2 })} in fuel surcharges excluded across ${fuelSurchargeMetrics.serviceInvoicesWithFuelCount} indexed service invoices.`
+      );
+    } else {
+      commentary.push(
+        `Service invoices included $${fuelSurchargeMetrics.totalFuelSurchargeExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ex GST in fuel surcharges across ${fuelSurchargeMetrics.serviceInvoicesWithFuelCount} indexed invoices (an effective surcharge rate of ${fuelSurchargeMetrics.fuelSurchargeEffectiveRatePercent}% on base service delivery).`
+      );
+    }
+  }
+
   const kpis: FinancialSummaryKPIs = {
     totalInvoicedExGst: Math.round(totalInvoicedExGst * 100) / 100,
     totalInvoicedGst: Math.round(totalInvoicedGst * 100) / 100,
@@ -1546,14 +2399,18 @@ export function computeFinancialReport(
     paidInvoicesCount: paidCount,
     awaitingInvoicesCount: awaitingCount,
     collectionRatePercent,
+    fuelSurcharge: fuelSurchargeMetrics,
     topFranchisee,
   };
 
   return {
     selectedMonth: activeMonth,
     availableMonths,
+    availableFranchisees,
     kpis,
     periodComparison,
+    fuelSurchargeMetrics,
+    fuelSurchargeMode,
     byFranchisee,
     byState,
     byService,
@@ -1561,6 +2418,8 @@ export function computeFinancialReport(
     byCustomer,
     customerPortfolio,
     byPartnerChannel,
+    dailyRevenue,
+    dailyRevenueSummary,
     monthlyTrends,
     quarterlyTrends,
     yearlyTrends,

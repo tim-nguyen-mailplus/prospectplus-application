@@ -18,17 +18,23 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const month = (searchParams.get('month') || 'all').trim();
-    const state = (searchParams.get('state') || 'all').trim();
-    const franchiseeId = (searchParams.get('franchiseeId') || 'all').trim();
+    const rawState = searchParams.getAll('state').length > 1
+      ? searchParams.getAll('state')
+      : (searchParams.get('state') || searchParams.get('states') || 'all').trim();
+    const rawFranchisee = searchParams.getAll('franchiseeId').length > 1
+      ? searchParams.getAll('franchiseeId')
+      : (searchParams.get('franchiseeId') || searchParams.get('franchisees') || searchParams.get('franchisee') || 'all').trim();
     const invoiceType = (searchParams.get('invoiceType') || 'all').trim();
     const status = (searchParams.get('status') || 'all').trim();
     const partnerChannel = (searchParams.get('partnerChannel') || 'all').trim();
+    const customerId = (searchParams.get('customerId') || 'all').trim();
     const comparisonMode = ((searchParams.get('comparisonMode') || searchParams.get('compare') || 'mom').trim() as any);
 
     const filters: FilterOptions = {
       month,
-      state,
-      franchiseeId,
+      state: rawState,
+      franchiseeId: rawFranchisee,
+      customerId,
       invoiceType,
       status,
       partnerChannel,

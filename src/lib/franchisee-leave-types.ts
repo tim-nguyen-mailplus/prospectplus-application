@@ -25,6 +25,25 @@ export interface CoveringOperatorDetail {
   coverageNotes?: string;
 }
 
+export interface OperatorLeaveCoverage {
+  id: string;
+  operatorId?: string; // internalId from Operator collection (or 'franchisee_owner' or 'custom')
+  operatorName: string; // e.g. "Dave Smith" or "John Doe (Franchisee Owner)"
+  operatorPhone?: string;
+  operatorEmail?: string;
+  isOwner?: boolean;
+  roleOrTitle?: string;
+
+  // Relief driver coverage for this operator
+  hasReliefDriver: boolean;
+  reliefDriverName?: string;
+  reliefDriverPhone?: string;
+  reliefDriverEmail?: string;
+  shiftScope: CoverageShiftScope;
+  coverageNotes?: string;
+  noReliefPlan?: string;
+}
+
 export interface FranchiseeLeaveEntry {
   id: string;
   franchiseeId: string;
@@ -37,6 +56,7 @@ export interface FranchiseeLeaveEntry {
   totalCalendarDays: number;
   totalBusinessDays: number;
   leaveType?: string;
+  operatorsOnLeave?: OperatorLeaveCoverage[];
   hasOperatorCovering: boolean;
   coveringOperators: CoveringOperatorDetail[];
   noCoveragePlan?: string;
@@ -223,4 +243,93 @@ export function formatAusDateDisplay(dateStr?: string): string {
     year: 'numeric',
     timeZone: 'UTC',
   });
+}
+
+/**
+ * Normalizes an array of OperatorLeaveCoverage items from raw data,
+ * falling back to coveringOperators for legacy documents.
+ */
+export function normalizeOperatorsOnLeave(
+  rawOperatorsOnLeave?: any[],
+  rawCoveringOperators?: any[],
+  defaultFranName?: string,
+  hasOperatorCovering?: boolean,
+  noCoveragePlan?: string
+): OperatorLeaveCoverage[] {
+  if (Array.isArray(rawOperatorsOnLeave) && rawOperatorsOnLeave.length > 0) {
+    return rawOperatorsOnLeave.map((op: any, idx: number) => ({
+      id: String(op.id || `op_leave_${Date.now()}_${idx}`),
+      operatorId: op.operatorId ? String(op.operatorId) : undefined,
+      operatorName: String(op.operatorName || 'Operator').trim(),
+      operatorPhone: op.operatorPhone ? String(op.operatorPhone).trim() : '',
+      operatorEmail: op.operatorEmail ? String(op.operatorEmail).trim() : '',
+      isOwner: Boolean(op.isOwner),
+      roleOrTitle: op.roleOrTitle ? String(op.roleOrTitle).trim() : '',
+      hasReliefDriver: op.hasReliefDriver !== undefined ? Boolean(op.hasReliefDriver) : true,
+      reliefDriverName: op.reliefDriverName ? String(op.reliefDriverName).trim() : '',
+      reliefDriverPhone: op.reliefDriverPhone ? String(op.reliefDriverPhone).trim() : '',
+      reliefDriverEmail: op.reliefDriverEmail ? String(op.reliefDriverEmail).trim() : '',
+      shiftScope: op.shiftScope || 'Full Coverage (AM & PM)',
+      coverageNotes: op.coverageNotes ? String(op.coverageNotes).trim() : '',
+      noReliefPlan: op.noReliefPlan ? String(op.noReliefPlan).trim() : '',
+    }));
+  }
+
+  // Fallback for legacy documents
+  if (Array.isArray(rawCoveringOperators) && rawCoveringOperators.length > 0) {
+    return rawCoveringOperators.map((cov: any, idx: number) => ({
+      id: String(cov.id || `legacy_cov_${idx}`),
+      operatorId: cov.operatorInternalId || 'franchisee_owner',
+      operatorName: cov.operatorInternalId
+        ? `Operator (ID: ${cov.operatorInternalId})`
+        : `${defaultFranName || 'Franchisee'} Owner`,
+      isOwner: !cov.operatorInternalId,
+      roleOrTitle: cov.roleOrRelationship || 'Registered Operator',
+      hasReliefDriver: true,
+      reliefDriverName: String(cov.name || '').trim(),
+      reliefDriverPhone: String(cov.phone || '').trim(),
+      reliefDriverEmail: cov.email ? String(cov.email).trim() : '',
+      shiftScope: cov.shiftScope || 'Full Coverage (AM & PM)',
+      coverageNotes: cov.coverageNotes ? String(cov.coverageNotes).trim() : '',
+      noReliefPlan: '',
+    }));
+  }
+
+  return [
+    {
+      id: `op_leave_${Date.now()}_0`,
+      operatorId: 'franchisee_owner',
+      operatorName: `${defaultFranName || 'Franchisee'} Owner`,
+      isOwner: true,
+      roleOrTitle: 'Franchisee Owner',
+      hasReliefDriver: Boolean(hasOperatorCovering),
+      reliefDriverName: '',
+      reliefDriverPhone: '',
+      reliefDriverEmail: '',
+      shiftScope: 'Full Coverage (AM & PM)',
+      coverageNotes: '',
+      noReliefPlan: noCoveragePlan || '',
+    },
+  ];
+}
+
+/**
+ * Converts an array of OperatorLeaveCoverage items into legacy CoveringOperatorDetail items.
+ */
+export function operatorsOnLeaveToCoveringDetails(
+  operatorsOnLeave: OperatorLeaveCoverage[]
+): CoveringOperatorDetail[] {
+  return operatorsOnLeave
+    .filter((op) => op.hasReliefDriver && op.reliefDriverName && op.reliefDriverName.trim().length > 0)
+    .map((op, idx) => ({
+      id: `cov_${op.id || idx}`,
+      sourceType: 'relief_driver',
+      operatorInternalId: op.operatorId,
+      name: op.reliefDriverName || '',
+      phone: op.reliefDriverPhone || '',
+      email: op.reliefDriverEmail || '',
+      roleOrRelationship: `Relief Driver for ${op.operatorName}`,
+      shiftScope: op.shiftScope || 'Full Coverage (AM & PM)',
+      coverageNotes: op.coverageNotes || '',
+    }));
 }

@@ -12,6 +12,9 @@ import {
   FranchiseeLeaveEntry,
   FranchiseeNoLeaveRecord,
   getDefaultChristmasCycle,
+  normalizeOperatorsOnLeave,
+  OperatorLeaveCoverage,
+  operatorsOnLeaveToCoveringDetails,
   resolveLeaveEntryStatus,
   resolveNoLeaveRecordStatus,
 } from '@/lib/franchisee-leave-types';
@@ -487,7 +490,15 @@ function normalizeLeaveDoc(id: string, raw: Record<string, any>): FranchiseeLeav
   const startDate = String(raw.startDate || '').trim();
   const endDate = String(raw.endDate || '').trim();
   const duration = calculateLeaveDuration(startDate, endDate);
-  const coveringOperators: CoveringOperatorDetail[] = Array.isArray(raw.coveringOperators)
+  const operatorsOnLeave: OperatorLeaveCoverage[] = normalizeOperatorsOnLeave(
+    raw.operatorsOnLeave,
+    raw.coveringOperators,
+    raw.franchiseeName,
+    raw.hasOperatorCovering,
+    raw.noCoveragePlan
+  );
+
+  const coveringOperators: CoveringOperatorDetail[] = Array.isArray(raw.coveringOperators) && raw.coveringOperators.length > 0
     ? raw.coveringOperators.map((op: any, idx: number) => ({
         id: String(op.id || `cov_${idx + 1}`),
         sourceType:
@@ -500,7 +511,12 @@ function normalizeLeaveDoc(id: string, raw: Record<string, any>): FranchiseeLeav
         shiftScope: op.shiftScope || 'Full Coverage (AM & PM)',
         coverageNotes: op.coverageNotes ? String(op.coverageNotes).trim() : '',
       }))
-    : [];
+    : operatorsOnLeaveToCoveringDetails(operatorsOnLeave);
+
+  const hasOperatorCovering =
+    raw.hasOperatorCovering !== undefined
+      ? Boolean(raw.hasOperatorCovering)
+      : operatorsOnLeave.some((op) => op.hasReliefDriver);
 
   return {
     id,
@@ -514,7 +530,8 @@ function normalizeLeaveDoc(id: string, raw: Record<string, any>): FranchiseeLeav
     totalCalendarDays: Number(raw.totalCalendarDays || duration.calendarDays || 0),
     totalBusinessDays: Number(raw.totalBusinessDays || duration.businessDays || 0),
     leaveType: raw.leaveType || 'Annual / Holiday Leave',
-    hasOperatorCovering: Boolean(raw.hasOperatorCovering),
+    operatorsOnLeave,
+    hasOperatorCovering,
     coveringOperators,
     noCoveragePlan: raw.noCoveragePlan ? String(raw.noCoveragePlan).trim() : '',
     customersInformed: Boolean(raw.customersInformed),
@@ -629,6 +646,25 @@ export async function GET(req: NextRequest) {
         return true;
       }
 
+      // Token-authenticated franchisee sessions: strictly lock to this franchisee territory only
+      if (isTokenAuth) {
+        if (
+          effectiveFranId &&
+          entry.franchiseeId &&
+          String(entry.franchiseeId).toLowerCase() === effectiveFranId.toLowerCase()
+        ) {
+          return true;
+        }
+        if (
+          effectiveFranName &&
+          entry.franchiseeName &&
+          entry.franchiseeName.toLowerCase() === effectiveFranName.toLowerCase()
+        ) {
+          return true;
+        }
+        return false;
+      }
+
       // Franchisee role: check access to entry's franchisee
       const canAccessEntry = canUserAccessFranchiseeLeave(
         userProfile,
@@ -648,10 +684,7 @@ export async function GET(req: NextRequest) {
           effectiveFranName &&
           entry.franchiseeName &&
           entry.franchiseeName.toLowerCase() === effectiveFranName.toLowerCase();
-        if (matchesId || matchesName) return true;
-        // If user only has one franchisee, still show their own entries
-        if (linked.length <= 1) return true;
-        return false;
+        return Boolean(matchesId || matchesName);
       }
 
       return true;
@@ -963,17 +996,26 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      const effectiveFranId = String(franData?.internalId || franDocId || targetFranId).trim();
       const franchiseeName = String(
         franData?.name || body.franchiseeName || targetFranId
       ).trim();
       const recipientEmail = String(
-        body.recipientEmail || franData?.email || userProfile.email || ''
+        body.recipientEmail ||
+          franData?.email ||
+          franData?.contactEmail ||
+          (franData?.mainContact && franData.mainContact.includes('@')
+            ? franData.mainContact
+            : '') ||
+          userProfile.email ||
+          `franchisee-${effectiveFranId}@portal.mailplus.com.au`
       ).trim();
       const contactName = String(
         franData?.mainContact || franchiseeName || 'Franchise Partner'
       ).trim();
-      const uidForToken = String(franData?.currentOwnerUserId || franDocId || userProfile.uid);
-      const effectiveFranId = String(franData?.internalId || franDocId);
+      const uidForToken = String(
+        franData?.currentOwnerUserId || franDocId || effectiveFranId || userProfile.uid
+      );
 
       const token = generateFranchiseeProfileToken({
         uid: uidForToken,
@@ -1335,49 +1377,57 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const hasOperatorCovering = Boolean(body.hasOperatorCovering);
-    const rawOperators = Array.isArray(body.coveringOperators) ? body.coveringOperators : [];
-    const coveringOperators: CoveringOperatorDetail[] = hasOperatorCovering
-      ? rawOperators
-          .map((op: any, idx: number) => ({
-            id: String(op.id || `cov_${Date.now()}_${idx}`),
-            sourceType:
-              op.sourceType === 'existing_operator' ? 'existing_operator' : 'relief_driver',
-            operatorInternalId: op.operatorInternalId ? String(op.operatorInternalId) : undefined,
-            name: String(op.name || '').trim(),
-            phone: String(op.phone || '').trim(),
-            email: op.email ? String(op.email).trim() : '',
-            roleOrRelationship: op.roleOrRelationship ? String(op.roleOrRelationship).trim() : '',
-            shiftScope: op.shiftScope || 'Full Coverage (AM & PM)',
-            coverageNotes: op.coverageNotes ? String(op.coverageNotes).trim() : '',
-          }))
-          .filter((op: CoveringOperatorDetail) => op.name.length > 0 || op.phone.length > 0)
-      : [];
+    const operatorsOnLeave: OperatorLeaveCoverage[] = normalizeOperatorsOnLeave(
+      body.operatorsOnLeave,
+      body.coveringOperators,
+      franchiseeName,
+      body.hasOperatorCovering,
+      body.noCoveragePlan
+    );
 
-    if (hasOperatorCovering && coveringOperators.length === 0) {
+    if (operatorsOnLeave.length === 0) {
       return NextResponse.json(
         {
           success: false,
-          message:
-            'Please provide the covering operator/driver details (Name and Contact Number).',
+          message: 'Please select at least one operator taking leave.',
         },
         { status: 400 }
       );
     }
 
-    if (
-      hasOperatorCovering &&
-      coveringOperators.some((op) => !op.name.trim() || !op.phone.trim())
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          message:
-            'Every covering operator/driver must include both a Full Name and a Contact Phone Number.',
-        },
-        { status: 400 }
-      );
+    for (const op of operatorsOnLeave) {
+      if (op.hasReliefDriver) {
+        const reliefName = op.reliefDriverName?.trim();
+        const reliefPhone = op.reliefDriverPhone?.trim();
+        const reliefEmail = op.reliefDriverEmail?.trim();
+
+        if (!reliefName || !reliefPhone || !reliefEmail) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: `Please provide Full Name, Contact Phone, and Email Address for ${op.operatorName}'s relief driver.`,
+            },
+            { status: 400 }
+          );
+        }
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reliefEmail)) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: `Please provide a valid Email Address for ${op.operatorName}'s relief driver.`,
+            },
+            { status: 400 }
+          );
+        }
+      }
     }
+
+    const hasOperatorCovering = operatorsOnLeave.some((op) => op.hasReliefDriver);
+    const coveringOperators: CoveringOperatorDetail[] =
+      Array.isArray(body.coveringOperators) && body.coveringOperators.length > 0
+        ? body.coveringOperators
+        : operatorsOnLeaveToCoveringDetails(operatorsOnLeave);
 
     const duration = calculateLeaveDuration(startDate, endDate);
     const nowIso = new Date().toISOString();
@@ -1415,6 +1465,7 @@ export async function POST(req: NextRequest) {
       totalCalendarDays: duration.calendarDays,
       totalBusinessDays: duration.businessDays,
       leaveType: String(body.leaveType || 'Annual / Holiday Leave').trim(),
+      operatorsOnLeave,
       hasOperatorCovering,
       coveringOperators,
       noCoveragePlan: !hasOperatorCovering ? String(body.noCoveragePlan || '').trim() : '',
@@ -1599,55 +1650,55 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    const hasOperatorCovering =
-      body.hasOperatorCovering !== undefined
-        ? Boolean(body.hasOperatorCovering)
-        : Boolean(existingData.hasOperatorCovering);
+    let operatorsOnLeave = existingData.operatorsOnLeave;
+    let coveringOperators: CoveringOperatorDetail[] = existingData.coveringOperators || [];
+    let hasOperatorCovering = Boolean(existingData.hasOperatorCovering);
 
-    const rawOperators = Array.isArray(body.coveringOperators)
-      ? body.coveringOperators
-      : existingData.coveringOperators || [];
-
-    const coveringOperators: CoveringOperatorDetail[] = hasOperatorCovering
-      ? rawOperators
-          .map((op: any, idx: number) => ({
-            id: String(op.id || `cov_${Date.now()}_${idx}`),
-            sourceType:
-              op.sourceType === 'existing_operator' ? 'existing_operator' : 'relief_driver',
-            operatorInternalId: op.operatorInternalId ? String(op.operatorInternalId) : undefined,
-            name: String(op.name || '').trim(),
-            phone: String(op.phone || '').trim(),
-            email: op.email ? String(op.email).trim() : '',
-            roleOrRelationship: op.roleOrRelationship ? String(op.roleOrRelationship).trim() : '',
-            shiftScope: op.shiftScope || 'Full Coverage (AM & PM)',
-            coverageNotes: op.coverageNotes ? String(op.coverageNotes).trim() : '',
-          }))
-          .filter((op: CoveringOperatorDetail) => op.name.length > 0 || op.phone.length > 0)
-      : [];
-
-    if (hasOperatorCovering && coveringOperators.length === 0) {
-      return NextResponse.json(
-        {
-          success: false,
-          message:
-            'Please provide the covering operator/driver details (Name and Contact Number).',
-        },
-        { status: 400 }
+    if (body.operatorsOnLeave) {
+      operatorsOnLeave = normalizeOperatorsOnLeave(
+        body.operatorsOnLeave,
+        body.coveringOperators,
+        body.franchiseeName || existingData.franchiseeName,
+        body.hasOperatorCovering,
+        body.noCoveragePlan
       );
-    }
 
-    if (
-      hasOperatorCovering &&
-      coveringOperators.some((op) => !op.name.trim() || !op.phone.trim())
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          message:
-            'Every covering operator/driver must include both a Full Name and a Contact Phone Number.',
-        },
-        { status: 400 }
-      );
+      for (const op of operatorsOnLeave) {
+        if (op.hasReliefDriver) {
+          const reliefName = op.reliefDriverName?.trim();
+          const reliefPhone = op.reliefDriverPhone?.trim();
+          const reliefEmail = op.reliefDriverEmail?.trim();
+
+          if (!reliefName || !reliefPhone || !reliefEmail) {
+            return NextResponse.json(
+              {
+                success: false,
+                message: `Please provide Full Name, Contact Phone, and Email Address for ${op.operatorName}'s relief driver.`,
+              },
+              { status: 400 }
+            );
+          }
+
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reliefEmail)) {
+            return NextResponse.json(
+              {
+                success: false,
+                message: `Please provide a valid Email Address for ${op.operatorName}'s relief driver.`,
+              },
+              { status: 400 }
+            );
+          }
+        }
+      }
+
+      hasOperatorCovering = operatorsOnLeave.some((op: any) => op.hasReliefDriver);
+      coveringOperators =
+        Array.isArray(body.coveringOperators) && body.coveringOperators.length > 0
+          ? body.coveringOperators
+          : operatorsOnLeaveToCoveringDetails(operatorsOnLeave);
+    } else if (body.coveringOperators) {
+      coveringOperators = body.coveringOperators;
+      hasOperatorCovering = Boolean(body.hasOperatorCovering);
     }
 
     const duration = calculateLeaveDuration(startDate, endDate);
@@ -1689,6 +1740,7 @@ export async function PUT(req: NextRequest) {
       totalCalendarDays: duration.calendarDays,
       totalBusinessDays: duration.businessDays,
       leaveType: String(body.leaveType ?? existingData.leaveType ?? 'Annual / Holiday Leave').trim(),
+      operatorsOnLeave: operatorsOnLeave || [],
       hasOperatorCovering,
       coveringOperators,
       noCoveragePlan: !hasOperatorCovering

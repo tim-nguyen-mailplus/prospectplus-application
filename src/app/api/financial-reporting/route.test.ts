@@ -6,6 +6,8 @@ import {
   formatMonthLabel,
   resolveCustomerPartnerChannel,
   computeFinancialReport,
+  isFuelSurchargeItem,
+  extractInvoiceFuelSurcharge,
   RawInvoiceData,
   RawFranchiseeBillData,
 } from '../../../lib/financial-reporting-helper';
@@ -542,6 +544,291 @@ async function runTests() {
   assert.ok(momReport.periodComparison?.topContractingAccounts.length > 0);
   assert.equal(momReport.periodComparison?.topContractingAccounts[0].customerId, 'CUST-CONT');
   assert.equal(momReport.periodComparison?.topContractingAccounts[0].deltaExGst, -1000);
+  passed++;
+
+  // 17. Daily Revenue aggregation and peak day verification
+  const dailyTestInvoices: RawInvoiceData[] = [
+    {
+      id: 'D-01',
+      invoiceDate: '2026-10-04',
+      invoiceTotal: 1100, // 1000 ex
+      customerId: 'CUST-A',
+      customerName: 'Customer Alpha',
+      franchiseeId: 'FRAN-SYD',
+      billingAddress: { state: 'NSW' },
+    },
+    {
+      id: 'D-02',
+      invoiceDate: '2026-10-04',
+      invoiceTotal: 550, // 500 ex
+      customerId: 'CUST-B',
+      customerName: 'Customer Beta',
+      franchiseeId: 'FRAN-SYD',
+      billingAddress: { state: 'NSW' },
+    },
+    {
+      id: 'D-03',
+      invoiceDate: '2026-10-15',
+      invoiceTotal: 3300, // 3000 ex (Peak Day)
+      customerId: 'CUST-C',
+      customerName: 'Customer Gamma',
+      franchiseeId: 'FRAN-MEL',
+      billingAddress: { state: 'VIC' },
+    },
+  ];
+
+  const dailyReport = computeFinancialReport(dailyTestInvoices, [], stateMap, { month: '2026-10' });
+  assert.ok(dailyReport.dailyRevenue);
+  assert.equal(dailyReport.dailyRevenue.length, 31); // All 31 calendar days initialized
+  assert.equal(dailyReport.dailyRevenueSummary.totalWorkingDays, 22); // Max working days across NSW (21) and VIC (22)
+  assert.equal(dailyReport.dailyRevenueSummary.totalDaysWithRevenue, 22); // 22 working days have revenue
+  assert.equal(dailyReport.dailyRevenueSummary.averageDailyRevenueExGst, 204.55); // 4500 ex GST / 22 working days
+
+  // Verify state-by-state working days breakdown
+  assert.ok(dailyReport.dailyRevenueSummary.stateWorkingDays.length >= 2);
+  const nswSchedule = dailyReport.dailyRevenueSummary.stateWorkingDays.find((s) => s.state === 'NSW');
+  assert.ok(nswSchedule);
+  assert.equal(nswSchedule?.workingDays, 21); // NSW has Labour Day on 2026-10-05
+  assert.equal(nswSchedule?.publicHolidaysCount, 1);
+  assert.equal(nswSchedule?.totalInvoicedExGst, 1500);
+  assert.equal(nswSchedule?.avgDailyRevenueExGst, 71.43); // 1500 / 21
+
+  const vicSchedule = dailyReport.dailyRevenueSummary.stateWorkingDays.find((s) => s.state === 'VIC');
+  assert.ok(vicSchedule);
+  assert.equal(vicSchedule?.workingDays, 22); // VIC has no public holidays in Oct 2026
+  assert.equal(vicSchedule?.publicHolidaysCount, 0);
+  assert.equal(vicSchedule?.totalInvoicedExGst, 3000);
+  assert.equal(vicSchedule?.avgDailyRevenueExGst, 136.36); // 3000 / 22
+
+  // 2026-10-04 is a Sunday (Weekend) - should have zero revenue
+  const sun04 = dailyReport.dailyRevenue.find((d) => d.date === '2026-10-04');
+  assert.ok(sun04);
+  assert.equal(sun04?.isWeekend, true);
+  assert.equal(sun04?.isWorkingDay, false);
+  assert.equal(sun04?.customerInvoicedExGst, 0);
+
+  // 2026-10-05 is Labour Day in NSW (public holiday) but working day in VIC
+  const mon05 = dailyReport.dailyRevenue.find((d) => d.date === '2026-10-05');
+  assert.ok(mon05);
+  assert.equal(mon05?.isPublicHoliday, true);
+  assert.ok(mon05?.publicHolidayStates?.includes('NSW'));
+  // Only VIC operates on 2026-10-05: 3000 / 22 = 136.36
+  assert.equal(mon05?.customerInvoicedExGst, 136.36);
+
+  // 2026-10-06 is a normal working day for both NSW and VIC: 71.43 + 136.36 = 207.79
+  const tue06 = dailyReport.dailyRevenue.find((d) => d.date === '2026-10-06');
+  assert.ok(tue06);
+  assert.equal(tue06?.isWorkingDay, true);
+  assert.equal(tue06?.isWeekend, false);
+  assert.equal(tue06?.customerInvoicedExGst, 207.79);
+  assert.equal(tue06?.invoicesCount, 3);
+  assert.equal(tue06?.customersCount, 3);
+
+  // Sum of all daily distributed revenues must equal total invoiced
+  const totalDailySum = Math.round(dailyReport.dailyRevenue.reduce((acc, d) => acc + d.customerInvoicedExGst, 0));
+  assert.equal(totalDailySum, 4500);
+  passed++;
+
+  // 18. Daily Revenue filtered by Customer level (Customer Alpha in NSW)
+  const custAlphaReport = computeFinancialReport(dailyTestInvoices, [], stateMap, {
+    month: '2026-10',
+    customerId: 'CUST-A',
+  });
+  assert.equal(custAlphaReport.kpis.totalInvoicedExGst, 1000);
+  assert.equal(custAlphaReport.kpis.totalInvoicesCount, 1);
+  assert.equal(custAlphaReport.dailyRevenueSummary.totalWorkingDays, 21); // NSW working days
+  assert.equal(custAlphaReport.dailyRevenueSummary.totalDaysWithRevenue, 21);
+  assert.equal(custAlphaReport.dailyRevenueSummary.averageDailyRevenueExGst, 47.62); // 1000 / 21
+
+  // Alpha is NSW, so on 2026-10-05 (NSW Labour Day) revenue is $0
+  const alphaMon05 = custAlphaReport.dailyRevenue.find((d) => d.date === '2026-10-05');
+  assert.equal(alphaMon05?.customerInvoicedExGst, 0);
+  // On 2026-10-06, revenue is 1000 / 21 = 47.62
+  const alphaTue06 = custAlphaReport.dailyRevenue.find((d) => d.date === '2026-10-06');
+  assert.equal(alphaTue06?.customerInvoicedExGst, 47.62);
+  passed++;
+
+  // 19. Daily Revenue filtered by State level (NSW)
+  const nswReport = computeFinancialReport(dailyTestInvoices, [], stateMap, {
+    month: '2026-10',
+    state: 'NSW',
+  });
+  assert.equal(nswReport.kpis.totalInvoicedExGst, 1500);
+  assert.equal(nswReport.kpis.totalInvoicesCount, 2);
+  assert.equal(nswReport.dailyRevenueSummary.totalWorkingDays, 21);
+  assert.equal(nswReport.dailyRevenueSummary.totalDaysWithRevenue, 21);
+  assert.equal(nswReport.dailyRevenueSummary.averageDailyRevenueExGst, 71.43); // 1500 / 21
+  const nswHoliday = nswReport.dailyRevenue.find((d) => d.date === '2026-10-05');
+  assert.equal(nswHoliday?.customerInvoicedExGst, 0);
+  passed++;
+
+  // 20. Daily Revenue filtered by Franchisee level (FRAN-MEL in VIC)
+  const melReport = computeFinancialReport(dailyTestInvoices, [], stateMap, {
+    month: '2026-10',
+    franchiseeId: 'FRAN-MEL',
+  });
+  assert.equal(melReport.kpis.totalInvoicedExGst, 3000);
+  assert.equal(melReport.dailyRevenueSummary.totalWorkingDays, 22);
+  assert.equal(melReport.dailyRevenueSummary.totalDaysWithRevenue, 22);
+  assert.equal(melReport.dailyRevenueSummary.averageDailyRevenueExGst, 136.36); // 3000 / 22
+  passed++;
+
+  // 21. Multi-Select State Filter (array and comma-separated string)
+  const multiStateReportArray = computeFinancialReport(dailyTestInvoices, [], stateMap, {
+    month: '2026-10',
+    state: ['NSW', 'VIC'],
+  });
+  assert.equal(multiStateReportArray.kpis.totalInvoicedExGst, 4500);
+  assert.equal(multiStateReportArray.kpis.totalInvoicesCount, 3);
+  assert.equal(multiStateReportArray.dailyRevenueSummary.totalWorkingDays, 22); // Union of NSW & VIC working days
+  assert.equal(multiStateReportArray.dailyRevenueSummary.totalDaysWithRevenue, 22);
+
+  const multiStateReportCsv = computeFinancialReport(dailyTestInvoices, [], stateMap, {
+    month: '2026-10',
+    state: 'NSW,VIC',
+  });
+  assert.equal(multiStateReportCsv.kpis.totalInvoicedExGst, 4500);
+  assert.equal(multiStateReportCsv.kpis.totalInvoicesCount, 3);
+  passed++;
+
+  // 22. Multi-Select Franchisee Filter (array and comma-separated string)
+  const multiFranReport = computeFinancialReport(dailyTestInvoices, [], stateMap, {
+    month: '2026-10',
+    franchiseeId: ['FRAN-SYD', 'FRAN-MEL'],
+  });
+  assert.equal(multiFranReport.kpis.totalInvoicedExGst, 4500); // 1000 + 500 + 3000
+  assert.equal(multiFranReport.kpis.totalInvoicesCount, 3);
+
+  const multiFranReportCsv = computeFinancialReport(dailyTestInvoices, [], stateMap, {
+    month: '2026-10',
+    franchiseeId: 'FRAN-SYD',
+  });
+  assert.equal(multiFranReportCsv.kpis.totalInvoicedExGst, 1500);
+  assert.equal(multiFranReportCsv.kpis.totalInvoicesCount, 2);
+  passed++;
+
+  // 23. Available Franchisees Alphabetically Sorted
+  assert.ok(dailyReport.availableFranchisees);
+  assert.equal(dailyReport.availableFranchisees.length, 2); // FRAN-SYD and FRAN-MEL
+  for (let i = 0; i < dailyReport.availableFranchisees.length - 1; i++) {
+    const a = dailyReport.availableFranchisees[i].franchiseeName;
+    const b = dailyReport.availableFranchisees[i + 1].franchiseeName;
+    assert.ok(a.localeCompare(b) <= 0, `Franchisees should be sorted alphabetically: ${a} <= ${b}`);
+  }
+  passed++;
+
+  // 24. Fuel Surcharge Item Detection and Extraction
+  assert.equal(isFuelSurchargeItem({ itemId: 'fuel_surcharge', service: 'Fuel Levy' }), true);
+  assert.equal(isFuelSurchargeItem({ service: 'Fuel Surcharge (28.60%)' }), true);
+  assert.equal(isFuelSurchargeItem({ service: 'Express Courier' }), false);
+
+  const fuelLineInv: RawInvoiceData = {
+    id: 'INV-FUEL-1',
+    invoiceDate: '2026-10-10',
+    invoiceTotal: 1386, // $1260 ex GST ($1000 base + $260 fuel) + 10% GST = $1386 inc GST
+    invoiceType: 'Service',
+    items: [
+      { service: 'Daily Express Run', qty: 10, rate: 100, totalAmount: 1000 },
+      { service: 'Fuel Surcharge', itemId: 'fuel_surcharge', qty: 1, rate: 260, totalAmount: 260 },
+    ],
+  };
+  const extractedFromLine = extractInvoiceFuelSurcharge(fuelLineInv);
+  assert.equal(extractedFromLine.hasFuelSurcharge, true);
+  assert.equal(extractedFromLine.fuelSurchargeExGst, 260);
+  assert.equal(extractedFromLine.fuelSurchargeGst, 26);
+  assert.equal(extractedFromLine.fuelSurchargeIncGst, 286);
+
+  const fuelHeaderInv: RawInvoiceData = {
+    id: 'INV-FUEL-2',
+    invoiceDate: '2026-10-15',
+    invoiceTotal: 1320, // $1200 ex GST
+    invoiceType: 'Service',
+    includeFuelSurcharge: true,
+    fuelSurchargeAmount: 200,
+    fuelSurchargePercent: 20,
+    items: [
+      { service: 'Daily Mail Run', qty: 1, rate: 1000, totalAmount: 1000 },
+    ],
+  };
+  const extractedFromHeader = extractInvoiceFuelSurcharge(fuelHeaderInv);
+  assert.equal(extractedFromHeader.hasFuelSurcharge, true);
+  assert.equal(extractedFromHeader.fuelSurchargeExGst, 200);
+  assert.equal(extractedFromHeader.fuelSurchargeGst, 20);
+  assert.equal(extractedFromHeader.fuelSurchargeIncGst, 220);
+  passed++;
+
+  // 25. Report Payload with Fuel Surcharge Metrics in 'with_fuel' mode (default)
+  const fuelTestInvoices: RawInvoiceData[] = [
+    {
+      id: 'INV-F-1',
+      invoiceDate: '2026-10-05',
+      invoiceTotal: 1320, // $1200 ex GST ($1000 base + $200 fuel)
+      invoiceType: 'Service',
+      includeFuelSurcharge: true,
+      fuelSurchargeAmount: 200,
+      franchiseeId: 'FRAN-1',
+      commissionRate: 70,
+      items: [
+        { service: 'Postal Delivery', qty: 10, rate: 100, totalAmount: 1000 },
+        { service: 'Fuel Surcharge', itemId: 'fuel_surcharge', qty: 1, rate: 200, totalAmount: 200 },
+      ],
+    },
+    {
+      id: 'INV-F-2',
+      invoiceDate: '2026-10-10',
+      invoiceTotal: 550, // $500 ex GST (pure base, no fuel)
+      invoiceType: 'Service',
+      franchiseeId: 'FRAN-1',
+      commissionRate: 70,
+      items: [
+        { service: 'Parcel Drop', qty: 5, rate: 100, totalAmount: 500 },
+      ],
+    },
+  ];
+
+  const reportWithFuel = computeFinancialReport(fuelTestInvoices, [], stateMap, {
+    month: '2026-10',
+    fuelSurchargeMode: 'with_fuel',
+  });
+  assert.equal(reportWithFuel.fuelSurchargeMode, 'with_fuel');
+  assert.equal(reportWithFuel.kpis.totalInvoicedExGst, 1700); // 1200 + 500
+  assert.equal(reportWithFuel.fuelSurchargeMetrics.totalFuelSurchargeExGst, 200);
+  assert.equal(reportWithFuel.fuelSurchargeMetrics.serviceRevenueWithFuelExGst, 1700);
+  assert.equal(reportWithFuel.fuelSurchargeMetrics.serviceRevenueWithoutFuelExGst, 1500); // 1700 - 200
+  assert.equal(reportWithFuel.fuelSurchargeMetrics.serviceInvoicesWithFuelCount, 1);
+  assert.equal(reportWithFuel.fuelSurchargeMetrics.totalServiceInvoicesCount, 2);
+  // Effective rate on base = 200 / 1500 = 13.33%
+  assert.equal(reportWithFuel.fuelSurchargeMetrics.fuelSurchargeEffectiveRatePercent, 13.33);
+
+  // In with_fuel mode, byService includes Fuel Surcharge
+  const fuelServiceLine = reportWithFuel.byService.find((s) => s.serviceName === 'Fuel Surcharge');
+  assert.ok(fuelServiceLine);
+  assert.equal(fuelServiceLine?.category, 'Fuel Surcharge');
+  assert.equal(fuelServiceLine?.totalBilledExGst, 200);
+  passed++;
+
+  // 26. Report Payload in 'without_fuel' mode (Base Service isolation)
+  const reportWithoutFuel = computeFinancialReport(fuelTestInvoices, [], stateMap, {
+    month: '2026-10',
+    fuelSurchargeMode: 'without_fuel',
+  });
+  assert.equal(reportWithoutFuel.fuelSurchargeMode, 'without_fuel');
+  assert.equal(reportWithoutFuel.kpis.totalInvoicedExGst, 1500); // 1000 + 500 (200 fuel deducted!)
+  assert.equal(reportWithoutFuel.kpis.totalCommissionExGst, 1050); // 70% of 1500
+  assert.equal(reportWithoutFuel.kpis.franchisorRetainedExGst, 450); // 30% of 1500
+  // Service line breakdown in without_fuel mode excludes Fuel Surcharge
+  const noFuelServiceLine = reportWithoutFuel.byService.find((s) => s.serviceName === 'Fuel Surcharge');
+  assert.equal(noFuelServiceLine, undefined);
+  passed++;
+
+  // 27. Period Comparison respects 'without_fuel' mode
+  const momReportWithoutFuel = computeFinancialReport(fuelTestInvoices, [], stateMap, {
+    month: '2026-10',
+    fuelSurchargeMode: 'without_fuel',
+    comparisonMode: 'mom',
+  });
+  assert.ok(momReportWithoutFuel.periodComparison);
+  assert.equal(momReportWithoutFuel.periodComparison?.revenueExGst.current, 1500);
   passed++;
 
   console.log(`✓ All ${passed} financial reporting helper and aggregation tests passed!`);

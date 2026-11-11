@@ -23,13 +23,20 @@ export interface FranchiseeTokenPayload {
  */
 export function generateFranchiseeProfileToken(payload: {
   uid: string;
-  email: string;
+  email?: string;
   franchiseeId?: string;
 }): string {
   try {
+    const rawEmail = (payload.email || '').trim().toLowerCase();
+    const effectiveEmail =
+      rawEmail ||
+      (payload.franchiseeId
+        ? `franchisee-${payload.franchiseeId}@portal.mailplus.com.au`
+        : `franchisee-${payload.uid || 'guest'}@portal.mailplus.com.au`);
+
     const fullPayload: FranchiseeTokenPayload = {
-      uid: payload.uid,
-      email: payload.email.trim().toLowerCase(),
+      uid: payload.uid || payload.franchiseeId || 'franchisee_guest',
+      email: effectiveEmail,
       franchiseeId: payload.franchiseeId ? String(payload.franchiseeId) : undefined,
       timestamp: Date.now(),
     };
@@ -84,8 +91,15 @@ export function verifyFranchiseeProfileToken(
       return null;
     }
 
-    if (!parsed.uid || !parsed.email) {
+    if (!parsed.uid && !parsed.franchiseeId && !parsed.email) {
       return null;
+    }
+
+    if (!parsed.email && parsed.franchiseeId) {
+      parsed.email = `franchisee-${parsed.franchiseeId}@portal.mailplus.com.au`;
+    }
+    if (!parsed.uid && parsed.franchiseeId) {
+      parsed.uid = parsed.franchiseeId;
     }
 
     return parsed;
