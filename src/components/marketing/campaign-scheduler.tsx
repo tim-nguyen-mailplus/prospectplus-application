@@ -272,6 +272,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   // Calculation metrics
   const [scannedRecipients, setScannedRecipients] = useState(0);
   const [scannedSuppressed, setScannedSuppressed] = useState(0);
+  const [scannedRawRecords, setScannedRawRecords] = useState(0);
   const [calculatingRecipients, setCalculatingRecipients] = useState(false);
   const [hasCalculated, setHasCalculated] = useState(false);
   const [recipientsList, setRecipientsList] = useState<any[]>([]);
@@ -354,6 +355,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setRecipientsList([]);
     setScannedRecipients(0);
     setScannedSuppressed(0);
+    setScannedRawRecords(0);
   }, [filterCampaign, filterSalesRep, filterDialer, filterFranchisee, filterSelectedFranchisees, filterFranchiseeState, filterMarketingList, targetAudience, filterLeadStatus]);
 
   // Attachment format and upload handlers
@@ -823,6 +825,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       const tempRecipients: any[] = [];
       let matchedCount = 0;
       let suppressedCount = 0;
+      let rawRecordsCount = 0;
 
       if (targetAudience === 'franchisees') {
         const franchiseesSnap = await getDocs(collection(firestore, 'franchisees'));
@@ -845,25 +848,53 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           return true;
         });
 
+        rawRecordsCount = matchedFranchisees.length;
+        const isSms = campaignType === 'sms';
+        const seenIdentities = new Set<string>();
+
         matchedFranchisees.forEach(doc => {
           const f = doc.data();
-          const email = f.email?.toLowerCase().trim();
-          if (email) {
-            const isSuppressed = suppressed.has(email);
-            if (isSuppressed) {
-              suppressedCount++;
-            } else {
+          if (isSms) {
+            const rawPhone = (f.mobile || f.phone || '').trim();
+            const phoneClean = rawPhone.replace(/[^\d+]/g, '');
+            if (phoneClean) {
+              if (seenIdentities.has(phoneClean)) return;
+              seenIdentities.add(phoneClean);
+
               matchedCount++;
+              tempRecipients.push({
+                email: f.email?.toLowerCase().trim() || '',
+                phone: phoneClean,
+                name: f.mainContact || f.name || 'Franchisee',
+                companyName: f.name || 'Unknown Company',
+                salesRep: f.salesRepAssigned || 'Unassigned',
+                dialer: 'N/A',
+                franchisee: f.name || 'N/A',
+                isSuppressed: false
+              });
             }
-            tempRecipients.push({
-              email,
-              name: f.mainContact || f.name || 'Franchisee',
-              companyName: f.name || 'Unknown Company',
-              salesRep: f.salesRepAssigned || 'Unassigned',
-              dialer: 'N/A',
-              franchisee: f.name || 'N/A',
-              isSuppressed
-            });
+          } else {
+            const email = f.email?.toLowerCase().trim();
+            if (email) {
+              if (seenIdentities.has(email)) return;
+              seenIdentities.add(email);
+
+              const isSuppressed = suppressed.has(email);
+              if (isSuppressed) {
+                suppressedCount++;
+              } else {
+                matchedCount++;
+              }
+              tempRecipients.push({
+                email,
+                name: f.mainContact || f.name || 'Franchisee',
+                companyName: f.name || 'Unknown Company',
+                salesRep: f.salesRepAssigned || 'Unassigned',
+                dialer: 'N/A',
+                franchisee: f.name || 'N/A',
+                isSuppressed
+              });
+            }
           }
         });
       } else {
@@ -922,6 +953,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           }
           return true;
         });
+
+        rawRecordsCount = matchedRecords.length;
 
         // 2. Fetch all contacts in parallel from the appropriate collection ('leads' or 'companies')
         const contactsResults = await Promise.all(
@@ -993,6 +1026,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
       setScannedRecipients(matchedCount);
       setScannedSuppressed(suppressedCount);
+      setScannedRawRecords(rawRecordsCount);
       setRecipientsList(tempRecipients);
       setHasCalculated(true);
 
@@ -2313,6 +2347,17 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                     <span className="text-lg font-bold text-emerald-800">{scannedRecipients}</span>
                                   </div>
                                 </div>
+
+                                {scannedRawRecords > (scannedRecipients + scannedSuppressed) && (
+                                  <div className="text-[11px] text-slate-600 font-medium bg-slate-50/90 py-1.5 px-2.5 rounded-lg border border-slate-200/90 flex items-center justify-between gap-2">
+                                    <span className="truncate">
+                                      Deduplicated: <strong>{scannedRecipients + scannedSuppressed} unique {campaignType === 'sms' ? 'mobile recipients' : 'inboxes'}</strong> across <strong>{scannedRawRecords} {targetAudience === 'franchisees' ? 'franchise territories' : 'matching records'}</strong>.
+                                    </span>
+                                    <span className="text-[10px] text-emerald-700 font-semibold shrink-0 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                                      Multi-{targetAudience === 'franchisees' ? 'territory' : 'record'} deduped
+                                    </span>
+                                  </div>
+                                )}
 
                                 {showPoolPreview && recipientsList.length > 0 && (
                                   <div className="border border-slate-200 rounded-lg overflow-hidden bg-white max-h-44 overflow-y-auto">

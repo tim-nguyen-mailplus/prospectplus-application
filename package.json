@@ -13,6 +13,7 @@
     "test:sms": "npx tsx --env-file=.env.local scripts/test-sms.ts",
     "services:send": "npx tsx scripts/send-services.ts",
     "import:invoices": "npx tsx --env-file=.env.local scripts/import-invoices-csv.ts",
+    "invoices:delete-void": "npx tsx --env-file=.env.local scripts/delete-void-invoices.ts",
     "tickets:extract": "npx tsx --env-file=.env.local scripts/extract-barcode-tickets.ts",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"
