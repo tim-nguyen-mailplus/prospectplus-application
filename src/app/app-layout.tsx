@@ -182,6 +182,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     'my-franchise-group': 'My Franchise',
     'dashboards': 'Dashboards',
     'finance-accounting': 'Finance & Accounting',
+    'debt-management': 'Debt Management',
     'search-ai': 'Search & AI',
     'sales-crm': 'Sales & CRM',
     'customer-success-group': 'Customer Success',
@@ -266,6 +267,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     'my-franchise-group',
     'dashboards',
     'finance-accounting',
+    'debt-management',
     'search-ai',
     'sales-crm',
     'customer-success-group',
@@ -350,6 +352,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             nextState[g] = g !== activeGroup;
           }
         });
+        nextState[activeGroup] = false;
       } else {
         nextState[activeGroup] = false;
       }
@@ -374,6 +377,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             newState[g] = g !== groupId;
           }
         });
+        newState[groupId] = false;
       } else {
         newState = { ...prev, [groupId]: nextCollapsedState };
       }
@@ -510,7 +514,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/financial-dashboard': { label: 'Financial & Accounting', category: 'Dashboards', icon: DollarSign, href: '/admin/financial-dashboard' },
     '/admin/accounting': { label: 'Accounting & Franchisee Bills', category: 'Dashboards', icon: DollarSign, href: '/admin/accounting' },
     '/financial-reporting': { label: 'Financial Management Report', category: 'Finance & Accounting', icon: TrendingUp, href: '/financial-reporting' },
-    '/admin/debt-management': { label: 'Debt Management & Collections', category: 'Dashboards', icon: PhoneCall, href: '/admin/debt-management' },
+    '/admin/debt-management': { label: 'Debt Management & Collections', category: 'Debt Management', icon: PhoneCall, href: '/admin/debt-management' },
     '/admin/mailbox': { label: 'AI Mailbox', category: 'Dashboards', icon: Sparkles, href: '/admin/mailbox' },
 
     // Sales & CRM
