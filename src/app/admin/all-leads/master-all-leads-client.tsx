@@ -30,7 +30,6 @@ import { resolveFranchiseeDisplayName, buildFranchiseeLookup, buildFranchiseeFil
 import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { CustomBulkSelectControl } from '@/components/ui/custom-bulk-select-control'
 import { DateRangePicker } from '@/components/ui/date-range-picker'
-import { format } from 'date-fns'
 import { 
   Search, 
   Filter, 
