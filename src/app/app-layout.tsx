@@ -1358,7 +1358,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         }
         if (canViewAccountManagerPipeline) items.push({ href: '/account-manager/reports', label: 'AM Reporting', icon: BarChart3 });
         if (canViewRevenueAnalysis) items.push({ href: '/revenue-analysis', label: 'Revenue Analysis', icon: DollarSign });
-        if (canDebt) items.push({ href: '/admin/debt-management', label: 'Debt Management & Collections', icon: PhoneCall });
         if (canViewCustomerSuccessPipeline) items.push({ href: '/customer-success/reporting', label: 'CS Reporting', icon: BarChart3 });
         if (canViewCancellationReporting) items.push({ href: '/customer-success/cancellation-reporting', label: 'Cancellation Reporting', icon: TrendingDown });
         if (canViewTickets) items.push({ href: '/admin/tickets/reporting', label: 'Ticket Reporting', icon: BarChart2 });
@@ -3253,16 +3252,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
-                        {canDebt && (
-                          <SidebarMenuSubItem>
-                            <SidebarMenuSubButton asChild isActive={isActive('/admin/debt-management')}>
-                              <Link href="/admin/debt-management" title="Debt Management & Collections">
-                                <PhoneCall className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
-                                <span>Debt Management</span>
-                              </Link>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                        )}
                         <SidebarMenuSubItem>
                           <SidebarMenuSubButton asChild isActive={isActive('/admin/services')}>
                             <Link href="/admin/services" title="Service Line Items & Commissions">
