@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Search, UserCheck, Mail, Phone, MapPin, Calendar, Clock, FileText, Plus, CheckCircle, RefreshCw, Paperclip, Send, X, History, Info, Copy, ExternalLink, ShieldCheck, DollarSign, PenTool, Lock, AlertTriangle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
@@ -691,45 +692,49 @@ export default function FranchiseProspectsClient() {
             />
           </div>
           <div className="flex items-center gap-3 w-full md:w-auto">
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-[160px]">
-                <SelectValue placeholder="Filter by Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Statuses</SelectItem>
-                <SelectItem value="New">New</SelectItem>
-                <SelectItem value="Deed Signed">Step 1: Deed Signed</SelectItem>
-                <SelectItem value="IM Sent">Step 2: IM Sent</SelectItem>
-                <SelectItem value="EOI Signed">Step 3: EOI Signed</SelectItem>
-                <SelectItem value="Deposit Paid">Step 4: Deposit Paid</SelectItem>
-                <SelectItem value="NAB Pending">Step 5: NAB Pending</SelectItem>
-                <SelectItem value="NAB Confirmed">Step 5: NAB Confirmed</SelectItem>
-                <SelectItem value="Legal Instructions Sent">Step 6: Legal Docs Sent</SelectItem>
-                <SelectItem value="Disclosure 14-Day Lock">Step 7: 14d Lock Active</SelectItem>
-                <SelectItem value="FA Executed">Step 8: FA Executed</SelectItem>
-                <SelectItem value="Training Scheduled">Step 9: Training Scheduled</SelectItem>
-                <SelectItem value="Converted">Converted</SelectItem>
-                <SelectItem value="Rejected">Rejected</SelectItem>
-                <SelectItem value="Archived">Archived</SelectItem>
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={statusFilter}
+              onValueChange={setStatusFilter}
+              placeholder="Filter by Status"
+              searchPlaceholder="Search statuses..."
+              options={[
+                { value: "all", label: "All Statuses" },
+                { value: "New", label: "New" },
+                { value: "Deed Signed", label: "Step 1: Deed Signed" },
+                { value: "IM Sent", label: "Step 2: IM Sent" },
+                { value: "EOI Signed", label: "Step 3: EOI Signed" },
+                { value: "Deposit Paid", label: "Step 4: Deposit Paid" },
+                { value: "NAB Pending", label: "Step 5: NAB Pending" },
+                { value: "NAB Confirmed", label: "Step 5: NAB Confirmed" },
+                { value: "Legal Instructions Sent", label: "Step 6: Legal Docs Sent" },
+                { value: "Disclosure 14-Day Lock", label: "Step 7: 14d Lock Active" },
+                { value: "FA Executed", label: "Step 8: FA Executed" },
+                { value: "Training Scheduled", label: "Step 9: Training Scheduled" },
+                { value: "Converted", label: "Converted" },
+                { value: "Rejected", label: "Rejected" },
+                { value: "Archived", label: "Archived" },
+              ]}
+              triggerClassName="w-[160px]"
+            />
 
-            <Select value={stateFilter} onValueChange={setStateFilter}>
-              <SelectTrigger className="w-[140px]">
-                <SelectValue placeholder="Filter by State" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All States</SelectItem>
-                <SelectItem value="NSW">NSW</SelectItem>
-                <SelectItem value="VIC">VIC</SelectItem>
-                <SelectItem value="QLD">QLD</SelectItem>
-                <SelectItem value="SA">SA</SelectItem>
-                <SelectItem value="WA">WA</SelectItem>
-                <SelectItem value="TAS">TAS</SelectItem>
-                <SelectItem value="ACT">ACT</SelectItem>
-                <SelectItem value="NT">NT</SelectItem>
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={stateFilter}
+              onValueChange={setStateFilter}
+              placeholder="Filter by State"
+              searchPlaceholder="Search states..."
+              options={[
+                { value: "all", label: "All States" },
+                { value: "NSW", label: "NSW" },
+                { value: "VIC", label: "VIC" },
+                { value: "QLD", label: "QLD" },
+                { value: "SA", label: "SA" },
+                { value: "WA", label: "WA" },
+                { value: "TAS", label: "TAS" },
+                { value: "ACT", label: "ACT" },
+                { value: "NT", label: "NT" },
+              ]}
+              triggerClassName="w-[140px]"
+            />
           </div>
         </CardContent>
       </Card>

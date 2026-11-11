@@ -37,6 +37,7 @@ import { DateRange } from 'react-day-picker';
 import { cn, parseDateString } from '@/lib/utils';
 import { formatBucketLabel } from '@/lib/lead-stage-analytics';
 import { collection, getDocs } from 'firebase/firestore';
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver';
 
 export const BUCKET_OPTIONS: { value: string; label: string }[] = [
   { value: 'outbound', label: 'Outbound' },
@@ -211,10 +212,13 @@ export function BulkBucketUpdater() {
     return [...list, { value: 'none', label: 'Unassigned' }];
   }, [items, staffUsers]);
 
+  const franchiseeLookup = useMemo(() => {
+    return buildFranchiseeLookup([], items);
+  }, [items]);
+
   const uniqueFranchisees = useMemo(() => {
-    const franchisees = new Set(items.map(item => item.franchisee).filter(Boolean));
-    const list = Array.from(franchisees).map(f => ({ value: f!, label: f! })).sort((a, b) => a.label.localeCompare(b.label));
-    return [...list, { value: 'none', label: 'Unassigned' }];
+    const list = buildFranchiseeFilterOptions([], items);
+    return [{ value: 'none', label: 'Unassigned' }, ...list];
   }, [items]);
 
   // Options for Target Assignee selection depending on Target Bucket
@@ -292,8 +296,13 @@ export function BulkBucketUpdater() {
 
       // Franchisee match
       if (franchiseeFilter.length > 0) {
-        const franchiseeVal = item.franchisee || 'none';
-        if (!franchiseeFilter.includes(franchiseeVal)) return false;
+        const hasUnassigned = franchiseeFilter.includes('none') || franchiseeFilter.includes('unassigned');
+        const isLeadUnassigned = !item.franchisee || item.franchisee === 'none' || item.franchisee === 'Unassigned';
+        if (isLeadUnassigned) {
+          if (!hasUnassigned) return false;
+        } else {
+          if (!franchiseeLookup.matchesFilter(item, franchiseeFilter)) return false;
+        }
       }
 
       // Date match (Date lead created)
@@ -782,7 +791,7 @@ export function BulkBucketUpdater() {
                     </TableCell>
                     <TableCell className="text-sm">{item.accountManagerAssigned || 'Unassigned'}</TableCell>
                     <TableCell className="text-sm">{item.dialerAssigned || 'Unassigned'}</TableCell>
-                    <TableCell className="text-sm">{item.franchisee || 'Unassigned'}</TableCell>
+                    <TableCell className="text-sm">{franchiseeLookup.resolveName(item.franchisee, item) || 'Unassigned'}</TableCell>
                     <TableCell className="text-sm">
                       {item.dateLeadEntered ? format(parseDateString(item.dateLeadEntered) || new Date(), 'dd/MM/yyyy') : 'N/A'}
                     </TableCell>

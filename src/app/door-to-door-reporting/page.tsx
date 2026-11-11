@@ -14,6 +14,7 @@ import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover
 import { Button } from '@/components/ui/button';
 import { Calendar as CalendarIcon } from 'lucide-react';
 import { Calendar } from '@/components/ui/calendar';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { format, subDays, startOfWeek, endOfWeek, startOfMonth, endOfMonth, subMonths, startOfDay, endOfDay } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -22,6 +23,7 @@ import { getAllLeadsForReport, getAllUsers, getAllActivities, getAllUserRoutes }
 import { ChartTooltipContent, ChartContainer } from '@/components/ui/chart';
 import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-combobox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { getLeadCampaigns, LeadCampaign } from '@/services/lead-campaigns';
 
 export default function DoorToDoorReportingPage() {
@@ -282,52 +284,28 @@ export default function DoorToDoorReportingPage() {
               </div>
               <div className="space-y-2">
                 <Label>Campaign</Label>
-                <Select value={filters.campaign} onValueChange={(val) => handleFilterChange('campaign', val)}>
-                    <SelectTrigger>
-                        <SelectValue placeholder="All Campaigns" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="all">All Campaigns</SelectItem>
-                        {availableCampaigns.map((c) => (
-                            <SelectItem key={c.id} value={c.name}>
-                                {c.name}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
+                <SearchableSelect
+                  value={filters.campaign}
+                  onValueChange={(val) => handleFilterChange('campaign', val)}
+                  placeholder="All Campaigns"
+                  searchPlaceholder="Search campaigns..."
+                  options={[
+                    { value: "all", label: "All Campaigns" },
+                    ...availableCampaigns.map((c) => ({
+                      value: c.name,
+                      label: c.name,
+                    }))
+                  ]}
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="date">Date Range</Label>
-                <Popover>
-                    <PopoverTrigger asChild>
-                      <Button id="date" variant="outline" className="w-full justify-start text-left font-normal">
-                        <CalendarIcon className="mr-2 h-4 w-4" />
-                        {filters.date?.from ? (
-                          filters.date.to ? (
-                            <>{format(filters.date.from, "LLL dd, y")} - {format(filters.date.to, "LLL dd, y")}</>
-                          ) : (
-                            format(filters.date.from, "LLL dd, y")
-                          )
-                        ) : (
-                          <span>Pick a date range</span>
-                        )}
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0 flex" align="start">
-                        <div className="flex flex-col space-y-2 border-r p-2">
-                          <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', {from: new Date(), to: new Date()})}>Today</Button>
-                          <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', {from: startOfWeek(new Date()), to: endOfWeek(new Date())})}>This Week</Button>
-                          <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', {from: startOfMonth(new Date()), to: endOfMonth(new Date())})}>This Month</Button>
-                          <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', {from: startOfMonth(subMonths(new Date(), 1)), to: endOfMonth(subMonths(new Date(), 1))})}>Last Month</Button>
-                        </div>
-                        <Calendar
-                          mode="range"
-                          selected={filters.date}
-                          onSelect={(date) => handleFilterChange('date', date)}
-                          initialFocus
-                        />
-                    </PopoverContent>
-                </Popover>
+                <DateRangePicker
+                  id="date"
+                  value={filters.date}
+                  onChange={(range) => handleFilterChange('date', range)}
+                  placeholder="Pick a date range"
+                />
               </div>
               {hasActiveFilters && (
                 <div className="space-y-2">

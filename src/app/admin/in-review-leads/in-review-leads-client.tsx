@@ -16,12 +16,15 @@ import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select'
 import { Badge } from '@/components/ui/badge'
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Calendar } from '@/components/ui/calendar'
+import { DateRangePicker } from '@/components/ui/date-range-picker'
 import { Label } from '@/components/ui/label'
 import { getLeadsFromFirebase, getAllUsers, bulkReassignLeads, getAllFranchisees } from '@/services/firebase'
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver'
 import type { Lead, UserProfile, LeadBucket, Franchisee } from '@/lib/types'
 import { useAuth } from '@/hooks/use-auth'
 import { useToast } from '@/hooks/use-toast'
@@ -205,9 +208,13 @@ export function InReviewLeadsClient() {
     return statuses.map(s => ({ value: s, label: s }))
   }, [leads])
 
+  const franchiseeLookup = useMemo(() => {
+    return buildFranchiseeLookup(franchisees, leads)
+  }, [franchisees, leads])
+
   const uniqueFranchisees = useMemo(() => {
-    return franchisees.map(f => ({ value: f.name, label: f.name })).sort((a, b) => a.label.localeCompare(b.label))
-  }, [franchisees])
+    return buildFranchiseeFilterOptions(franchisees, leads)
+  }, [franchisees, leads])
 
   const uniqueCampaigns = useMemo(() => {
     const set = new Set<string>()
@@ -284,8 +291,7 @@ export function InReviewLeadsClient() {
 
       // 6. Franchisee (MultiSelect)
       if (filters.franchisee.length > 0) {
-        const leadFran = (lead as any).franchiseeName || (lead as any).franchisee || ''
-        if (!filters.franchisee.includes(leadFran)) return false
+        if (!franchiseeLookup.matchesFilter(lead, filters.franchisee)) return false
       }
 
       // 7. Campaign
@@ -609,15 +615,18 @@ export function InReviewLeadsClient() {
 
                 <div className="space-y-2">
                   <Label htmlFor="campaign">Campaign</Label>
-                  <Select value={filters.campaign} onValueChange={(val) => handleFilterChange('campaign', val)}>
-                    <SelectTrigger id="campaign-select">
-                      <SelectValue placeholder="Select campaign" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All Campaigns</SelectItem>
-                      {uniqueCampaigns.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    id="campaign"
+                    value={filters.campaign}
+                    onValueChange={(val) => handleFilterChange('campaign', val)}
+                    placeholder="Select campaign"
+                    searchPlaceholder="Search campaigns..."
+                    sortAlphabetically={false}
+                    triggerClassName="w-full bg-white"
+                  >
+                    <SearchableSelectItem value="all">All Campaigns</SearchableSelectItem>
+                    {uniqueCampaigns.map(c => <SearchableSelectItem key={c.value} value={c.value}>{c.label}</SearchableSelectItem>)}
+                  </SearchableSelect>
                 </div>
 
                 <div className="space-y-2">
@@ -634,36 +643,12 @@ export function InReviewLeadsClient() {
 
             <div className="space-y-2">
               <Label htmlFor="dateLeadEntered">Date Lead Entered</Label>
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button
-                    id="dateLeadEntered"
-                    variant="outline"
-                    className="w-full h-10 px-3 py-2 justify-start text-left font-normal text-xs md:text-sm overflow-hidden whitespace-nowrap text-ellipsis"
-                  >
-                    <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
-                    <span className="truncate">
-                      {filters.dateLeadEntered?.from ? (
-                        filters.dateLeadEntered.to ? (
-                          <>{format(filters.dateLeadEntered.from, "LLL dd, y")} - {format(filters.dateLeadEntered.to, "LLL dd, y")}</>
-                        ) : (
-                          format(filters.dateLeadEntered.from, "LLL dd, y")
-                        )
-                      ) : (
-                        "Pick a date"
-                      )}
-                    </span>
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0 flex" align="start">
-                  <Calendar
-                    mode="range"
-                    selected={filters.dateLeadEntered}
-                    onSelect={(date) => handleFilterChange('dateLeadEntered', date)}
-                    initialFocus
-                  />
-                </PopoverContent>
-              </Popover>
+              <DateRangePicker
+                id="dateLeadEntered"
+                value={filters.dateLeadEntered}
+                onChange={(range) => handleFilterChange('dateLeadEntered', range)}
+                placeholder="Pick a date window"
+              />
             </div>
 
             <div className="space-y-2">
@@ -703,28 +688,27 @@ export function InReviewLeadsClient() {
             {/* Target Bucket Selector */}
             <div className="w-full sm:w-64 space-y-1.5">
               <Label className="text-xs font-medium">1. Target Bucket</Label>
-              <Select 
+              <SearchableSelect 
                 value={selectedTargetBucket} 
                 onValueChange={(val) => {
                   setSelectedTargetBucket(val)
                   setSelectedUsers([])
                 }}
+                placeholder="Select destination bucket..."
+                searchPlaceholder="Search buckets..."
+                sortAlphabetically={false}
+                triggerClassName="bg-white w-full"
               >
-                <SelectTrigger className="bg-white">
-                  <SelectValue placeholder="Select destination bucket..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="outbound">Outbound (Dialer)</SelectItem>
-                  <SelectItem value="account_manager">Account Manager</SelectItem>
-                  <SelectItem value="field_sales">Field Sales</SelectItem>
-                  <SelectItem value="inbound">Inbound</SelectItem>
-                  <SelectItem value="customer_success">Customer Success</SelectItem>
-                  <SelectItem value="nurture">Nurture</SelectItem>
-                  <SelectItem value="marketing">Marketing</SelectItem>
-                  <SelectItem value="lpo_plus">LPO Plus</SelectItem>
-                  <SelectItem value="unassigned">Unassigned</SelectItem>
-                </SelectContent>
-              </Select>
+                <SearchableSelectItem value="outbound">Outbound (Dialer)</SearchableSelectItem>
+                <SearchableSelectItem value="account_manager">Account Manager</SearchableSelectItem>
+                <SearchableSelectItem value="field_sales">Field Sales</SearchableSelectItem>
+                <SearchableSelectItem value="inbound">Inbound</SearchableSelectItem>
+                <SearchableSelectItem value="customer_success">Customer Success</SearchableSelectItem>
+                <SearchableSelectItem value="nurture">Nurture</SearchableSelectItem>
+                <SearchableSelectItem value="marketing">Marketing</SearchableSelectItem>
+                <SearchableSelectItem value="lpo_plus">LPO Plus</SearchableSelectItem>
+                <SearchableSelectItem value="unassigned">Unassigned</SearchableSelectItem>
+              </SearchableSelect>
             </div>
 
             {/* User Multi-Selector for Outbound & Account Manager or other user buckets */}

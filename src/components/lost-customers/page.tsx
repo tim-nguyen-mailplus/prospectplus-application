@@ -15,7 +15,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import type { Lead, Address } from '@/lib/types';
+import type { Lead, Address, Franchisee } from '@/lib/types';
+import { getCompaniesFromFirebase, logActivity, getAllFranchisees } from '@/services/firebase';
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
@@ -24,7 +27,6 @@ import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Button } from '@/components/ui/button';
 import { Building, Mail, MapPin, Phone, Search, XCircle, Trash2, Calendar, FileText, Filter, SlidersHorizontal, ArrowUpDown } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { getCompaniesFromFirebase, logActivity } from '@/services/firebase';
 import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -56,7 +58,15 @@ type SortKey = 'entityId' | 'companyName' | 'franchisee' | 'cancellationdate';
 
 export default function LostCustomersComponent() {
   const [lostCustomers, setLostCustomers] = useState<Lead[]>([]);
+  const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    getAllFranchisees().then(setFranchisees).catch(console.error);
+  }, []);
+
+  const franchiseeLookup = useMemo(() => buildFranchiseeLookup(franchisees, lostCustomers), [franchisees, lostCustomers]);
+  const franchiseeOptions = useMemo(() => buildFranchiseeFilterOptions(franchisees, lostCustomers), [franchisees, lostCustomers]);
   const [draftFilters, setDraftFilters] = useState({
     companyName: '',
     franchisee: '',
@@ -167,9 +177,9 @@ export default function LostCustomersComponent() {
       const companyMatch = appliedFilters.companyName
         ? item.companyName.toLowerCase().includes(appliedFilters.companyName.toLowerCase())
         : true;
-      const franchiseeMatch = appliedFilters.franchisee
-        ? (item.franchisee || '').toLowerCase().includes(appliedFilters.franchisee.toLowerCase())
-        : true;
+      const franchiseeMatch = !appliedFilters.franchisee || appliedFilters.franchisee === 'all'
+        ? true
+        : franchiseeLookup.matchesFilter(item, [appliedFilters.franchisee]);
       const reasonMatch = appliedFilters.reason
         ? (item.cancellationReason || '').toLowerCase().includes(appliedFilters.reason.toLowerCase()) ||
           (item.cancellationTheme || '').toLowerCase().includes(appliedFilters.reason.toLowerCase())
@@ -207,7 +217,10 @@ export default function LostCustomersComponent() {
         let valA = a[sortConfig.key] || '';
         let valB = b[sortConfig.key] || '';
 
-        if (sortConfig.key === 'entityId') {
+        if (sortConfig.key === 'franchisee') {
+          valA = resolveFranchiseeDisplayName(a.franchisee, a, franchisees) || '';
+          valB = resolveFranchiseeDisplayName(b.franchisee, b, franchisees) || '';
+        } else if (sortConfig.key === 'entityId') {
           valA = (a as any).entityId || '';
           valB = (b as any).entityId || '';
         }
@@ -219,7 +232,7 @@ export default function LostCustomersComponent() {
     }
 
     return result;
-  }, [lostCustomers, appliedFilters, sortConfig]);
+  }, [lostCustomers, appliedFilters, sortConfig, franchiseeLookup, franchisees]);
 
   const totalPages = Math.ceil(filteredAndSortedList.length / itemsPerPage);
   const paginatedList = useMemo(() => {
@@ -267,9 +280,9 @@ export default function LostCustomersComponent() {
       const companyMatch = appliedFilters.companyName
         ? item.companyName.toLowerCase().includes(appliedFilters.companyName.toLowerCase())
         : true;
-      const franchiseeMatch = appliedFilters.franchisee
-        ? (item.franchisee || '').toLowerCase().includes(appliedFilters.franchisee.toLowerCase())
-        : true;
+      const franchiseeMatch = !appliedFilters.franchisee || appliedFilters.franchisee === 'all'
+        ? true
+        : franchiseeLookup.matchesFilter(item, [appliedFilters.franchisee]);
       const reasonMatch = appliedFilters.reason
         ? (item.cancellationReason || '').toLowerCase().includes(appliedFilters.reason.toLowerCase()) ||
           (item.cancellationTheme || '').toLowerCase().includes(appliedFilters.reason.toLowerCase())
@@ -290,7 +303,7 @@ export default function LostCustomersComponent() {
       const category = item.cancellationCategory || 'Uncategorized';
       categoryCounts[category] = (categoryCounts[category] || 0) + 1;
 
-      const franchisee = item.franchisee || 'Unknown Franchisee';
+      const franchisee = resolveFranchiseeDisplayName(item.franchisee, item, franchisees) || 'Unknown Franchisee';
       franchiseeCounts[franchisee] = (franchiseeCounts[franchisee] || 0) + 1;
 
       const cancelledBy = (item as any).serviceCancelledBy || 'Unspecified';
@@ -305,7 +318,7 @@ export default function LostCustomersComponent() {
       cancelledBy: Object.entries(cancelledByCounts).sort((a, b) => b[1] - a[1]),
       rangeName: title,
     };
-  }, [lostCustomers, appliedFilters]);
+  }, [lostCustomers, appliedFilters, franchisees]);
 
   const chartData = useMemo(() => {
     const themes = appliedReportingStats.themes.map(([name, value]) => ({ name, value }));
@@ -587,11 +600,18 @@ export default function LostCustomersComponent() {
             {!isFranchisee && (
               <div className="space-y-2">
                 <label className="text-sm font-medium">Franchisee</label>
-                <Input
-                  placeholder="Filter by franchisee..."
-                  value={draftFilters.franchisee}
-                  onChange={(e) => handleFilterChange('franchisee', e.target.value)}
-                />
+                <SearchableSelect
+                  value={draftFilters.franchisee || 'all'}
+                  onValueChange={(val) => handleFilterChange('franchisee', val === 'all' ? '' : val)}
+                  placeholder="All Franchisees"
+                  searchPlaceholder="Search franchisee..."
+                  sortAlphabetically={true}
+                >
+                  <SearchableSelectItem value="all">All Franchisees</SearchableSelectItem>
+                  {franchiseeOptions.map(f => (
+                    <SearchableSelectItem key={f.value} value={f.value}>{f.label}</SearchableSelectItem>
+                  ))}
+                </SearchableSelect>
               </div>
             )}
             <div className="space-y-2">
@@ -702,7 +722,7 @@ export default function LostCustomersComponent() {
                         <span>{lead.companyName}</span>
                       </Button>
                     </TableCell>
-                    <TableCell className="text-sm">{lead.franchisee || 'N/A'}</TableCell>
+                    <TableCell className="text-sm">{resolveFranchiseeDisplayName(lead.franchisee, lead, franchisees) || 'N/A'}</TableCell>
                     <TableCell className="text-sm">
                       {lead.cancellationdate ? (() => {
                         const parsedDate = parseDDMMYYYY(lead.cancellationdate);

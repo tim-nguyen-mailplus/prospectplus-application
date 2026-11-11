@@ -9,6 +9,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Phone, Building, User as UserIcon, AlertCircle, Mail, FileText, Filter, MapPin, Store, Search, Kanban, List, LayoutGrid, ArrowUpDown, TableProperties as TableIcon, UserCog, PhoneCall, Ban, Sparkles, Calendar, Clock } from 'lucide-react';
 import { parseISO, startOfDay } from 'date-fns';
@@ -809,19 +810,23 @@ export default function CustomerSuccessDashboard() {
                     {isAdmin && (
                         <>
                             <span className="text-[#095c7b] font-medium text-sm hidden md:inline">View Pipeline For:</span>
-                            <Select value={selectedCs} onValueChange={setSelectedCs}>
-                                <SelectTrigger className="w-[220px] bg-white border-[#095c7b]/20">
-                                    <SelectValue placeholder="All Customer Success" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">All Customer Success</SelectItem>
-                                    <SelectItem value="unassigned">Unassigned Leads</SelectItem>
-                                    {accountManagers.map(am => {
-                                        const name = getCsName(am);
-                                        return <SelectItem key={am.uid || am.email || name} value={name}>{name}</SelectItem>
-                                    })}
-                                </SelectContent>
-                            </Select>
+                            <div className="w-[220px]">
+                                <SearchableSelect
+                                    value={selectedCs}
+                                    onValueChange={setSelectedCs}
+                                    placeholder="All Customer Success"
+                                    searchPlaceholder="Search CS rep..."
+                                    options={[
+                                        { value: "all", label: "All Customer Success" },
+                                        { value: "unassigned", label: "Unassigned Leads" },
+                                        ...accountManagers.map(am => {
+                                            const name = getCsName(am);
+                                            return { value: name, label: name };
+                                        })
+                                    ]}
+                                    triggerClassName="bg-white border-[#095c7b]/20 h-9"
+                                />
+                            </div>
                         </>
                     )}
 
@@ -850,38 +855,46 @@ export default function CustomerSuccessDashboard() {
                                 </div>
                                 <div className="grid gap-2">
                                     <Label htmlFor="status">Lead Status</Label>
-                                    <Select value={filters.status} onValueChange={(val) => setFilters({...filters, status: val})}>
-                                        <SelectTrigger id="status"><SelectValue placeholder="All" /></SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="all">All Statuses</SelectItem>
-                                            <SelectItem value="New">New</SelectItem>
-                                            <SelectItem value="In Progress">In Progress</SelectItem>
-                                            <SelectItem value="Quote Sent">Quote Sent</SelectItem>
-                                            <SelectItem value="ShipMate Pending">ShipMate Pending</SelectItem>
-                                            <SelectItem value="Trialing ShipMate">Trialing ShipMate</SelectItem>
-                                            <SelectItem value="LocalMile Opportunity">LocalMile Opportunity</SelectItem>
-                                            <SelectItem value="LocalMile Pending">LocalMile Pending</SelectItem>
-                                        </SelectContent>
-                                    </Select>
+                                    <SearchableSelect
+                                        id="status"
+                                        value={filters.status}
+                                        onValueChange={(val) => setFilters({...filters, status: val})}
+                                        placeholder="All Statuses"
+                                        searchPlaceholder="Search statuses..."
+                                        options={[
+                                            { value: "all", label: "All Statuses" },
+                                            { value: "New", label: "New" },
+                                            { value: "In Progress", label: "In Progress" },
+                                            { value: "Quote Sent", label: "Quote Sent" },
+                                            { value: "ShipMate Pending", label: "ShipMate Pending" },
+                                            { value: "Trialing ShipMate", label: "Trialing ShipMate" },
+                                            { value: "LocalMile Opportunity", label: "LocalMile Opportunity" },
+                                            { value: "LocalMile Pending", label: "LocalMile Pending" },
+                                        ]}
+                                    />
                                 </div>
                                 {!isFranchiseeRole && (
                                     <>
                                         <div className="grid gap-2">
                                             <Label htmlFor="origin">Original Bucket / Source</Label>
-                                            <Select value={filters.origin} onValueChange={(val) => setFilters({...filters, origin: val})}>
-                                                <SelectTrigger id="origin"><SelectValue placeholder="All Sources" /></SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="all">All Sources</SelectItem>
-                                                    <SelectItem value="outbound">Outbound Team</SelectItem>
-                                                    <SelectItem value="inbound">Inbound (Website)</SelectItem>
-                                                    <SelectItem value="field_sales">Field Sales</SelectItem>
-                                                    <SelectItem value="account_manager">Account Manager</SelectItem>
-                                                    <SelectItem value="franchisee">Franchisee Generated</SelectItem>
-                                                    <SelectItem value="multisite">MultiSite</SelectItem>
-                                                    <SelectItem value="marketing">Marketing / Nurture</SelectItem>
-                                                    <SelectItem value="customer_success">Customer Success Direct</SelectItem>
-                                                </SelectContent>
-                                            </Select>
+                                            <SearchableSelect
+                                                id="origin"
+                                                value={filters.origin}
+                                                onValueChange={(val) => setFilters({...filters, origin: val})}
+                                                placeholder="All Sources"
+                                                searchPlaceholder="Search sources..."
+                                                options={[
+                                                    { value: "all", label: "All Sources" },
+                                                    { value: "outbound", label: "Outbound Team" },
+                                                    { value: "inbound", label: "Inbound (Website)" },
+                                                    { value: "field_sales", label: "Field Sales" },
+                                                    { value: "account_manager", label: "Account Manager" },
+                                                    { value: "franchisee", label: "Franchisee Generated" },
+                                                    { value: "multisite", label: "MultiSite" },
+                                                    { value: "marketing", label: "Marketing / Nurture" },
+                                                    { value: "customer_success", label: "Customer Success Direct" },
+                                                ]}
+                                            />
                                         </div>
                                         <div className="grid gap-2">
                                             <Label htmlFor="campaign">Campaign</Label>

@@ -43,6 +43,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -53,6 +54,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import {
   Table,
   TableBody,
@@ -95,6 +97,7 @@ import {
   RefreshCw,
   FileText,
   ArrowRight,
+  ArrowLeft,
   Check,
   FilterX,
   Copy,
@@ -312,6 +315,7 @@ export default function FranchiseeLeaveRegisterClient() {
 
   // Form states
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [formFranchiseeId, setFormFranchiseeId] = useState<string>('');
   const [formFranchiseeName, setFormFranchiseeName] = useState<string>('');
   const [startDate, setStartDate] = useState<string>('');
@@ -667,12 +671,21 @@ export default function FranchiseeLeaveRegisterClient() {
 
   // When an internal user picks a different franchisee in the form, load that franchisee's operators
   const handleFormFranchiseeChange = async (newFranId: string) => {
+    if (!newFranId || newFranId === 'ALL') {
+      setFormFranchiseeId('');
+      setFormFranchiseeName('');
+      setSelectedFranchiseeFilter('ALL');
+      setOperatorsOnLeave([createDefaultOwnerOperatorLeave()]);
+      setTerritoryOperators([]);
+      return;
+    }
     const matched = allFranchisees.find(
       (f) => String(f.internalId || f.id) === String(newFranId)
     );
     const newName = matched?.name || newFranId;
     setFormFranchiseeId(newFranId);
     setFormFranchiseeName(newName);
+    setSelectedFranchiseeFilter(newFranId);
     setErrors((prev) => ({ ...prev, franchiseeId: undefined }));
 
     await fetchOperatorsForFranchisee(newFranId, newName);
@@ -712,6 +725,7 @@ export default function FranchiseeLeaveRegisterClient() {
   // Reset form to default state
   const resetForm = useCallback(() => {
     setEditingEntryId(null);
+    setWizardStep(1);
     setStartDate('');
     setEndDate('');
     setLeaveType('Annual / Holiday Leave');
@@ -765,6 +779,7 @@ export default function FranchiseeLeaveRegisterClient() {
   // Populate form for editing an existing entry
   const handleStartEdit = (entry: FranchiseeLeaveEntry) => {
     setEditingEntryId(entry.id);
+    setWizardStep(1);
     const matched = allFranchisees.find(
       (f) =>
         String(f.internalId || f.id) === String(entry.franchiseeId) ||
@@ -1352,6 +1367,16 @@ export default function FranchiseeLeaveRegisterClient() {
       validation.coveringOperators ||
       validation.operatorFields
     ) {
+      if (validation.franchiseeId || validation.startDate || validation.endDate) {
+        setWizardStep(1);
+      } else if (
+        validation.operatorsOnLeave ||
+        validation.operatorLeaveFields ||
+        validation.coveringOperators ||
+        validation.operatorFields
+      ) {
+        setWizardStep(2);
+      }
       setShowErrorSummary(true);
       setTimeout(() => {
         errorSummaryRef.current?.focus();
@@ -2209,6 +2234,165 @@ export default function FranchiseeLeaveRegisterClient() {
     return <AccessDenied customPageName="Franchisee Leave Register" />;
   }
 
+  // Wizard Navigation & Step Validation
+  const handleApplyPreset = (preset: 'nextWeek' | 'twoWeeks' | 'christmas' | 'easter') => {
+    const today = new Date();
+    const curYear = today.getFullYear();
+    if (preset === 'nextWeek') {
+      const nextMon = new Date(today);
+      const daysUntilMon = ((1 + 7 - today.getDay()) % 7) || 7;
+      nextMon.setDate(today.getDate() + daysUntilMon);
+      const nextFri = new Date(nextMon);
+      nextFri.setDate(nextMon.getDate() + 4);
+      setStartDate(nextMon.toISOString().slice(0, 10));
+      setEndDate(nextFri.toISOString().slice(0, 10));
+    } else if (preset === 'twoWeeks') {
+      const nextMon = new Date(today);
+      const daysUntilMon = ((1 + 7 - today.getDay()) % 7) || 7;
+      nextMon.setDate(today.getDate() + daysUntilMon);
+      const endSecondFri = new Date(nextMon);
+      endSecondFri.setDate(nextMon.getDate() + 11);
+      setStartDate(nextMon.toISOString().slice(0, 10));
+      setEndDate(endSecondFri.toISOString().slice(0, 10));
+    } else if (preset === 'christmas') {
+      const targetYear = today.getMonth() === 11 && today.getDate() > 26 ? curYear + 1 : curYear;
+      setStartDate(`${targetYear}-12-24`);
+      setEndDate(`${targetYear + 1}-01-04`);
+    } else if (preset === 'easter') {
+      const targetYear = curYear >= 2026 ? curYear : 2026;
+      setStartDate(`${targetYear}-04-03`);
+      setEndDate(`${targetYear}-04-07`);
+    }
+    setErrors((prev) => ({ ...prev, startDate: undefined, endDate: undefined }));
+  };
+
+  const validateStep1 = (): boolean => {
+    const step1Errors: ValidationErrors = {};
+    if (!isFranchiseeUser && !formFranchiseeId.trim()) {
+      step1Errors.franchiseeId = 'Please select the franchise territory taking leave.';
+    }
+    if (!startDate) {
+      step1Errors.startDate = 'Please select your leave start date.';
+    }
+    if (!endDate) {
+      step1Errors.endDate = 'Please select your leave end date.';
+    } else if (startDate && endDate < startDate) {
+      step1Errors.endDate = 'End date must be on or after the start date.';
+    }
+
+    if (Object.keys(step1Errors).length > 0) {
+      setErrors((prev) => ({ ...prev, ...step1Errors }));
+      setShowErrorSummary(true);
+      return false;
+    }
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next.franchiseeId;
+      delete next.startDate;
+      delete next.endDate;
+      return next;
+    });
+    setShowErrorSummary(false);
+    return true;
+  };
+
+  const validateStep2 = (): boolean => {
+    const step2Errors: ValidationErrors = {};
+    if (operatorsOnLeave.length === 0) {
+      step2Errors.operatorsOnLeave =
+        'Please select at least one operator/driver taking leave.';
+    } else {
+      const opLeaveErrs: Record<
+        string,
+        {
+          operatorName?: string;
+          reliefDriverName?: string;
+          reliefDriverPhone?: string;
+          reliefDriverEmail?: string;
+        }
+      > = {};
+      let hasAnyOpLeaveErr = false;
+
+      operatorsOnLeave.forEach((op) => {
+        const nameErr = !op.operatorName.trim()
+          ? 'Please enter operator full name.'
+          : undefined;
+        let reliefNameErr: string | undefined;
+        let reliefPhoneErr: string | undefined;
+        let reliefEmailErr: string | undefined;
+
+        if (op.hasReliefDriver) {
+          if (!op.reliefDriverName?.trim()) {
+            reliefNameErr = `Please enter ${op.operatorName}'s relief driver name.`;
+          }
+          if (!op.reliefDriverPhone?.trim()) {
+            reliefPhoneErr = `Please enter ${op.operatorName}'s relief driver contact phone.`;
+          }
+          const emailVal = (op.reliefDriverEmail || '').trim();
+          if (!emailVal) {
+            reliefEmailErr = `Please enter ${op.operatorName}'s relief driver email address.`;
+          } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
+            reliefEmailErr = 'Please enter a valid email address (e.g. driver@example.com).';
+          }
+        }
+
+        if (nameErr || reliefNameErr || reliefPhoneErr || reliefEmailErr) {
+          hasAnyOpLeaveErr = true;
+          opLeaveErrs[op.id] = {
+            operatorName: nameErr,
+            reliefDriverName: reliefNameErr,
+            reliefDriverPhone: reliefPhoneErr,
+            reliefDriverEmail: reliefEmailErr,
+          };
+        }
+      });
+
+      if (hasAnyOpLeaveErr) {
+        step2Errors.operatorsOnLeave =
+          'Please complete the relief driver name, contact phone, and email address for all covered operators.';
+        step2Errors.operatorLeaveFields = opLeaveErrs;
+      }
+    }
+
+    if (Object.keys(step2Errors).length > 0) {
+      setErrors((prev) => ({ ...prev, ...step2Errors }));
+      setShowErrorSummary(true);
+      return false;
+    }
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next.operatorsOnLeave;
+      delete next.operatorLeaveFields;
+      return next;
+    });
+    setShowErrorSummary(false);
+    return true;
+  };
+
+  const handleNextToStep2 = () => {
+    if (validateStep1()) {
+      setWizardStep(2);
+      formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const handleNextToStep3 = () => {
+    if (validateStep2()) {
+      setWizardStep(3);
+      formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const handleJumpToStep = (targetStep: 1 | 2 | 3) => {
+    if (targetStep === 1) {
+      setWizardStep(1);
+    } else if (targetStep === 2) {
+      if (validateStep1()) setWizardStep(2);
+    } else if (targetStep === 3) {
+      if (validateStep1() && validateStep2()) setWizardStep(3);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#d0dfcd]">
       <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
@@ -2275,6 +2459,28 @@ export default function FranchiseeLeaveRegisterClient() {
               </Button>
             )}
             {userProfile && <FranchiseeSwitcher />}
+            {!isFranchiseeUser && allFranchisees.length > 0 && (
+              <div className="w-60">
+                <SearchableSelect
+                  value={formFranchiseeId || (selectedFranchiseeFilter !== 'ALL' ? selectedFranchiseeFilter : 'ALL')}
+                  onValueChange={handleFormFranchiseeChange}
+                  placeholder="All Territories (Network)"
+                  searchPlaceholder="Search territory..."
+                  sortAlphabetically={true}
+                  triggerClassName="h-9 bg-white/15 hover:bg-white/20 border-white/25 text-white text-xs font-semibold rounded-lg shadow-xs cursor-pointer focus:ring-1 focus:ring-[#eaf143]"
+                >
+                  <SearchableSelectItem value="ALL">All Franchisees (Network)</SearchableSelectItem>
+                  {allFranchisees.map((fran) => {
+                    const franVal = String(fran.internalId || fran.id);
+                    return (
+                      <SearchableSelectItem key={franVal} value={franVal} label={fran.name}>
+                        {fran.name}
+                      </SearchableSelectItem>
+                    );
+                  })}
+                </SearchableSelect>
+              </div>
+            )}
           </div>
         </div>
 
@@ -2605,6 +2811,9 @@ export default function FranchiseeLeaveRegisterClient() {
                       ? 'Update Registered Leave & Coverage Details'
                       : 'Register Franchisee Time Off & Coverage'}
                   </CardTitle>
+                  <Badge className="bg-[#095c7b] text-white font-bold text-xs">
+                    Step {wizardStep} of 3
+                  </Badge>
                   {editingEntryId && (
                     <Badge className="bg-amber-100 text-amber-900 border border-amber-300 font-semibold text-xs">
                       Editing Existing Record
@@ -2694,64 +2903,65 @@ export default function FranchiseeLeaveRegisterClient() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} noValidate className="space-y-8">
-                {/* Internal Staff Franchisee Selector (if Admin/Operations) */}
+              <form onSubmit={handleSubmit} noValidate className="space-y-6">
+                {/* Internal Staff Franchisee Selector (Prominently at the top above the wizard steps) */}
                 {!isFranchiseeUser && (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                  <div className="rounded-xl border-2 border-[#095c7b]/25 bg-gradient-to-r from-sky-50/70 via-slate-50 to-white p-4 shadow-xs">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
                       <div>
-                        <Label
-                          htmlFor="leave-franchisee-select"
-                          className="text-xs font-bold uppercase tracking-wider text-slate-700"
-                        >
-                          Franchise Territory <span className="text-red-600">*</span>
-                        </Label>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Select the franchisee territory you are logging leave for.
+                        <div className="flex items-center gap-2">
+                          <Store className="h-4 w-4 text-[#095c7b]" />
+                          <Label
+                            htmlFor="leave-franchisee-select"
+                            className="text-xs font-bold uppercase tracking-wider text-slate-800"
+                          >
+                            Franchise Territory <span className="text-red-600">*</span>
+                          </Label>
+                          {formFranchiseeId && (
+                            <Badge className="bg-[#095c7b] text-white text-[10px] font-bold">
+                              Selected Territory
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-600 mt-1">
+                          Select the franchisee territory you are logging leave or viewing coverage for.
                         </p>
                       </div>
+
                       <div>
-                        <Select
+                        <SearchableSelect
+                          id="leave-franchisee-select"
                           value={formFranchiseeId}
                           onValueChange={handleFormFranchiseeChange}
+                          placeholder="Choose Franchisee Territory..."
+                          searchPlaceholder="Search territory..."
+                          sortAlphabetically={true}
+                          triggerClassName="bg-white h-10 text-sm border-slate-300 font-medium w-full"
                         >
-                          <SelectTrigger
-                            id="leave-franchisee-select"
-                            aria-invalid={Boolean(errors.franchiseeId)}
-                            aria-describedby={
-                              errors.franchiseeId
-                                ? 'leave-franchisee-error'
-                                : undefined
-                            }
-                            className="bg-white h-10 text-sm"
-                          >
-                            <SelectValue placeholder="Choose Franchisee Territory..." />
-                          </SelectTrigger>
-                          <SelectContent className="max-h-72">
-                            {formFranchiseeId &&
-                              !allFranchisees.some(
-                                (f) =>
-                                  String(f.internalId || f.id) ===
-                                  String(formFranchiseeId)
-                              ) && (
-                                <SelectItem value={String(formFranchiseeId)}>
-                                  {formFranchiseeName || formFranchiseeId}
-                                </SelectItem>
-                              )}
-                            {allFranchisees.map((fran) => {
-                              const franVal = String(fran.internalId || fran.id);
-                              return (
-                                <SelectItem key={franVal} value={franVal}>
-                                  {fran.name} (#{franVal})
-                                </SelectItem>
-                              );
-                            })}
-                          </SelectContent>
-                        </Select>
+                          {formFranchiseeId &&
+                            !allFranchisees.some(
+                              (f) =>
+                                String(f.internalId || f.id) ===
+                                String(formFranchiseeId)
+                            ) && (
+                              <SearchableSelectItem value={String(formFranchiseeId)} label={formFranchiseeName || String(formFranchiseeId)}>
+                                {formFranchiseeName || formFranchiseeId}
+                              </SearchableSelectItem>
+                            )}
+                          {allFranchisees.map((fran) => {
+                            const franVal = String(fran.internalId || fran.id);
+                            return (
+                              <SearchableSelectItem key={franVal} value={franVal} label={fran.name}>
+                                {fran.name}
+                              </SearchableSelectItem>
+                            );
+                          })}
+                        </SearchableSelect>
+
                         {errors.franchiseeId && (
                           <p
                             id="leave-franchisee-error"
-                            className="text-xs font-medium text-red-600 mt-1"
+                            className="text-xs font-semibold text-red-600 mt-1"
                           >
                             {errors.franchiseeId}
                           </p>
@@ -2759,7 +2969,7 @@ export default function FranchiseeLeaveRegisterClient() {
 
                         {/* Quick action for Admin / Superadmin to copy or view shareable link */}
                         {isAdminOrSuperAdmin && formFranchiseeId && (
-                          <div className="flex flex-wrap items-center gap-2 mt-2 pt-1 border-t border-slate-100">
+                          <div className="flex flex-wrap items-center gap-2 mt-2 pt-1 border-t border-slate-200">
                             <Button
                               type="button"
                               variant="outline"
@@ -2789,10 +2999,163 @@ export default function FranchiseeLeaveRegisterClient() {
                         )}
                       </div>
                     </div>
+
+                    {/* Quick State & Driver Info Pill when Franchisee is Selected */}
+                    {formFranchiseeId && (
+                      <div className="mt-3 pt-2.5 border-t border-slate-200/80 flex flex-wrap items-center gap-3 text-xs">
+                        <div className="flex items-center gap-1.5 text-slate-700">
+                          <span className="font-semibold text-slate-500">State:</span>
+                          <Badge variant="outline" className="bg-white border-slate-300 font-bold text-slate-900 text-[11px]">
+                            {formFranchiseeState}
+                          </Badge>
+                        </div>
+                        <span className="text-slate-300">•</span>
+                        <div className="flex items-center gap-1.5 text-slate-700">
+                          <span className="font-semibold text-slate-500">Territory Operators:</span>
+                          <Badge variant="outline" className="bg-white border-sky-300 text-[#095c7b] font-bold text-[11px]">
+                            {territoryOperators.length} Registered Driver{territoryOperators.length === 1 ? '' : 's'}
+                          </Badge>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {/* SECTION 1: START DATE TO END DATE & LEAVE TYPE */}
+                {/* Interactive 3-Step Wizard Navigation */}
+                <div className="border-b border-slate-200 pb-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {/* Step 1 Pill */}
+                    <button
+                      type="button"
+                      onClick={() => handleJumpToStep(1)}
+                      className={cn(
+                        'group relative flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all cursor-pointer select-none',
+                        wizardStep === 1
+                          ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-xs ring-2 ring-[#095c7b]/20'
+                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-bold text-xs transition-colors',
+                          startDate && endDate && !errors.startDate && !errors.endDate
+                            ? 'bg-emerald-600 text-white'
+                            : wizardStep === 1
+                              ? 'bg-[#095c7b] text-white'
+                              : 'bg-slate-100 text-slate-600'
+                        )}
+                      >
+                        {startDate && endDate && !errors.startDate && !errors.endDate ? (
+                          <Check className="h-4 w-4 stroke-[3]" />
+                        ) : (
+                          '1'
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-900 truncate">
+                            1. Dates &amp; Holidays
+                          </span>
+                          {startDate && endDate && (
+                            <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                              Ready
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                          {startDate && endDate
+                            ? `${formatAusDateDisplay(startDate)} – ${formatAusDateDisplay(endDate)}`
+                            : 'Select leave dates & category'}
+                        </p>
+                      </div>
+                    </button>
+
+                    {/* Step 2 Pill */}
+                    <button
+                      type="button"
+                      onClick={() => handleJumpToStep(2)}
+                      className={cn(
+                        'group relative flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all cursor-pointer select-none',
+                        wizardStep === 2
+                          ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-xs ring-2 ring-[#095c7b]/20'
+                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-bold text-xs transition-colors',
+                          operatorsOnLeave.length > 0 &&
+                            !errors.operatorsOnLeave &&
+                            !errors.operatorLeaveFields
+                            ? 'bg-emerald-600 text-white'
+                            : wizardStep === 2
+                              ? 'bg-[#095c7b] text-white'
+                              : 'bg-slate-100 text-slate-600'
+                        )}
+                      >
+                        {operatorsOnLeave.length > 0 &&
+                        !errors.operatorsOnLeave &&
+                        !errors.operatorLeaveFields ? (
+                          <Check className="h-4 w-4 stroke-[3]" />
+                        ) : (
+                          '2'
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-900 truncate">
+                            2. Drivers &amp; Relief
+                          </span>
+                          <span className="text-[10px] font-semibold text-[#095c7b] bg-sky-50 px-1.5 py-0.5 rounded border border-sky-200">
+                            {operatorsOnLeave.length} On Leave
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                          {operatorsOnLeave.filter((o) => o.hasReliefDriver).length}/
+                          {operatorsOnLeave.length} relief covered
+                        </p>
+                      </div>
+                    </button>
+
+                    {/* Step 3 Pill */}
+                    <button
+                      type="button"
+                      onClick={() => handleJumpToStep(3)}
+                      className={cn(
+                        'group relative flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all cursor-pointer select-none',
+                        wizardStep === 3
+                          ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-xs ring-2 ring-[#095c7b]/20'
+                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-bold text-xs transition-colors',
+                          wizardStep === 3
+                            ? 'bg-[#095c7b] text-white'
+                            : 'bg-slate-100 text-slate-600'
+                        )}
+                      >
+                        3
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-900 truncate">
+                            3. Notice &amp; Review
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                          {customersInformed ? 'Customers notified' : 'Comms pending'} • Handover
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                {/* STEP 1: DATES, HOLIDAYS & LEAVE CATEGORY */}
+                {wizardStep === 1 && (
+                  <div className="space-y-6">
+                    {/* SECTION 1: START DATE TO END DATE & LEAVE TYPE */}
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
                     <div className="flex items-center gap-2">
@@ -2822,6 +3185,50 @@ export default function FranchiseeLeaveRegisterClient() {
                         )}
                       </div>
                     )}
+                  </div>
+
+                  {/* Quick Preset Buttons */}
+                  <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <span className="text-xs text-slate-600 font-semibold flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-[#095c7b]" />
+                      Quick Presets:
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleApplyPreset('nextWeek')}
+                      className="h-7 text-xs px-2.5 font-medium bg-white hover:bg-slate-100 border-slate-300 text-slate-700 cursor-pointer shadow-2xs"
+                    >
+                      Next Week (Mon–Fri)
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleApplyPreset('twoWeeks')}
+                      className="h-7 text-xs px-2.5 font-medium bg-white hover:bg-slate-100 border-slate-300 text-slate-700 cursor-pointer shadow-2xs"
+                    >
+                      2 Weeks
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleApplyPreset('christmas')}
+                      className="h-7 text-xs px-2.5 font-medium bg-white hover:bg-slate-100 border-slate-300 text-slate-700 cursor-pointer shadow-2xs"
+                    >
+                      Christmas / New Year
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleApplyPreset('easter')}
+                      className="h-7 text-xs px-2.5 font-medium bg-white hover:bg-slate-100 border-slate-300 text-slate-700 cursor-pointer shadow-2xs"
+                    >
+                      Easter Break
+                    </Button>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -2881,33 +3288,16 @@ export default function FranchiseeLeaveRegisterClient() {
                       >
                         Leave End Date (Inclusive) <span className="text-red-600">*</span>
                       </Label>
-                      <Input
+                      <DatePicker
                         id="leave-end-date"
-                        type="date"
-                        min={startDate || undefined}
                         value={endDate}
-                        onChange={(e) => {
-                          setEndDate(e.target.value);
+                        minDate={startDate ? new Date(startDate) : undefined}
+                        onChange={(_date, dateStr) => {
+                          setEndDate(dateStr);
                           setErrors((prev) => ({ ...prev, endDate: undefined }));
                         }}
-                        onBlur={() => {
-                          if (!endDate) {
-                            setErrors((prev) => ({
-                              ...prev,
-                              endDate: 'Please select your leave end date.',
-                            }));
-                          } else if (startDate && endDate < startDate) {
-                            setErrors((prev) => ({
-                              ...prev,
-                              endDate: 'End date must be on or after the start date.',
-                            }));
-                          }
-                        }}
-                        aria-invalid={Boolean(errors.endDate)}
-                        aria-describedby={
-                          errors.endDate ? 'leave-end-date-error' : undefined
-                        }
-                        className="h-10 bg-white text-sm"
+                        placeholder="DD/MM/YYYY"
+                        inputClassName="h-10 bg-white text-sm"
                       />
                       {errors.endDate && (
                         <p
@@ -3008,7 +3398,24 @@ export default function FranchiseeLeaveRegisterClient() {
                   )}
                 </div>
 
-                {/* SECTION 2: OPERATOR / DRIVER LEAVE & RELIEF COVERAGE */}
+                {/* Step 1 Navigation Footer */}
+                <div className="flex justify-end pt-4 border-t border-slate-200">
+                  <Button
+                    type="button"
+                    onClick={handleNextToStep2}
+                    className="bg-[#095c7b] hover:bg-[#074760] text-white font-bold h-10 px-6 gap-2 cursor-pointer shadow-sm"
+                  >
+                    <span>Continue to Drivers &amp; Coverage</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
+
+                {/* STEP 2: OPERATOR / DRIVER LEAVE & RELIEF COVERAGE */}
+                {wizardStep === 2 && (
+                  <div className="space-y-6">
+                    {/* SECTION 2: OPERATOR / DRIVER LEAVE & RELIEF COVERAGE */}
                 <div className="space-y-5">
                   <div className="border-b border-slate-200 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2">
@@ -3731,7 +4138,36 @@ export default function FranchiseeLeaveRegisterClient() {
                   </div>
                 </div>
 
-                {/* SECTION 3: DO YOUR CUSTOMERS KNOW ABOUT YOUR TIME OFF? */}
+                {/* Step 2 Navigation Footer */}
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-200">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setWizardStep(1);
+                      formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="h-10 px-5 text-xs font-semibold cursor-pointer gap-2"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    <span>Back to Dates</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={handleNextToStep3}
+                    className="bg-[#095c7b] hover:bg-[#074760] text-white font-bold h-10 px-6 gap-2 cursor-pointer shadow-sm"
+                  >
+                    <span>Continue to Customer Notice &amp; Review</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
+
+                {/* STEP 3: CUSTOMER NOTICE & SUMMARY REVIEW */}
+                {wizardStep === 3 && (
+                  <div className="space-y-6">
+                    {/* SECTION 3: DO YOUR CUSTOMERS KNOW ABOUT YOUR TIME OFF? */}
                 <div className="space-y-4">
                   <div className="border-b border-slate-200 pb-2.5">
                     <div className="flex items-center gap-2">
@@ -3964,6 +4400,61 @@ export default function FranchiseeLeaveRegisterClient() {
                   </div>
                 </div>
 
+                {/* Executive Booking Summary Review Card */}
+                <div className="rounded-xl border-2 border-[#095c7b]/30 bg-[#095c7b]/5 p-4 sm:p-5 space-y-3">
+                  <div className="flex items-center justify-between border-b border-[#095c7b]/20 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-[#095c7b]" />
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-[#095c7b]">
+                        Leave Registration Summary Review
+                      </h4>
+                    </div>
+                    <Badge className="bg-[#095c7b] text-white text-[11px] font-bold">
+                      {formFranchiseeName || activeFranName}
+                    </Badge>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                    <div className="space-y-0.5">
+                      <span className="text-slate-500 font-medium">Leave Period:</span>
+                      <p className="font-bold text-slate-900">
+                        {startDate && endDate ? `${formatAusDateDisplay(startDate)} – ${formatAusDateDisplay(endDate)}` : 'Dates not set'}
+                      </p>
+                      <p className="text-[11px] text-slate-600">
+                        {liveDuration.calendarDays} cal days • {liveDuration.businessDays} business days
+                      </p>
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <span className="text-slate-500 font-medium">Leave Category:</span>
+                      <p className="font-bold text-slate-900">{leaveType}</p>
+                      <p className="text-[11px] text-slate-600">
+                        Emergency: {emergencyContactPhone || 'Not specified'}
+                      </p>
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <span className="text-slate-500 font-medium">Team Taking Leave:</span>
+                      <p className="font-bold text-slate-900">
+                        {operatorsOnLeave.map((o) => o.operatorName).join(', ') || 'None selected'}
+                      </p>
+                      <p className="text-[11px] text-slate-600">
+                        {operatorsOnLeave.filter((o) => o.hasReliefDriver).length} of {operatorsOnLeave.length} relief arranged
+                      </p>
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <span className="text-slate-500 font-medium">Customer Notice:</span>
+                      <p className="font-bold text-slate-900">
+                        {customersInformed ? `Informed (${customerNotificationMethod})` : 'Pending / Needs Assistance'}
+                      </p>
+                      <p className="text-[11px] text-slate-600">
+                        {needsHeadOfficeAssistance ? 'Head Office help requested' : 'Territory managed'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
                 {/* Form Submit Footer */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-slate-200">
                   <div className="flex items-center gap-2 text-xs text-slate-600">
@@ -3976,6 +4467,18 @@ export default function FranchiseeLeaveRegisterClient() {
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-3 shrink-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setWizardStep(2);
+                        formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }}
+                      className="h-10 px-4 text-xs font-semibold cursor-pointer gap-1.5"
+                    >
+                      <ArrowLeft className="h-4 w-4" />
+                      <span>Back to Relief</span>
+                    </Button>
                     <Button
                       type="button"
                       variant="outline"
@@ -4012,7 +4515,9 @@ export default function FranchiseeLeaveRegisterClient() {
                     </Button>
                   </div>
                 </div>
-              </form>
+              </div>
+            )}
+          </form>
             </CardContent>
           </Card>
 
@@ -4125,86 +4630,80 @@ export default function FranchiseeLeaveRegisterClient() {
 
                       {/* Franchisee Filter for Internal Staff */}
                       {!isFranchiseeUser && (
-                        <Select
+                        <SearchableSelect
                           value={selectedFranchiseeFilter}
                           onValueChange={setSelectedFranchiseeFilter}
+                          placeholder="All Franchisees"
+                          searchPlaceholder="Search franchisee..."
+                          sortAlphabetically={true}
+                          triggerClassName="h-9 text-xs bg-white w-full"
+                          aria-label="Filter by franchisee territory"
                         >
-                          <SelectTrigger
-                            aria-label="Filter by franchisee territory"
-                            className="h-9 text-xs bg-white"
-                          >
-                            <SelectValue placeholder="All Franchisees" />
-                          </SelectTrigger>
-                          <SelectContent className="max-h-72">
-                            <SelectItem value="ALL">All Franchisees (Network)</SelectItem>
-                            {allFranchisees.map((f) => (
-                              <SelectItem
-                                key={f.internalId}
-                                value={String(f.internalId)}
-                              >
-                                {f.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                          <SearchableSelectItem value="ALL">All Franchisees (Network)</SearchableSelectItem>
+                          {allFranchisees.map((f) => (
+                            <SearchableSelectItem
+                              key={f.internalId}
+                              value={String(f.internalId)}
+                            >
+                              {f.name}
+                            </SearchableSelectItem>
+                          ))}
+                        </SearchableSelect>
                       )}
 
                       {/* Status Filter */}
-                      <Select value={statusFilter} onValueChange={setStatusFilter}>
-                        <SelectTrigger
-                          aria-label="Filter by leave status"
-                          className="h-9 text-xs bg-white"
-                        >
-                          <SelectValue placeholder="All Statuses" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="ALL">All Leave Statuses</SelectItem>
-                          <SelectItem value="Active">Active (On Leave Now)</SelectItem>
-                          <SelectItem value="Upcoming">Upcoming Leave</SelectItem>
-                          <SelectItem value="Completed">Completed Leave</SelectItem>
-                          <SelectItem value="Cancelled">Cancelled</SelectItem>
-                        </SelectContent>
-                      </Select>
+                      <SearchableSelect
+                        value={statusFilter}
+                        onValueChange={setStatusFilter}
+                        placeholder="All Statuses"
+                        searchPlaceholder="Search status..."
+                        sortAlphabetically={false}
+                        triggerClassName="h-9 text-xs bg-white w-full"
+                        aria-label="Filter by leave status"
+                      >
+                        <SearchableSelectItem value="ALL">All Leave Statuses</SearchableSelectItem>
+                        <SearchableSelectItem value="Active">Active (On Leave Now)</SearchableSelectItem>
+                        <SearchableSelectItem value="Upcoming">Upcoming Leave</SearchableSelectItem>
+                        <SearchableSelectItem value="Completed">Completed Leave</SearchableSelectItem>
+                        <SearchableSelectItem value="Cancelled">Cancelled</SearchableSelectItem>
+                      </SearchableSelect>
 
                       {/* Operator Coverage Filter */}
-                      <Select value={coverageFilter} onValueChange={setCoverageFilter}>
-                        <SelectTrigger
-                          aria-label="Filter by operator coverage"
-                          className="h-9 text-xs bg-white"
-                        >
-                          <SelectValue placeholder="All Coverage" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="ALL">All Operator Coverage</SelectItem>
-                          <SelectItem value="COVERED">
-                            Has Operator / Driver Covering
-                          </SelectItem>
-                          <SelectItem value="UNCOVERED">
-                            No Operator Covering
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
+                      <SearchableSelect
+                        value={coverageFilter}
+                        onValueChange={setCoverageFilter}
+                        placeholder="All Coverage"
+                        searchPlaceholder="Search coverage..."
+                        sortAlphabetically={false}
+                        triggerClassName="h-9 text-xs bg-white w-full"
+                        aria-label="Filter by operator coverage"
+                      >
+                        <SearchableSelectItem value="ALL">All Operator Coverage</SearchableSelectItem>
+                        <SearchableSelectItem value="COVERED">
+                          Has Operator / Driver Covering
+                        </SearchableSelectItem>
+                        <SearchableSelectItem value="UNCOVERED">
+                          No Operator Covering
+                        </SearchableSelectItem>
+                      </SearchableSelect>
 
                       {/* Customer Notification Filter */}
                       <div className="flex items-center gap-2">
-                        <Select
+                        <SearchableSelect
                           value={customerNoticeFilter}
                           onValueChange={setCustomerNoticeFilter}
+                          placeholder="Customer Status"
+                          searchPlaceholder="Search notice status..."
+                          sortAlphabetically={false}
+                          triggerClassName="h-9 text-xs bg-white flex-1"
+                          aria-label="Filter by customer notification status"
                         >
-                          <SelectTrigger
-                            aria-label="Filter by customer notification status"
-                            className="h-9 text-xs bg-white flex-1"
-                          >
-                            <SelectValue placeholder="Customer Status" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="ALL">All Customer Statuses</SelectItem>
-                            <SelectItem value="INFORMED">Customers Informed</SelectItem>
-                            <SelectItem value="NOT_INFORMED">
-                              Customers Not Yet Informed
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
+                          <SearchableSelectItem value="ALL">All Customer Statuses</SearchableSelectItem>
+                          <SearchableSelectItem value="INFORMED">Customers Informed</SearchableSelectItem>
+                          <SearchableSelectItem value="NOT_INFORMED">
+                            Customers Not Yet Informed
+                          </SearchableSelectItem>
+                        </SearchableSelect>
 
                         {hasActiveTableFilters && (
                           <Button
@@ -4258,52 +4757,46 @@ export default function FranchiseeLeaveRegisterClient() {
                       </div>
 
                       {/* Period / Cycle Filter */}
-                      <Select
+                      <SearchableSelect
                         value={selectedCycleFilter}
                         onValueChange={setSelectedCycleFilter}
+                        placeholder="Leave Cycle"
+                        searchPlaceholder="Search cycle..."
+                        sortAlphabetically={false}
+                        triggerClassName="h-9 text-xs bg-white w-full"
+                        aria-label="Filter by leave period / cycle"
                       >
-                        <SelectTrigger
-                          aria-label="Filter by leave period / cycle"
-                          className="h-9 text-xs bg-white"
-                        >
-                          <SelectValue placeholder="Leave Cycle" />
-                        </SelectTrigger>
-                        <SelectContent className="max-h-72">
-                          <SelectItem value="ACTIVE">
-                            Active Cycle ({activeCycle?.name ? activeCycle.name.split(' ')[0] : 'Current'})
-                          </SelectItem>
-                          <SelectItem value="ALL">All Cycles &amp; History</SelectItem>
-                          {cycles.map((c) => (
-                            <SelectItem key={c.id} value={c.id}>
-                              {c.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                        <SearchableSelectItem value="ACTIVE">
+                          Active Cycle ({activeCycle?.name ? activeCycle.name.split(' ')[0] : 'Current'})
+                        </SearchableSelectItem>
+                        <SearchableSelectItem value="ALL">All Cycles &amp; History</SearchableSelectItem>
+                        {cycles.map((c) => (
+                          <SearchableSelectItem key={c.id} value={c.id}>
+                            {c.name}
+                          </SearchableSelectItem>
+                        ))}
+                      </SearchableSelect>
 
                       {!isFranchiseeUser && (
-                        <Select
+                        <SearchableSelect
                           value={selectedFranchiseeFilter}
                           onValueChange={setSelectedFranchiseeFilter}
+                          placeholder="All Franchisees"
+                          searchPlaceholder="Search franchisee..."
+                          sortAlphabetically={true}
+                          triggerClassName="h-9 text-xs bg-white w-full"
+                          aria-label="Filter by franchisee territory"
                         >
-                          <SelectTrigger
-                            aria-label="Filter by franchisee territory"
-                            className="h-9 text-xs bg-white"
-                          >
-                            <SelectValue placeholder="All Franchisees" />
-                          </SelectTrigger>
-                          <SelectContent className="max-h-72">
-                            <SelectItem value="ALL">All Franchisees (Network)</SelectItem>
-                            {allFranchisees.map((f) => (
-                              <SelectItem
-                                key={f.internalId}
-                                value={String(f.internalId)}
-                              >
-                                {f.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                          <SearchableSelectItem value="ALL">All Franchisees (Network)</SearchableSelectItem>
+                          {allFranchisees.map((f) => (
+                            <SearchableSelectItem
+                              key={f.internalId}
+                              value={String(f.internalId)}
+                            >
+                              {f.name}
+                            </SearchableSelectItem>
+                          ))}
+                        </SearchableSelect>
                       )}
 
                       <div className="flex items-center gap-2">
@@ -4570,7 +5063,7 @@ export default function FranchiseeLeaveRegisterClient() {
                                                 {op.operatorName}
                                               </span>
                                               {op.isOwner && (
-                                                <Badge className="bg-[#095c7b] text-white text-[9px] px-1 py-0 h-3.5">
+                                                <Badge className="bg-[#095c7b] text-white text-[10px] px-1 py-0 h-3.5">
                                                   Owner
                                                 </Badge>
                                               )}
@@ -5450,21 +5943,21 @@ export default function FranchiseeLeaveRegisterClient() {
               <Label htmlFor="admin-no-leave-select" className="text-xs font-semibold text-slate-800">
                 Select Franchisee Territory <span className="text-red-600">*</span>
               </Label>
-              <Select
+              <SearchableSelect
+                id="admin-no-leave-select"
                 value={adminNoLeaveFranId}
                 onValueChange={(val) => setAdminNoLeaveFranId(val)}
+                placeholder="Choose Franchisee Territory..."
+                searchPlaceholder="Search territory..."
+                sortAlphabetically={true}
+                triggerClassName="bg-white h-10 text-sm w-full"
               >
-                <SelectTrigger id="admin-no-leave-select" className="bg-white h-10 text-sm">
-                  <SelectValue placeholder="Choose Franchisee Territory..." />
-                </SelectTrigger>
-                <SelectContent className="max-h-72">
-                  {allFranchisees.map((fran) => (
-                    <SelectItem key={fran.internalId} value={String(fran.internalId)}>
-                      {fran.name} (#{fran.internalId})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                {allFranchisees.map((fran) => (
+                  <SearchableSelectItem key={fran.internalId} value={String(fran.internalId)} label={fran.name}>
+                    {fran.name}
+                  </SearchableSelectItem>
+                ))}
+              </SearchableSelect>
             </div>
 
             <div className="space-y-1.5">
@@ -5545,7 +6038,8 @@ export default function FranchiseeLeaveRegisterClient() {
               >
                 Select Franchisee Territory <span className="text-red-600">*</span>
               </Label>
-              <Select
+              <SearchableSelect
+                id="modal-link-franchisee"
                 value={linkTargetFranId}
                 onValueChange={(val) => {
                   setLinkTargetFranId(val);
@@ -5558,21 +6052,21 @@ export default function FranchiseeLeaveRegisterClient() {
                   // Automatically generate links immediately upon selecting territory
                   handleGenerateLinkForFranchiseeId(val, false);
                 }}
+                placeholder="Choose Franchisee Territory..."
+                searchPlaceholder="Search territory..."
+                sortAlphabetically={true}
+                triggerClassName="bg-white h-10 text-sm w-full"
               >
-                <SelectTrigger id="modal-link-franchisee" className="bg-white h-10 text-sm">
-                  <SelectValue placeholder="Choose Franchisee Territory..." />
-                </SelectTrigger>
-                <SelectContent className="max-h-72">
-                  {allFranchisees.map((fran) => (
-                    <SelectItem
-                      key={fran.internalId}
-                      value={String(fran.internalId)}
-                    >
-                      {fran.name} (#{fran.internalId})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                {allFranchisees.map((fran) => (
+                  <SearchableSelectItem
+                    key={fran.internalId}
+                    value={String(fran.internalId)}
+                    label={fran.name}
+                  >
+                    {fran.name}
+                  </SearchableSelectItem>
+                ))}
+              </SearchableSelect>
             </div>
 
             {/* Generated Yes Link (Email Button: Register Planned Time Off) */}
@@ -5583,7 +6077,7 @@ export default function FranchiseeLeaveRegisterClient() {
                   <span className="text-xs font-bold text-sky-950">
                     Leave Register Link (Email &ldquo;Yes&rdquo; Button)
                   </span>
-                  <Badge className="bg-[#095c7b] text-white text-[9px] px-1.5 py-0 h-4">
+                  <Badge className="bg-[#095c7b] text-white text-[10px] px-1.5 py-0 h-4">
                     Main Link
                   </Badge>
                 </div>

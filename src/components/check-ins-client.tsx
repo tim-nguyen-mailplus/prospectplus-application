@@ -17,12 +17,14 @@ import { format, startOfDay, endOfDay, isValid, parseISO } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible';
 import { useToast } from '@/hooks/use-toast';
-import { getAllLeadsForReport, getCompaniesFromFirebase, getAllUsers, getVisitNotes } from '@/services/firebase';
+import { getAllLeadsForReport, getCompaniesFromFirebase, getAllUsers, getVisitNotes, getAllFranchisees } from '@/services/firebase';
 import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-combobox';
 import { LeadStatusBadge } from './lead-status-badge';
 import Link from 'next/link';
 import { Badge } from './ui/badge';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from './ui/select';
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver';
+import type { Franchisee } from '@/lib/types';
 
 type SortableKeys = 'dateLeadEntered' | 'leadId' | 'entityId' | 'companyName' | 'status' | 'franchisee' | 'dialerAssigned' | 'outcome' | 'address';
 type LeadWithVisitNote = Lead & { visitNote?: VisitNote };
@@ -30,6 +32,7 @@ type LeadWithVisitNote = Lead & { visitNote?: VisitNote };
 export default function CheckinsClientPage() {
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
   const [allVisitNotes, setAllVisitNotes] = useState<VisitNote[]>([]);
+  const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const router = useRouter();
@@ -80,14 +83,16 @@ export default function CheckinsClientPage() {
     setLoading(true);
     toast({ title: 'Loading Data...', description: 'Fetching lead and visit note records.' });
     try {
-        const [refreshedLeads, companies, visitNotes] = await Promise.all([
+        const [refreshedLeads, companies, visitNotes, fetchedFrans] = await Promise.all([
             getAllLeadsForReport(),
             getCompaniesFromFirebase(),
             getVisitNotes(),
+            getAllFranchisees().catch(() => [] as Franchisee[]),
         ]);
         const allItems = [...refreshedLeads, ...companies];
         setAllLeads(allItems);
         setAllVisitNotes(visitNotes);
+        setAllFranchisees(fetchedFrans || []);
     } catch (error) {
         console.error("Failed to refresh data:", error);
         toast({ variant: 'destructive', title: 'Error', description: 'Could not fetch the latest data.' });
@@ -125,6 +130,10 @@ export default function CheckinsClientPage() {
       }));
   }, [allLeads, allVisitNotes]);
 
+  const franchiseeLookup = useMemo(() => {
+    return buildFranchiseeLookup(allFranchisees, allLeads);
+  }, [allFranchisees, allLeads]);
+
   const filteredLeads = useMemo(() => {
     let leads = leadsWithVisitNotes;
 
@@ -135,7 +144,7 @@ export default function CheckinsClientPage() {
     }
     
     if (filters.franchisee.length > 0) {
-        leads = leads.filter(l => l.franchisee && filters.franchisee.includes(l.franchisee));
+        leads = leads.filter(l => franchiseeLookup.matchesFilter(l, filters.franchisee));
     }
     
     if (filters.status.length > 0) {
@@ -226,9 +235,8 @@ export default function CheckinsClientPage() {
   }, [allVisitNotes]);
 
   const franchiseeOptions: Option[] = useMemo(() => {
-    const franchisees = new Set(allLeads.map(l => l.franchisee).filter((f): f is string => Boolean(f)));
-    return Array.from(franchisees).map(f => ({ value: f, label: f }));
-  }, [allLeads]);
+    return buildFranchiseeFilterOptions(allFranchisees, allLeads);
+  }, [allFranchisees, allLeads]);
 
   const statusOptions: Option[] = useMemo(() => {
     const statuses = new Set(allLeads.map(l => l.status));
@@ -262,7 +270,7 @@ export default function CheckinsClientPage() {
         escapeCsvCell(lead.companyName),
         escapeCsvCell(lead.address ? `${lead.address.street}, ${lead.address.city}, ${lead.address.state} ${lead.address.zip}` : 'N/A'),
         escapeCsvCell(lead.status),
-        escapeCsvCell(lead.franchisee || 'N/A'),
+        escapeCsvCell(franchiseeLookup.resolveName(lead.franchisee, lead) || 'N/A'),
         escapeCsvCell(lead.visitNote?.capturedBy || 'N/A'),
         escapeCsvCell(lead.visitNote?.outcome?.type || 'N/A'),
     ]);
@@ -393,7 +401,7 @@ export default function CheckinsClientPage() {
                                         </p>
                                     </TableCell>
                                     <TableCell><LeadStatusBadge status={lead.status} /></TableCell>
-                                    <TableCell><Badge variant="outline">{lead.franchisee || 'N/A'}</Badge></TableCell>
+                                    <TableCell><Badge variant="outline">{franchiseeLookup.resolveName(lead.franchisee, lead) || 'N/A'}</Badge></TableCell>
                                     <TableCell>{lead.visitNote?.capturedBy || 'N/A'}</TableCell>
                                     <TableCell>{lead.visitNote?.outcome?.type || 'N/A'}</TableCell>
                                 </TableRow>

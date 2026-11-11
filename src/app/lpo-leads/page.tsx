@@ -39,6 +39,7 @@ import {
   ChevronsUpDown
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { isFranchiseeIdString, resolveFranchiseeDisplayName, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver';
 import {
   Dialog,
   DialogContent,
@@ -66,6 +67,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
   Tooltip,
   TooltipContent,
@@ -472,24 +474,30 @@ export default function LpoLeadsListPage() {
   const getLeadFranchiseeName = (lead: LpoLead): string => {
     if (!lead) return '';
 
+    const cleanCand = (str?: string | null) => {
+      if (!str) return '';
+      const trimmed = str.trim();
+      return resolveFranchiseeDisplayName(trimmed, lead) || trimmed;
+    };
+
     // 1. Direct string fields on lead
     if (lead.linkedFranchiseeName && typeof lead.linkedFranchiseeName === 'string' && lead.linkedFranchiseeName.trim()) {
-      return lead.linkedFranchiseeName.trim();
+      return cleanCand(lead.linkedFranchiseeName);
     }
     if (lead.companyNameFranchise && typeof lead.companyNameFranchise === 'string' && lead.companyNameFranchise.trim()) {
-      return lead.companyNameFranchise.trim();
+      return cleanCand(lead.companyNameFranchise);
     }
     if (lead.franchiseeName && typeof lead.franchiseeName === 'string' && lead.franchiseeName.trim()) {
-      return lead.franchiseeName.trim();
+      return cleanCand(lead.franchiseeName);
     }
     if (lead.franchisee && typeof lead.franchisee === 'string' && lead.franchisee.trim()) {
-      return lead.franchisee.trim();
+      return cleanCand(lead.franchisee);
     }
     if (lead.assignedFranchisee && typeof lead.assignedFranchisee === 'string' && lead.assignedFranchisee.trim()) {
-      return lead.assignedFranchisee.trim();
+      return cleanCand(lead.assignedFranchisee);
     }
     if (lead.assignedFranchiseeName && typeof lead.assignedFranchiseeName === 'string' && lead.assignedFranchiseeName.trim()) {
-      return lead.assignedFranchiseeName.trim();
+      return cleanCand(lead.assignedFranchiseeName);
     }
 
     // 2. Linked franchisees array
@@ -498,9 +506,10 @@ export default function LpoLeadsListPage() {
       const names = zeesArray
         .map((f: any) => {
           if (!f) return '';
-          if (typeof f === 'string') return f.trim();
+          if (typeof f === 'string') return cleanCand(f);
           if (typeof f === 'object') {
-            return (f.name || f.franchiseeName || f.companyName || f.label || f.title || f.franchiseeId || '').trim();
+            const raw = f.name || f.franchiseeName || f.companyName || f.label || f.title || f.franchiseeId || '';
+            return cleanCand(raw);
           }
           return '';
         })
@@ -528,10 +537,10 @@ export default function LpoLeadsListPage() {
         partner.companyNameFranchise ||
         partner.linkedFranchiseeName;
       if (typeof partnerFran === 'string' && partnerFran.trim()) {
-        return partnerFran.trim();
+        return cleanCand(partnerFran);
       }
       if (Array.isArray(partnerFran) && partnerFran.length > 0) {
-        const pNames = partnerFran.map((f: any) => (typeof f === 'string' ? f : f.name || '')).filter(Boolean);
+        const pNames = partnerFran.map((f: any) => cleanCand(typeof f === 'string' ? f : f.name || '')).filter(Boolean);
         if (pNames.length > 0) return pNames.join(', ');
       }
     }
@@ -543,7 +552,7 @@ export default function LpoLeadsListPage() {
       if (crmLead) {
         const crmFran = crmLead.franchisee || crmLead.franchiseeName || crmLead.assignedFranchisee || crmLead.companyNameFranchise;
         if (typeof crmFran === 'string' && crmFran.trim()) {
-          return crmFran.trim();
+          return cleanCand(crmFran);
         }
       }
     }
@@ -552,13 +561,9 @@ export default function LpoLeadsListPage() {
   };
 
   // Collect unique franchisee names for filter
-  const uniqueFranchisees = Array.from(
-    new Set(
-      leads
-        .map((l) => getLeadFranchiseeName(l))
-        .filter(Boolean)
-    )
-  ).sort();
+  const uniqueFranchisees = React.useMemo(() => {
+    return buildFranchiseeFilterOptions([], leads);
+  }, [leads]);
 
   const handleSyncPortalStatus = async () => {
     setIsSyncingPortal(true);
@@ -1266,47 +1271,46 @@ export default function LpoLeadsListPage() {
               {/* Status Filter */}
               <div className="space-y-1">
                 <Label className="text-xs font-semibold text-slate-700">Pipeline Status</Label>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="bg-white h-9 text-xs font-semibold">
-                    <Filter className="h-3.5 w-3.5 mr-1.5 text-slate-500" />
-                    <SelectValue placeholder="All Statuses" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Statuses</SelectItem>
-                    <SelectItem value="Signed">Signed</SelectItem>
-                    <SelectItem value="SCF Accepted">SCF Accepted</SelectItem>
-                    <SelectItem value="SCF Sent">SCF Sent</SelectItem>
-                    <SelectItem value="LPO.Plus Logged In">LPO.Plus Logged In</SelectItem>
-                    <SelectItem value="LPO.Plus Access Sent">LPO.Plus Access Sent</SelectItem>
-                    <SelectItem value="Not Using LPO.Plus">Not Using LPO.Plus</SelectItem>
-                    <SelectItem value="Franchisees Assigned">Franchisees Assigned</SelectItem>
-                    <SelectItem value="Operations Setup">Operations Setup</SelectItem>
-                    <SelectItem value="Induction">Induction</SelectItem>
-                    <SelectItem value="Linked to Partner Location">Partner Linked</SelectItem>
-                    <SelectItem value="New">New</SelectItem>
-                    <SelectItem value="Lost">Lost</SelectItem>
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  value={statusFilter}
+                  onValueChange={setStatusFilter}
+                  placeholder="All Statuses"
+                  searchPlaceholder="Search statuses..."
+                  options={[
+                    { value: "all", label: "All Statuses" },
+                    { value: "Signed", label: "Signed" },
+                    { value: "SCF Accepted", label: "SCF Accepted" },
+                    { value: "SCF Sent", label: "SCF Sent" },
+                    { value: "LPO.Plus Logged In", label: "LPO.Plus Logged In" },
+                    { value: "LPO.Plus Access Sent", label: "LPO.Plus Access Sent" },
+                    { value: "Not Using LPO.Plus", label: "Not Using LPO.Plus" },
+                    { value: "Franchisees Assigned", label: "Franchisees Assigned" },
+                    { value: "Operations Setup", label: "Operations Setup" },
+                    { value: "Induction", label: "Induction" },
+                    { value: "Linked to Partner Location", label: "Partner Linked" },
+                    { value: "New", label: "New" },
+                    { value: "Lost", label: "Lost" },
+                  ]}
+                  triggerClassName="bg-white h-9 text-xs font-semibold"
+                />
               </div>
 
               {/* Franchisee Filter */}
               {!isFranchisee && (
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-slate-700">Linked Franchisee</Label>
-                  <Select value={franchiseeFilter} onValueChange={setFranchiseeFilter}>
-                    <SelectTrigger className="bg-white h-9 text-xs font-semibold">
-                      <Users className="h-3.5 w-3.5 mr-1.5 text-slate-500" />
-                      <SelectValue placeholder="All Franchisees" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All Franchisees</SelectItem>
-                      {uniqueFranchisees.map((fName) => (
-                        <SelectItem key={fName} value={fName}>
-                          {fName}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    value={franchiseeFilter}
+                    onValueChange={setFranchiseeFilter}
+                    placeholder="All Franchisees"
+                    searchPlaceholder="Search franchisees..."
+                    sortAlphabetically={true}
+                    options={[
+                      { value: "all", label: "All Franchisees" },
+                      ...uniqueFranchisees
+                    ]}
+                    triggerClassName="bg-white h-9 text-xs font-semibold"
+                  />
                 </div>
               )}
             </div>

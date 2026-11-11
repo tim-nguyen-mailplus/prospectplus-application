@@ -15,9 +15,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { getArchivedLeads, getLastNote, getLastActivity, deleteLead, getAllUsers } from '@/services/firebase'
+import { getArchivedLeads, getLastNote, getLastActivity, deleteLead, getAllUsers, getAllFranchisees } from '@/services/firebase'
 import { LeadStatusBadge } from '@/components/lead-status-badge'
-import type { Lead, LeadStatus, Note, Activity, Contact, UserProfile } from '@/lib/types'
+import type { Lead, LeadStatus, Note, Activity, Contact, UserProfile, Franchisee } from '@/lib/types'
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver'
 import { useEffect, useState, useMemo, Fragment } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useAuth } from '@/hooks/use-auth'
@@ -157,6 +158,7 @@ const getDefaultFilters = (role?: string) => {
 export default function ArchivedLeadsClientPage() {
   const [allLeads, setAllLeads] = useState<LeadWithDetails[]>([]);
   const [allDialers, setAllDialers] = useState<UserProfile[]>([]);
+  const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selectedAddress, setSelectedAddress] = useState<string | null>(null);
@@ -173,16 +175,21 @@ export default function ArchivedLeadsClientPage() {
   const [filters, setFilters] = useState(() => getDefaultFilters(userProfile?.activeRole));
 
   useEffect(() => {
+    getAllFranchisees().then(setFranchisees).catch(console.error);
+  }, []);
+
+  useEffect(() => {
     if (userProfile?.activeRole) {
       setFilters(getDefaultFilters(userProfile.activeRole));
     }
   }, [userProfile?.activeRole]);
 
+  const franchiseeLookup = useMemo(() => buildFranchiseeLookup(franchisees, allLeads), [franchisees, allLeads]);
+
   const uniqueFranchisees: Option[] = useMemo(() => {
     if (loading) return [];
-    const franchisees = new Set(allLeads.map(lead => lead.franchisee).filter(Boolean));
-    return Array.from(franchisees as Set<string>).map(f => ({ value: f, label: f })).sort((a, b) => a.label.localeCompare(b.label));
-  }, [allLeads, loading]);
+    return buildFranchiseeFilterOptions(franchisees, allLeads);
+  }, [allLeads, franchisees, loading]);
 
   const activeUserRoleUserNames = useMemo(() => {
     const set = new Set<string>();
@@ -338,7 +345,7 @@ export default function ArchivedLeadsClientPage() {
       return leads.filter(lead => {
         const companyNameMatch = filters.companyName ? lead.companyName.toLowerCase().includes(filters.companyName.toLowerCase()) : true;
         const statusMatch = filters.status.length > 0 ? filters.status.includes(lead.status) : true;
-        const franchiseeMatch = filters.franchisee.length > 0 ? (lead.franchisee && filters.franchisee.includes(lead.franchisee)) : true;
+        const franchiseeMatch = filters.franchisee.length > 0 ? franchiseeLookup.matchesFilter(lead, filters.franchisee) : true;
         const statusReasonMatch = filters.statusReason.length > 0 ? (lead.statusReason && filters.statusReason.includes(lead.statusReason)) : true;
         
         let dialerMatch = true;
@@ -446,7 +453,7 @@ export default function ArchivedLeadsClientPage() {
 
         return companyNameMatch && statusMatch && franchiseeMatch && dialerMatch && amMatch && fieldSourcedMatch && dateMatch && appointmentDateMatch && assignmentDateMatch && leadCreatedDateMatch && campaignMatch && checkInDateMatch && statusReasonMatch;
     });
-  }, [allLeads, filters, userProfile, activeUserRoleUserNames, user]);
+  }, [allLeads, filters, userProfile, activeUserRoleUserNames, user, franchiseeLookup]);
 
   const [selectedBucket, setSelectedBucket] = useState<string>('all');
 
@@ -631,7 +638,7 @@ export default function ArchivedLeadsClientPage() {
               escapeCsvCell(lead.entityId),
               escapeCsvCell(lead.status),
               escapeCsvCell(lead.statusReason),
-              escapeCsvCell(lead.franchisee),
+              escapeCsvCell(resolveFranchiseeDisplayName(lead.franchisee, lead, franchisees) || ''),
               escapeCsvCell(lead.dialerAssigned),
               escapeCsvCell(lead.salesRepAssigned),
               escapeCsvCell(lead.industryCategory),
@@ -1235,7 +1242,7 @@ export default function ArchivedLeadsClientPage() {
                       <TableCell>
                         {lead.activity?.[0]?.date ? format(new Date(lead.activity[0].date), 'dd MMM yyyy') : (lead.lastProspected ? format(new Date(lead.lastProspected), 'dd MMM yyyy') : 'N/A')}
                       </TableCell>
-                      <TableCell>{lead.franchisee ?? 'N/A'}</TableCell>
+                      <TableCell>{resolveFranchiseeDisplayName(lead.franchisee, lead, franchisees) || 'N/A'}</TableCell>
                       <TableCell>{getAssignedRepForLead(lead)}</TableCell>
                        <TableCell className="text-right">
                           <DropdownMenu>

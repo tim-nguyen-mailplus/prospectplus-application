@@ -5,7 +5,8 @@ import { useAuth } from '@/hooks/use-auth';
 import { usePerformance } from '@/hooks/use-performance';
 import { collection, query, where, getDocs, collectionGroup } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
-import { Lead, UserProfile, Activity, Appointment, LeadStatus } from '@/lib/types';
+import { Lead, UserProfile, Activity, Appointment, LeadStatus, Franchisee } from '@/lib/types';
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import { calculateMonthlyValue as calculateMonthlyValueUtil } from '@/lib/mrr';
 type ExtendedAppointment = Appointment & { 
     lead?: Lead; 
@@ -31,7 +32,7 @@ import { Calendar } from '@/components/ui/calendar';
 import { Label } from '@/components/ui/label';
 import type { DateRange } from 'react-day-picker';
 import { cn, parseDateString, isManualActivity, getLeadDisplayDateValue, getLeadDisplayDateLabel, safeFormatDate, isTestLeadOrCompany, isParentSuffixLeadOrCompany } from '@/lib/utils';
-import { getAllAppointments, getAllActivities } from '@/services/firebase';
+import { getAllAppointments, getAllActivities, getAllFranchisees } from '@/services/firebase';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
@@ -254,12 +255,19 @@ export default function AMReportsDashboard() {
     const isFranchiseeRole = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
     
     const [leads, setLeads] = useState<Lead[]>([]);
+    const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
     const [invoices, setInvoices] = useState<ExtendedInvoice[]>([]);
     const [isLoadingData, setIsLoadingData] = useState(true);
     const [accountManagers, setAccountManagers] = useState<UserProfile[]>([]);
     const [selectedAm, setSelectedAm] = useState<string[]>([]);
     const [selectedCompanyName, setSelectedCompanyName] = useState<string>('');
     const [allAppointments, setAllAppointments] = useState<ExtendedAppointment[]>([]);
+
+    useEffect(() => {
+        getAllFranchisees().then(setFranchisees).catch(console.error);
+    }, []);
+
+    const franchiseeLookup = useMemo(() => buildFranchiseeLookup(franchisees, leads), [franchisees, leads]);
 
     const { toast } = useToast();
     const [drillDownData, setDrillDownData] = useState<{ title: string; leads: Lead[] } | null>(null);
@@ -342,7 +350,7 @@ export default function AMReportsDashboard() {
                 'Status': l.customerStatus || l.status || '',
                 'Account Manager': l.accountManagerAssigned || '',
                 'Account Type': getLeadAccountType(l),
-                'Franchisee': l.franchisee || '',
+                'Franchisee': resolveFranchiseeDisplayName(l.franchisee, l, franchisees) || '',
                 'Lead Type': l.leadType || '',
                 'Bucket': l.bucket || '',
                 [getLeadDisplayDateLabel(l)]: getLeadDisplayDateValue(l) || '',
@@ -823,7 +831,7 @@ export default function AMReportsDashboard() {
                 if (!matchRep && !matchAct) return false;
             }
 
-            if (appliedFranchisee.length > 0 && lead.franchisee && !appliedFranchisee.includes(lead.franchisee)) return false;
+            if (appliedFranchisee.length > 0 && !franchiseeLookup.matchesFilter(lead, appliedFranchisee)) return false;
             if (appliedBucket.length > 0 && lead.bucket && !appliedBucket.includes(lead.bucket)) return false;
             if (appliedLeadType.length > 0 && (lead.leadType || 'Unknown') && !appliedLeadType.includes(lead.leadType || 'Unknown')) return false;
             if (appliedAccountType.length > 0 && !appliedAccountType.includes(getLeadAccountType(lead))) return false;
@@ -856,7 +864,7 @@ export default function AMReportsDashboard() {
 
             return true;
         });
-    }, [leads, appliedCompanyName, appliedAm, appliedFranchisee, appliedBucket, appliedLeadType, appliedAccountType, appliedStatus, appliedLeadEnteredDateRange, appliedActivityDateRange, accountManagers]);
+    }, [leads, appliedCompanyName, appliedAm, appliedFranchisee, franchiseeLookup, appliedBucket, appliedLeadType, appliedAccountType, appliedStatus, appliedLeadEnteredDateRange, appliedActivityDateRange, accountManagers]);
 
     const amStageAnalytics = useMemo(() => {
         const amFilter = appliedAm.length === 1 ? appliedAm[0] : 'all';
@@ -875,7 +883,7 @@ export default function AMReportsDashboard() {
                 }
             }
 
-            if (appliedFranchisee.length > 0 && lead.franchisee && !appliedFranchisee.includes(lead.franchisee)) return false;
+            if (appliedFranchisee.length > 0 && !franchiseeLookup.matchesFilter(lead, appliedFranchisee)) return false;
             if (appliedBucket.length > 0 && lead.bucket && !appliedBucket.includes(lead.bucket)) return false;
             if (appliedLeadType.length > 0 && (lead.leadType || 'Unknown') && !appliedLeadType.includes(lead.leadType || 'Unknown')) return false;
             if (appliedAccountType.length > 0 && !appliedAccountType.includes(getLeadAccountType(lead))) return false;
@@ -893,7 +901,7 @@ export default function AMReportsDashboard() {
 
             return true;
         });
-    }, [leads, appliedCompanyName, appliedFranchisee, appliedBucket, appliedLeadType, appliedAccountType, appliedCampaign, appliedStatus, appliedAm]);
+    }, [leads, appliedCompanyName, appliedFranchisee, franchiseeLookup, appliedBucket, appliedLeadType, appliedAccountType, appliedCampaign, appliedStatus, appliedAm]);
 
     const prevMonthSummary = useMemo(() => {
         return calculatePrevMonthRealizationCohort(amFilteredLeads, invoices, appliedActivityDateRange || appliedLeadEnteredDateRange);
@@ -911,7 +919,7 @@ export default function AMReportsDashboard() {
                         return false;
                     }
                 }
-                if (appliedFranchisee.length > 0 && lead.franchisee && !appliedFranchisee.includes(lead.franchisee)) return false;
+                if (appliedFranchisee.length > 0 && !franchiseeLookup.matchesFilter(lead, appliedFranchisee)) return false;
                 if (appliedBucket.length > 0 && lead.bucket && !appliedBucket.includes(lead.bucket)) return false;
                 if (appliedLeadType.length > 0 && (lead.leadType || 'Unknown') && !appliedLeadType.includes(lead.leadType || 'Unknown')) return false;
                 if (appliedAccountType.length > 0 && !appliedAccountType.includes(getLeadAccountType(lead))) return false;
@@ -1031,7 +1039,7 @@ export default function AMReportsDashboard() {
             byDateScheduled: Object.entries(byDateScheduled).map(([date, count]) => ({ date, count })).sort((a,b) => a.date.localeCompare(b.date)),
             byDateCreated: Object.entries(byDateCreated).map(([date, count]) => ({ date, count })).sort((a,b) => a.date.localeCompare(b.date)),
         };
-    }, [allAppointments, leads, appliedCompanyName, appliedFranchisee, appliedBucket, appliedLeadType, appliedStatus, appliedLeadEnteredDateRange, appliedActivityDateRange, appliedAm, accountManagers]);
+    }, [allAppointments, leads, appliedCompanyName, appliedFranchisee, franchiseeLookup, appliedBucket, appliedLeadType, appliedStatus, appliedLeadEnteredDateRange, appliedActivityDateRange, appliedAm, accountManagers]);
 
     const normalizeAuthorName = (authorName: string, amNames: string[]) => {
         if (!authorName) return 'System';
@@ -1292,7 +1300,7 @@ export default function AMReportsDashboard() {
             const isSigned = !isLost && isSignedLead(lead);
             const rawVal = calculateRawLeadValue(lead);
             const status = isLost ? (lead.customerStatus || lead.status || 'Lost') : (isSigned ? 'Signed' : (lead.customerStatus || lead.status || 'New'));
-            const franchisee = lead.franchisee || 'Unassigned';
+            const franchisee = resolveFranchiseeDisplayName(lead.franchisee, lead, franchisees) || 'Unassigned';
             const amAssigned = lead.accountManagerAssigned || 'Unassigned';
 
             const leadActivities = allActivities.filter(a => a.leadId === lead.id);
@@ -1850,7 +1858,7 @@ export default function AMReportsDashboard() {
         return Array.from(names).filter(Boolean).sort().map(name => ({ value: name, label: name }));
     }, [accountManagers, leads]);
 
-    const franchiseeOptions: Option[] = useMemo(() => uniqueFranchisees.map(f => ({ value: f as string, label: f as string })), [uniqueFranchisees]);
+    const franchiseeOptions: Option[] = useMemo(() => buildFranchiseeFilterOptions(franchisees, leads), [franchisees, leads]);
     const bucketOptions: Option[] = useMemo(() => uniqueBuckets.map(b => ({
         value: b as string,
         label: b === 'multisite' ? 'Multisite' : String(b).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
@@ -1916,7 +1924,7 @@ export default function AMReportsDashboard() {
                 l.customerStatus || l.status || '',
                 l.accountManagerAssigned || '',
                 getLeadAccountType(l),
-                l.franchisee || '',
+                resolveFranchiseeDisplayName(l.franchisee, l, franchisees) || '',
                 l.leadType || '',
                 l.bucket || '',
                 getLeadDisplayDateValue(l) || '',
@@ -5294,7 +5302,7 @@ export default function AMReportsDashboard() {
                                                 )}
                                             </TableCell>
                                             <TableCell className="text-sm">{lead.accountManagerAssigned || '-'}</TableCell>
-                                            <TableCell className="text-sm">{lead.franchisee || '-'}</TableCell>
+                                            <TableCell className="text-sm">{resolveFranchiseeDisplayName(lead.franchisee, lead, franchisees) || '-'}</TableCell>
                                             <TableCell className="text-sm">
                                                 {lead.leadType && lead.leadType !== 'Unknown' ? (
                                                     <Badge variant="secondary" className="bg-indigo-50 text-indigo-700 text-[10px]">{lead.leadType}</Badge>

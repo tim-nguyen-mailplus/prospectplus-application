@@ -42,6 +42,7 @@ import { AppointmentStatusBadge } from '@/components/appointment-status-badge'
 import { ScoreIndicator } from '@/components/score-indicator'
 import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-combobox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select'
 import { formatInTimezone, getQuickDateRange } from '@/lib/utils'
 
 
@@ -596,16 +597,19 @@ export default function AllAppointmentsPage() {
                     {/* Visit Note Filtering UI */}
                     <div className="space-y-2">
                         <Label htmlFor="has-visit-note">Sourced from Field?</Label>
-                        <Select value={filters.hasVisitNote} onValueChange={(value) => handleFilterChange('hasVisitNote', value)}>
-                            <SelectTrigger id="has-visit-note">
-                                <SelectValue placeholder="All" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="all">All</SelectItem>
-                                <SelectItem value="yes">Yes (Linked Visit Note)</SelectItem>
-                                <SelectItem value="no">No (Outbound Only)</SelectItem>
-                            </SelectContent>
-                        </Select>
+                        <SearchableSelect
+                            id="has-visit-note"
+                            value={filters.hasVisitNote}
+                            onValueChange={(value) => handleFilterChange('hasVisitNote', value)}
+                            placeholder="All"
+                            searchPlaceholder="Search option..."
+                            sortAlphabetically={false}
+                            triggerClassName="w-full bg-white"
+                        >
+                            <SearchableSelectItem value="all">All</SearchableSelectItem>
+                            <SearchableSelectItem value="yes">Yes (Linked Visit Note)</SearchableSelectItem>
+                            <SearchableSelectItem value="no">No (Outbound Only)</SearchableSelectItem>
+                        </SearchableSelect>
                     </div>
                     {(filters.hasVisitNote === 'all' || filters.hasVisitNote === 'yes') && (
                         <>

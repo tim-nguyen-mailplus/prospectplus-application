@@ -56,6 +56,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { DebtActionDrawer } from './debt-action-drawer';
 import { SplitWorkloadDialog } from './split-workload-dialog';
 import { canManageDebtAllocations } from '@/lib/lead-permissions';
@@ -1014,55 +1015,53 @@ export default function DebtManagementDashboard() {
           <div className="flex flex-wrap items-center gap-2">
             {/* Assignee Filter (Only Managers can filter by other collectors / unassigned) */}
             {canDistribute && (
-              <Select value={assigneeFilter} onValueChange={setAssigneeFilter}>
-                <SelectTrigger className="h-8 text-xs bg-slate-50 border-slate-200 w-36">
-                  <SelectValue placeholder="All Accounts" />
-                </SelectTrigger>
-                <SelectContent className="bg-white">
-                  <SelectItem value="all" className="text-xs">All Collectors</SelectItem>
-                  <SelectItem value="my_accounts" className="text-xs font-semibold text-[#095c7b]">
-                    My Accounts
-                  </SelectItem>
-                  <SelectItem value="unassigned" className="text-xs text-amber-800">
-                    Unassigned ({unassignedAccounts.length})
-                  </SelectItem>
-                  {teamMembers.map((m) => (
-                    <SelectItem key={m.uid} value={m.uid} className="text-xs">
-                      {m.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                value={assigneeFilter}
+                onValueChange={setAssigneeFilter}
+                placeholder="All Accounts"
+                searchPlaceholder="Search collectors..."
+                options={[
+                  { value: "all", label: "All Collectors" },
+                  { value: "my_accounts", label: "My Accounts" },
+                  { value: "unassigned", label: `Unassigned (${unassignedAccounts.length})` },
+                  ...teamMembers.map((m) => ({ value: m.uid, label: m.name }))
+                ]}
+                triggerClassName="h-8 text-xs bg-slate-50 border-slate-200 w-36"
+              />
             )}
 
             {/* Aging Filter */}
-            <Select value={agingFilter} onValueChange={(val: any) => setAgingFilter(val)}>
-              <SelectTrigger className="h-8 text-xs bg-slate-50 border-slate-200 w-32">
-                <SelectValue placeholder="Aging Bucket" />
-              </SelectTrigger>
-              <SelectContent className="bg-white">
-                <SelectItem value="all" className="text-xs">All Aging</SelectItem>
-                <SelectItem value="1-15" className="text-xs">1-15 Days</SelectItem>
-                <SelectItem value="16-30" className="text-xs">16-30 Days</SelectItem>
-                <SelectItem value="31-60" className="text-xs">31-60 Days</SelectItem>
-                <SelectItem value="60+" className="text-xs">60+ Days</SelectItem>
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={agingFilter}
+              onValueChange={(val: any) => setAgingFilter(val)}
+              placeholder="Aging Bucket"
+              searchPlaceholder="Search aging..."
+              options={[
+                { value: "all", label: "All Aging" },
+                { value: "1-15", label: "1-15 Days" },
+                { value: "16-30", label: "16-30 Days" },
+                { value: "31-60", label: "31-60 Days" },
+                { value: "60+", label: "60+ Days" },
+              ]}
+              triggerClassName="h-8 text-xs bg-slate-50 border-slate-200 w-32"
+            />
 
             {/* Status Filter */}
-            <Select value={statusFilter} onValueChange={(val: any) => setStatusFilter(val)}>
-              <SelectTrigger className="h-8 text-xs bg-slate-50 border-slate-200 w-36">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent className="bg-white">
-                <SelectItem value="all" className="text-xs">All Statuses</SelectItem>
-                <SelectItem value="Pending Call" className="text-xs">Pending Call</SelectItem>
-                <SelectItem value="Callback Scheduled" className="text-xs">Callback Due</SelectItem>
-                <SelectItem value="Promise to Pay" className="text-xs">Promise to Pay</SelectItem>
-                <SelectItem value="Disputed" className="text-xs">Disputed</SelectItem>
-                <SelectItem value="Escalated to CS" className="text-xs">Escalated to CS</SelectItem>
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={statusFilter}
+              onValueChange={(val: any) => setStatusFilter(val)}
+              placeholder="Status"
+              searchPlaceholder="Search statuses..."
+              options={[
+                { value: "all", label: "All Statuses" },
+                { value: "Pending Call", label: "Pending Call" },
+                { value: "Callback Scheduled", label: "Callback Due" },
+                { value: "Promise to Pay", label: "Promise to Pay" },
+                { value: "Disputed", label: "Disputed" },
+                { value: "Escalated to CS", label: "Escalated to CS" },
+              ]}
+              triggerClassName="h-8 text-xs bg-slate-50 border-slate-200 w-36"
+            />
 
             {/* Reset Filters button if any active */}
             {(search || assigneeFilter !== 'all' || agingFilter !== 'all' || statusFilter !== 'all' || activeTab !== 'all') && (

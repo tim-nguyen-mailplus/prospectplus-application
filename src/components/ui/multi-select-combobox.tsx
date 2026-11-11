@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Check, X, ChevronsUpDown } from 'lucide-react';
+import { Check, X, ChevronsUpDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,10 +18,12 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { Badge } from '@/components/ui/badge';
+import { resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 
 export interface Option {
   value: string;
   label: string;
+  sublabel?: string;
 }
 
 interface MultiSelectComboboxProps {
@@ -30,16 +32,55 @@ interface MultiSelectComboboxProps {
   onSelectedChange: (selected: string[]) => void;
   className?: string;
   placeholder?: string;
+  searchPlaceholder?: string;
+  emptyMessage?: string;
+  sortAlphabetically?: boolean;
+}
+
+function sortOptions(items: Option[]): Option[] {
+  return [...items].sort((a, b) => {
+    const aLabel = a.label || a.value || '';
+    const bLabel = b.label || b.value || '';
+    const aVal = (a.value || '').toLowerCase();
+    const bVal = (b.value || '').toLowerCase();
+    const aLabLower = aLabel.toLowerCase();
+    const bLabLower = bLabel.toLowerCase();
+
+    const isAll = (v: string, l: string) =>
+      v === 'all' || v === '' || l.startsWith('all ') || l === 'all';
+    const aIsAll = isAll(aVal, aLabLower);
+    const bIsAll = isAll(bVal, bLabLower);
+    if (aIsAll && !bIsAll) return -1;
+    if (!aIsAll && bIsAll) return 1;
+
+    const isUnassigned = (v: string, l: string) =>
+      v === 'unassigned' || l.startsWith('unassigned') || l === 'none';
+    const aIsUn = isUnassigned(aVal, aLabLower);
+    const bIsUn = isUnassigned(bVal, bLabLower);
+    if (aIsUn && !bIsUn) return -1;
+    if (!aIsUn && bIsUn) return 1;
+
+    return aLabel.localeCompare(bLabel, undefined, { sensitivity: 'base', numeric: true });
+  });
 }
 
 export function MultiSelectCombobox({
-  options,
-  selected,
+  options: rawOptions,
+  selected = [],
   onSelectedChange,
   className,
   placeholder = 'Select options...',
+  searchPlaceholder = 'Search...',
+  emptyMessage = 'No options found',
+  sortAlphabetically = true,
 }: MultiSelectComboboxProps) {
   const [open, setOpen] = React.useState(false);
+  const [searchQuery, setSearchQuery] = React.useState('');
+
+  const options = React.useMemo(() => {
+    if (!sortAlphabetically) return rawOptions;
+    return sortOptions(rawOptions);
+  }, [rawOptions, sortAlphabetically]);
 
   const handleSelect = (value: string) => {
     const newSelected = selected.includes(value)
@@ -48,31 +89,41 @@ export function MultiSelectCombobox({
     onSelectedChange(newSelected);
   };
 
+  const handleClearAll = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onSelectedChange([]);
+  };
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
+          type="button"
           variant="outline"
           role="combobox"
           aria-expanded={open}
-          className={cn("w-full justify-between h-auto min-h-10 px-3 py-2 font-normal whitespace-normal flex-wrap", className)}
+          className={cn(
+            'w-full justify-between h-auto min-h-9 px-3 py-1.5 font-normal text-xs whitespace-normal flex-wrap rounded-lg border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xs hover:border-slate-400 focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+            className
+          )}
         >
           <div className="flex gap-1 flex-wrap items-center min-w-0 flex-1">
             {selected.length > 0 ? (
               selected.map((value) => {
                 const option = options.find((opt) => opt.value === value);
+                const displayLabel = option?.label || resolveFranchiseeDisplayName(value) || value;
                 return (
                   <Badge
                     key={value}
                     variant="secondary"
-                    className="mr-1 flex items-center gap-1 max-w-full min-w-0"
+                    className="mr-1 flex items-center gap-1 max-w-full min-w-0 text-[11px] py-0 px-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-200"
                   >
-                    <span className="truncate block flex-1">{option?.label || value}</span>
+                    <span className="truncate block flex-1">{displayLabel}</span>
                     <div
                       role="button"
-                      aria-label={`Remove ${option?.label || value}`}
+                      aria-label={`Remove ${displayLabel}`}
                       tabIndex={0}
-                      className="appearance-none rounded-full outline-none ring-offset-background focus:ring-2 focus:ring-ring focus:ring-offset-2 shrink-0"
+                      className="appearance-none rounded-full outline-none ring-offset-background hover:bg-slate-300 dark:hover:bg-slate-700 p-0.5 shrink-0 transition-colors"
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
@@ -84,48 +135,110 @@ export function MultiSelectCombobox({
                         handleSelect(value);
                       }}
                     >
-                      <X className="h-3 w-3" />
-                      <span className="sr-only">Remove {option?.label || value}</span>
+                      <X className="h-2.5 w-2.5" />
+                      <span className="sr-only">Remove {displayLabel}</span>
                     </div>
                   </Badge>
                 );
               })
             ) : (
-              <span className="text-muted-foreground">{placeholder}</span>
+              <span className="text-slate-400 dark:text-slate-500">{placeholder}</span>
             )}
           </div>
-          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50 align-self-center" />
+          <div className="flex items-center gap-1 ml-1 shrink-0">
+            {selected.length > 0 && (
+              <div
+                role="button"
+                tabIndex={0}
+                aria-label="Clear all selected"
+                onClick={handleClearAll}
+                className="p-0.5 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                <X className="h-3 w-3" />
+              </div>
+            )}
+            <ChevronsUpDown className="h-3.5 w-3.5 opacity-50 text-slate-500 shrink-0" />
+          </div>
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[--radix-popover-trigger-width] p-0 z-[60]">
-        <Command>
-          <CommandInput placeholder="Search..." />
-          <CommandList className="max-h-60 overflow-y-auto">
-            <CommandEmpty>No results found.</CommandEmpty>
+      <PopoverContent
+        align="start"
+        sideOffset={4}
+        className="w-[--radix-popover-trigger-width] min-w-[220px] max-w-[420px] p-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-[120] overflow-hidden"
+      >
+        <Command
+          filter={(itemValue, search) => {
+            if (!search) return 1;
+            const searchLower = search.toLowerCase().trim();
+            const itemLower = itemValue.toLowerCase();
+            return itemLower.includes(searchLower) ? 1 : 0;
+          }}
+          className="w-full"
+        >
+          <div className="flex items-center border-b border-slate-100 dark:border-slate-800 px-3 bg-slate-50/70 dark:bg-slate-800/40">
+            <Search className="mr-2 h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <CommandInput
+              value={searchQuery}
+              onValueChange={setSearchQuery}
+              placeholder={searchPlaceholder}
+              className="h-9 w-full bg-transparent text-xs outline-none placeholder:text-slate-400 border-0 focus:ring-0"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="text-slate-400 hover:text-slate-600 p-1"
+                aria-label="Clear search"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+          <CommandList className="max-h-60 overflow-y-auto p-1 text-xs">
+            <CommandEmpty className="py-6 text-center text-xs text-slate-500 space-y-1">
+              <Search className="h-4 w-4 mx-auto text-slate-400 stroke-1" />
+              <p className="font-medium text-slate-700 dark:text-slate-300">{emptyMessage}</p>
+              <p className="text-[11px] text-slate-400">Try typing a different name or keyword</p>
+            </CommandEmpty>
             <CommandGroup>
-              {options.map((option) => (
-                <CommandItem
-                  key={option.value}
-                  value={`${option.label} ${option.value}`}
-                  onSelect={() => handleSelect(option.value)}
-                  onPointerDown={(e) => {
-                    // Prevent focus management from closing the dropdown prematurely when in a Dialog
-                    e.preventDefault();
-                    e.stopPropagation();
-                  }}
-                  className="cursor-pointer"
-                >
-                  <Check
+              {options.map((option) => {
+                const isChecked = selected.includes(option.value);
+                const searchKeywords = `${option.label} ${option.value} ${option.sublabel || ''}`;
+
+                return (
+                  <CommandItem
+                    key={option.value}
+                    value={searchKeywords}
+                    onSelect={() => handleSelect(option.value)}
+                    onPointerDown={(e) => {
+                      // Prevent focus management from closing the dropdown prematurely when in a Dialog
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
                     className={cn(
-                      'mr-2 h-4 w-4 shrink-0',
-                      selected.includes(option.value)
-                        ? 'opacity-100'
-                        : 'opacity-0'
+                      'cursor-pointer rounded-lg px-2.5 py-1.5 text-xs flex items-center justify-between text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors',
+                      isChecked && 'bg-[#095c7b]/10 text-[#095c7b] dark:bg-[#095c7b]/20 dark:text-teal-300 font-semibold'
                     )}
-                  />
-                  <span className="truncate">{option.label}</span>
-                </CommandItem>
-              ))}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <div
+                        className={cn(
+                          'flex h-3.5 w-3.5 items-center justify-center rounded-sm border border-slate-300 shrink-0 transition-colors',
+                          isChecked ? 'bg-[#095c7b] border-[#095c7b] text-white' : 'bg-white'
+                        )}
+                      >
+                        {isChecked && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                      </div>
+                      <span className="truncate">{option.label}</span>
+                      {option.sublabel && (
+                        <span className="text-[10px] text-slate-400 font-mono shrink-0">
+                          ({option.sublabel})
+                        </span>
+                      )}
+                    </div>
+                  </CommandItem>
+                );
+              })}
             </CommandGroup>
           </CommandList>
         </Command>

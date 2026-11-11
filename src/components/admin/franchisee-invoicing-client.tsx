@@ -49,6 +49,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
+import { resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -268,15 +270,17 @@ export default function FranchiseeInvoicingClient() {
     const set = new Set<string>();
     invoices.forEach(inv => {
       if (inv.franchiseeName && inv.franchiseeName !== 'Unassigned Franchisee') {
-        set.add(inv.franchiseeName);
+        const resolved = resolveFranchiseeDisplayName(inv.franchiseeName) || inv.franchiseeName;
+        set.add(resolved);
       }
     });
     [...companies, ...leads].forEach(acc => {
       if (acc.franchisee) {
-        set.add(acc.franchisee.trim());
+        const resolved = resolveFranchiseeDisplayName(acc.franchisee, acc) || acc.franchisee.trim();
+        set.add(resolved);
       }
     });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
   }, [invoices, companies, leads]);
 
   // Date range cutoff calculation
@@ -784,17 +788,19 @@ export default function FranchiseeInvoicingClient() {
           {/* Franchisee Select */}
           <div className="w-full sm:w-64">
             <label className="text-xs font-semibold text-slate-500 mb-1 block">Filter Franchisee</label>
-            <Select value={selectedFranchisee} onValueChange={setSelectedFranchisee}>
-              <SelectTrigger className="bg-white">
-                <SelectValue placeholder="All Franchisees" />
-              </SelectTrigger>
-              <SelectContent className="max-h-72">
-                <SelectItem value="ALL">All Franchisees ({franchiseeOptions.length})</SelectItem>
-                {franchiseeOptions.map(fran => (
-                  <SelectItem key={fran} value={fran}>{fran}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchableSelect 
+              value={selectedFranchisee} 
+              onValueChange={setSelectedFranchisee}
+              placeholder="All Franchisees"
+              searchPlaceholder="Search franchisee..."
+              sortAlphabetically={true}
+              triggerClassName="bg-white"
+            >
+              <SearchableSelectItem value="ALL">All Franchisees ({franchiseeOptions.length})</SearchableSelectItem>
+              {franchiseeOptions.map(fran => (
+                <SearchableSelectItem key={fran} value={fran}>{fran}</SearchableSelectItem>
+              ))}
+            </SearchableSelect>
           </div>
 
           {/* Timeframe Select */}

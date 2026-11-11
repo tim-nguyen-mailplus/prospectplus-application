@@ -11,6 +11,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Progress } from '@/components/ui/progress';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
@@ -1821,18 +1822,21 @@ export function ImportLeadsClient() {
               {/* Franchisee Assignment */}
               <div className="space-y-2">
                 <Label htmlFor="franchisee-select" className="font-semibold text-slate-700">Franchisee Assignment</Label>
-                <Select value={defaultFranchiseeId} onValueChange={setDefaultFranchiseeId}>
-                  <SelectTrigger id="franchisee-select" className="bg-white">
-                    <SelectValue placeholder="Select Franchisee" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Auto-resolve">Auto-resolve from Address Postcode</SelectItem>
-                    <SelectItem value="MailPlus Pty Ltd">MailPlus Pty Ltd (Corporate/Fallback)</SelectItem>
-                    {franchisees.filter(f => f.internalId && f.internalId.trim()).map((f) => (
-                      <SelectItem key={f.internalId} value={f.internalId}>{f.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  id="franchisee-select"
+                  value={defaultFranchiseeId}
+                  onValueChange={setDefaultFranchiseeId}
+                  placeholder="Select Franchisee"
+                  searchPlaceholder="Search franchisee..."
+                  sortAlphabetically={true}
+                  triggerClassName="bg-white w-full"
+                >
+                  <SearchableSelectItem value="Auto-resolve">Auto-resolve from Address Postcode</SearchableSelectItem>
+                  <SearchableSelectItem value="MailPlus Pty Ltd">MailPlus Pty Ltd (Corporate/Fallback)</SearchableSelectItem>
+                  {franchisees.filter(f => f.internalId && f.internalId.trim()).map((f) => (
+                    <SearchableSelectItem key={f.internalId} value={f.internalId}>{f.name}</SearchableSelectItem>
+                  ))}
+                </SearchableSelect>
                 <p className="text-[11px] text-muted-foreground">
                   Auto-resolve matches suburb/state/postcode against Franchisee territories.
                 </p>

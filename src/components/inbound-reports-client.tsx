@@ -49,6 +49,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { Calendar } from '@/components/ui/calendar';
 import { format, startOfDay, endOfDay, isValid, isWithinInterval, subDays, subWeeks, startOfWeek, endOfWeek, startOfMonth, endOfMonth, subMonths, isWeekend } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
@@ -358,6 +359,9 @@ const calculateBusinessHoursSydney = (start: Date, end: Date): number => {
 };
 
 import { LeadCampaign, getLeadCampaigns } from '@/services/lead-campaigns';
+import { getAllFranchisees } from '@/services/firebase';
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver';
+import type { Franchisee } from '@/lib/types';
 
 export interface InboundReportsClientPageProps {
   externalDateRange?: DateRange;
@@ -380,6 +384,7 @@ export default function InboundReportsClientPage({
 
   const [loading, setLoading] = useState<boolean>(true);
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
+  const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
   const [allActivities, setAllActivities] = useState<Activity[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -390,6 +395,7 @@ export default function InboundReportsClientPage({
 
   useEffect(() => {
     getLeadCampaigns().then((camps: LeadCampaign[]) => setAvailableCampaigns(camps.filter((c: LeadCampaign) => c.isActive))).catch(console.error);
+    getAllFranchisees().then((frans: Franchisee[]) => setAllFranchisees(frans || [])).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -726,6 +732,10 @@ export default function InboundReportsClientPage({
     setAppliedFilters(defaultFilters);
   };
 
+  const franchiseeLookup = useMemo(() => {
+    return buildFranchiseeLookup(allFranchisees, allLeads);
+  }, [allFranchisees, allLeads]);
+
   const filteredLeads = useMemo(() => {
     return allLeads.filter(lead => {
         if (lead.isDuplicate) return false;
@@ -733,7 +743,7 @@ export default function InboundReportsClientPage({
         const statusMatch = appliedFilters.customerStatus.length === 0 || (lead.customerStatus && appliedFilters.customerStatus.includes(lead.customerStatus));
         const amMatch = appliedFilters.accountManagerAssigned.length === 0 || (lead.accountManagerAssigned && appliedFilters.accountManagerAssigned.includes(lead.accountManagerAssigned));
         const sourceMatch = appliedFilters.source.length === 0 || (lead.customerSource && appliedFilters.source.includes(lead.customerSource));
-        const franchiseeMatch = appliedFilters.franchisee.length === 0 || (lead.franchisee && appliedFilters.franchisee.includes(lead.franchisee));
+        const franchiseeMatch = franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee);
 
         let dateMatch = true;
         if (appliedFilters.dateEntered?.from) {
@@ -2606,9 +2616,8 @@ export default function InboundReportsClientPage({
   }, [allLeads]);
 
   const franchiseeOptions: Option[] = useMemo(() => {
-    const franchisees = new Set(allLeads.map(l => l.franchisee).filter(Boolean));
-    return Array.from(franchisees).map(f => ({ value: f as string, label: f as string }));
-  }, [allLeads]);
+    return buildFranchiseeFilterOptions(allFranchisees, allLeads);
+  }, [allFranchisees, allLeads]);
 
   if (loading || authLoading || loadingPermissions || !userProfile) {
     return (
@@ -2749,19 +2758,21 @@ export default function InboundReportsClientPage({
                     {!isFranchiseeRole && (
                         <div className="space-y-2">
                             <Label>Campaign</Label>
-                            <Select value={filters.campaign} onValueChange={(val) => handleFilterChange('campaign', val)}>
-                                <SelectTrigger className="w-full">
-                                    <SelectValue placeholder="All Campaigns" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">All Campaigns</SelectItem>
-                                    {availableCampaigns.map((c) => (
-                                        <SelectItem key={c.id} value={c.name}>
-                                            {c.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                            <SearchableSelect
+                                value={filters.campaign}
+                                onValueChange={(val) => handleFilterChange('campaign', val)}
+                                placeholder="All Campaigns"
+                                searchPlaceholder="Search campaigns..."
+                                sortAlphabetically={true}
+                                triggerClassName="w-full"
+                            >
+                                <SearchableSelectItem value="all">All Campaigns</SearchableSelectItem>
+                                {availableCampaigns.map((c) => (
+                                    <SearchableSelectItem key={c.id} value={c.name}>
+                                        {c.name}
+                                    </SearchableSelectItem>
+                                ))}
+                            </SearchableSelect>
                         </div>
                     )}
                     <div className="space-y-2">
@@ -6025,31 +6036,34 @@ export default function InboundReportsClientPage({
                         </div>
                         <div className="flex items-center gap-2">
                             <span className="text-sm font-medium">Status:</span>
-                            <Select value={drillDownStatusFilter} onValueChange={setDrillDownStatusFilter}>
-                                <SelectTrigger className="w-[180px] h-8 text-sm">
-                                    <SelectValue placeholder="All Statuses" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">All Statuses</SelectItem>
-                                    {drillDownAvailableStatuses.map(s => (
-                                        <SelectItem key={s} value={s}>{s}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                            <SearchableSelect
+                                value={drillDownStatusFilter}
+                                onValueChange={setDrillDownStatusFilter}
+                                placeholder="All Statuses"
+                                searchPlaceholder="Search status..."
+                                triggerClassName="w-[180px] h-8 text-sm bg-white"
+                            >
+                                <SearchableSelectItem value="all">All Statuses</SearchableSelectItem>
+                                {drillDownAvailableStatuses.map(s => (
+                                    <SearchableSelectItem key={s} value={s}>{s}</SearchableSelectItem>
+                                ))}
+                            </SearchableSelect>
                         </div>
                         {drillDownData.title === 'Hot Leads' && (
                             <div className="flex items-center gap-2">
                                 <span className="text-sm font-medium">SLA Status:</span>
-                                <Select value={drillDownSlaFilter} onValueChange={setDrillDownSlaFilter}>
-                                    <SelectTrigger className="w-[150px] h-8 text-sm">
-                                        <SelectValue placeholder="All SLAs" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">All SLAs</SelectItem>
-                                        <SelectItem value="overdue">Overdue</SelectItem>
-                                        <SelectItem value="on_track">On Track</SelectItem>
-                                    </SelectContent>
-                                </Select>
+                                <SearchableSelect
+                                    value={drillDownSlaFilter}
+                                    onValueChange={setDrillDownSlaFilter}
+                                    placeholder="All SLAs"
+                                    searchPlaceholder="Search SLA..."
+                                    sortAlphabetically={false}
+                                    triggerClassName="w-[150px] h-8 text-sm bg-white"
+                                >
+                                    <SearchableSelectItem value="all">All SLAs</SearchableSelectItem>
+                                    <SearchableSelectItem value="overdue">Overdue</SearchableSelectItem>
+                                    <SearchableSelectItem value="on_track">On Track</SearchableSelectItem>
+                                </SearchableSelect>
                             </div>
                         )}
                     </div>
@@ -6151,7 +6165,7 @@ export default function InboundReportsClientPage({
                                             </TableCell>
                                             <TableCell className="text-sm">
                                                 <div className="font-medium text-foreground">{lead.accountManagerAssigned || '-'}</div>
-                                                <div className="text-xs text-muted-foreground">{lead.franchisee || '-'}</div>
+                                                <div className="text-xs text-muted-foreground">{franchiseeLookup.resolveName(lead.franchisee, lead) || '-'}</div>
                                             </TableCell>
                                             <TableCell className="text-sm">
                                                 {entered && isValid(entered) ? format(entered, 'dd/MM/yyyy') : safeFormatDate(displayDateVal, 'dd/MM/yyyy')}
@@ -6186,7 +6200,7 @@ export default function InboundReportsClientPage({
                                                 <LeadStatusBadge status={(lead.customerStatus || 'Unknown') as any} />
                                             </TableCell>
                                             <TableCell className="text-sm">{lead.accountManagerAssigned || '-'}</TableCell>
-                                            <TableCell className="text-sm">{lead.franchisee || '-'}</TableCell>
+                                            <TableCell className="text-sm">{franchiseeLookup.resolveName(lead.franchisee, lead) || '-'}</TableCell>
                                             <TableCell className="text-sm">
                                                 {entered && isValid(entered) ? format(entered, 'dd/MM/yyyy') : safeFormatDate(displayDateVal, 'dd/MM/yyyy')}
                                             </TableCell>

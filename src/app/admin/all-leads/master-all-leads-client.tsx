@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { SearchableSelect } from '@/components/ui/searchable-select'
 import { Badge } from '@/components/ui/badge'
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
@@ -25,8 +26,11 @@ import type { Lead, UserProfile, LeadBucket, Contact } from '@/lib/types'
 import { useAuth } from '@/hooks/use-auth'
 import { useToast } from '@/hooks/use-toast'
 import { getLeadDisplayDateValue } from '@/lib/utils'
+import { resolveFranchiseeDisplayName, buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver'
 import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { CustomBulkSelectControl } from '@/components/ui/custom-bulk-select-control'
+import { DateRangePicker } from '@/components/ui/date-range-picker'
+import { format } from 'date-fns'
 import { 
   Search, 
   Filter, 
@@ -126,7 +130,7 @@ function safeFormatDate(val: any, outputFormat = 'dd/MM/yyyy'): string {
 
 function getLeadFranchisee(lead: any): string {
   if (!lead) return ''
-  return (
+  const raw = (
     lead.franchisee ||
     lead.franchiseeName ||
     lead.assignedFranchisee ||
@@ -136,6 +140,7 @@ function getLeadFranchisee(lead: any): string {
     (lead.address && typeof lead.address === 'object' ? lead.address.franchisee : '') ||
     ''
   )
+  return resolveFranchiseeDisplayName(raw, lead) || raw
 }
 
 function isLeadActiveLpo(lead: any): boolean {
@@ -268,14 +273,13 @@ export function MasterAllLeadsClient() {
     return Array.from(set).sort()
   }, [leads])
 
+  const franchiseeLookup = useMemo(() => {
+    return buildFranchiseeLookup([], leads);
+  }, [leads]);
+
   const uniqueFranchisees = useMemo(() => {
-    const set = new Set<string>()
-    leads.forEach(l => {
-      const f = getLeadFranchisee(l)
-      if (f) set.add(f)
-    })
-    return Array.from(set).sort()
-  }, [leads])
+    return buildFranchiseeFilterOptions([], leads);
+  }, [leads]);
 
   const uniqueDialers = useMemo(() => {
     const set = new Set<string>()
@@ -326,7 +330,7 @@ export function MasterAllLeadsClient() {
         const leadFran = getLeadFranchisee(lead)
         if (filterFranchisee === 'UNASSIGNED') {
           if (leadFran) return false
-        } else if (leadFran !== filterFranchisee) {
+        } else if (!franchiseeLookup.matchesFilter(lead, [filterFranchisee])) {
           return false
         }
       }
@@ -976,198 +980,197 @@ export function MasterAllLeadsClient() {
             {!isFranchisee && (
               <div className="space-y-1">
                 <Label className="text-xs font-medium">Customer Source</Label>
-                <Select value={filterSource} onValueChange={setFilterSource}>
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="All Sources" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ALL">All Sources</SelectItem>
-                    {uniqueSources.map(src => (
-                      <SelectItem key={src} value={src}>{src}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  value={filterSource}
+                  onValueChange={setFilterSource}
+                  placeholder="All Sources"
+                  searchPlaceholder="Search sources..."
+                  options={[
+                    { value: "ALL", label: "All Sources" },
+                    ...uniqueSources.map(src => ({ value: src, label: src }))
+                  ]}
+                  triggerClassName="h-9 text-xs"
+                />
               </div>
             )}
 
             {/* 3. Bucket */}
             <div className="space-y-1">
               <Label className="text-xs font-medium">Lead Bucket</Label>
-              <Select value={filterBucket} onValueChange={setFilterBucket}>
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="All Buckets" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All Buckets</SelectItem>
-                  <SelectItem value="in_review">In Review</SelectItem>
-                  <SelectItem value="outbound">Outbound (Dialer)</SelectItem>
-                  <SelectItem value="field_sales">Field Sales</SelectItem>
-                  <SelectItem value="inbound">Inbound</SelectItem>
-                  <SelectItem value="account_manager">Account Manager</SelectItem>
-                  <SelectItem value="customer_success">Customer Success</SelectItem>
-                  <SelectItem value="nurture">Nurture</SelectItem>
-                  <SelectItem value="marketing">Marketing</SelectItem>
-                  <SelectItem value="lpo_plus">LPO Plus</SelectItem>
-                  <SelectItem value="unassigned">Unassigned</SelectItem>
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                value={filterBucket}
+                onValueChange={setFilterBucket}
+                placeholder="All Buckets"
+                searchPlaceholder="Search buckets..."
+                options={[
+                  { value: "ALL", label: "All Buckets" },
+                  { value: "in_review", label: "In Review" },
+                  { value: "outbound", label: "Outbound (Dialer)" },
+                  { value: "field_sales", label: "Field Sales" },
+                  { value: "inbound", label: "Inbound" },
+                  { value: "account_manager", label: "Account Manager" },
+                  { value: "customer_success", label: "Customer Success" },
+                  { value: "nurture", label: "Nurture" },
+                  { value: "marketing", label: "Marketing" },
+                  { value: "lpo_plus", label: "LPO Plus" },
+                  { value: "unassigned", label: "Unassigned" },
+                ]}
+                triggerClassName="h-9 text-xs"
+              />
             </div>
 
             {/* 4. Status */}
             <div className="space-y-1">
               <Label className="text-xs font-medium">Status</Label>
-              <Select value={filterStatus} onValueChange={setFilterStatus}>
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="All Statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All Statuses</SelectItem>
-                  {uniqueStatuses.map(st => (
-                    <SelectItem key={st} value={st}>{st}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                value={filterStatus}
+                onValueChange={setFilterStatus}
+                placeholder="All Statuses"
+                searchPlaceholder="Search statuses..."
+                options={[
+                  { value: "ALL", label: "All Statuses" },
+                  ...uniqueStatuses.map(st => ({ value: st, label: st }))
+                ]}
+                triggerClassName="h-9 text-xs"
+              />
             </div>
 
             {/* 4b. Franchisee */}
             {!isFranchisee && (
               <div className="space-y-1">
                 <Label className="text-xs font-medium">Franchisee</Label>
-                <Select value={filterFranchisee} onValueChange={setFilterFranchisee}>
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="All Franchisees" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ALL">All Franchisees</SelectItem>
-                    <SelectItem value="UNASSIGNED">Unassigned / None</SelectItem>
-                    {uniqueFranchisees.map(f => (
-                      <SelectItem key={f} value={f}>{f}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  value={filterFranchisee}
+                  onValueChange={setFilterFranchisee}
+                  placeholder="All Franchisees"
+                  searchPlaceholder="Search franchisees..."
+                  sortAlphabetically={true}
+                  options={[
+                    { value: "ALL", label: "All Franchisees" },
+                    { value: "UNASSIGNED", label: "Unassigned / None" },
+                    ...uniqueFranchisees
+                  ]}
+                  triggerClassName="h-9 text-xs"
+                />
               </div>
             )}
 
             {/* 4c. Active LPO Filter */}
             <div className="space-y-1">
               <Label className="text-xs font-medium">Active LPO</Label>
-              <Select value={filterActiveLpo} onValueChange={(val: any) => setFilterActiveLpo(val)}>
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="All LPO Statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All Leads (LPO & Non-LPO)</SelectItem>
-                  <SelectItem value="YES">Active LPO Only</SelectItem>
-                  <SelectItem value="NO">Non-LPO Only</SelectItem>
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                value={filterActiveLpo}
+                onValueChange={(val: any) => setFilterActiveLpo(val)}
+                placeholder="All LPO Statuses"
+                searchPlaceholder="Search LPO statuses..."
+                options={[
+                  { value: "ALL", label: "All Leads (LPO & Non-LPO)" },
+                  { value: "YES", label: "Active LPO Only" },
+                  { value: "NO", label: "Non-LPO Only" },
+                ]}
+                triggerClassName="h-9 text-xs"
+              />
             </div>
 
             {/* 5. Dialer Assigned */}
             <div className="space-y-1">
               <Label className="text-xs font-medium">Dialer Assigned</Label>
-              <Select value={filterDialer} onValueChange={setFilterDialer}>
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="All Dialers" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All Dialers</SelectItem>
-                  <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
-                  {uniqueDialers.map(d => (
-                    <SelectItem key={d} value={d}>{d}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                value={filterDialer}
+                onValueChange={setFilterDialer}
+                placeholder="All Dialers"
+                searchPlaceholder="Search dialers..."
+                options={[
+                  { value: "ALL", label: "All Dialers" },
+                  { value: "UNASSIGNED", label: "Unassigned" },
+                  ...uniqueDialers.map(d => ({ value: d, label: d }))
+                ]}
+                triggerClassName="h-9 text-xs"
+              />
             </div>
 
             {/* 6. Account Manager */}
             <div className="space-y-1">
               <Label className="text-xs font-medium">Account Manager</Label>
-              <Select value={filterAccountManager} onValueChange={setFilterAccountManager}>
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="All Account Managers" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All Account Managers</SelectItem>
-                  <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
-                  {uniqueAccountManagers.map(am => (
-                    <SelectItem key={am} value={am}>{am}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                value={filterAccountManager}
+                onValueChange={setFilterAccountManager}
+                placeholder="All Account Managers"
+                searchPlaceholder="Search account managers..."
+                options={[
+                  { value: "ALL", label: "All Account Managers" },
+                  { value: "UNASSIGNED", label: "Unassigned" },
+                  ...uniqueAccountManagers.map(am => ({ value: am, label: am }))
+                ]}
+                triggerClassName="h-9 text-xs"
+              />
             </div>
 
             {/* 7. Export Status */}
             <div className="space-y-1">
               <Label className="text-xs font-medium">Export Status</Label>
-              <Select value={filterExportStatus} onValueChange={(val: any) => setFilterExportStatus(val)}>
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="All Export Statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All Leads (Exported & Unexported)</SelectItem>
-                  <SelectItem value="UNEXPORTED">Unexported Only (Clean List)</SelectItem>
-                  <SelectItem value="EXPORTED">Exported Only</SelectItem>
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                value={filterExportStatus}
+                onValueChange={(val: any) => setFilterExportStatus(val)}
+                placeholder="All Export Statuses"
+                searchPlaceholder="Search export statuses..."
+                options={[
+                  { value: "ALL", label: "All Leads (Exported & Unexported)" },
+                  { value: "UNEXPORTED", label: "Unexported Only (Clean List)" },
+                  { value: "EXPORTED", label: "Exported Only" },
+                ]}
+                triggerClassName="h-9 text-xs"
+              />
             </div>
 
             {/* 7b. NetSuite Sync Status */}
             <div className="space-y-1">
               <Label className="text-xs font-medium">NetSuite Sync Status</Label>
-              <Select value={filterNetSuiteSync} onValueChange={(val: any) => setFilterNetSuiteSync(val)}>
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="All NetSuite Statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All Leads</SelectItem>
-                  <SelectItem value="UNSYNCED">Unsynced / Alphanumeric Docs</SelectItem>
-                  <SelectItem value="FAILED">NetSuite Creation Failed</SelectItem>
-                  <SelectItem value="SYNCED">NetSuite Synced (Numeric IDs)</SelectItem>
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                value={filterNetSuiteSync}
+                onValueChange={(val: any) => setFilterNetSuiteSync(val)}
+                placeholder="All NetSuite Statuses"
+                searchPlaceholder="Search NetSuite sync..."
+                options={[
+                  { value: "ALL", label: "All Leads" },
+                  { value: "UNSYNCED", label: "Unsynced / Alphanumeric Docs" },
+                  { value: "FAILED", label: "NetSuite Creation Failed" },
+                  { value: "SYNCED", label: "NetSuite Synced (Numeric IDs)" },
+                ]}
+                triggerClassName="h-9 text-xs"
+              />
             </div>
 
             {/* 8. Date Created Range */}
             <div className="space-y-1 sm:col-span-2 lg:col-span-1">
               <Label className="text-xs font-medium">Date Created Range</Label>
-              <div className="flex gap-1">
-                <Input 
-                  type="date" 
-                  value={dateCreatedFrom} 
-                  onChange={e => setDateCreatedFrom(e.target.value)} 
-                  className="text-xs h-9" 
-                  title="From Date"
-                />
-                <Input 
-                  type="date" 
-                  value={dateCreatedTo} 
-                  onChange={e => setDateCreatedTo(e.target.value)} 
-                  className="text-xs h-9" 
-                  title="To Date"
-                />
-              </div>
+              <DateRangePicker
+                value={{
+                  from: dateCreatedFrom ? new Date(dateCreatedFrom) : undefined,
+                  to: dateCreatedTo ? new Date(dateCreatedTo) : undefined,
+                }}
+                onChange={(range) => {
+                  setDateCreatedFrom(range?.from ? format(range.from, 'yyyy-MM-dd') : '')
+                  setDateCreatedTo(range?.to ? format(range.to, 'yyyy-MM-dd') : '')
+                }}
+                placeholder="Select created dates..."
+              />
             </div>
 
             {/* 9. Date Lead Entered Range */}
             <div className="space-y-1 sm:col-span-2 lg:col-span-1">
               <Label className="text-xs font-medium">Date Lead Entered Range</Label>
-              <div className="flex gap-1">
-                <Input 
-                  type="date" 
-                  value={dateEnteredFrom} 
-                  onChange={e => setDateEnteredFrom(e.target.value)} 
-                  className="text-xs h-9" 
-                  title="From Date"
-                />
-                <Input 
-                  type="date" 
-                  value={dateEnteredTo} 
-                  onChange={e => setDateEnteredTo(e.target.value)} 
-                  className="text-xs h-9" 
-                  title="To Date"
-                />
-              </div>
+              <DateRangePicker
+                value={{
+                  from: dateEnteredFrom ? new Date(dateEnteredFrom) : undefined,
+                  to: dateEnteredTo ? new Date(dateEnteredTo) : undefined,
+                }}
+                onChange={(range) => {
+                  setDateEnteredFrom(range?.from ? format(range.from, 'yyyy-MM-dd') : '')
+                  setDateEnteredTo(range?.to ? format(range.to, 'yyyy-MM-dd') : '')
+                }}
+                placeholder="Select lead entered dates..."
+              />
             </div>
           </div>
         </CardContent>
@@ -1186,21 +1189,23 @@ export function MasterAllLeadsClient() {
 
             {/* Target Bucket Selector */}
             <div className="w-[180px]">
-              <Select value={selectedTargetBucket} onValueChange={(val) => { setSelectedTargetBucket(val); setSelectedUsers([]); }}>
-                <SelectTrigger className="h-9 bg-background text-xs">
-                  <SelectValue placeholder="Push to Bucket..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="in_review">In Review</SelectItem>
-                  <SelectItem value="outbound">Outbound (Dialer)</SelectItem>
-                  <SelectItem value="field_sales">Field Sales</SelectItem>
-                  <SelectItem value="inbound">Inbound</SelectItem>
-                  <SelectItem value="account_manager">Account Manager</SelectItem>
-                  <SelectItem value="customer_success">Customer Success</SelectItem>
-                  <SelectItem value="nurture">Nurture</SelectItem>
-                  <SelectItem value="marketing">Marketing</SelectItem>
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                value={selectedTargetBucket}
+                onValueChange={(val) => { setSelectedTargetBucket(val); setSelectedUsers([]); }}
+                placeholder="Push to Bucket..."
+                searchPlaceholder="Search buckets..."
+                options={[
+                  { value: "in_review", label: "In Review" },
+                  { value: "outbound", label: "Outbound (Dialer)" },
+                  { value: "field_sales", label: "Field Sales" },
+                  { value: "inbound", label: "Inbound" },
+                  { value: "account_manager", label: "Account Manager" },
+                  { value: "customer_success", label: "Customer Success" },
+                  { value: "nurture", label: "Nurture" },
+                  { value: "marketing", label: "Marketing" },
+                ]}
+                triggerClassName="h-9 bg-background text-xs"
+              />
             </div>
 
             {/* Target User Selector */}

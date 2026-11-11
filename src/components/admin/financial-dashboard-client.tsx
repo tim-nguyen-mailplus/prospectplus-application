@@ -52,6 +52,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
+import { resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import {
   Dialog,
   DialogContent,
@@ -279,12 +281,18 @@ export default function FinancialDashboardClient({
   const franchiseeOptions = useMemo(() => {
     const map = new Map<string, string>();
     franchiseeSummaries.forEach((f) => {
-      if (f.franchiseeId) map.set(f.franchiseeId, f.franchiseeName);
+      if (f.franchiseeId) {
+        const resolved = resolveFranchiseeDisplayName(f.franchiseeName || f.franchiseeId) || f.franchiseeName || f.franchiseeId;
+        map.set(f.franchiseeId, resolved);
+      }
     });
     bills.forEach((b) => {
-      if (b.franchiseeId) map.set(b.franchiseeId, b.franchiseeName);
+      if (b.franchiseeId) {
+        const resolved = resolveFranchiseeDisplayName(b.franchiseeName || b.franchiseeId) || b.franchiseeName || b.franchiseeId;
+        map.set(b.franchiseeId, resolved);
+      }
     });
-    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1], undefined, { sensitivity: 'base' }));
   }, [franchiseeSummaries, bills]);
 
   // Search-filtered and Invoice-Date-sorted bills (latest invoice date on top by default)
@@ -993,19 +1001,21 @@ export default function FinancialDashboardClient({
             </SelectContent>
           </Select>
 
-          <Select value={selectedFranchisee} onValueChange={setSelectedFranchisee}>
-            <SelectTrigger className="h-9 text-xs bg-slate-50/60 border-slate-200">
-              <SelectValue placeholder="All Franchisees" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Franchisees</SelectItem>
-              {franchiseeOptions.map(([id, name]) => (
-                <SelectItem key={id} value={id}>
-                  {name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <SearchableSelect 
+            value={selectedFranchisee} 
+            onValueChange={setSelectedFranchisee}
+            placeholder="All Franchisees"
+            searchPlaceholder="Search franchisee..."
+            sortAlphabetically={true}
+            triggerClassName="h-9 text-xs bg-slate-50/60 border-slate-200"
+          >
+            <SearchableSelectItem value="all">All Franchisees</SearchableSelectItem>
+            {franchiseeOptions.map(([id, name]) => (
+              <SearchableSelectItem key={id} value={id}>
+                {name}
+              </SearchableSelectItem>
+            ))}
+          </SearchableSelect>
 
           <Select value={selectedStatus} onValueChange={setSelectedStatus}>
             <SelectTrigger className="h-9 text-xs bg-slate-50/60 border-slate-200">

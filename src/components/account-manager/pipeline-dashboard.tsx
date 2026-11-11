@@ -11,6 +11,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Phone, Building, User as UserIcon, AlertCircle, AlertTriangle, Mail, FileText, Filter, MapPin, Store, Search, Table as TableIcon, List, LayoutGrid, ArrowUpDown, X, SlidersHorizontal, Calendar, ListChecks, ListTodo, CheckCircle2, Users, Zap, Package, Sparkles, ArrowRight } from 'lucide-react';
 import { parseISO, startOfDay, format } from 'date-fns';
@@ -19,6 +20,7 @@ import { logActivity, updateLeadDetails } from '@/services/firebase';
 import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity } from '@/lib/telephony';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -921,18 +923,19 @@ export default function PipelineDashboard() {
                     {isAdmin && (
                         <div className="flex items-center gap-2">
                             <span className="text-[#095c7b] font-semibold text-xs hidden md:inline">AM:</span>
-                            <Select value={selectedAm} onValueChange={setSelectedAm}>
-                                <SelectTrigger className="h-8 w-[190px] text-xs bg-white border-[#095c7b]/20">
-                                    <SelectValue placeholder="All Account Managers" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">All Account Managers</SelectItem>
-                                    {accountManagers.map(am => {
-                                        const name = getAmName(am);
-                                        return <SelectItem key={am.uid || am.email || name} value={name}>{name}</SelectItem>
-                                    })}
-                                </SelectContent>
-                            </Select>
+                            <SearchableSelect
+                                value={selectedAm}
+                                onValueChange={setSelectedAm}
+                                placeholder="All Account Managers"
+                                searchPlaceholder="Search AM..."
+                                triggerClassName="h-8 w-[190px] text-xs bg-white border-[#095c7b]/20"
+                            >
+                                <SearchableSelectItem value="all">All Account Managers</SearchableSelectItem>
+                                {accountManagers.map(am => {
+                                    const name = getAmName(am);
+                                    return <SearchableSelectItem key={am.uid || am.email || name} value={name}>{name}</SearchableSelectItem>
+                                })}
+                            </SearchableSelect>
                         </div>
                     )}
                     <StatusOutcomeGuideButton className="h-8 bg-white/90 border-[#095c7b]/20 text-[#095c7b] hover:bg-white font-semibold shadow-2xs" />
@@ -1207,102 +1210,146 @@ export default function PipelineDashboard() {
                         <CardContent className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 items-end px-3.5 pb-3.5 pt-3 border-t border-[#095c7b]/10 bg-slate-50/50 rounded-b-xl">
                             <div className="space-y-1.5">
                                 <Label htmlFor="originBucketFilter" className="text-xs font-semibold text-[#095c7b]">Initial Origin</Label>
-                                <Select value={filters.originBucket} onValueChange={(val) => setFilters({ ...filters, originBucket: val })}>
-                                    <SelectTrigger id="originBucketFilter" className="bg-white h-9 text-xs"><SelectValue placeholder="All Origins" /></SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">All Origins</SelectItem>
-                                        <SelectItem value="Outbound">Outbound</SelectItem>
-                                        <SelectItem value="Inbound">Inbound</SelectItem>
-                                        <SelectItem value="Field Sales">Field Sales</SelectItem>
-                                        <SelectItem value="Marketing">Marketing</SelectItem>
-                                        <SelectItem value="Nurture">Nurture</SelectItem>
-                                        <SelectItem value="LPO">LPO</SelectItem>
-                                    </SelectContent>
-                                </Select>
+                                <SearchableSelect
+                                    id="originBucketFilter"
+                                    value={filters.originBucket}
+                                    onValueChange={(val) => setFilters({ ...filters, originBucket: val })}
+                                    placeholder="All Origins"
+                                    searchPlaceholder="Search origin..."
+                                    triggerClassName="bg-white h-9 text-xs"
+                                >
+                                    <SearchableSelectItem value="all">All Origins</SearchableSelectItem>
+                                    <SearchableSelectItem value="Outbound">Outbound</SearchableSelectItem>
+                                    <SearchableSelectItem value="Inbound">Inbound</SearchableSelectItem>
+                                    <SearchableSelectItem value="Field Sales">Field Sales</SearchableSelectItem>
+                                    <SearchableSelectItem value="Marketing">Marketing</SearchableSelectItem>
+                                    <SearchableSelectItem value="Nurture">Nurture</SearchableSelectItem>
+                                    <SearchableSelectItem value="LPO">LPO</SearchableSelectItem>
+                                </SearchableSelect>
                             </div>
                             <div className="space-y-1.5">
                                 <Label htmlFor="status" className="text-xs font-semibold text-[#095c7b]">Lead Status</Label>
-                                <Select value={filters.status} onValueChange={(val) => setFilters({ ...filters, status: val })}>
-                                    <SelectTrigger id="status" className="bg-white h-9 text-xs"><SelectValue placeholder="All" /></SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">All Statuses</SelectItem>
-                                        <SelectItem value="New">New</SelectItem>
-                                        <SelectItem value="In Progress">In Progress</SelectItem>
-                                        <SelectItem value="Quote Sent">Quote Sent</SelectItem>
-                                        <SelectItem value="ShipMate Pending">ShipMate Pending</SelectItem>
-                                        <SelectItem value="Trialing ShipMate">Trialing ShipMate</SelectItem>
-                                        <SelectItem value="LocalMile Opportunity">LocalMile Opportunity</SelectItem>
-                                        <SelectItem value="LocalMile Pending">LocalMile Pending</SelectItem>
-                                        <SelectItem value="Trialing LocalMile">Trialing LocalMile</SelectItem>
-                                    </SelectContent>
-                                </Select>
+                                <SearchableSelect
+                                    id="status"
+                                    value={filters.status}
+                                    onValueChange={(val) => setFilters({ ...filters, status: val })}
+                                    placeholder="All Statuses"
+                                    searchPlaceholder="Search status..."
+                                    triggerClassName="bg-white h-9 text-xs"
+                                >
+                                    <SearchableSelectItem value="all">All Statuses</SearchableSelectItem>
+                                    <SearchableSelectItem value="New">New</SearchableSelectItem>
+                                    <SearchableSelectItem value="In Progress">In Progress</SearchableSelectItem>
+                                    <SearchableSelectItem value="Quote Sent">Quote Sent</SearchableSelectItem>
+                                    <SearchableSelectItem value="ShipMate Pending">ShipMate Pending</SearchableSelectItem>
+                                    <SearchableSelectItem value="Trialing ShipMate">Trialing ShipMate</SearchableSelectItem>
+                                    <SearchableSelectItem value="LocalMile Opportunity">LocalMile Opportunity</SearchableSelectItem>
+                                    <SearchableSelectItem value="LocalMile Pending">LocalMile Pending</SearchableSelectItem>
+                                    <SearchableSelectItem value="Trialing LocalMile">Trialing LocalMile</SearchableSelectItem>
+                                </SearchableSelect>
                             </div>
                             {!isFranchiseeRole && (
                                 <div className="space-y-1.5">
                                     <Label htmlFor="campaign" className="text-xs font-semibold text-[#095c7b]">Campaign</Label>
-                                    <Select value={filters.campaign} onValueChange={(val) => setFilters({ ...filters, campaign: val })}>
-                                        <SelectTrigger id="campaign" className="bg-white h-9 text-xs"><SelectValue placeholder="All Campaigns" /></SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="all">All Campaigns</SelectItem>
-                                            {uniqueCampaigns.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
-                                        </SelectContent>
-                                    </Select>
+                                    <SearchableSelect
+                                        id="campaign"
+                                        value={filters.campaign}
+                                        onValueChange={(val) => setFilters({ ...filters, campaign: val })}
+                                        placeholder="All Campaigns"
+                                        searchPlaceholder="Search campaign..."
+                                        triggerClassName="bg-white h-9 text-xs"
+                                    >
+                                        <SearchableSelectItem value="all">All Campaigns</SearchableSelectItem>
+                                        {uniqueCampaigns.map(c => <SearchableSelectItem key={c.value} value={c.value}>{c.label}</SearchableSelectItem>)}
+                                    </SearchableSelect>
                                 </div>
                             )}
                             <div className="space-y-1.5">
                                 <Label htmlFor="appointmentStatus" className="text-xs font-semibold text-[#095c7b]">Appointment Status</Label>
-                                <Select value={filters.appointmentStatus} onValueChange={(val) => setFilters({ ...filters, appointmentStatus: val })}>
-                                    <SelectTrigger id="appointmentStatus" className="bg-white h-9 text-xs"><SelectValue placeholder="All Appointments" /></SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">All Appointments</SelectItem>
-                                        <SelectItem value="Pending">Pending</SelectItem>
-                                        <SelectItem value="Completed">Completed</SelectItem>
-                                        <SelectItem value="No Show">No Show</SelectItem>
-                                        <SelectItem value="Rescheduled">Rescheduled</SelectItem>
-                                        <SelectItem value="Cancelled">Cancelled</SelectItem>
-                                    </SelectContent>
-                                </Select>
+                                <SearchableSelect
+                                    id="appointmentStatus"
+                                    value={filters.appointmentStatus}
+                                    onValueChange={(val) => setFilters({ ...filters, appointmentStatus: val })}
+                                    placeholder="All Appointments"
+                                    searchPlaceholder="Search status..."
+                                    sortAlphabetically={false}
+                                    triggerClassName="bg-white h-9 text-xs"
+                                >
+                                    <SearchableSelectItem value="all">All Appointments</SearchableSelectItem>
+                                    <SearchableSelectItem value="Pending">Pending</SearchableSelectItem>
+                                    <SearchableSelectItem value="Completed">Completed</SearchableSelectItem>
+                                    <SearchableSelectItem value="No Show">No Show</SearchableSelectItem>
+                                    <SearchableSelectItem value="Rescheduled">Rescheduled</SearchableSelectItem>
+                                    <SearchableSelectItem value="Cancelled">Cancelled</SearchableSelectItem>
+                                </SearchableSelect>
                             </div>
                             {!isFranchiseeRole && (
                                 <div className="space-y-1.5">
                                     <Label htmlFor="franchisee" className="text-xs font-semibold text-[#095c7b]">Franchisee</Label>
-                                    <Select value={filters.franchisee || 'all'} onValueChange={(val) => setFilters({ ...filters, franchisee: val === 'all' ? '' : val })}>
-                                        <SelectTrigger id="franchisee" className="bg-white h-9 text-xs"><SelectValue placeholder="All Franchisees" /></SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="all">All Franchisees</SelectItem>
-                                            {uniqueFranchisees.map(f => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}
-                                        </SelectContent>
-                                    </Select>
+                                    <SearchableSelect
+                                        id="franchisee"
+                                        value={filters.franchisee || 'all'}
+                                        onValueChange={(val) => setFilters({ ...filters, franchisee: val === 'all' ? '' : val })}
+                                        placeholder="All Franchisees"
+                                        searchPlaceholder="Search franchisee..."
+                                        sortAlphabetically={true}
+                                        triggerClassName="bg-white h-9 text-xs"
+                                    >
+                                        <SearchableSelectItem value="all">All Franchisees</SearchableSelectItem>
+                                        {uniqueFranchisees.map(f => <SearchableSelectItem key={f.value} value={f.value}>{f.label}</SearchableSelectItem>)}
+                                    </SearchableSelect>
                                 </div>
                             )}
-                            <div className="space-y-1.5">
-                                <Label htmlFor="apptDateFrom" className="text-xs font-semibold text-[#095c7b]">Appt Date From</Label>
-                                <Input id="apptDateFrom" type="date" className="bg-white h-9 text-xs" value={filters.appointmentDateFrom} onChange={(e) => setFilters({ ...filters, appointmentDateFrom: e.target.value })} />
+                            <div className="space-y-1.5 sm:col-span-2 lg:col-span-1">
+                                <Label className="text-xs font-semibold text-[#095c7b]">Appointment Date Range</Label>
+                                <DateRangePicker
+                                    value={{
+                                        from: filters.appointmentDateFrom ? new Date(filters.appointmentDateFrom) : undefined,
+                                        to: filters.appointmentDateTo ? new Date(filters.appointmentDateTo) : undefined,
+                                    }}
+                                    onChange={(range) => {
+                                        setFilters(prev => ({
+                                            ...prev,
+                                            appointmentDateFrom: range?.from ? format(range.from, 'yyyy-MM-dd') : '',
+                                            appointmentDateTo: range?.to ? format(range.to, 'yyyy-MM-dd') : '',
+                                        }))
+                                    }}
+                                    placeholder="Select appointment dates..."
+                                />
                             </div>
-                            <div className="space-y-1.5">
-                                <Label htmlFor="apptDateTo" className="text-xs font-semibold text-[#095c7b]">Appt Date To</Label>
-                                <Input id="apptDateTo" type="date" className="bg-white h-9 text-xs" value={filters.appointmentDateTo} onChange={(e) => setFilters({ ...filters, appointmentDateTo: e.target.value })} />
-                            </div>
-                            <div className="space-y-1.5">
-                                <Label htmlFor="dateEnteredFrom" className="text-xs font-semibold text-[#095c7b]">Date Entered From</Label>
-                                <Input id="dateEnteredFrom" type="date" className="bg-white h-9 text-xs" value={filters.dateEnteredFrom} onChange={(e) => setFilters({ ...filters, dateEnteredFrom: e.target.value })} />
-                            </div>
-                            <div className="space-y-1.5">
-                                <Label htmlFor="dateEnteredTo" className="text-xs font-semibold text-[#095c7b]">Date Entered To</Label>
-                                <Input id="dateEnteredTo" type="date" className="bg-white h-9 text-xs" value={filters.dateEnteredTo} onChange={(e) => setFilters({ ...filters, dateEnteredTo: e.target.value })} />
+                            <div className="space-y-1.5 sm:col-span-2 lg:col-span-1">
+                                <Label className="text-xs font-semibold text-[#095c7b]">Date Entered Range</Label>
+                                <DateRangePicker
+                                    value={{
+                                        from: filters.dateEnteredFrom ? new Date(filters.dateEnteredFrom) : undefined,
+                                        to: filters.dateEnteredTo ? new Date(filters.dateEnteredTo) : undefined,
+                                    }}
+                                    onChange={(range) => {
+                                        setFilters(prev => ({
+                                            ...prev,
+                                            dateEnteredFrom: range?.from ? format(range.from, 'yyyy-MM-dd') : '',
+                                            dateEnteredTo: range?.to ? format(range.to, 'yyyy-MM-dd') : '',
+                                        }))
+                                    }}
+                                    placeholder="Select entered dates..."
+                                />
                             </div>
                             <div className="space-y-1.5">
                                 <Label htmlFor="serviceOptionFilter" className="text-xs font-semibold text-[#095c7b]">Service Option</Label>
-                                <Select value={filters.selectedServiceOption} onValueChange={(val) => setFilters({ ...filters, selectedServiceOption: val })}>
-                                    <SelectTrigger id="serviceOptionFilter" className="bg-white h-9 text-xs"><SelectValue placeholder="All Options" /></SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">All Options</SelectItem>
-                                        <SelectItem value="none">None / No Option</SelectItem>
-                                        <SelectItem value="five-free">Five Free</SelectItem>
-                                        <SelectItem value="express">Express</SelectItem>
-                                        <SelectItem value="corporate">Corporate</SelectItem>
-                                    </SelectContent>
-                                </Select>
+                                <SearchableSelect
+                                    id="serviceOptionFilter"
+                                    value={filters.selectedServiceOption}
+                                    onValueChange={(val) => setFilters({ ...filters, selectedServiceOption: val })}
+                                    placeholder="All Options"
+                                    searchPlaceholder="Search option..."
+                                    triggerClassName="bg-white h-9 text-xs"
+                                >
+                                    <SearchableSelectItem value="all">All Options</SearchableSelectItem>
+                                    <SearchableSelectItem value="none">None / No Option</SearchableSelectItem>
+                                    <SearchableSelectItem value="five-free">Five Free</SearchableSelectItem>
+                                    <SearchableSelectItem value="express">Express</SearchableSelectItem>
+                                    <SearchableSelectItem value="corporate">Corporate</SearchableSelectItem>
+                                </SearchableSelect>
                             </div>
                             <div className="space-y-1.5">
                                 <Label htmlFor="weeklyParcelsFilter" className="text-xs font-semibold text-[#095c7b]">Weekly Parcels</Label>

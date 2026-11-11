@@ -18,6 +18,7 @@ import { deactivateMailPlusCustomerForLead } from './mailplus-customer-deactivat
 import { REVERSE_OUTCOME_TO_STATUS_MAP } from '@/lib/status-outcome-mapping';
 import { MULTISITE_ACCOUNT_MANAGER_UID, isMultisiteCampaign } from '@/lib/constants';
 import { calculateMonthlyValue } from '@/lib/mrr';
+import { registerFranchiseesInCache } from '@/lib/franchisee-resolver';
 
 /**
  * Sanitizes data retrieved from Firestore to ensure it can be passed from 
@@ -4000,22 +4001,38 @@ async function getAllTasks(): Promise<Task[]> {
     return snapshot.docs.map(doc => ({ ...sanitizeData(doc.data()), id: doc.id } as Task));
 }
 
-async function getAllFranchisees(): Promise<import('@/lib/types').Franchisee[]> {
-    try {
-        const snapshot = await getDocs(collection(firestore, 'franchisees'));
-        const list = snapshot.docs.map(doc => {
-            const data = doc.data() || {};
-            return {
-                id: doc.id,
-                internalId: data.internalId || data.prospectPlusId || data.id || doc.id,
-                ...data
-            } as import('@/lib/types').Franchisee;
-        });
-        return list.sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
-    } catch (error) {
-        console.error("Failed to fetch franchisees:", error);
-        return [];
+let cachedFranchisees: import('@/lib/types').Franchisee[] | null = null;
+let cachedFranchiseesPromise: Promise<import('@/lib/types').Franchisee[]> | null = null;
+
+async function getAllFranchisees(forceRefresh = false): Promise<import('@/lib/types').Franchisee[]> {
+    if (!forceRefresh && cachedFranchisees) {
+        return cachedFranchisees;
     }
+    if (!forceRefresh && cachedFranchiseesPromise) {
+        return cachedFranchiseesPromise;
+    }
+    cachedFranchiseesPromise = (async () => {
+        try {
+            const snapshot = await getDocs(collection(firestore, 'franchisees'));
+            const list = snapshot.docs.map(doc => {
+                const data = doc.data() || {};
+                return {
+                    id: doc.id,
+                    internalId: data.internalId || data.prospectPlusId || data.id || doc.id,
+                    ...data
+                } as import('@/lib/types').Franchisee;
+            });
+            const sorted = list.sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
+            cachedFranchisees = sorted;
+            registerFranchiseesInCache(sorted);
+            return sorted;
+        } catch (error) {
+            console.error("Failed to fetch franchisees:", error);
+            cachedFranchiseesPromise = null;
+            return [];
+        }
+    })();
+    return cachedFranchiseesPromise;
 }
 
 async function getOperatorsForFranchisee(franchiseeId: string): Promise<import('@/lib/types').Operator[]> {

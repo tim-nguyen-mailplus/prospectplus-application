@@ -47,11 +47,14 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { format, startOfDay, endOfDay, parseISO, isValid } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { useToast } from '@/hooks/use-toast';
-import { getVisitNotes, getAllLeadsForReport, getAllAppointments, getAllUsers, getCompaniesFromFirebase, getUpsells, getAllActivities } from '@/services/firebase';
+import { getVisitNotes, getAllLeadsForReport, getAllAppointments, getAllUsers, getCompaniesFromFirebase, getUpsells, getAllActivities, getAllFranchisees } from '@/services/firebase';
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver';
+import type { Franchisee } from '@/lib/types';
 import { ChartTooltipContent, ChartContainer } from '@/components/ui/chart';
 import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-combobox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -64,6 +67,7 @@ import { cn, isOutsideOfficeHours } from '@/lib/utils';
 import { DiscoveryRadarChart } from '@/components/discovery-radar-chart';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { Checkbox } from '@/components/ui/checkbox';
 
 const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8', '#82ca9d', '#ffc658', '#8dd1e1', '#a4de6c', '#d0ed57'];
@@ -103,6 +107,7 @@ const StatCard = ({ title, value, icon: Icon, description, onClick }: { title: s
 export default function FieldActivityReportPage() {
   const [allVisitNotes, setAllVisitNotes] = useState<VisitNote[]>([]);
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
+  const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
   const [allAppointments, setAllAppointments] = useState<Appointment[]>([]);
   const [allActivities, setAllActivities] = useState<(Activity & { leadId: string })[]>([]);
   const [allUpsells, setAllUpsells] = useState<Upsell[]>([]);
@@ -154,16 +159,18 @@ export default function FieldActivityReportPage() {
       const canSeeAll = ['admin', 'Marketing Manager', 'Lead Gen Admin', 'Field Sales Admin', 'Franchisee'].includes(userProfile.activeRole!);
       const notesPromise = canSeeAll ? getVisitNotes() : getVisitNotes(userProfile.uid);
 
-      const [notes, leads, appointments, users, upsells, activities] = await Promise.all([
+      const [notes, leads, appointments, users, upsells, activities, fetchedFrans] = await Promise.all([
         notesPromise,
         getAllLeadsForReport(),
         getAllAppointments(),
         getAllUsers(),
         getUpsells(),
         getAllActivities(),
+        getAllFranchisees().catch(() => [] as Franchisee[]),
       ]);
       setAllVisitNotes(notes);
       setAllLeads(leads);
+      setAllFranchisees(fetchedFrans || []);
       setAllAppointments(appointments);
       setAllActivities(activities);
       setAllFieldSalesUsers(users.filter(u => u.assignedRoles?.includes('Field Sales') || u.assignedRoles?.includes('admin') || u.assignedRoles?.includes('Field Sales Admin')));
@@ -210,13 +217,17 @@ export default function FieldActivityReportPage() {
     });
   }, [allVisitNotes, userProfile, leadsMap]);
 
+  const franchiseeLookup = useMemo(() => {
+    return buildFranchiseeLookup(allFranchisees, allLeads);
+  }, [allFranchisees, allLeads]);
+
   const filteredVisitNotes = useMemo(() => {
     return visibleVisitNotes.filter(note => {
       const capturedByUserMatch = filters.user.length === 0 || filters.user.includes(note.capturedBy);
       const outcomeMatch = filters.outcome.length === 0 || (note.outcome?.type && filters.outcome.includes(note.outcome.type));
       
       const lead = note.leadId ? leadsMap.get(note.leadId) : null;
-      const franchiseeMatch = filters.franchisee.length === 0 || (lead?.franchisee && filters.franchisee.includes(lead.franchisee));
+      const franchiseeMatch = !lead ? (filters.franchisee.length === 0) : franchiseeLookup.matchesFilter(lead, filters.franchisee);
 
       let dateMatch = true;
       if (filters.date?.from) {
@@ -481,7 +492,7 @@ export default function FieldActivityReportPage() {
     const convertedLeadsByFranchiseeData = Array.from(
         convertedNotes.reduce((acc, note) => {
             const lead = leadsMap.get(note.leadId!);
-            const franchisee = lead?.franchisee || 'No Franchisee';
+            const franchisee = (lead ? franchiseeLookup.resolveName(lead.franchisee, lead) : '') || 'No Franchisee';
             acc.set(franchisee, (acc.get(franchisee) || 0) + 1);
             return acc;
         }, new Map<string, number>())
@@ -559,10 +570,8 @@ export default function FieldActivityReportPage() {
   }, [visibleVisitNotes]);
   
   const franchiseeOptions: Option[] = useMemo(() => {
-    const leadIds = visibleVisitNotes.map(n => n.leadId).filter(Boolean);
-    const franchisees = new Set(allLeads.filter(l => leadIds.includes(l.id) && l.franchisee).map(l => l.franchisee));
-    return Array.from(franchisees).map(f => ({ value: f as string, label: f as string }));
-  }, [visibleVisitNotes, allLeads]);
+    return buildFranchiseeFilterOptions(allFranchisees, allLeads);
+  }, [allFranchisees, allLeads]);
 
   const escapeCsvCell = (cellData: any) => {
     if (cellData === null || cellData === undefined) return '';
@@ -637,10 +646,12 @@ export default function FieldActivityReportPage() {
               </div>
               <div className="space-y-2">
                 <Label>Date Range</Label>
-                <Popover>
-                    <PopoverTrigger asChild><Button id="date" variant="outline" className="w-full justify-start text-left font-normal"><CalendarIcon className="mr-2 h-4 w-4" />{filters.date?.from ? (filters.date.to ? <>{format(filters.date.from, "LLL dd, y")} - {format(filters.date.to, "LLL dd, y")}</> : format(filters.date.from, "LLL dd, y")) : (<span>Pick a date range</span>)}</Button></PopoverTrigger>
-                    <PopoverContent className="w-auto p-0 flex" align="start"><Calendar mode="range" selected={filters.date} onSelect={(date) => handleFilterChange('date', date)} /></PopoverContent>
-                </Popover>
+                <DateRangePicker
+                  id="date"
+                  value={filters.date}
+                  onChange={(range) => handleFilterChange('date', range)}
+                  placeholder="Pick a date range"
+                />
               </div>
               <div className="flex items-center space-x-2 pb-2">
                 <Checkbox 
@@ -1537,19 +1548,22 @@ export default function FieldActivityReportPage() {
                     <div className="flex items-center gap-2">
                         <div className="flex items-center gap-2 bg-muted px-3 py-1 rounded-md">
                             <Label htmlFor="status-filter" className="text-xs font-semibold whitespace-nowrap">Status:</Label>
-                            <Select value={selectedOutcomeFilter} onValueChange={setSelectedOutcomeFilter}>
-                                <SelectTrigger id="status-filter" className="h-8 w-[140px] border-none shadow-none focus:ring-0">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">All Outcomes</SelectItem>
-                                    <SelectItem value="Completed">Completed</SelectItem>
-                                    <SelectItem value="Pending">Pending</SelectItem>
-                                    <SelectItem value="Cancelled">Cancelled</SelectItem>
-                                    <SelectItem value="No Show">No Show</SelectItem>
-                                    <SelectItem value="Rescheduled">Rescheduled</SelectItem>
-                                </SelectContent>
-                            </Select>
+                            <SearchableSelect
+                                id="status-filter"
+                                value={selectedOutcomeFilter}
+                                onValueChange={setSelectedOutcomeFilter}
+                                placeholder="All Outcomes"
+                                searchPlaceholder="Search status..."
+                                sortAlphabetically={false}
+                                triggerClassName="h-8 w-[150px] bg-white border-slate-200 text-xs"
+                            >
+                                <SearchableSelectItem value="all">All Outcomes</SearchableSelectItem>
+                                <SearchableSelectItem value="Completed">Completed</SearchableSelectItem>
+                                <SearchableSelectItem value="Pending">Pending</SearchableSelectItem>
+                                <SearchableSelectItem value="Cancelled">Cancelled</SearchableSelectItem>
+                                <SearchableSelectItem value="No Show">No Show</SearchableSelectItem>
+                                <SearchableSelectItem value="Rescheduled">Rescheduled</SearchableSelectItem>
+                            </SearchableSelect>
                         </div>
                         <Button variant="outline" size="sm" onClick={() => handleExportList(
                             filteredSourcedAppts,

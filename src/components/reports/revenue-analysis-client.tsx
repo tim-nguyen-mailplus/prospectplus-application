@@ -22,6 +22,7 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import type { DateRange } from 'react-day-picker';
 import { cn, parseDateString, isManualActivity, isTestLeadOrCompany, isParentSuffixLeadOrCompany } from '@/lib/utils';
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { LeadStatusBadge } from '@/components/lead-status-badge';
@@ -1022,6 +1023,10 @@ export default function RevenueAnalysisClient() {
     return calculateRawLeadValue(lead);
   };
 
+  const franchiseeLookup = useMemo(() => {
+    return buildFranchiseeLookup([], leads);
+  }, [leads]);
+
   const uniqueFranchisees: string[] = useMemo(() => Array.from(new Set(leads.map(l => l.franchisee).filter(Boolean))) as string[], [leads]);
   const STANDARD_AM_BUCKETS = ['account_manager', 'inbound', 'multisite', 'customer_success', 'marketing', 'nurture'];
   const uniqueBuckets: string[] = useMemo(() => Array.from(new Set([...STANDARD_AM_BUCKETS, ...leads.map(l => l.bucket).filter(Boolean)])) as string[], [leads]);
@@ -1051,7 +1056,7 @@ export default function RevenueAnalysisClient() {
         if (!matchRep && !matchAct) return false;
       }
 
-      if (appliedFranchisee.length > 0 && lead.franchisee && !appliedFranchisee.includes(lead.franchisee)) return false;
+      if (appliedFranchisee.length > 0 && !franchiseeLookup.matchesFilter(lead, appliedFranchisee)) return false;
       if (appliedBucket.length > 0) {
         const currentB = (lead.bucket || '').toLowerCase();
         const initialB = (getLeadInitialBucket(lead) || '').toLowerCase();
@@ -1693,8 +1698,8 @@ export default function RevenueAnalysisClient() {
   }, [accountManagers]);
 
   const franchiseeOptions: Option[] = useMemo(() => {
-    return uniqueFranchisees.map(f => ({ label: f, value: f }));
-  }, [uniqueFranchisees]);
+    return buildFranchiseeFilterOptions([], leads);
+  }, [leads]);
 
   const bucketOptions: Option[] = useMemo(() => {
     return uniqueBuckets.map(b => ({ 

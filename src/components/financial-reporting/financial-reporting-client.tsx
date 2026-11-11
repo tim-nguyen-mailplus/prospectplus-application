@@ -74,6 +74,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Table,
@@ -87,6 +88,7 @@ import { Loader2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import type { FinancialReportPayload } from '@/lib/financial-reporting-helper';
 import { formatMonthLabel } from '@/lib/financial-reporting-helper';
+import { resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import { CompactMultiSelect, type MultiSelectOption } from '@/components/ui/compact-multi-select';
 
 export default function FinancialReportingClient() {
@@ -134,21 +136,34 @@ export default function FinancialReportingClient() {
         : data?.byFranchisee || [];
 
     return source
-      .map((f) => ({
-        value: f.franchiseeId,
-        label: f.franchiseeName ? `${f.franchiseeName} (${f.state})` : f.franchiseeId,
-        count: f.invoicesCount,
-      }))
+      .map((f) => {
+        const rawName = f.franchiseeName || f.franchiseeId;
+        const resolvedName = resolveFranchiseeDisplayName(rawName) || rawName;
+        return {
+          value: f.franchiseeId,
+          label: resolvedName ? (f.state ? `${resolvedName} (${f.state})` : resolvedName) : f.franchiseeId,
+          count: f.invoicesCount,
+        };
+      })
       .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
   }, [data?.availableFranchisees, data?.byFranchisee]);
 
-  // Daily Revenue View, Search & Sorting States
-  const [dailyViewMode, setDailyViewMode] = useState<'activeDays' | 'allDays'>('allDays');
+  // Daily Average Revenue Search & Sorting States
   const [dailySearch, setDailySearch] = useState<string>('');
-  const [dailySortField, setDailySortField] = useState<
-    'date' | 'customerInvoicedExGst' | 'invoicesCount' | 'effectiveMarginPercent'
-  >('date');
-  const [dailySortAsc, setDailySortAsc] = useState<boolean>(true);
+  const [dailyCustomerSortField, setDailyCustomerSortField] = useState<
+    | 'customerName'
+    | 'state'
+    | 'invoicesCount'
+    | 'workingDays'
+    | 'totalInvoicedExGst'
+    | 'avgDailyRevenueExGst'
+    | 'avgDailyCommissionExGst'
+    | 'avgDailyRetainedExGst'
+    | 'effectiveMarginPercent'
+  >('avgDailyRevenueExGst');
+  const [dailyCustomerSortAsc, setDailyCustomerSortAsc] = useState<boolean>(false);
+  const [dailyCustomerPage, setDailyCustomerPage] = useState<number>(1);
+  const [dailyCustomerPageSize, setDailyCustomerPageSize] = useState<number>(25);
 
   // Customer Ledger View, Pagination & Sorting States
   const [customerViewMode, setCustomerViewMode] = useState<'top50' | 'all'>('all');
@@ -479,71 +494,109 @@ export default function FinancialReportingClient() {
     setCustomerPage(1);
   };
 
-  // Standalone Daily Revenue CSV Export
+  // Standalone Daily Average Revenue CSV Export
   const handleExportDailyCsv = useCallback(() => {
-    if (!data?.dailyRevenue || data.dailyRevenue.length === 0) return;
+    const states = data?.dailyRevenueSummary?.stateWorkingDays || [];
+    const custs = data?.dailyRevenueSummary?.customerDailyAverages || [];
+    if (states.length === 0 && custs.length === 0) return;
 
     const rows: string[] = [];
-    rows.push(`MailPlus Daily Revenue Report - Period: ${formatMonthLabel(data.selectedMonth || 'all')}`);
+    rows.push(`MailPlus Daily Average Revenue Report - Period: ${formatMonthLabel(data?.selectedMonth || 'all')}`);
     if (selectedCustomer !== 'all') {
       rows.push(`Customer Filter: ${selectedCustomerName || selectedCustomer}`);
     }
     if (selectedStates.length > 0) rows.push(`State Filter: ${selectedStates.join(', ')}`);
     if (selectedFranchisees.length > 0) rows.push(`Franchisee Filter: ${selectedFranchisees.join(', ')}`);
-    rows.push(`Calculation Mode: Working Day Average adjusted for Australian state public holidays`);
-    rows.push(`Exported: ${new Date().toLocaleString('en-AU')} | Total Days: ${data.dailyRevenue.length}`);
+    rows.push(`Calculation Formula: Daily Average Rate = Monthly Invoiced Total ÷ No. of Customers ÷ Working Days in State (accounting for state public holidays)`);
+    rows.push(`Exported: ${new Date().toLocaleString('en-AU')}`);
     rows.push('');
-    rows.push('Date,Day of Week,Working Day,Is Weekend,Public Holidays,Invoices Count,Active Clients,Invoiced (Ex GST),GST,Invoiced (Inc GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Effective Margin %,Period Share %');
+    rows.push('--- STATE-BY-STATE WORKING DAYS & DAILY REVENUE AVERAGES ---');
+    rows.push('State,Invoices Count,Customers Count,Calendar Days,Working Days,Public Holidays Count,Gazetted Public Holidays,Total Invoiced (Ex GST),Total Invoiced (Inc GST),Daily Avg Rate per Customer (Ex GST),Daily Avg Rate per Customer (Inc GST),State Total Daily Revenue (Ex GST),State Total Daily Revenue (Inc GST),Daily Franchisee Payout / Day,Daily Retained Margin / Day,Effective Margin %');
 
-    data.dailyRevenue.forEach((d) => {
+    states.forEach((s) => {
+      const hNames = (s.publicHolidays || []).map((h) => `${h.name} (${h.date})`).join('; ');
       rows.push(
-        `"${d.date}","${d.dayOfWeek}",${d.isWorkingDay ? 'Yes' : 'No'},${d.isWeekend ? 'Yes' : 'No'},"${(d.publicHolidayNames || []).join('; ')}",${d.invoicesCount},${d.customersCount},$${d.customerInvoicedExGst.toFixed(2)},$${d.customerInvoicedGst.toFixed(2)},$${d.customerInvoicedIncGst.toFixed(2)},$${d.commissionExGst.toFixed(2)},$${d.franchisorRetainedExGst.toFixed(2)},${d.effectiveMarginPercent}%,${d.shareOfPeriodPercent}%`
+        `"${s.state}",${s.invoicesCount},${s.customersCount},${s.calendarDays},${s.workingDays},${s.publicHolidaysCount},"${hNames}",$${s.totalInvoicedExGst.toFixed(2)},$${s.totalInvoicedIncGst.toFixed(2)},$${(s.avgDailyRevenuePerCustomerExGst ?? s.avgDailyRevenueExGst).toFixed(2)},$${(s.avgDailyRevenuePerCustomerIncGst ?? s.avgDailyRevenueIncGst).toFixed(2)},$${s.avgDailyRevenueExGst.toFixed(2)},$${s.avgDailyRevenueIncGst.toFixed(2)},$${s.avgDailyCommissionExGst.toFixed(2)},$${s.avgDailyRetainedExGst.toFixed(2)},${s.effectiveMarginPercent}%`
       );
     });
+
+    if (custs.length > 0) {
+      rows.push('');
+      rows.push('--- CUSTOMER DAILY AVERAGE REVENUE RUN-RATES ---');
+      rows.push('Customer ID,Customer Name,State,Invoices Count,State Working Days,Monthly Invoiced (Ex GST),Monthly Invoiced (Inc GST),Daily Avg Rate (Ex GST),Daily Avg Rate (Inc GST),Daily Franchisee Payout / Day,Daily Retained Margin / Day,Effective Margin %');
+      custs.forEach((c) => {
+        rows.push(
+          `"${c.customerId}","${c.customerName}","${c.state}",${c.invoicesCount},${c.workingDays},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalInvoicedIncGst.toFixed(2)},$${c.avgDailyRevenueExGst.toFixed(2)},$${c.avgDailyRevenueIncGst.toFixed(2)},$${c.avgDailyCommissionExGst.toFixed(2)},$${c.avgDailyRetainedExGst.toFixed(2)},${c.effectiveMarginPercent}%`
+        );
+      });
+    }
 
     const csvContent = 'data:text/csv;charset=utf-8,' + encodeURIComponent(rows.join('\n'));
     const link = document.createElement('a');
     link.setAttribute('href', csvContent);
-    link.setAttribute('download', `mailplus-daily-revenue-${data.selectedMonth || 'all'}.csv`);
+    link.setAttribute('download', `mailplus-daily-average-revenue-${data?.selectedMonth || 'all'}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  }, [data?.dailyRevenue, data?.selectedMonth, selectedCustomer, selectedCustomerName, selectedStates, selectedFranchisees]);
+  }, [data?.dailyRevenueSummary, data?.selectedMonth, selectedCustomer, selectedCustomerName, selectedStates, selectedFranchisees]);
 
-  // Filtered & Sorted Daily Revenue
-  const filteredDailyRevenue = useMemo(() => {
-    if (!data?.dailyRevenue) return [];
-    let list = data.dailyRevenue;
-    if (dailyViewMode === 'activeDays') {
-      list = list.filter((d) => d.customerInvoicedExGst > 0 || d.invoicesCount > 0);
-    }
+  // Filtered & Sorted Customer Daily Average Revenue
+  const filteredCustomerDailyAverages = useMemo(() => {
+    const list = data?.dailyRevenueSummary?.customerDailyAverages || [];
+    let result = list;
     if (dailySearch.trim()) {
       const q = dailySearch.trim().toLowerCase();
-      list = list.filter(
-        (d) =>
-          d.date.toLowerCase().includes(q) ||
-          d.dayLabel.toLowerCase().includes(q) ||
-          d.dayOfWeek.toLowerCase().includes(q)
+      result = result.filter(
+        (c) =>
+          c.customerName.toLowerCase().includes(q) ||
+          c.customerId.toLowerCase().includes(q) ||
+          c.state.toLowerCase().includes(q)
       );
     }
-    return [...list].sort((a, b) => {
-      let aVal: any = a[dailySortField];
-      let bVal: any = b[dailySortField];
+    return [...result].sort((a, b) => {
+      let aVal: any = (a as any)[dailyCustomerSortField] ?? a.avgDailyRevenueExGst;
+      let bVal: any = (b as any)[dailyCustomerSortField] ?? b.avgDailyRevenueExGst;
       if (typeof aVal === 'string') {
-        return dailySortAsc ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
+        return dailyCustomerSortAsc ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
       }
-      return dailySortAsc ? aVal - bVal : bVal - aVal;
+      return dailyCustomerSortAsc ? aVal - bVal : bVal - aVal;
     });
-  }, [data?.dailyRevenue, dailyViewMode, dailySearch, dailySortField, dailySortAsc]);
+  }, [data?.dailyRevenueSummary?.customerDailyAverages, dailySearch, dailyCustomerSortField, dailyCustomerSortAsc]);
 
-  const handleSortDaily = (field: typeof dailySortField) => {
-    if (dailySortField === field) {
-      setDailySortAsc(!dailySortAsc);
+  const handleSortDailyCustomer = (field: typeof dailyCustomerSortField) => {
+    if (dailyCustomerSortField === field) {
+      setDailyCustomerSortAsc(!dailyCustomerSortAsc);
     } else {
-      setDailySortField(field);
-      setDailySortAsc(field === 'date');
+      setDailyCustomerSortField(field);
+      setDailyCustomerSortAsc(field === 'customerName' || field === 'state');
     }
+    setDailyCustomerPage(1);
   };
+
+  const paginatedCustomerDailyAverages = useMemo(() => {
+    const start = (dailyCustomerPage - 1) * dailyCustomerPageSize;
+    return filteredCustomerDailyAverages.slice(start, start + dailyCustomerPageSize);
+  }, [filteredCustomerDailyAverages, dailyCustomerPage, dailyCustomerPageSize]);
+
+  const totalDailyCustomerPages = useMemo(() => {
+    return Math.max(1, Math.ceil(filteredCustomerDailyAverages.length / dailyCustomerPageSize));
+  }, [filteredCustomerDailyAverages.length, dailyCustomerPageSize]);
+
+  const dailyStateChartData = useMemo(() => {
+    if (!data?.dailyRevenueSummary?.stateWorkingDays) return [];
+    return data.dailyRevenueSummary.stateWorkingDays
+      .filter((s) => s.totalInvoicedExGst > 0)
+      .map((s) => ({
+        state: s.state,
+        workingDays: s.workingDays,
+        customersCount: s.customersCount,
+        avgDailyRevenue: useGstInc ? s.avgDailyRevenueIncGst : s.avgDailyRevenueExGst,
+        avgDailyPerCustomer: useGstInc ? s.avgDailyRevenuePerCustomerIncGst : s.avgDailyRevenuePerCustomerExGst,
+        avgDailyRetained: s.avgDailyRetainedExGst,
+        avgDailyCommission: s.avgDailyCommissionExGst,
+      }))
+      .sort((a, b) => b.avgDailyRevenue - a.avgDailyRevenue);
+  }, [data?.dailyRevenueSummary?.stateWorkingDays, useGstInc]);
 
   // Partner channel brand colors for visual graphs
   const PARTNER_COLORS: Record<string, string> = useMemo(
@@ -699,11 +752,10 @@ export default function FinancialReportingClient() {
             <button
               type="button"
               onClick={() => setUseGstInc(false)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                !useGstInc
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${!useGstInc
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
               title="Show all revenue, commissions, and margins excluding Australian GST"
             >
               <Percent className="w-3.5 h-3.5 text-slate-500" />
@@ -712,11 +764,10 @@ export default function FinancialReportingClient() {
             <button
               type="button"
               onClick={() => setUseGstInc(true)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                useGstInc
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${useGstInc
                   ? 'bg-[#095c7b] text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
               title="Show all revenue, commissions, and billings including 10% Australian GST"
             >
               <Percent className="w-3.5 h-3.5" />
@@ -732,11 +783,10 @@ export default function FinancialReportingClient() {
                 setFuelSurchargeMode('with_fuel');
                 fetchReport(undefined, undefined, undefined, undefined, 'with_fuel');
               }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                fuelSurchargeMode === 'with_fuel'
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${fuelSurchargeMode === 'with_fuel'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
               title="Includes indexed fuel surcharges on service invoices"
             >
               <Fuel className="w-3.5 h-3.5 text-amber-600" />
@@ -748,11 +798,10 @@ export default function FinancialReportingClient() {
                 setFuelSurchargeMode('without_fuel');
                 fetchReport(undefined, undefined, undefined, undefined, 'without_fuel');
               }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                fuelSurchargeMode === 'without_fuel'
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${fuelSurchargeMode === 'without_fuel'
                   ? 'bg-amber-600 text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
               title="Isolates pure baseline service delivery by deducting fuel levies"
             >
               <Fuel className="w-3.5 h-3.5" />
@@ -808,25 +857,24 @@ export default function FinancialReportingClient() {
               <Calendar className="w-3.5 h-3.5 text-slate-400" />
               Billing Month
             </label>
-            <Select
+            <SearchableSelect
               value={selectedMonth}
               onValueChange={(val) => {
                 setSelectedMonth(val);
                 fetchReport(val);
               }}
+              placeholder="Select Month"
+              searchPlaceholder="Search month..."
+              sortAlphabetically={false}
+              triggerClassName="bg-white border-slate-200 h-9 text-sm"
             >
-              <SelectTrigger className="bg-white border-slate-200 h-9 text-sm">
-                <SelectValue placeholder="Select Month" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Available Periods</SelectItem>
-                {data?.availableMonths?.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {formatMonthLabel(m)} ({m})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              <SearchableSelectItem value="all">All Available Periods</SearchableSelectItem>
+              {data?.availableMonths?.map((m) => (
+                <SearchableSelectItem key={m} value={m}>
+                  {formatMonthLabel(m)} ({m})
+                </SearchableSelectItem>
+              ))}
+            </SearchableSelect>
           </div>
 
           {/* State / Territory (Multi-Select) */}
@@ -871,17 +919,18 @@ export default function FinancialReportingClient() {
               <Layers className="w-3.5 h-3.5 text-slate-400" />
               Invoice Type
             </label>
-            <Select value={selectedInvoiceType} onValueChange={setSelectedInvoiceType}>
-              <SelectTrigger className="bg-white border-slate-200 h-9 text-sm">
-                <SelectValue placeholder="All Types" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Invoice Types</SelectItem>
-                <SelectItem value="Service">Service (Postal, Courier, Runs)</SelectItem>
-                <SelectItem value="MP Products">MP Products &amp; Consumables</SelectItem>
-                <SelectItem value="Standard">Standard / Other</SelectItem>
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={selectedInvoiceType}
+              onValueChange={setSelectedInvoiceType}
+              placeholder="All Types"
+              searchPlaceholder="Search invoice type..."
+              triggerClassName="bg-white border-slate-200 h-9 text-sm"
+            >
+              <SearchableSelectItem value="all">All Invoice Types</SearchableSelectItem>
+              <SearchableSelectItem value="Service">Service (Postal, Courier, Runs)</SearchableSelectItem>
+              <SearchableSelectItem value="MP Products">MP Products &amp; Consumables</SearchableSelectItem>
+              <SearchableSelectItem value="Standard">Standard / Other</SearchableSelectItem>
+            </SearchableSelect>
           </div>
 
           {/* Payment Status */}
@@ -890,16 +939,17 @@ export default function FinancialReportingClient() {
               <Clock className="w-3.5 h-3.5 text-slate-400" />
               Payment Status
             </label>
-            <Select value={selectedStatus} onValueChange={setSelectedStatus}>
-              <SelectTrigger className="bg-white border-slate-200 h-9 text-sm">
-                <SelectValue placeholder="All Statuses" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Statuses</SelectItem>
-                <SelectItem value="paid">Paid (Cash Collected)</SelectItem>
-                <SelectItem value="awaiting">Awaiting Payment (Open)</SelectItem>
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={selectedStatus}
+              onValueChange={setSelectedStatus}
+              placeholder="All Statuses"
+              searchPlaceholder="Search payment status..."
+              triggerClassName="bg-white border-slate-200 h-9 text-sm"
+            >
+              <SearchableSelectItem value="all">All Statuses</SearchableSelectItem>
+              <SearchableSelectItem value="paid">Paid (Cash Collected)</SearchableSelectItem>
+              <SearchableSelectItem value="awaiting">Awaiting Payment (Open)</SearchableSelectItem>
+            </SearchableSelect>
           </div>
 
           {/* Partner Program / Customer Channel */}
@@ -908,18 +958,19 @@ export default function FinancialReportingClient() {
               <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
               Partner Program
             </label>
-            <Select value={selectedPartnerChannel} onValueChange={setSelectedPartnerChannel}>
-              <SelectTrigger className="bg-white border-slate-200 h-9 text-sm">
-                <SelectValue placeholder="All Channels" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Channels (Default)</SelectItem>
-                <SelectItem value="Secure Cash">🛡️ Secure Cash</SelectItem>
-                <SelectItem value="NeoPost">📦 NeoPost</SelectItem>
-                <SelectItem value="Iron Mountain">🏔️ Iron Mountain</SelectItem>
-                <SelectItem value="Standard (BAU)">Standard / Direct (BAU)</SelectItem>
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={selectedPartnerChannel}
+              onValueChange={setSelectedPartnerChannel}
+              placeholder="All Channels"
+              searchPlaceholder="Search partner channel..."
+              triggerClassName="bg-white border-slate-200 h-9 text-sm"
+            >
+              <SearchableSelectItem value="all">All Channels (Default)</SearchableSelectItem>
+              <SearchableSelectItem value="Secure Cash">🛡️ Secure Cash</SearchableSelectItem>
+              <SearchableSelectItem value="NeoPost">📦 NeoPost</SearchableSelectItem>
+              <SearchableSelectItem value="Iron Mountain">🏔️ Iron Mountain</SearchableSelectItem>
+              <SearchableSelectItem value="Standard (BAU)">Standard / Direct (BAU)</SearchableSelectItem>
+            </SearchableSelect>
           </div>
 
           {/* Variance Comparison Baseline */}
@@ -928,17 +979,19 @@ export default function FinancialReportingClient() {
               <TrendingUp className="w-3.5 h-3.5 text-slate-400" />
               Comparison Baseline
             </label>
-            <Select value={comparisonMode} onValueChange={(val: any) => setComparisonMode(val)}>
-              <SelectTrigger className="bg-white border-slate-200 h-9 text-sm font-semibold text-slate-900">
-                <SelectValue placeholder="Baseline" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="mom">Prior Month (MoM)</SelectItem>
-                <SelectItem value="qoq">Prior Quarter (QoQ)</SelectItem>
-                <SelectItem value="yoy">Prior Year (YoY)</SelectItem>
-                <SelectItem value="none">No Comparison</SelectItem>
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={comparisonMode}
+              onValueChange={(val: any) => setComparisonMode(val)}
+              placeholder="Baseline"
+              searchPlaceholder="Search baseline..."
+              sortAlphabetically={false}
+              triggerClassName="bg-white border-slate-200 h-9 text-sm font-semibold text-slate-900"
+            >
+              <SearchableSelectItem value="mom">Prior Month (MoM)</SearchableSelectItem>
+              <SearchableSelectItem value="qoq">Prior Quarter (QoQ)</SearchableSelectItem>
+              <SearchableSelectItem value="yoy">Prior Year (YoY)</SearchableSelectItem>
+              <SearchableSelectItem value="none">No Comparison</SearchableSelectItem>
+            </SearchableSelect>
           </div>
 
           {/* Service Fuel Surcharge Mode Filter */}
@@ -947,21 +1000,20 @@ export default function FinancialReportingClient() {
               <Fuel className="w-3.5 h-3.5 text-amber-500" />
               Fuel Surcharge
             </label>
-            <Select
+            <SearchableSelect
               value={fuelSurchargeMode}
               onValueChange={(val: any) => {
                 setFuelSurchargeMode(val);
                 fetchReport(undefined, undefined, undefined, undefined, val);
               }}
+              placeholder="Fuel Mode"
+              searchPlaceholder="Search fuel mode..."
+              sortAlphabetically={false}
+              triggerClassName={`bg-white border-slate-200 h-9 text-xs font-medium ${fuelSurchargeMode === 'without_fuel' ? 'border-amber-300 text-amber-800' : 'text-slate-800'}`}
             >
-              <SelectTrigger className={`bg-white border-slate-200 h-9 text-xs font-medium ${fuelSurchargeMode === 'without_fuel' ? 'border-amber-300 text-amber-800' : 'text-slate-800'}`}>
-                <SelectValue placeholder="Fuel Mode" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="with_fuel">With Fuel Surcharge (Total)</SelectItem>
-                <SelectItem value="without_fuel">Without Fuel (Base Only)</SelectItem>
-              </SelectContent>
-            </Select>
+              <SearchableSelectItem value="with_fuel">With Fuel Surcharge (Total)</SearchableSelectItem>
+              <SearchableSelectItem value="without_fuel">Without Fuel (Base Only)</SearchableSelectItem>
+            </SearchableSelect>
           </div>
         </div>
 
@@ -1012,11 +1064,10 @@ export default function FinancialReportingClient() {
                     {data.periodComparison && (
                       <Badge
                         variant="outline"
-                        className={`text-[10px] font-bold px-2 py-0.5 flex items-center gap-0.5 ${
-                          data.periodComparison.revenueExGst.favorable
+                        className={`text-[10px] font-bold px-2 py-0.5 flex items-center gap-0.5 ${data.periodComparison.revenueExGst.favorable
                             ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                             : 'bg-rose-50 text-rose-800 border-rose-200'
-                        }`}
+                          }`}
                       >
                         {data.periodComparison.revenueExGst.delta >= 0 ? (
                           <ArrowUpRight className="w-3 h-3 text-emerald-600" />
@@ -1113,11 +1164,10 @@ export default function FinancialReportingClient() {
                     {data.periodComparison && (
                       <Badge
                         variant="outline"
-                        className={`text-[10px] font-bold px-2 py-0.5 flex items-center gap-0.5 ${
-                          data.periodComparison.retainedMarginExGst.favorable
+                        className={`text-[10px] font-bold px-2 py-0.5 flex items-center gap-0.5 ${data.periodComparison.retainedMarginExGst.favorable
                             ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                             : 'bg-rose-50 text-rose-800 border-rose-200'
-                        }`}
+                          }`}
                       >
                         {data.periodComparison.retainedMarginExGst.delta >= 0 ? (
                           <ArrowUpRight className="w-3 h-3 text-emerald-600" />
@@ -1234,7 +1284,7 @@ export default function FinancialReportingClient() {
               </TabsTrigger>
               <TabsTrigger value="daily" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
                 <CalendarDays className="w-3.5 h-3.5 mr-1.5" />
-                Daily Revenue ({data.dailyRevenueSummary?.totalDaysWithRevenue || 0} Days)
+                Daily Averages ({data.dailyRevenueSummary?.stateWorkingDays?.length || 8} States)
               </TabsTrigger>
               <TabsTrigger value="state" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
                 <MapPin className="w-3.5 h-3.5 mr-1.5" />
@@ -1518,9 +1568,9 @@ export default function FinancialReportingClient() {
                             yAxisId="right"
                             orientation="right"
                             domain={[0, 100]}
-                            tick={{ fill: '#d97706', fontSize: 11 }}
+                            tick={{ fill: '#64748b', fontSize: 11 }}
                             tickLine={false}
-                            axisLine={{ stroke: '#fde68a' }}
+                            axisLine={{ stroke: '#e2e8f0' }}
                             tickFormatter={(v) => `${v}%`}
                           />
                           <Tooltip content={renderFinancialTooltip} />
@@ -2191,15 +2241,17 @@ export default function FinancialReportingClient() {
               </div>
             </TabsContent>
 
-            {/* TAB: Daily Revenue */}
-            <TabsContent value="daily" className="space-y-4">
-              {/* Filter Scope & Controls Header */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 bg-white/95 backdrop-blur-sm border border-slate-200/80 rounded-xl shadow-sm">
-                <div className="space-y-0.5">
+            {/* TAB: Daily Revenue (Monthly Daily Averages & Working-Day Velocity) */}
+            <TabsContent value="daily" className="space-y-5">
+              {/* Filter Scope & Context Header */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 bg-white border border-slate-200/90 rounded-2xl shadow-sm">
+                <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <CalendarDays className="w-4 h-4 text-[#095c7b]" />
-                    <h3 className="text-base font-bold text-slate-900">
-                      Daily Revenue &amp; Trading Velocity
+                    <span className="p-2 rounded-xl bg-slate-100 text-[#095c7b]">
+                      <Scale className="w-4 h-4" />
+                    </span>
+                    <h3 className="text-lg font-bold text-slate-900">
+                      Monthly Working-Day Daily Average Revenue
                     </h3>
                     {selectedCustomer !== 'all' ? (
                       <Badge className="bg-blue-100 text-blue-900 border-blue-200 text-xs font-semibold">
@@ -2219,43 +2271,19 @@ export default function FinancialReportingClient() {
                       </Badge>
                     ) : (
                       <Badge variant="outline" className="text-xs text-slate-600 border-slate-300">
-                        Entire Network Portfolio
+                        National Network
                       </Badge>
                     )}
                   </div>
-                  <p className="text-xs text-slate-500">
-                    Daily revenue calculated from monthly invoice values divided across working days in {formatMonthLabel(data.selectedMonth)}, dynamically adjusted for state-specific public holidays. Service deliveries pause on weekends and state holidays.
+                  <p className="text-xs text-slate-600 max-w-4xl">
+                    Monthly billing is averaged across legitimate business working days for each Australian state in {formatMonthLabel(data.selectedMonth)}, accounting for gazetted public holidays. Average daily rate per customer account = Total Invoiced ÷ Active Accounts ÷ State Working Days.
                     {selectedCustomer !== 'all' && ' Scoped exclusively to the selected customer account.'}
                     {selectedStates.length > 0 && ` Scoped to ${selectedStates.join(', ')} operations.`}
                     {selectedFranchisees.length > 0 && ` Scoped to ${selectedFranchisees.length} selected franchisee(s).`}
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap">
-                  {/* View Mode Toggle: Active Days vs All Calendar Days */}
-                  <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs font-medium">
-                    <button
-                      type="button"
-                      onClick={() => setDailyViewMode('activeDays')}
-                      className={`px-2.5 py-1 rounded-md transition-all ${dailyViewMode === 'activeDays'
-                          ? 'bg-white text-slate-900 shadow-sm font-semibold'
-                          : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                    >
-                      Working Days ({data.dailyRevenueSummary?.totalDaysWithRevenue || 0})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDailyViewMode('allDays')}
-                      className={`px-2.5 py-1 rounded-md transition-all ${dailyViewMode === 'allDays'
-                          ? 'bg-white text-slate-900 shadow-sm font-semibold'
-                          : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                    >
-                      All Days ({data.dailyRevenue?.length || 0})
-                    </button>
-                  </div>
-
+                <div className="flex items-center gap-2 flex-wrap shrink-0 no-print">
                   {selectedCustomer !== 'all' && (
                     <Button
                       variant="outline"
@@ -2265,10 +2293,10 @@ export default function FinancialReportingClient() {
                         setSelectedCustomerName('');
                         fetchReport(undefined, 'all');
                       }}
-                      className="h-8 text-xs text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
+                      className="h-9 text-xs text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700 font-semibold"
                     >
                       <X className="w-3.5 h-3.5 mr-1" />
-                      Clear Customer Filter
+                      Clear Customer Scope
                     </Button>
                   )}
 
@@ -2276,10 +2304,10 @@ export default function FinancialReportingClient() {
                     variant="outline"
                     size="sm"
                     onClick={handleExportDailyCsv}
-                    className="h-8 text-xs bg-white text-slate-700 hover:bg-slate-50 border-slate-200"
+                    className="h-9 text-xs bg-white text-slate-700 hover:bg-slate-50 border-slate-200 font-semibold shadow-xs"
                   >
                     <Download className="w-3.5 h-3.5 mr-1.5 text-slate-500" />
-                    Export Daily CSV
+                    Export Daily Averages (CSV)
                   </Button>
                 </div>
               </div>
@@ -2301,7 +2329,7 @@ export default function FinancialReportingClient() {
                       ${(useGstInc ? data.dailyRevenueSummary?.averageDailyRevenueIncGst : data.dailyRevenueSummary?.averageDailyRevenueExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </CardTitle>
                     <CardDescription className="text-xs text-slate-500 font-medium">
-                      {useGstInc ? 'Inc GST' : 'Ex GST'} • Working day average run-rate
+                      {useGstInc ? 'Inc GST' : 'Ex GST'} • Working day run-rate
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 flex justify-between items-center">
@@ -2312,7 +2340,33 @@ export default function FinancialReportingClient() {
                   </CardContent>
                 </Card>
 
-                {/* KPI 2: Average Franchisee Payout / Day */}
+                {/* KPI 2: Average Daily Revenue Per Customer Account */}
+                <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                        Avg Daily Rate Per Customer
+                      </span>
+                      <span className="p-2 rounded-xl bg-emerald-50 text-emerald-700">
+                        <Users className="w-4 h-4" />
+                      </span>
+                    </div>
+                    <CardTitle className="text-2xl sm:text-3xl font-extrabold text-emerald-700 pt-1 tracking-tight tabular-nums">
+                      ${(useGstInc ? data.dailyRevenueSummary?.averageDailyRevenuePerCustomerIncGst : data.dailyRevenueSummary?.averageDailyRevenuePerCustomerExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </CardTitle>
+                    <CardDescription className="text-xs text-slate-500 font-medium">
+                      {useGstInc ? 'Inc GST' : 'Ex GST'} • Per account per working day
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 flex justify-between items-center">
+                    <span className="text-slate-500 font-medium">Calculation Base:</span>
+                    <span className="font-semibold text-slate-700 tabular-nums">
+                      {data.dailyRevenueSummary?.totalCustomersCount || 1} accounts across {data.dailyRevenueSummary?.totalWorkingDays || 22} days
+                    </span>
+                  </CardContent>
+                </Card>
+
+                {/* KPI 3: Average Franchisee Payout / Day */}
                 <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
                   <CardHeader className="pb-3">
                     <div className="flex items-center justify-between">
@@ -2340,7 +2394,7 @@ export default function FinancialReportingClient() {
                   </CardContent>
                 </Card>
 
-                {/* KPI 3: Average Retained Profit / Day */}
+                {/* KPI 4: Average Retained Profit / Day */}
                 <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
                   <CardHeader className="pb-3">
                     <div className="flex items-center justify-between">
@@ -2365,49 +2419,23 @@ export default function FinancialReportingClient() {
                     </Badge>
                   </CardContent>
                 </Card>
-
-                {/* KPI 4: Working Days & Holiday Schedule */}
-                <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                        Working Days in Period
-                      </span>
-                      <span className="p-2 rounded-xl bg-indigo-50 text-indigo-700">
-                        <Calendar className="w-4 h-4" />
-                      </span>
-                    </div>
-                    <CardTitle className="text-2xl sm:text-3xl font-extrabold text-slate-900 pt-1 tracking-tight tabular-nums">
-                      {data.dailyRevenueSummary?.totalWorkingDays || 0} / {data.dailyRevenueSummary?.totalCalendarDays || 31}
-                    </CardTitle>
-                    <CardDescription className="text-xs text-slate-500 font-medium">
-                      Business days excluding state holidays
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 flex justify-between items-center">
-                    <span className="text-slate-500 font-medium">State Public Holidays:</span>
-                    <span className="font-bold text-indigo-700 tabular-nums">
-                      {data.dailyRevenueSummary?.stateWorkingDays?.reduce((acc, s) => acc + s.publicHolidaysCount, 0) || 0} observed
-                    </span>
-                  </CardContent>
-                </Card>
               </div>
 
-              {/* State-by-State Working Days & Daily Revenue Breakdown */}
+              {/* State-by-State Working Days & Daily Revenue Breakdown Table */}
               {data.dailyRevenueSummary?.stateWorkingDays && data.dailyRevenueSummary.stateWorkingDays.length > 0 && (
-                <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl overflow-hidden">
-                  <CardHeader className="p-4 border-b border-slate-100 bg-slate-50/50">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
-                        <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                          <MapPin className="w-4 h-4 text-emerald-600" />
-                          State-by-State Working Days &amp; Daily Revenue Averages
+                <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden">
+                  <CardHeader className="p-5 border-b border-slate-100 bg-slate-50/40">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                          <MapPin className="w-4 h-4 text-[#095c7b]" />
+                          State-by-State Working Days &amp; Daily Revenue Run-Rates
                         </CardTitle>
                         <CardDescription className="text-xs text-slate-500">
-                          Each Australian state has a specific number of working days based on gazetted public holidays (e.g. Labour Day in NSW/SA/ACT, King's Birthday in QLD, Melbourne Cup in VIC).
+                          Each Australian state operates under statutory public holidays (e.g. Labour Day in NSW/SA/ACT, King&apos;s Birthday in QLD, Melbourne Cup Day in VIC). Daily rate per customer = Total Invoiced ÷ Accounts ÷ State Working Days.
                         </CardDescription>
                       </div>
-                      <Badge variant="outline" className="text-xs text-slate-600 border-slate-200 self-start sm:self-auto font-medium">
+                      <Badge variant="outline" className="text-xs text-slate-700 border-slate-200 bg-white font-semibold self-start sm:self-auto">
                         {data.dailyRevenueSummary.stateWorkingDays.length} States Active
                       </Badge>
                     </div>
@@ -2418,30 +2446,33 @@ export default function FinancialReportingClient() {
                         <TableHeader className="bg-slate-50/80">
                           <TableRow>
                             <TableHead className="text-xs font-semibold">State / Territory</TableHead>
+                            <TableHead className="text-center text-xs font-semibold">Accounts</TableHead>
                             <TableHead className="text-center text-xs font-semibold">Invoices</TableHead>
                             <TableHead className="text-center text-xs font-semibold">Working Days</TableHead>
                             <TableHead className="text-left text-xs font-semibold">Gazetted Public Holidays</TableHead>
                             <TableHead className="text-right text-xs font-semibold">Total Invoiced ({useGstInc ? 'Inc GST' : 'Ex GST'})</TableHead>
-                            <TableHead className="text-right text-xs font-semibold">Avg Daily Revenue ({useGstInc ? 'Inc GST' : 'Ex GST'})</TableHead>
-                            <TableHead className="text-right text-xs font-semibold">Avg Franchisee Payout / Day</TableHead>
-                            <TableHead className="text-right text-xs font-semibold">Avg Retained Margin / Day</TableHead>
+                            <TableHead className="text-right text-xs font-semibold">State Daily Avg Run-Rate</TableHead>
+                            <TableHead className="text-right text-xs font-semibold text-emerald-800 bg-emerald-50/50">Daily Avg per Customer</TableHead>
+                            <TableHead className="text-right text-xs font-semibold">Operator Payout / Day</TableHead>
+                            <TableHead className="text-right text-xs font-semibold">Retained Margin / Day</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
                           {data.dailyRevenueSummary.stateWorkingDays.map((st) => (
                             <TableRow key={st.state} className="hover:bg-slate-50/80 transition-colors">
                               <TableCell className="font-bold text-slate-900 text-xs">
-                                <div className="flex items-center gap-1.5">
-                                  <Badge className="bg-[#095c7b] text-white font-bold text-[10px] px-1.5 py-0">
-                                    {st.state}
-                                  </Badge>
-                                </div>
+                                <Badge className="bg-[#095c7b] text-white font-bold text-[10px] px-2 py-0.5">
+                                  {st.state}
+                                </Badge>
                               </TableCell>
-                              <TableCell className="text-center text-xs text-slate-700">
+                              <TableCell className="text-center text-xs font-bold text-slate-900 tabular-nums">
+                                {st.customersCount}
+                              </TableCell>
+                              <TableCell className="text-center text-xs text-slate-600 tabular-nums">
                                 {st.invoicesCount}
                               </TableCell>
                               <TableCell className="text-center text-xs font-semibold text-slate-900">
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-bold border border-emerald-200">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-bold border border-emerald-200 tabular-nums">
                                   {st.workingDays} / {st.calendarDays} Days
                                 </span>
                               </TableCell>
@@ -2458,16 +2489,21 @@ export default function FinancialReportingClient() {
                                   <span className="text-slate-400 text-xs italic">No public holidays in month</span>
                                 )}
                               </TableCell>
-                              <TableCell className="text-right text-xs font-semibold text-slate-900">
+                              <TableCell className="text-right text-xs font-semibold text-slate-900 tabular-nums">
                                 ${(useGstInc ? st.totalInvoicedIncGst : st.totalInvoicedExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                               </TableCell>
-                              <TableCell className="text-right text-xs font-black text-[#095c7b]">
+                              <TableCell className="text-right text-xs font-extrabold text-[#095c7b] tabular-nums">
                                 ${(useGstInc ? st.avgDailyRevenueIncGst : st.avgDailyRevenueExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
                               </TableCell>
-                              <TableCell className="text-right text-xs font-semibold text-amber-800">
+                              <TableCell className="text-right text-xs font-black text-emerald-700 bg-emerald-50/50 tabular-nums">
+                                <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 border border-emerald-200">
+                                  ${(useGstInc ? st.avgDailyRevenuePerCustomerIncGst : st.avgDailyRevenuePerCustomerExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / cust
+                                </span>
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-semibold text-amber-800 tabular-nums">
                                 ${st.avgDailyCommissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
                               </TableCell>
-                              <TableCell className="text-right text-xs font-bold text-emerald-700">
+                              <TableCell className="text-right text-xs font-bold text-emerald-700 tabular-nums">
                                 ${st.avgDailyRetainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
                               </TableCell>
                             </TableRow>
@@ -2479,101 +2515,112 @@ export default function FinancialReportingClient() {
                 </Card>
               )}
 
-              {/* Visual Daily Revenue Chart (Recharts BarChart) */}
-              <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl overflow-hidden p-5">
-                <CardHeader className="p-0 pb-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div>
-                      <CardTitle className="text-lg font-bold text-slate-900">
-                        Daily Revenue Progression Timeline
-                      </CardTitle>
-                      <CardDescription className="text-xs text-slate-500">
-                        Daily average customer billing across working days, showing service run cadence and public holiday pauses.
-                      </CardDescription>
-                    </div>
-                    <div className="flex items-center gap-4 text-xs">
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-3 h-3 rounded-sm bg-[#095c7b] inline-block" />
-                        <span className="text-slate-600">Customer Invoiced ({useGstInc ? 'Inc GST' : 'Ex GST'})</span>
+              {/* State Operational Velocity & Customer Daily Run-Rate Comparison Chart */}
+              {dailyStateChartData.length > 0 && (
+                <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden p-5">
+                  <CardHeader className="p-0 pb-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                          <BarChart3 className="w-4 h-4 text-[#095c7b]" />
+                          State Daily Revenue Velocity &amp; Customer Run-Rate Comparison
+                        </CardTitle>
+                        <CardDescription className="text-xs text-slate-500">
+                          Comparing the daily revenue run-rate and average daily spend per customer account across Australian states.
+                        </CardDescription>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-3 h-3 rounded-sm bg-emerald-500 inline-block" />
-                        <span className="text-slate-600">Franchisee Payout</span>
+                      <div className="flex items-center gap-4 text-xs font-medium">
+                        <div className="flex items-center gap-1.5">
+                          <span className="w-3 h-3 rounded-sm bg-[#095c7b] inline-block" />
+                          <span className="text-slate-700">State Daily Run-Rate</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="w-3 h-3 rounded-sm bg-emerald-500 inline-block" />
+                          <span className="text-slate-700">Avg Spend / Customer / Day</span>
+                        </div>
                       </div>
                     </div>
+                  </CardHeader>
+                  <div className="h-72 w-full pt-2">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={dailyStateChartData} margin={{ top: 10, right: 20, left: 10, bottom: 20 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                        <XAxis
+                          dataKey="state"
+                          stroke="#64748b"
+                          fontSize={11}
+                          tickLine={false}
+                          axisLine={{ stroke: '#e2e8f0' }}
+                        />
+                        <YAxis
+                          yAxisId="left"
+                          stroke="#64748b"
+                          fontSize={11}
+                          tickLine={false}
+                          axisLine={{ stroke: '#e2e8f0' }}
+                          tickFormatter={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`}
+                        />
+                        <YAxis
+                          yAxisId="right"
+                          orientation="right"
+                          stroke="#10b981"
+                          fontSize={11}
+                          tickLine={false}
+                          axisLine={{ stroke: '#e2e8f0' }}
+                          tickFormatter={(v) => `$${v}`}
+                        />
+                        <Tooltip content={renderFinancialTooltip} />
+                        <Bar
+                          yAxisId="left"
+                          dataKey="avgDailyRevenue"
+                          name={`State Daily Run-Rate (${useGstInc ? 'Inc GST' : 'Ex GST'})`}
+                          fill="#095c7b"
+                          radius={[4, 4, 0, 0]}
+                          maxBarSize={36}
+                        />
+                        <Bar
+                          yAxisId="right"
+                          dataKey="avgDailyPerCustomer"
+                          name={`Avg Daily per Customer (${useGstInc ? 'Inc GST' : 'Ex GST'})`}
+                          fill="#10b981"
+                          radius={[4, 4, 0, 0]}
+                          maxBarSize={28}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
                   </div>
-                </CardHeader>
-                <div className="h-72 w-full pt-2">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.dailyRevenue} margin={{ top: 10, right: 20, left: 10, bottom: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                      <XAxis
-                        dataKey="date"
-                        stroke="#64748b"
-                        fontSize={11}
-                        tickFormatter={(val) => {
-                          if (!val) return '';
-                          const parts = val.split('-');
-                          return parts.length === 3 ? `${parts[2]}` : val;
-                        }}
-                      />
-                      <YAxis
-                        stroke="#64748b"
-                        fontSize={11}
-                        tickFormatter={(v) => v >= 1000000 ? `$${(v / 1000000).toFixed(1)}M` : v >= 1000 ? `$${(v / 1000).toFixed(0)}k` : `$${v}`}
-                      />
-                      <Tooltip
-                        formatter={(val: any, name: string) => [
-                          `$${Number(val).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-                          name.includes('Invoiced') ? `Customer Invoiced (${useGstInc ? 'Inc GST' : 'Ex GST'})` : 'Franchisee Payout',
-                        ]}
-                        labelFormatter={(label: any) => {
-                          const row = data.dailyRevenue.find((d) => d.date === label);
-                          if (!row) return label;
-                          const status = row.isWeekend
-                            ? 'Weekend'
-                            : row.isPublicHoliday
-                              ? `Holiday: ${row.publicHolidayNames?.join(', ')}`
-                              : 'Working Day';
-                          return `${row.dayLabel} • ${status} (${row.invoicesCount} invoices, ${row.customersCount} clients)`;
-                        }}
-                      />
-                      <Bar
-                        dataKey={useGstInc ? 'customerInvoicedIncGst' : 'customerInvoicedExGst'}
-                        name={`Customer Invoiced (${useGstInc ? 'Inc GST' : 'Ex GST'})`}
-                        fill="#095c7b"
-                        radius={[4, 4, 0, 0]}
-                      />
-                      <Bar dataKey="commissionExGst" name="Franchisee Payout" fill="#10b981" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </Card>
+                </Card>
+              )}
 
-              {/* Daily Revenue Breakdown Table */}
-              <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl overflow-hidden">
-                <CardHeader className="p-5 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
-                  <div>
-                    <CardTitle className="text-lg font-bold text-slate-900">
-                      Daily Revenue Ledger
+              {/* Customer-by-Customer Daily Average Revenue Ledger */}
+              <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden">
+                <CardHeader className="p-5 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50/40">
+                  <div className="space-y-0.5">
+                    <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                      <Users className="w-4 h-4 text-[#095c7b]" />
+                      Customer Account Daily Average Rates
                     </CardTitle>
                     <CardDescription className="text-xs text-slate-500">
-                      Complete daily audit trail of invoicing, GST, commissions, retained margin, and period contribution.
+                      Calculated from each customer account&apos;s monthly invoice totals divided by the working days in their billing state ({formatMonthLabel(data.selectedMonth)}).
                     </CardDescription>
                   </div>
 
                   <div className="flex items-center gap-3 w-full md:w-auto">
-                    <div className="relative w-full md:w-64">
-                      <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <div className="relative w-full md:w-72">
+                      <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                       <Input
-                        placeholder="Search date or day..."
+                        placeholder="Search customer name, ID, or state..."
                         value={dailySearch}
-                        onChange={(e) => setDailySearch(e.target.value)}
-                        className="pl-8 h-8 text-xs border-slate-200"
+                        onChange={(e) => {
+                          setDailySearch(e.target.value);
+                          setDailyCustomerPage(1);
+                        }}
+                        className="pl-9 h-9 text-xs border-slate-200 rounded-xl bg-white"
                       />
                     </div>
                   </div>
                 </CardHeader>
+
                 <CardContent className="p-0">
                   <div className="overflow-x-auto">
                     <Table>
@@ -2581,151 +2628,190 @@ export default function FinancialReportingClient() {
                         <TableRow>
                           <TableHead
                             className="text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
-                            onClick={() => handleSortDaily('date')}
+                            onClick={() => handleSortDailyCustomer('customerName')}
                           >
                             <div className="flex items-center gap-1">
-                              <span>Date</span>
-                              {dailySortField === 'date' ? (
-                                dailySortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
-                              ) : (
-                                <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                              <span>Customer Account</span>
+                              {dailyCustomerSortField === 'customerName' && (
+                                dailyCustomerSortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
                               )}
                             </div>
                           </TableHead>
-                          <TableHead className="text-xs font-semibold">Day of Week</TableHead>
                           <TableHead
-                            className="text-right text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
-                            onClick={() => handleSortDaily('invoicesCount')}
+                            className="text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
+                            onClick={() => handleSortDailyCustomer('state')}
                           >
-                            <div className="flex items-center justify-end gap-1">
-                              <span>Invoices</span>
-                              {dailySortField === 'invoicesCount' ? (
-                                dailySortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
-                              ) : (
-                                <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                            <div className="flex items-center gap-1">
+                              <span>State</span>
+                              {dailyCustomerSortField === 'state' && (
+                                dailyCustomerSortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
                               )}
                             </div>
                           </TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Active Clients</TableHead>
+                          <TableHead
+                            className="text-center text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
+                            onClick={() => handleSortDailyCustomer('workingDays')}
+                          >
+                            <div className="flex items-center justify-center gap-1">
+                              <span>Working Days</span>
+                              {dailyCustomerSortField === 'workingDays' && (
+                                dailyCustomerSortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
+                              )}
+                            </div>
+                          </TableHead>
+                          <TableHead
+                            className="text-center text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
+                            onClick={() => handleSortDailyCustomer('invoicesCount')}
+                          >
+                            <div className="flex items-center justify-center gap-1">
+                              <span>Invoices</span>
+                              {dailyCustomerSortField === 'invoicesCount' && (
+                                dailyCustomerSortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
+                              )}
+                            </div>
+                          </TableHead>
                           <TableHead
                             className="text-right text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
-                            onClick={() => handleSortDaily('customerInvoicedExGst')}
+                            onClick={() => handleSortDailyCustomer('totalInvoicedExGst')}
                           >
                             <div className="flex items-center justify-end gap-1">
                               <span>Total Invoiced ({useGstInc ? 'Inc GST' : 'Ex GST'})</span>
-                              {dailySortField === 'customerInvoicedExGst' ? (
-                                dailySortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
-                              ) : (
-                                <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                              {dailyCustomerSortField === 'totalInvoicedExGst' && (
+                                dailyCustomerSortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
                               )}
                             </div>
                           </TableHead>
-                          <TableHead className="text-right text-xs font-semibold">GST</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Total (Inc GST)</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Commission Bills</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Retained Margin</TableHead>
+                          <TableHead
+                            className="text-right text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none text-emerald-800 bg-emerald-50/50"
+                            onClick={() => handleSortDailyCustomer('avgDailyRevenueExGst')}
+                          >
+                            <div className="flex items-center justify-end gap-1">
+                              <span>Customer Daily Avg Rate</span>
+                              {dailyCustomerSortField === 'avgDailyRevenueExGst' && (
+                                dailyCustomerSortAsc ? <ArrowUp className="w-3 h-3 text-emerald-700" /> : <ArrowDown className="w-3 h-3 text-emerald-700" />
+                              )}
+                            </div>
+                          </TableHead>
                           <TableHead
                             className="text-right text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
-                            onClick={() => handleSortDaily('effectiveMarginPercent')}
+                            onClick={() => handleSortDailyCustomer('avgDailyCommissionExGst')}
+                          >
+                            <div className="flex items-center justify-end gap-1">
+                              <span>Operator Payout / Day</span>
+                              {dailyCustomerSortField === 'avgDailyCommissionExGst' && (
+                                dailyCustomerSortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
+                              )}
+                            </div>
+                          </TableHead>
+                          <TableHead
+                            className="text-right text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
+                            onClick={() => handleSortDailyCustomer('avgDailyRetainedExGst')}
+                          >
+                            <div className="flex items-center justify-end gap-1">
+                              <span>Retained Margin / Day</span>
+                              {dailyCustomerSortField === 'avgDailyRetainedExGst' && (
+                                dailyCustomerSortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
+                              )}
+                            </div>
+                          </TableHead>
+                          <TableHead
+                            className="text-right text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
+                            onClick={() => handleSortDailyCustomer('effectiveMarginPercent')}
                           >
                             <div className="flex items-center justify-end gap-1">
                               <span>Margin %</span>
-                              {dailySortField === 'effectiveMarginPercent' ? (
-                                dailySortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
-                              ) : (
-                                <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                              {dailyCustomerSortField === 'effectiveMarginPercent' && (
+                                dailyCustomerSortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
                               )}
                             </div>
                           </TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Period Share</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {filteredDailyRevenue.length === 0 ? (
+                        {paginatedCustomerDailyAverages.length === 0 ? (
                           <TableRow>
-                            <TableCell colSpan={11} className="text-center py-8 text-sm text-slate-500">
-                              No daily revenue records found matching the current criteria.
+                            <TableCell colSpan={9} className="text-center py-10 text-sm text-slate-500">
+                              No customer accounts found matching &quot;{dailySearch}&quot;.
                             </TableCell>
                           </TableRow>
                         ) : (
-                          filteredDailyRevenue.map((d) => {
-                            const isPeak = data.dailyRevenueSummary?.peakDay?.date === d.date && d.customerInvoicedExGst > 0;
-                            return (
-                              <TableRow
-                                key={d.date}
-                                className={`hover:bg-slate-50/80 transition-colors ${isPeak ? 'bg-amber-50/40 font-medium' : d.customerInvoicedExGst === 0 ? 'opacity-40' : ''
-                                  }`}
-                              >
-                                <TableCell className="font-semibold text-slate-900 text-sm">
-                                  <div className="flex items-center gap-1.5">
-                                    {isPeak && (
-                                      <Trophy className="w-3.5 h-3.5 text-amber-600 flex-shrink-0" />
-                                    )}
-                                    <span>{d.date}</span>
-                                  </div>
-                                </TableCell>
-                                <TableCell>
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="text-xs text-slate-700 font-medium">{d.dayLabel}</span>
-                                    {d.isWeekend ? (
-                                      <Badge variant="outline" className="text-[10px] py-0 px-1 border-slate-200 text-slate-500 bg-slate-100">
-                                        Weekend
-                                      </Badge>
-                                    ) : d.isPublicHoliday ? (
-                                      <Badge className="text-[10px] py-0 px-1.5 border-amber-200 text-amber-900 bg-amber-50 font-medium">
-                                        Holiday: {d.publicHolidayNames?.join(', ')}
-                                      </Badge>
-                                    ) : (
-                                      <Badge variant="outline" className="text-[10px] py-0 px-1 border-emerald-200 text-emerald-800 bg-emerald-50">
-                                        Working Day
-                                      </Badge>
-                                    )}
-                                  </div>
-                                </TableCell>
-                                <TableCell className="text-right text-sm text-slate-600">
-                                  {d.invoicesCount}
-                                </TableCell>
-                                <TableCell className="text-right text-sm text-slate-600">
-                                  {d.customersCount}
-                                </TableCell>
-                                <TableCell className="text-right font-bold text-slate-900 text-sm">
-                                  ${(useGstInc ? d.customerInvoicedIncGst : d.customerInvoicedExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                </TableCell>
-                                <TableCell className="text-right text-sm text-slate-600">
-                                  ${d.customerInvoicedGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                </TableCell>
-                                <TableCell className="text-right text-sm text-slate-700">
-                                  ${d.customerInvoicedIncGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                </TableCell>
-                                <TableCell className="text-right font-semibold text-emerald-700 text-sm">
-                                  ${d.commissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                </TableCell>
-                                <TableCell className="text-right font-medium text-[#095c7b] text-sm">
-                                  ${d.franchisorRetainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                </TableCell>
-                                <TableCell className="text-right text-xs font-semibold text-slate-700">
-                                  {d.effectiveMarginPercent}%
-                                </TableCell>
-                                <TableCell className="text-right">
-                                  <div className="flex items-center justify-end gap-2">
-                                    <span className="text-xs font-semibold text-slate-700 w-10 text-right">
-                                      {d.shareOfPeriodPercent}%
-                                    </span>
-                                    <div className="w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                      <div
-                                        className="h-full bg-[#095c7b] rounded-full"
-                                        style={{ width: `${Math.min(100, d.shareOfPeriodPercent)}%` }}
-                                      />
-                                    </div>
-                                  </div>
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })
+                          paginatedCustomerDailyAverages.map((c) => (
+                            <TableRow key={c.customerId} className="hover:bg-slate-50/80 transition-colors">
+                              <TableCell className="font-semibold text-slate-900 text-xs">
+                                <div>
+                                  <p className="font-bold text-slate-900">{c.customerName}</p>
+                                  <p className="text-[11px] text-slate-400 font-mono">{c.customerId}</p>
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-xs">
+                                <Badge className="bg-[#095c7b] text-white font-bold text-[10px] px-1.5 py-0">
+                                  {c.state}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-center text-xs font-semibold text-slate-700 tabular-nums">
+                                {c.workingDays} days
+                              </TableCell>
+                              <TableCell className="text-center text-xs text-slate-600 tabular-nums">
+                                {c.invoicesCount}
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-semibold text-slate-900 tabular-nums">
+                                ${(useGstInc ? c.totalInvoicedIncGst : c.totalInvoicedExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-black text-emerald-800 bg-emerald-50/50 tabular-nums">
+                                <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 border border-emerald-200">
+                                  ${(useGstInc ? c.avgDailyRevenueIncGst : c.avgDailyRevenueExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                                </span>
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-semibold text-amber-800 tabular-nums">
+                                ${c.avgDailyCommissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-bold text-emerald-700 tabular-nums">
+                                ${c.avgDailyRetainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-semibold text-slate-700 tabular-nums">
+                                {c.effectiveMarginPercent}%
+                              </TableCell>
+                            </TableRow>
+                          ))
                         )}
                       </TableBody>
                     </Table>
                   </div>
+
+                  {/* Pagination Toolbar for Customer Daily Averages */}
+                  {filteredCustomerDailyAverages.length > 0 && (
+                    <div className="p-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+                      <div>
+                        Showing <strong>{Math.min(filteredCustomerDailyAverages.length, (dailyCustomerPage - 1) * dailyCustomerPageSize + 1)}</strong> to{' '}
+                        <strong>{Math.min(filteredCustomerDailyAverages.length, dailyCustomerPage * dailyCustomerPageSize)}</strong> of{' '}
+                        <strong>{filteredCustomerDailyAverages.length}</strong> customer accounts
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={dailyCustomerPage <= 1}
+                          onClick={() => setDailyCustomerPage((p) => Math.max(1, p - 1))}
+                          className="h-8 text-xs font-semibold"
+                        >
+                          Previous
+                        </Button>
+                        <span className="font-semibold text-slate-800 px-2">
+                          Page {dailyCustomerPage} of {totalDailyCustomerPages}
+                        </span>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={dailyCustomerPage >= totalDailyCustomerPages}
+                          onClick={() => setDailyCustomerPage((p) => Math.min(totalDailyCustomerPages, p + 1))}
+                          className="h-8 text-xs font-semibold"
+                        >
+                          Next
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </TabsContent>
@@ -2747,11 +2833,10 @@ export default function FinancialReportingClient() {
                         </CardTitle>
                         <Badge
                           variant="outline"
-                          className={`text-xs font-semibold ${
-                            fuelSurchargeMode === 'without_fuel'
+                          className={`text-xs font-semibold ${fuelSurchargeMode === 'without_fuel'
                               ? 'bg-amber-50 text-amber-800 border-amber-300'
                               : 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                          }`}
+                            }`}
                         >
                           {fuelSurchargeMode === 'without_fuel'
                             ? 'Deducting Fuel Levy (Base Only)'
@@ -2771,11 +2856,10 @@ export default function FinancialReportingClient() {
                           setFuelSurchargeMode('with_fuel');
                           fetchReport(undefined, undefined, undefined, undefined, 'with_fuel');
                         }}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                          fuelSurchargeMode === 'with_fuel'
+                        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${fuelSurchargeMode === 'with_fuel'
                             ? 'bg-white text-slate-900 shadow-xs'
                             : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                          }`}
                       >
                         <Fuel className="w-3.5 h-3.5 text-amber-600" />
                         <span>With Fuel Surcharge</span>
@@ -2786,11 +2870,10 @@ export default function FinancialReportingClient() {
                           setFuelSurchargeMode('without_fuel');
                           fetchReport(undefined, undefined, undefined, undefined, 'without_fuel');
                         }}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                          fuelSurchargeMode === 'without_fuel'
+                        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${fuelSurchargeMode === 'without_fuel'
                             ? 'bg-amber-600 text-white shadow-xs'
                             : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                          }`}
                       >
                         <Fuel className="w-3.5 h-3.5" />
                         <span>Without Fuel (Base Only)</span>
@@ -2940,11 +3023,10 @@ export default function FinancialReportingClient() {
                                 <TableCell>
                                   <Badge
                                     variant="outline"
-                                    className={`text-[11px] font-normal ${
-                                      isFuelRow
+                                    className={`text-[11px] font-normal ${isFuelRow
                                         ? 'bg-amber-50 text-amber-800 border-amber-300 font-semibold'
                                         : 'border-slate-200'
-                                    }`}
+                                      }`}
                                   >
                                     {s.category}
                                   </Badge>
@@ -3118,8 +3200,8 @@ export default function FinancialReportingClient() {
                           setCustomerPage(1);
                         }}
                         className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors ${customerViewMode === 'top50'
-                            ? 'bg-white text-slate-900 shadow-sm'
-                            : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
                           }`}
                       >
                         Top 50
@@ -3131,8 +3213,8 @@ export default function FinancialReportingClient() {
                           setCustomerPage(1);
                         }}
                         className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors ${customerViewMode === 'all'
-                            ? 'bg-white text-slate-900 shadow-sm'
-                            : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
                           }`}
                       >
                         All ({data.byCustomer.length})
@@ -3804,12 +3886,12 @@ export default function FinancialReportingClient() {
                                   <div className="w-12 bg-slate-100 h-2 rounded-full overflow-hidden">
                                     <div
                                       className={`h-full rounded-full ${p.channel === 'Secure Cash'
-                                          ? 'bg-emerald-500'
-                                          : p.channel === 'NeoPost'
-                                            ? 'bg-blue-500'
-                                            : p.channel === 'Iron Mountain'
-                                              ? 'bg-amber-500'
-                                              : 'bg-[#095c7b]'
+                                        ? 'bg-emerald-500'
+                                        : p.channel === 'NeoPost'
+                                          ? 'bg-blue-500'
+                                          : p.channel === 'Iron Mountain'
+                                            ? 'bg-amber-500'
+                                            : 'bg-[#095c7b]'
                                         }`}
                                       style={{ width: `${Math.min(100, p.shareOfTotalPercent)}%` }}
                                     />

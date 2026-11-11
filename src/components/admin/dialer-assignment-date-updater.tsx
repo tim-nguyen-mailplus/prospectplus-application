@@ -31,6 +31,7 @@ import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { format, startOfDay, endOfDay } from 'date-fns';
 import { cn, parseDateString } from '@/lib/utils';
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver';
 
 import { useAuth } from '@/hooks/use-auth';
 
@@ -82,11 +83,14 @@ export function DialerAssignmentDateUpdater() {
     setJumpPageInput('');
   }, [debouncedSearchTerm, franchiseeFilter, bucketFilter, dialerFilter, pageSize]);
 
+  const franchiseeLookup = useMemo(() => {
+    return buildFranchiseeLookup([], items);
+  }, [items]);
+
   // Compute unique values for filters from items list
   const uniqueFranchisees = useMemo(() => {
-    const franchisees = new Set(items.map(item => item.franchisee).filter(Boolean));
-    const list = Array.from(franchisees).map(f => ({ value: f!, label: f! })).sort((a, b) => a.label.localeCompare(b.label));
-    return [...list, { value: 'none', label: 'Unassigned' }];
+    const list = buildFranchiseeFilterOptions([], items);
+    return [{ value: 'none', label: 'Unassigned' }, ...list];
   }, [items]);
 
   const uniqueBuckets = useMemo(() => {
@@ -121,8 +125,13 @@ export function DialerAssignmentDateUpdater() {
 
       // Franchisee match
       if (franchiseeFilter.length > 0) {
-        const franchiseeVal = item.franchisee || 'none';
-        if (!franchiseeFilter.includes(franchiseeVal)) return false;
+        const hasUnassigned = franchiseeFilter.includes('none') || franchiseeFilter.includes('unassigned');
+        const isLeadUnassigned = !item.franchisee || item.franchisee === 'none' || item.franchisee === 'Unassigned';
+        if (isLeadUnassigned) {
+          if (!hasUnassigned) return false;
+        } else {
+          if (!franchiseeLookup.matchesFilter(item, franchiseeFilter)) return false;
+        }
       }
 
       // Bucket match
@@ -486,7 +495,7 @@ export function DialerAssignmentDateUpdater() {
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground font-mono">{netSuiteId}</TableCell>
                     <TableCell className="text-xs text-muted-foreground font-mono">{prospectPlusId}</TableCell>
-                    <TableCell className="text-sm">{item.franchisee || 'N/A'}</TableCell>
+                    <TableCell className="text-sm">{franchiseeLookup.resolveName(item.franchisee, item) || 'N/A'}</TableCell>
                     <TableCell className="capitalize text-sm">{item.bucket || 'N/A'}</TableCell>
                     <TableCell className="text-sm">{item.dialerAssigned || 'Unassigned'}</TableCell>
                     <TableCell className="text-sm font-mono">{item.dateLeadEntered || '-'}</TableCell>

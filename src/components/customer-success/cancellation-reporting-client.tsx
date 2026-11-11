@@ -28,8 +28,10 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableHeader, TableBody, TableRow, TableCell, TableHead } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { 
   TrendingDown, 
@@ -1061,7 +1063,11 @@ export default function CancellationReportingClient() {
       whys: Array.from(whys).filter(Boolean).sort(),
       reasons: Array.from(reasons).filter(Boolean).sort(),
       strategies: Array.from(strategies).filter(Boolean).sort(),
-      franchisees: Array.from(franchisees).filter(Boolean).sort()
+      franchisees: Array.from(franchisees).filter(Boolean).sort((a, b) => {
+        if (a.toLowerCase() === 'unassigned') return -1;
+        if (b.toLowerCase() === 'unassigned') return 1;
+        return a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+      })
     };
   }, [requests]);
 
@@ -2147,97 +2153,86 @@ export default function CancellationReportingClient() {
             </Popover>
 
             {/* Cancellation Type Classification Filter */}
-            <Select value={cancellationTypeFilter} onValueChange={setCancellationTypeFilter}>
-              <SelectTrigger className={`text-xs border-slate-200 font-semibold h-9 ${
+            <SearchableSelect
+              value={cancellationTypeFilter}
+              onValueChange={setCancellationTypeFilter}
+              placeholder="Type: All Types"
+              searchPlaceholder="Search types..."
+              options={[
+                { value: "all", label: "Type: All Classifications" },
+                { value: "CUSTOMER_CANCELLATION", label: "Customer Cancellation Only" },
+                { value: "FRANCHISEE", label: "Franchisee Only" },
+                { value: "NON_TRUE_CANCELLATION", label: "Entity / Relocation / Datawash" },
+                { value: "SUB_ENTITY", label: "— Change of Entity Only" },
+                { value: "SUB_RELOCATION", label: "— Relocation Only" },
+                { value: "SUB_DATAWASH", label: "— Data Wash Only" },
+              ]}
+              triggerClassName={`text-xs border-slate-200 font-semibold h-9 ${
                 cancellationTypeFilter !== 'all' ? 'bg-rose-50/80 text-rose-800 border-rose-300' : 'bg-white text-slate-700'
-              }`}>
-                <SelectValue placeholder="Type: All Types" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Type: All Classifications</SelectItem>
-                <SelectItem value="CUSTOMER_CANCELLATION">
-                  <span className="inline-flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-rose-600 shrink-0" aria-hidden="true" />
-                    Customer Cancellation Only
-                  </span>
-                </SelectItem>
-                <SelectItem value="FRANCHISEE">
-                  <span className="inline-flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" aria-hidden="true" />
-                    Franchisee Only
-                  </span>
-                </SelectItem>
-                <SelectItem value="NON_TRUE_CANCELLATION">
-                  <span className="inline-flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-slate-400 shrink-0" aria-hidden="true" />
-                    Entity / Relocation / Datawash
-                  </span>
-                </SelectItem>
-                <SelectItem value="SUB_ENTITY">— Change of Entity Only</SelectItem>
-                <SelectItem value="SUB_RELOCATION">— Relocation Only</SelectItem>
-                <SelectItem value="SUB_DATAWASH">— Data Wash Only</SelectItem>
-              </SelectContent>
-            </Select>
+              }`}
+            />
 
             {/* Status Filter */}
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className={`text-xs border-slate-200 h-9 ${
+            <SearchableSelect
+              value={statusFilter}
+              onValueChange={setStatusFilter}
+              placeholder="Status: All"
+              searchPlaceholder="Search statuses..."
+              options={[
+                { value: "all", label: `Status: All Records (${metrics.uniqueTotalCustomers})` },
+                { value: "Cancelled", label: `Cancelled Only (${metrics.uniqueCancelledCount})` },
+                { value: "Saved", label: `Saved Only (${metrics.uniqueSavedCount})` },
+                { value: "Service Change Processed", label: `Service Changes (${metrics.uniqueServiceChangeCount})` },
+              ]}
+              triggerClassName={`text-xs border-slate-200 h-9 ${
                 statusFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
-              }`}>
-                <SelectValue placeholder="Status: All" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Status: All Records ({metrics.uniqueTotalCustomers})</SelectItem>
-                <SelectItem value="Cancelled">Cancelled Only ({metrics.uniqueCancelledCount})</SelectItem>
-                <SelectItem value="Saved">Saved Only ({metrics.uniqueSavedCount})</SelectItem>
-                <SelectItem value="Service Change Processed">Service Changes ({metrics.uniqueServiceChangeCount})</SelectItem>
-              </SelectContent>
-            </Select>
+              }`}
+            />
 
             {/* Theme Filter */}
-            <Select value={themeFilter} onValueChange={setThemeFilter}>
-              <SelectTrigger className={`text-xs border-slate-200 h-9 ${
+            <SearchableSelect
+              value={themeFilter}
+              onValueChange={setThemeFilter}
+              placeholder="Theme: All"
+              searchPlaceholder="Search themes..."
+              options={[
+                { value: "all", label: "Theme: All Themes" },
+                ...availableOptions.themes.map(t => ({ value: t, label: t }))
+              ]}
+              triggerClassName={`text-xs border-slate-200 h-9 ${
                 themeFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
-              }`}>
-                <SelectValue placeholder="Theme: All" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Theme: All Themes</SelectItem>
-                {availableOptions.themes.map(t => (
-                  <SelectItem key={t} value={t}>{t}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              }`}
+            />
 
-            {/* Category / Why Filter (Newly surfaced from state!) */}
-            <Select value={whyFilter} onValueChange={setWhyFilter}>
-              <SelectTrigger className={`text-xs border-slate-200 h-9 ${
+            {/* Category / Why Filter */}
+            <SearchableSelect
+              value={whyFilter}
+              onValueChange={setWhyFilter}
+              placeholder="Category: All"
+              searchPlaceholder="Search categories..."
+              options={[
+                { value: "all", label: "Category: All Whys" },
+                ...availableOptions.whys.map(w => ({ value: w, label: w }))
+              ]}
+              triggerClassName={`text-xs border-slate-200 h-9 ${
                 whyFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
-              }`}>
-                <SelectValue placeholder="Category: All" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Category: All Whys</SelectItem>
-                {availableOptions.whys.map(w => (
-                  <SelectItem key={w} value={w}>{w}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              }`}
+            />
 
-            {/* Retention Strategy Filter (Newly surfaced from state!) */}
-            <Select value={strategyFilter} onValueChange={setStrategyFilter}>
-              <SelectTrigger className={`text-xs border-slate-200 h-9 ${
+            {/* Retention Strategy Filter */}
+            <SearchableSelect
+              value={strategyFilter}
+              onValueChange={setStrategyFilter}
+              placeholder="Strategy: All"
+              searchPlaceholder="Search strategies..."
+              options={[
+                { value: "all", label: "Strategy: All Saves" },
+                ...availableOptions.strategies.map(s => ({ value: s, label: s }))
+              ]}
+              triggerClassName={`text-xs border-slate-200 h-9 ${
                 strategyFilter !== 'all' ? 'bg-emerald-50/80 text-emerald-800 border-emerald-300 font-semibold' : 'bg-white text-slate-700'
-              }`}>
-                <SelectValue placeholder="Strategy: All" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Strategy: All Saves</SelectItem>
-                {availableOptions.strategies.map(s => (
-                  <SelectItem key={s} value={s}>{s}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              }`}
+            />
 
             {/* Search */}
             <div className="relative">
@@ -2269,200 +2264,66 @@ export default function CancellationReportingClient() {
             </span>
 
             {/* Quick Date Range Preset */}
-            <Select value={quickDateRange} onValueChange={handleQuickDateChange}>
-              <SelectTrigger className="w-[125px] h-8 bg-white border-slate-200 text-xs font-medium">
-                <SelectValue placeholder="Preset Range" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="thisMonth">This Month</SelectItem>
-                <SelectItem value="lastMonth">Last Month</SelectItem>
-                <SelectItem value="7days">Last 7 Days</SelectItem>
-                <SelectItem value="30days">Last 30 Days</SelectItem>
-                <SelectItem value="90days">Last 90 Days</SelectItem>
-                <SelectItem value="allTime">All Time</SelectItem>
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={quickDateRange}
+              onValueChange={handleQuickDateChange}
+              placeholder="Preset Range"
+              searchPlaceholder="Search presets..."
+              options={[
+                { value: "thisMonth", label: "This Month" },
+                { value: "lastMonth", label: "Last Month" },
+                { value: "7days", label: "Last 7 Days" },
+                { value: "30days", label: "Last 30 Days" },
+                { value: "90days", label: "Last 90 Days" },
+                { value: "allTime", label: "All Time" },
+              ]}
+              triggerClassName="w-[125px] h-8 bg-white border-slate-200 text-xs font-medium"
+            />
 
             {/* Date Basis: Which date field quick presets bind to */}
-            <Select value={dateBasis} onValueChange={(val: any) => handleDateBasisChange(val)}>
-              <SelectTrigger className="w-[145px] h-8 bg-white border-slate-200 text-xs font-semibold text-[#095c7b]">
-                <SelectValue placeholder="Date Basis" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="requested">On: Date Requested</SelectItem>
-                <SelectItem value="processed">On: Date Processed</SelectItem>
-                <SelectItem value="effective">On: Effective Date</SelectItem>
-                <SelectItem value="any">On: Fallback / Any</SelectItem>
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={dateBasis}
+              onValueChange={(val: any) => handleDateBasisChange(val)}
+              placeholder="Date Basis"
+              searchPlaceholder="Search basis..."
+              options={[
+                { value: "requested", label: "On: Date Requested" },
+                { value: "processed", label: "On: Date Processed" },
+                { value: "effective", label: "On: Effective Date" },
+                { value: "any", label: "On: Fallback / Any" },
+              ]}
+              triggerClassName="w-[145px] h-8 bg-white border-slate-200 text-xs font-semibold text-[#095c7b]"
+            />
 
             {/* Date Requested Filter */}
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={`h-8 text-xs border-slate-200 gap-1.5 cursor-pointer ${
-                    requestedDateRange?.from
-                      ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
-                      : 'bg-white text-slate-600'
-                  }`}
-                >
-                  <CalendarDays className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
-                  {requestedDateRange?.from ? (
-                    <div className="flex items-center gap-1">
-                      <span>Requested: {format(requestedDateRange.from, 'dd MMM')} - {requestedDateRange.to ? format(requestedDateRange.to, 'dd MMM yyyy') : format(requestedDateRange.from, 'dd MMM yyyy')}</span>
-                      <X
-                        className="h-3 w-3 ml-1 hover:text-rose-600 shrink-0"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setRequestedDateRange(undefined);
-                        }}
-                      />
-                    </div>
-                  ) : (
-                    <span>Date Requested: Any</span>
-                  )}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-3 space-y-2 z-[60]" align="start">
-                <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
-                  <span className="text-xs font-bold text-slate-800">Filter by Date Requested</span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 text-[11px] text-slate-500 hover:text-rose-600 px-1.5"
-                    onClick={() => setRequestedDateRange(undefined)}
-                  >
-                    Clear
-                  </Button>
-                </div>
-                <div className="flex items-center gap-1.5 pb-1">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-6 text-[10px] px-2"
-                    onClick={() => {
-                      const now = new Date();
-                      setRequestedDateRange({ from: startOfMonth(now), to: endOfMonth(now) });
-                    }}
-                  >
-                    This Month
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-6 text-[10px] px-2"
-                    onClick={() => {
-                      const now = new Date();
-                      setRequestedDateRange({ from: subDays(now, 30), to: now });
-                    }}
-                  >
-                    Last 30 Days
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-6 text-[10px] px-2"
-                    onClick={() => setRequestedDateRange(undefined)}
-                  >
-                    All Time
-                  </Button>
-                </div>
-                <CalendarComponent
-                  initialFocus
-                  mode="range"
-                  defaultMonth={requestedDateRange?.from || new Date()}
-                  selected={requestedDateRange}
-                  onSelect={setRequestedDateRange}
-                  numberOfMonths={1}
-                />
-              </PopoverContent>
-            </Popover>
+            <div className="w-56">
+              <DateRangePicker
+                value={requestedDateRange}
+                onChange={setRequestedDateRange}
+                placeholder="Date Requested: Any"
+                numberOfMonths={1}
+                triggerClassName={`h-8 text-xs ${
+                  requestedDateRange?.from
+                    ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
+                    : 'bg-white text-slate-600'
+                }`}
+              />
+            </div>
 
             {/* Date Processed Filter */}
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={`h-8 text-xs border-slate-200 gap-1.5 cursor-pointer ${
-                    processedDateRange?.from
-                      ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
-                      : 'bg-white text-slate-600'
-                  }`}
-                >
-                  <CalendarIcon className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
-                  {processedDateRange?.from ? (
-                    <div className="flex items-center gap-1">
-                      <span>Processed: {format(processedDateRange.from, 'dd MMM')} - {processedDateRange.to ? format(processedDateRange.to, 'dd MMM yyyy') : format(processedDateRange.from, 'dd MMM yyyy')}</span>
-                      <X
-                        className="h-3 w-3 ml-1 hover:text-rose-600 shrink-0"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setProcessedDateRange(undefined);
-                        }}
-                      />
-                    </div>
-                  ) : (
-                    <span>Date Processed: Any</span>
-                  )}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-3 space-y-2 z-[60]" align="start">
-                <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
-                  <span className="text-xs font-bold text-slate-800">Filter by Date Processed</span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 text-[11px] text-slate-500 hover:text-rose-600 px-1.5"
-                    onClick={() => setProcessedDateRange(undefined)}
-                  >
-                    Clear
-                  </Button>
-                </div>
-                <div className="flex items-center gap-1.5 pb-1">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-6 text-[10px] px-2"
-                    onClick={() => {
-                      const now = new Date();
-                      setProcessedDateRange({ from: startOfMonth(now), to: endOfMonth(now) });
-                    }}
-                  >
-                    This Month
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-6 text-[10px] px-2"
-                    onClick={() => {
-                      const now = new Date();
-                      setProcessedDateRange({ from: subDays(now, 30), to: now });
-                    }}
-                  >
-                    Last 30 Days
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-6 text-[10px] px-2"
-                    onClick={() => setProcessedDateRange(undefined)}
-                  >
-                    All Time
-                  </Button>
-                </div>
-                <CalendarComponent
-                  initialFocus
-                  mode="range"
-                  defaultMonth={processedDateRange?.from || new Date()}
-                  selected={processedDateRange}
-                  onSelect={setProcessedDateRange}
-                  numberOfMonths={1}
-                />
-              </PopoverContent>
-            </Popover>
+            <div className="w-56">
+              <DateRangePicker
+                value={processedDateRange}
+                onChange={setProcessedDateRange}
+                placeholder="Date Processed: Any"
+                numberOfMonths={1}
+                triggerClassName={`h-8 text-xs ${
+                  processedDateRange?.from
+                    ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
+                    : 'bg-white text-slate-600'
+                }`}
+              />
+            </div>
 
             {/* Effective Date Filter */}
             <Popover>

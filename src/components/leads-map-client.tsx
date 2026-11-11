@@ -2,11 +2,11 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-  GoogleMap,
-  MarkerF,
-  InfoWindowF,
-  DirectionsRenderer,
-  CircleF,
+    GoogleMap,
+    MarkerF,
+    InfoWindowF,
+    DirectionsRenderer,
+    CircleF,
 } from '@react-google-maps/api';
 import type { LeadStatus, Address, MapLead, SavedRoute, StorableRoute, Activity, UserProfile, Contact, Lead, DiscoveryData, Franchisee } from '@/lib/types';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
@@ -23,15 +23,17 @@ import { Calendar as CalendarPicker } from './ui/calendar';
 import { format } from 'date-fns';
 import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-combobox';
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+    DialogDescription,
+    DialogFooter,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import { prospectWebsiteTool as aiProspectWebsiteTool } from '@/ai/flows/prospect-website-tool';
 import { cn } from '@/lib/utils';
 import { useGoogleMapsScript } from '@/hooks/use-google-maps';
@@ -45,23 +47,23 @@ import { useAuth } from '@/hooks/use-auth';
 import { ScrollArea } from './ui/scroll-area';
 import Image from 'next/image';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
 } from '@/components/ui/table';
 
 const containerStyle = {
-  width: '100%',
-  height: '100%',
-  borderRadius: '0.5rem',
+    width: '100%',
+    height: '100%',
+    borderRadius: '0.5rem',
 };
 
 const defaultCenter = {
-  lat: -25.2744,
-  lng: 133.7751,
+    lat: -25.2744,
+    lng: 133.7751,
 };
 
 async function compressImage(dataUrl: string, maxWidth = 1024, quality = 0.6): Promise<string> {
@@ -100,11 +102,11 @@ function getPinIcon(status: LeadStatus, isSelected: boolean, isHovered: boolean)
         case 'In Progress':
         case 'Contacted':
         case 'Connected':
-             return 'http://maps.google.com/mapfiles/ms/icons/blue-dot.png';
+            return 'http://maps.google.com/mapfiles/ms/icons/blue-dot.png';
         case 'Qualified':
         case 'Pre Qualified':
         case 'Trialing ShipMate':
-             return 'http://maps.google.com/mapfiles/ms/icons/yellow-dot.png';
+            return 'http://maps.google.com/mapfiles/ms/icons/yellow-dot.png';
         default:
             return 'http://maps.google.com/mapfiles/ms/icons/ltblue-dot.png';
     }
@@ -117,12 +119,12 @@ const formatAddress = (address?: Address) => {
 
 
 const getFranchiseeColor = (internalId: string) => {
-  let hash = 0;
-  for (let i = 0; i < internalId.length; i++) {
-    hash = internalId.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const h = hash % 360;
-  return `hsl(${h}, 70%, 50%)`;
+    let hash = 0;
+    for (let i = 0; i < internalId.length; i++) {
+        hash = internalId.charCodeAt(i) + ((hash << 5) - hash);
+    }
+    const h = hash % 360;
+    return `hsl(${h}, 70%, 50%)`;
 };
 
 export default function LeadsMapClient() {
@@ -130,7 +132,7 @@ export default function LeadsMapClient() {
     const [loadingData, setLoadingData] = useState(true);
     const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
     const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
-    
+
     // Map State
     const [map, setMap] = useState<google.maps.Map | null>(null);
     const [selectedGroup, setSelectedGroup] = useState<MapLead[] | null>(null);
@@ -156,7 +158,7 @@ export default function LeadsMapClient() {
     const [isRouteActive, setIsRouteActive] = useState(false);
     const [isSavingRoute, setIsSavingRoute] = useState(false);
     const [loadedRoute, setLoadedRoute] = useState<SavedRoute | null>(null);
-    
+
     // Prospecting Area State
     const [isSaveAreaDialogOpen, setIsSaveAreaDialogOpen] = useState(false);
     const [isSavingArea, setIsSavingArea] = useState(false);
@@ -190,7 +192,7 @@ export default function LeadsMapClient() {
         campaign: 'all',
         hasVisitNote: 'all' as 'all' | 'yes' | 'no',
     });
-    
+
     const { userProfile, user, savedRoutes, setSavedRoutes } = useAuth();
     const isFranchisee = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
     const router = useRouter();
@@ -198,7 +200,7 @@ export default function LeadsMapClient() {
     const { toast } = useToast();
 
     const { isLoaded, loadError } = useGoogleMapsScript();
-    
+
     const infoWindowOptions = useMemo(() => {
         if (!isLoaded) return {};
         return {
@@ -209,7 +211,7 @@ export default function LeadsMapClient() {
     const fetchData = useCallback(async () => {
         setLoadingData(true);
         try {
-             const routesPromise = userProfile && (userProfile.activeRole === 'admin' || userProfile.activeRole === 'Field Sales Admin')
+            const routesPromise = userProfile && (userProfile.activeRole === 'admin' || userProfile.activeRole === 'Field Sales Admin')
                 ? getAllUserRoutes()
                 : userProfile ? getUserRoutes(userProfile.uid) : Promise.resolve([]);
 
@@ -217,7 +219,7 @@ export default function LeadsMapClient() {
                 getCompaniesFromFirebase({
                     franchisee: userProfile?.activeRole === 'Franchisee' ? userProfile.franchisee : undefined
                 }),
-                getLeadsFromFirebase({ 
+                getLeadsFromFirebase({
                     summary: true,
                     franchisee: userProfile?.activeRole === 'Franchisee' ? userProfile.franchisee : undefined
                 }),
@@ -225,19 +227,19 @@ export default function LeadsMapClient() {
                 routesPromise,
                 getAllFranchisees(),
             ]);
-            
+
             const combinedData = new Map<string, Lead>();
-            
+
             fetchedLeads.forEach(lead => combinedData.set(lead.id, lead));
-            
+
             fetchedCompanies.forEach(company => {
-                if(!combinedData.has(company.id)) {
-                  combinedData.set(company.id, { ...company, isCompany: true } as unknown as Lead);
+                if (!combinedData.has(company.id)) {
+                    combinedData.set(company.id, { ...company, isCompany: true } as unknown as Lead);
                 } else {
-                  const existingLead = combinedData.get(company.id);
-                  if (existingLead && existingLead.status === 'Won') {
-                      combinedData.set(company.id, { ...existingLead, ...company, isCompany: true } as unknown as Lead);
-                  }
+                    const existingLead = combinedData.get(company.id);
+                    if (existingLead && existingLead.status === 'Won') {
+                        combinedData.set(company.id, { ...existingLead, ...company, isCompany: true } as unknown as Lead);
+                    }
                 }
             });
 
@@ -259,7 +261,7 @@ export default function LeadsMapClient() {
             setLoadingData(false);
         }
     }, [userProfile, toast, setSavedRoutes]);
-    
+
     useEffect(() => {
         if (isLoaded && userProfile) {
             fetchData();
@@ -283,26 +285,28 @@ export default function LeadsMapClient() {
         });
     };
 
+    const franchiseeLookup = useMemo(() => buildFranchiseeLookup(franchisees, allMapData as any), [franchisees, allMapData]);
+
     const filteredMapData = useMemo(() => {
         return allMapData.filter(item => {
             const companyNameMatch = mapFilters.companyName ? item.companyName.toLowerCase().includes(mapFilters.companyName.toLowerCase()) : true;
-            const franchiseeMatch = mapFilters.franchisee.length === 0 || (item.franchisee && mapFilters.franchisee.includes(item.franchisee));
+            const franchiseeMatch = mapFilters.franchisee.length === 0 || franchiseeLookup.matchesFilter(item as any, mapFilters.franchisee);
             const statusMatch = mapFilters.status.length === 0 || mapFilters.status.includes(item.status);
             const isLost = item.status === 'Lost' || item.status === 'Lost Customer' || (item as any).customerStatus === 'Lost' || (item as any).customerStatus === 'Lost Customer';
-            const isCompanyMatch = mapFilters.leadType === 'all' || 
-                                  (mapFilters.leadType === 'customers' && item.isCompany && !isLost) || 
-                                  (mapFilters.leadType === 'lost_customers' && isLost) || 
-                                  (mapFilters.leadType === 'leads' && !item.isCompany && !isLost);
+            const isCompanyMatch = mapFilters.leadType === 'all' ||
+                (mapFilters.leadType === 'customers' && item.isCompany && !isLost) ||
+                (mapFilters.leadType === 'lost_customers' && isLost) ||
+                (mapFilters.leadType === 'leads' && !item.isCompany && !isLost);
             const dialerMatch = mapFilters.dialerAssigned.length === 0 || (item.dialerAssigned && mapFilters.dialerAssigned.includes(item.dialerAssigned));
             const stateMatch = mapFilters.state.length === 0 || (item.address?.state && mapFilters.state.includes(item.address.state));
             const campaignMatch = mapFilters.campaign === 'all' || (item as any).campaign === mapFilters.campaign;
             const hasVisitNoteMatch = mapFilters.hasVisitNote === 'all' ||
-                                      (mapFilters.hasVisitNote === 'yes' && !!item.visitNoteID) ||
-                                      (mapFilters.hasVisitNote === 'no' && !item.visitNoteID);
+                (mapFilters.hasVisitNote === 'yes' && !!item.visitNoteID) ||
+                (mapFilters.hasVisitNote === 'no' && !item.visitNoteID);
 
             return companyNameMatch && franchiseeMatch && statusMatch && isCompanyMatch && dialerMatch && stateMatch && campaignMatch && hasVisitNoteMatch;
         });
-    }, [allMapData, mapFilters]);
+    }, [allMapData, mapFilters, franchiseeLookup]);
 
     // Group markers by location
     const groupedMapData = useMemo(() => {
@@ -332,7 +336,7 @@ export default function LeadsMapClient() {
                     setAreaImages(area.imageUrls);
                 }
                 setActiveTab('prospecting');
-                
+
                 // Focus map on the area
                 if (map && area.streets?.length) {
                     const bounds = new window.google.maps.LatLngBounds();
@@ -345,7 +349,7 @@ export default function LeadsMapClient() {
 
     const handleLoadRoute = useCallback((route: SavedRoute) => {
         if (!isLoaded) return;
-        
+
         setDirections(route.directions);
         setLoadedRoute(route);
         setSelectedRouteLeads(route.leads.map(l => ({ ...l, status: 'New' } as MapLead)));
@@ -362,13 +366,13 @@ export default function LeadsMapClient() {
         }
         setActiveTab('route-planner');
     }, [isLoaded, toast]);
-    
+
     useEffect(() => {
         if (loadingData || !isLoaded || savedRoutes.length === 0) return;
 
         const activeRouteId = localStorage.getItem('activeRouteId');
         const routeToLoadId = searchParams.get('routeId');
-        
+
         const targetRouteId = routeToLoadId || activeRouteId;
 
         if (targetRouteId) {
@@ -399,36 +403,36 @@ export default function LeadsMapClient() {
         });
     }, [map]);
 
-  const geoSearchInputRef = useCallback((node: HTMLInputElement | null) => {
-    if (node !== null && isLoaded && map) {
-        const autocomplete = new window.google.maps.places.Autocomplete(node, {
-            types: ['geocode'],
-            componentRestrictions: { country: 'au' },
-        });
-        autocomplete.setFields(['geometry']);
-        
-        autocomplete.addListener('place_changed', () => {
-            const place = autocomplete.getPlace();
-            if (place.geometry?.viewport) {
-                map.fitBounds(place.geometry.viewport);
-            } else if (place.geometry?.location) {
-                map.panTo(place.geometry.location);
-                map.setZoom(15);
-            }
-        });
-    }
-  }, [isLoaded, map]);
+    const geoSearchInputRef = useCallback((node: HTMLInputElement | null) => {
+        if (node !== null && isLoaded && map) {
+            const autocomplete = new window.google.maps.places.Autocomplete(node, {
+                types: ['geocode'],
+                componentRestrictions: { country: 'au' },
+            });
+            autocomplete.setFields(['geometry']);
+
+            autocomplete.addListener('place_changed', () => {
+                const place = autocomplete.getPlace();
+                if (place.geometry?.viewport) {
+                    map.fitBounds(place.geometry.viewport);
+                } else if (place.geometry?.location) {
+                    map.panTo(place.geometry.location);
+                    map.setZoom(15);
+                }
+            });
+        }
+    }, [isLoaded, map]);
 
     const streetSearchInputCallbackRef = useCallback((node: HTMLInputElement | null) => {
         if (node && isLoaded && map) {
             if ((node as any).autocomplete) return;
-    
+
             const autocomplete = new window.google.maps.places.Autocomplete(node, {
                 types: ['geocode', 'establishment'],
                 componentRestrictions: { country: 'au' },
             });
             autocomplete.setFields(['place_id', 'name', 'types', 'formatted_address', 'geometry']);
-    
+
             autocomplete.addListener('place_changed', () => {
                 const place = autocomplete.getPlace();
                 if (place.place_id && place.geometry?.location) {
@@ -436,20 +440,20 @@ export default function LeadsMapClient() {
                     const description = isBusiness ? place.name : place.formatted_address;
 
                     if (description) {
-                        const newStreet = { 
-                            place_id: place.place_id, 
+                        const newStreet = {
+                            place_id: place.place_id,
                             description: description!,
                             latitude: place.geometry.location.lat(),
                             longitude: place.geometry.location.lng(),
                         };
-                        
+
                         setStreetsForArea(prev => {
                             if (prev.some(s => s.place_id === newStreet.place_id)) {
                                 return prev;
                             }
                             return [...prev, newStreet];
                         });
-                        
+
                         if (place.geometry?.location) {
                             const location = place.geometry.location.toJSON();
                             setSearchedLocation(location);
@@ -472,7 +476,7 @@ export default function LeadsMapClient() {
         navigator.geolocation.getCurrentPosition(
             ({ coords: { latitude, longitude } }) => {
                 setMyLocation({ lat: latitude, lng: longitude });
-                 if (!searchParams.toString()) {
+                if (!searchParams.toString()) {
                     mapInstance.panTo({ lat: latitude, lng: longitude });
                     mapInstance.setZoom(12);
                 }
@@ -491,8 +495,8 @@ export default function LeadsMapClient() {
         setStartPoint('');
         setEndPoint('');
         setSearchedLocation(null);
-        if(startPointRef.current) startPointRef.current.value = '';
-        if(endPointRef.current) endPointRef.current.value = '';
+        if (startPointRef.current) startPointRef.current.value = '';
+        if (endPointRef.current) endPointRef.current.value = '';
     };
 
     const handleCalculateRoute = async () => {
@@ -501,14 +505,14 @@ export default function LeadsMapClient() {
             return;
         }
         if (!isLoaded) return;
-        
+
         setIsCalculatingRoute(true);
         const directionsService = new window.google.maps.DirectionsService();
 
         const waypoints = selectedRouteLeads
             .slice(1, -1)
             .map(l => ({ location: { lat: Number(l.latitude), lng: Number(l.longitude) }, stopover: true }));
-        
+
         const origin = startPoint ? { query: startPoint } : { lat: Number(selectedRouteLeads[0].latitude), lng: Number(selectedRouteLeads[0].longitude) };
         const destination = endPoint ? { query: endPoint } : { lat: Number(selectedRouteLeads[selectedRouteLeads.length - 1].latitude), lng: Number(selectedRouteLeads[selectedRouteLeads.length - 1].longitude) };
 
@@ -548,7 +552,7 @@ export default function LeadsMapClient() {
 
 
     const onMarkerClick = useCallback((group: MapLead[]) => {
-      if (selectionMode === 'select' && group.length === 1) {
+        if (selectionMode === 'select' && group.length === 1) {
             const lead = group[0];
             setSelectedRouteLeads(prev => {
                 const isSelected = prev.some(l => l.id === lead.id);
@@ -581,7 +585,7 @@ export default function LeadsMapClient() {
             toast({ variant: 'destructive', title: 'Cannot Save', description: 'Route name is required.' });
             return;
         }
-    
+
         setIsSavingRoute(true);
         try {
             const assigneeId = routeAssignee || userProfile.uid;
@@ -599,7 +603,7 @@ export default function LeadsMapClient() {
                 totalDistance,
                 totalDuration,
             };
-            
+
             let routeId: string;
 
             if (loadedRoute?.id && loadedRoute.userId === assigneeId) {
@@ -609,19 +613,19 @@ export default function LeadsMapClient() {
                 setSavedRoutes(prev => prev.map(r => r.id === routeId ? { ...r, ...storableRoute, directions } : r));
                 toast({ title: "Route Updated", description: "Your route has been successfully updated." });
             } else {
-                 // Create new route
+                // Create new route
                 routeId = await saveUserRoute(assigneeId, storableRoute);
                 const newRoute: SavedRoute = { ...storableRoute, id: routeId, directions, userName: allUsers.find(u => u.uid === assigneeId)?.displayName || 'Unknown' }
                 setSavedRoutes(prev => [...prev, newRoute]);
                 toast({ title: "Route Saved", description: "Your new route has been saved." });
             }
-    
+
             localStorage.setItem('activeRouteId', routeId);
             setIsSaveRouteDialogOpen(false);
             setRouteName('');
             setRouteDate(undefined);
             setRouteAssignee('');
-    
+
         } catch (error) {
             console.error("Failed to save route:", error);
             toast({ variant: 'destructive', title: 'Error', description: 'Could not save the route.' });
@@ -629,7 +633,7 @@ export default function LeadsMapClient() {
             setIsSavingRoute(false);
         }
     };
-    
+
     const handleSaveProspectingArea = async () => {
         if (!newAreaName.trim()) {
             toast({ variant: 'destructive', title: 'Missing Name', description: 'Please provide a name for the prospecting area.' });
@@ -644,15 +648,15 @@ export default function LeadsMapClient() {
             return;
         }
         if (!userProfile?.uid) {
-             toast({ variant: 'destructive', title: 'Authentication Error', description: 'Could not identify user.' });
-             return;
+            toast({ variant: 'destructive', title: 'Authentication Error', description: 'Could not identify user.' });
+            return;
         }
 
         setIsSavingArea(true);
         try {
             const isUnassigned = newAreaAssignees.length === 0;
             const assigneeIds = isUnassigned ? [userProfile.uid] : newAreaAssignees;
-            
+
             // If it's a franchisee, it starts as pending
             const status: StorableRoute['status'] = userProfile.activeRole === 'Franchisee' ? 'Pending Approval' : 'Approved';
 
@@ -682,7 +686,7 @@ export default function LeadsMapClient() {
                 await Promise.all(savePromises);
                 toast({ title: 'Success', description: status === 'Pending Approval' ? 'Area submitted for approval.' : `Prospecting area saved for ${assigneeIds.length} user(s).` });
             }
-            
+
             fetchData();
             setNewAreaName('');
             setNewAreaNotes('');
@@ -750,42 +754,41 @@ export default function LeadsMapClient() {
     };
 
     const Legend = () => (
-      <div className="p-4 border-t">
-        <h4 className="font-medium mb-2 text-base">Legend</h4>
-        <div className="space-y-2 text-sm">
-          <div className="flex items-center gap-2">
-            <img src="http://maps.google.com/mapfiles/ms/icons/green-dot.png" alt="Signed Customer" className="h-4 w-4" />
-            <span>Signed Customer</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <img src="http://maps.google.com/mapfiles/ms/icons/ltblue-dot.png" alt="Lead (New)" className="h-4 w-4" />
-            <span>Lead (New)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <img src="http://maps.google.com/mapfiles/ms/icons/blue-dot.png" alt="Lead (In Progress)" className="h-4 w-4" />
-            <span>Lead (In Progress)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <img src="http://maps.google.com/mapfiles/ms/icons/yellow-dot.png" alt="Lead (Qualified/Trial)" className="h-4 w-4" />
-            <span>Lead (Qualified/Trial)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <img src="http://maps.google.com/mapfiles/ms/icons/red-dot.png" alt="Lead (Lost/Unqualified)" className="h-4 w-4" />
-            <span>Lost / Unqualified / Lost Customer</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <img src="http://maps.google.com/mapfiles/ms/icons/purple-dot.png" alt="Selected for Route" className="h-4 w-4" />
-            <span>Selected for Route</span>
-          </div>
+        <div className="p-4 border-t">
+            <h4 className="font-medium mb-2 text-base">Legend</h4>
+            <div className="space-y-2 text-sm">
+                <div className="flex items-center gap-2">
+                    <img src="http://maps.google.com/mapfiles/ms/icons/green-dot.png" alt="Signed Customer" className="h-4 w-4" />
+                    <span>Signed Customer</span>
+                </div>
+                <div className="flex items-center gap-2">
+                    <img src="http://maps.google.com/mapfiles/ms/icons/ltblue-dot.png" alt="Lead (New)" className="h-4 w-4" />
+                    <span>Lead (New)</span>
+                </div>
+                <div className="flex items-center gap-2">
+                    <img src="http://maps.google.com/mapfiles/ms/icons/blue-dot.png" alt="Lead (In Progress)" className="h-4 w-4" />
+                    <span>Lead (In Progress)</span>
+                </div>
+                <div className="flex items-center gap-2">
+                    <img src="http://maps.google.com/mapfiles/ms/icons/yellow-dot.png" alt="Lead (Qualified/Trial)" className="h-4 w-4" />
+                    <span>Lead (Qualified/Trial)</span>
+                </div>
+                <div className="flex items-center gap-2">
+                    <img src="http://maps.google.com/mapfiles/ms/icons/red-dot.png" alt="Lead (Lost/Unqualified)" className="h-4 w-4" />
+                    <span>Lost / Unqualified / Lost Customer</span>
+                </div>
+                <div className="flex items-center gap-2">
+                    <img src="http://maps.google.com/mapfiles/ms/icons/purple-dot.png" alt="Selected for Route" className="h-4 w-4" />
+                    <span>Selected for Route</span>
+                </div>
+            </div>
         </div>
-      </div>
     );
 
     const uniqueFranchisees: Option[] = useMemo(() => {
-        const franchisees = Array.from(new Set(allMapData.map(lead => lead.franchisee).filter(Boolean)));
-        return franchisees.map(f => ({ value: f as string, label: f as string })).sort((a, b) => a.label.localeCompare(b.label));
-    }, [allMapData]);
-    
+        return buildFranchiseeFilterOptions(franchisees, allMapData as any);
+    }, [franchisees, allMapData]);
+
     const uniqueDialers: Option[] = useMemo(() => {
         const dialers = Array.from(new Set(allMapData.map(lead => lead.dialerAssigned).filter(Boolean)));
         return dialers.map(d => ({ value: d as string, label: d as string })).sort((a, b) => a.label.localeCompare(b.label));
@@ -809,7 +812,7 @@ export default function LeadsMapClient() {
     }, [allUsers]);
 
     const allStatuses: LeadStatus[] = [...new Set(allMapData.map(l => l.status))];
-    const statusOptions: Option[] = allStatuses.map(s => ({ value: s, label: s })).sort((a,b) => a.label.localeCompare(b.label));
+    const statusOptions: Option[] = allStatuses.map(s => ({ value: s, label: s })).sort((a, b) => a.label.localeCompare(b.label));
     const hasActiveMapFilters = Object.values(mapFilters).some(v => (Array.isArray(v) && v.length > 0) || (typeof v === 'string' && v !== 'all' && v !== ''));
 
 
@@ -821,519 +824,531 @@ export default function LeadsMapClient() {
 
     return (
         <>
-        <div className="h-full flex flex-col gap-4">
-             <Card>
-                <Collapsible>
-                    <CardHeader>
-                        <div className="flex justify-between items-center">
-                            <CardTitle>Map Controls</CardTitle>
-                             <div className="flex items-center gap-2">
-                                <Button
-                                    onClick={() => setMapTypeId(prev => prev === 'roadmap' ? 'satellite' : 'roadmap')}
-                                    variant="outline"
-                                    size="sm"
-                                >
-                                    <Satellite className="mr-2 h-4 w-4" />
-                                    {mapTypeId === 'roadmap' ? 'Satellite' : 'Roadmap'}
-                                </Button>
-                                <CollapsibleTrigger asChild>
-                                    <Button variant="ghost" size="sm"><SlidersHorizontal className="mr-2 h-4 w-4" /> Toggle Controls</Button>
-                                </CollapsibleTrigger>
-                            </div>
-                        </div>
-                    </CardHeader>
-                    <CollapsibleContent>
-                        <CardContent className="space-y-4">
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
-                                <div className="space-y-2">
-                                    <Label>Go to Location</Label>
-                                    <input ref={geoSearchInputRef} placeholder="Enter a location..." className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50" />
-                                </div>
-                                <div className="space-y-2">
-                                    <Label>Company Name</Label>
-                                    <Input value={mapFilters.companyName} onChange={e => handleMapFilterChange('companyName', e.target.value)} />
-                                </div>
-                                {!isFranchisee && (
-                                     <div className="space-y-2">
-                                         <Label>Franchisee</Label>
-                                         <MultiSelectCombobox options={uniqueFranchisees} selected={mapFilters.franchisee} onSelectedChange={(val) => handleMapFilterChange('franchisee', val)} placeholder="Select franchisees..."/>
-                                     </div>
-                                 )}
-                                 <div className="space-y-2">
-                                     <Label>Status</Label>
-                                     <MultiSelectCombobox options={statusOptions} selected={mapFilters.status} onSelectedChange={(val) => handleMapFilterChange('status', val)} placeholder="Select statuses..."/>
-                                 </div>
-                                  <div className="space-y-2">
-                                     <Label>Assigned Dialer</Label>
-                                     <MultiSelectCombobox options={uniqueDialers} selected={mapFilters.dialerAssigned} onSelectedChange={(val) => handleMapFilterChange('dialerAssigned', val)} placeholder="Select dialers..."/>
-                                 </div>
-                                  <div className="space-y-2">
-                                     <Label>Lead Type</Label>
-                                     <Select value={mapFilters.leadType} onValueChange={(v) => handleMapFilterChange('leadType', v)}>
-                                         <SelectTrigger><SelectValue /></SelectTrigger>
-                                         <SelectContent>
-                                             <SelectItem value="all">All Items</SelectItem>
-                                             <SelectItem value="customers">Signed Customers</SelectItem>
-                                             <SelectItem value="leads">Leads</SelectItem>
-                                             <SelectItem value="lost_customers">Lost Customers</SelectItem>
-                                         </SelectContent>
-                                     </Select>
-                                 </div>
-                                 {!isFranchisee && (
-                                     <div className="space-y-2">
-                                         <Label>Campaign</Label>
-                                         <Select value={mapFilters.campaign} onValueChange={(v) => handleMapFilterChange('campaign', v)}>
-                                             <SelectTrigger><SelectValue /></SelectTrigger>
-                                             <SelectContent>
-                                                 <SelectItem value="all">All Campaigns</SelectItem>
-                                                 {uniqueCampaigns.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
-                                             </SelectContent>
-                                         </Select>
-                                     </div>
-                                 )}
-                                <div className="space-y-2">
-                                    <Label>State</Label>
-                                    <MultiSelectCombobox options={uniqueStates} selected={mapFilters.state} onSelectedChange={(val) => handleMapFilterChange('state', val)} placeholder="Select states..."/>
-                                </div>
-                                <div className="space-y-2">
-                                    <Label>Visit Note</Label>
-                                    <Select value={mapFilters.hasVisitNote} onValueChange={(v) => handleMapFilterChange('hasVisitNote', v)}>
-                                        <SelectTrigger><SelectValue /></SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="all">All</SelectItem>
-                                            <SelectItem value="yes">With Visit Note</SelectItem>
-                                            <SelectItem value="no">Without Visit Note</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                            </div>
-                             {hasActiveMapFilters && (
-                                <div className="pt-4">
-                                    <Button variant="ghost" onClick={clearMapFilters}>
-                                        <X className="mr-2 h-4 w-4" /> Clear All Filters
+            <div className="h-full flex flex-col gap-4">
+                <Card>
+                    <Collapsible>
+                        <CardHeader>
+                            <div className="flex justify-between items-center">
+                                <CardTitle>Map Controls</CardTitle>
+                                <div className="flex items-center gap-2">
+                                    <Button
+                                        onClick={() => setMapTypeId(prev => prev === 'roadmap' ? 'satellite' : 'roadmap')}
+                                        variant="outline"
+                                        size="sm"
+                                    >
+                                        <Satellite className="mr-2 h-4 w-4" />
+                                        {mapTypeId === 'roadmap' ? 'Satellite' : 'Roadmap'}
                                     </Button>
+                                    <CollapsibleTrigger asChild>
+                                        <Button variant="ghost" size="sm"><SlidersHorizontal className="mr-2 h-4 w-4" /> Toggle Controls</Button>
+                                    </CollapsibleTrigger>
                                 </div>
-                            )}
-                        </CardContent>
-                    </CollapsibleContent>
-                </Collapsible>
-            </Card>
-            <div id="step-territory-pin" className="flex-grow flex-col md:flex-row flex gap-4">
-                <Card className="w-full md:max-w-sm lg:max-w-md flex flex-col">
-                    <Tabs defaultValue="prospecting" value={activeTab} onValueChange={setActiveTab} className="flex flex-col flex-grow">
-                         <CardHeader className="pb-2 flex-shrink-0">
-                            <TabsList className="grid w-full grid-cols-2 mt-2">
-                                <TabsTrigger value="prospecting">Prospecting Area</TabsTrigger>
-                                <TabsTrigger value="route-planner">Route Planner</TabsTrigger>
-                            </TabsList>
+                            </div>
                         </CardHeader>
-                        
-                        <TabsContent value="prospecting" className="mt-0 flex-grow overflow-hidden flex flex-col">
-                            <CardContent className="flex-grow overflow-hidden flex flex-col gap-2">
-                               <div className="space-y-2">
-                                    <Label htmlFor="street-search">Search by Street or Building</Label>
-                                    <Input ref={streetSearchInputCallbackRef} placeholder="Search for a street..."/>
-                                </div>
-                                <Label>Streets/Buildings for Area ({streetsForArea.length})</Label>
-                                <ScrollArea className="h-40 rounded-md border">
-                                    {streetsForArea.length > 0 ? (
-                                        <div className="p-2 text-sm space-y-1">
-                                            {streetsForArea.map(s => (
-                                                <div key={s.place_id} className="flex items-center justify-between p-1 rounded-md hover:bg-accent">
-                                                    <span>{s.description}</span>
-                                                    <Button 
-                                                        variant="ghost" 
-                                                        size="icon" 
-                                                        className="h-6 w-6" 
-                                                        onClick={() => setStreetsForArea(prev => prev.filter(street => street.place_id !== s.place_id))}
-                                                    >
-                                                        <X className="h-4 w-4" />
-                                                    </Button>
-                                                </div>
-                                            ))}
+                        <CollapsibleContent>
+                            <CardContent className="space-y-4">
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+                                    <div className="space-y-2">
+                                        <Label>Go to Location</Label>
+                                        <input ref={geoSearchInputRef} placeholder="Enter a location..." className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50" />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label>Company Name</Label>
+                                        <Input value={mapFilters.companyName} onChange={e => handleMapFilterChange('companyName', e.target.value)} />
+                                    </div>
+                                    {!isFranchisee && (
+                                        <div className="space-y-2">
+                                            <Label>Franchisee</Label>
+                                            <MultiSelectCombobox options={uniqueFranchisees} selected={mapFilters.franchisee} onSelectedChange={(val) => handleMapFilterChange('franchisee', val)} placeholder="Select franchisees..." />
                                         </div>
-                                    ) : (
-                                        <div className="p-4 text-center text-muted-foreground text-sm">Search for streets/buildings to add them here.</div>
                                     )}
-                                </ScrollArea>
-                                <Button className="w-full" onClick={() => setIsSaveAreaDialogOpen(true)} disabled={streetsForArea.length === 0}>
-                                    {loadedRoute ? 'Update Prospecting Area' : 'Save Prospecting Area'}
-                                </Button>
-                            </CardContent>
-                        </TabsContent>
-                        <TabsContent value="route-planner" className="mt-0 flex-grow overflow-hidden flex flex-col">
-                            <CardContent className="flex-grow overflow-hidden flex flex-col gap-2">
-                                <div className="space-y-2">
-                                    <Label>Route Controls</Label>
-                                    <div className="flex items-center justify-between">
-                                        <div className="flex items-center gap-2">
-                                            <Button variant={selectionMode === 'info' ? 'secondary' : 'outline'} onClick={() => setSelectionMode('info')}><Info className="mr-2" /> Info</Button>
-                                            <Button variant={selectionMode === 'select' ? 'secondary' : 'outline'} onClick={() => setSelectionMode('select')}><PlusCircle className="mr-2" /> Add to Route</Button>
+                                    <div className="space-y-2">
+                                        <Label>Status</Label>
+                                        <MultiSelectCombobox options={statusOptions} selected={mapFilters.status} onSelectedChange={(val) => handleMapFilterChange('status', val)} placeholder="Select statuses..." />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label>Assigned Dialer</Label>
+                                        <MultiSelectCombobox options={uniqueDialers} selected={mapFilters.dialerAssigned} onSelectedChange={(val) => handleMapFilterChange('dialerAssigned', val)} placeholder="Select dialers..." />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label>Lead Type</Label>
+                                        <SearchableSelect
+                                            value={mapFilters.leadType}
+                                            onValueChange={(v) => handleMapFilterChange('leadType', v)}
+                                            placeholder="All Items"
+                                            searchPlaceholder="Search lead type..."
+                                            sortAlphabetically={false}
+                                            triggerClassName="w-full bg-white"
+                                        >
+                                            <SearchableSelectItem value="all">All Items</SearchableSelectItem>
+                                            <SearchableSelectItem value="customers">Signed Customers</SearchableSelectItem>
+                                            <SearchableSelectItem value="leads">Leads</SearchableSelectItem>
+                                            <SearchableSelectItem value="lost_customers">Lost Customers</SearchableSelectItem>
+                                        </SearchableSelect>
+                                    </div>
+                                    {!isFranchisee && (
+                                        <div className="space-y-2">
+                                            <Label>Campaign</Label>
+                                            <SearchableSelect
+                                                value={mapFilters.campaign}
+                                                onValueChange={(v) => handleMapFilterChange('campaign', v)}
+                                                placeholder="All Campaigns"
+                                                searchPlaceholder="Search campaign..."
+                                                sortAlphabetically={true}
+                                                triggerClassName="w-full bg-white"
+                                            >
+                                                <SearchableSelectItem value="all">All Campaigns</SearchableSelectItem>
+                                                {uniqueCampaigns.map(c => <SearchableSelectItem key={c.value} value={c.value}>{c.label}</SearchableSelectItem>)}
+                                            </SearchableSelect>
                                         </div>
+                                    )}
+                                    <div className="space-y-2">
+                                        <Label>State</Label>
+                                        <MultiSelectCombobox options={uniqueStates} selected={mapFilters.state} onSelectedChange={(val) => handleMapFilterChange('state', val)} placeholder="Select states..." />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label>Visit Note</Label>
+                                        <SearchableSelect
+                                            value={mapFilters.hasVisitNote}
+                                            onValueChange={(v) => handleMapFilterChange('hasVisitNote', v)}
+                                            placeholder="All"
+                                            searchPlaceholder="Search visit note..."
+                                            sortAlphabetically={false}
+                                            triggerClassName="w-full bg-white"
+                                        >
+                                            <SearchableSelectItem value="all">All</SearchableSelectItem>
+                                            <SearchableSelectItem value="yes">With Visit Note</SearchableSelectItem>
+                                            <SearchableSelectItem value="no">Without Visit Note</SearchableSelectItem>
+                                        </SearchableSelect>
                                     </div>
                                 </div>
-                                <div className="space-y-2">
-                                    <Label>Stops ({selectedRouteLeads.length})</Label>
-                                    <div className="flex gap-2">
-                                        <Button onClick={handleClearRoute} variant="destructive" className="w-full">Clear All Stops</Button>
+                                {hasActiveMapFilters && (
+                                    <div className="pt-4">
+                                        <Button variant="ghost" onClick={clearMapFilters}>
+                                            <X className="mr-2 h-4 w-4" /> Clear All Filters
+                                        </Button>
                                     </div>
-                                    <ScrollArea className="h-48 rounded-md border">
-                                        {selectedRouteLeads.length > 0 ? (
-                                            <div className="p-2 space-y-2">
-                                                {selectedRouteLeads.map((lead, index) => (
-                                                    <div key={lead.id} className="flex items-center justify-between p-2 rounded-md bg-muted text-sm">
-                                                        <span className="truncate">{index + 1}. {lead.companyName}</span>
-                                                        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setSelectedRouteLeads(prev => prev.filter(l => l.id !== lead.id))}>
+                                )}
+                            </CardContent>
+                        </CollapsibleContent>
+                    </Collapsible>
+                </Card>
+                <div id="step-territory-pin" className="flex-grow flex-col md:flex-row flex gap-4">
+                    <Card className="w-full md:max-w-sm lg:max-w-md flex flex-col">
+                        <Tabs defaultValue="prospecting" value={activeTab} onValueChange={setActiveTab} className="flex flex-col flex-grow">
+                            <CardHeader className="pb-2 flex-shrink-0">
+                                <TabsList className="grid w-full grid-cols-2 mt-2">
+                                    <TabsTrigger value="prospecting">Prospecting Area</TabsTrigger>
+                                    <TabsTrigger value="route-planner">Route Planner</TabsTrigger>
+                                </TabsList>
+                            </CardHeader>
+
+                            <TabsContent value="prospecting" className="mt-0 flex-grow overflow-hidden flex flex-col">
+                                <CardContent className="flex-grow overflow-hidden flex flex-col gap-2">
+                                    <div className="space-y-2">
+                                        <Label htmlFor="street-search">Search by Street or Building</Label>
+                                        <Input ref={streetSearchInputCallbackRef} placeholder="Search for a street..." />
+                                    </div>
+                                    <Label>Streets/Buildings for Area ({streetsForArea.length})</Label>
+                                    <ScrollArea className="h-40 rounded-md border">
+                                        {streetsForArea.length > 0 ? (
+                                            <div className="p-2 text-sm space-y-1">
+                                                {streetsForArea.map(s => (
+                                                    <div key={s.place_id} className="flex items-center justify-between p-1 rounded-md hover:bg-accent">
+                                                        <span>{s.description}</span>
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            className="h-6 w-6"
+                                                            onClick={() => setStreetsForArea(prev => prev.filter(street => street.place_id !== s.place_id))}
+                                                        >
                                                             <X className="h-4 w-4" />
                                                         </Button>
                                                     </div>
                                                 ))}
                                             </div>
                                         ) : (
-                                            <div className="p-4 text-center text-muted-foreground text-sm">Select leads on the map to add them to your route.</div>
+                                            <div className="p-4 text-center text-muted-foreground text-sm">Search for streets/buildings to add them here.</div>
                                         )}
                                     </ScrollArea>
-                                </div>
-                                <div className="space-y-2">
-                                    <Label>Route Options</Label>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                        <Input ref={startPointRef} placeholder="Start point (optional)" />
-                                        <Input ref={endPointRef} placeholder="End point (optional)" />
-                                    </div>
-                                    <Select value={travelMode} onValueChange={(v) => setTravelMode(v as google.maps.TravelMode)}>
-                                        <SelectTrigger><SelectValue /></SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="DRIVING">Driving</SelectItem>
-                                            <SelectItem value="WALKING">Walking</SelectItem>
-                                            <SelectItem value="BICYCLING">Bicycling</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                    <Button onClick={handleCalculateRoute} disabled={isCalculatingRoute || selectedRouteLeads.length < 2} className="w-full">
-                                        {isCalculatingRoute ? <Loader /> : "Calculate Route"}
+                                    <Button className="w-full" onClick={() => setIsSaveAreaDialogOpen(true)} disabled={streetsForArea.length === 0}>
+                                        {loadedRoute ? 'Update Prospecting Area' : 'Save Prospecting Area'}
                                     </Button>
-                                </div>
-                                 <Button onClick={handleSaveRouteDialog} className="w-full" disabled={selectedRouteLeads.length === 0}>
-                                    Save Route
-                                </Button>
-                            </CardContent>
-                        </TabsContent>
-                    </Tabs>
-                    <Legend />
-                </Card>
-                <div className="relative rounded-lg overflow-hidden border h-[80vh] flex-grow">
-                    <GoogleMap
-                        mapContainerStyle={containerStyle}
-                        center={defaultCenter}
-                        zoom={4}
-                        onLoad={onMapLoad}
-                        onClick={onMapClick}
-                        options={{
-                            streetViewControl: false,
-                            mapTypeControl: false,
-                            fullscreenControl: false
-                        }}
-                        mapTypeId={mapTypeId}
-                    >
-                         {directions && <DirectionsRenderer directions={directions} options={{ suppressMarkers: true }} />}
+                                </CardContent>
+                            </TabsContent>
+                            <TabsContent value="route-planner" className="mt-0 flex-grow overflow-hidden flex flex-col">
+                                <CardContent className="flex-grow overflow-hidden flex flex-col gap-2">
+                                    <div className="space-y-2">
+                                        <Label>Route Controls</Label>
+                                        <div className="flex items-center justify-between">
+                                            <div className="flex items-center gap-2">
+                                                <Button variant={selectionMode === 'info' ? 'secondary' : 'outline'} onClick={() => setSelectionMode('info')}><Info className="mr-2" /> Info</Button>
+                                                <Button variant={selectionMode === 'select' ? 'secondary' : 'outline'} onClick={() => setSelectionMode('select')}><PlusCircle className="mr-2" /> Add to Route</Button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label>Stops ({selectedRouteLeads.length})</Label>
+                                        <div className="flex gap-2">
+                                            <Button onClick={handleClearRoute} variant="destructive" className="w-full">Clear All Stops</Button>
+                                        </div>
+                                        <ScrollArea className="h-48 rounded-md border">
+                                            {selectedRouteLeads.length > 0 ? (
+                                                <div className="p-2 space-y-2">
+                                                    {selectedRouteLeads.map((lead, index) => (
+                                                        <div key={lead.id} className="flex items-center justify-between p-2 rounded-md bg-muted text-sm">
+                                                            <span className="truncate">{index + 1}. {lead.companyName}</span>
+                                                            <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setSelectedRouteLeads(prev => prev.filter(l => l.id !== lead.id))}>
+                                                                <X className="h-4 w-4" />
+                                                            </Button>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            ) : (
+                                                <div className="p-4 text-center text-muted-foreground text-sm">Select leads on the map to add them to your route.</div>
+                                            )}
+                                        </ScrollArea>
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label>Route Options</Label>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                            <Input ref={startPointRef} placeholder="Start point (optional)" />
+                                            <Input ref={endPointRef} placeholder="End point (optional)" />
+                                        </div>
+                                        <Select value={travelMode} onValueChange={(v) => setTravelMode(v as google.maps.TravelMode)}>
+                                            <SelectTrigger><SelectValue /></SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="DRIVING">Driving</SelectItem>
+                                                <SelectItem value="WALKING">Walking</SelectItem>
+                                                <SelectItem value="BICYCLING">Bicycling</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                        <Button onClick={handleCalculateRoute} disabled={isCalculatingRoute || selectedRouteLeads.length < 2} className="w-full">
+                                            {isCalculatingRoute ? <Loader /> : "Calculate Route"}
+                                        </Button>
+                                    </div>
+                                    <Button onClick={handleSaveRouteDialog} className="w-full" disabled={selectedRouteLeads.length === 0}>
+                                        Save Route
+                                    </Button>
+                                </CardContent>
+                            </TabsContent>
+                        </Tabs>
+                        <Legend />
+                    </Card>
+                    <div className="relative rounded-lg overflow-hidden border h-[80vh] flex-grow">
+                        <GoogleMap
+                            mapContainerStyle={containerStyle}
+                            center={defaultCenter}
+                            zoom={4}
+                            onLoad={onMapLoad}
+                            onClick={onMapClick}
+                            options={{
+                                streetViewControl: false,
+                                mapTypeControl: false,
+                                fullscreenControl: false
+                            }}
+                            mapTypeId={mapTypeId}
+                        >
+                            {directions && <DirectionsRenderer directions={directions} options={{ suppressMarkers: true }} />}
 
-                        {franchisees.map((franchisee) => {
-                            const color = getFranchiseeColor(franchisee.internalId);
-                            const territories = franchisee.territoryJson || [];
-                            return territories.map((t: any, idx: number) => {
-                                if (!t.lat || !t.lng) return null;
+                            {franchisees.map((franchisee) => {
+                                const color = getFranchiseeColor(franchisee.internalId);
+                                const territories = franchisee.territoryJson || [];
+                                return territories.map((t: any, idx: number) => {
+                                    if (!t.lat || !t.lng) return null;
+                                    return (
+                                        <CircleF
+                                            key={`${franchisee.internalId}-${t.suburbs}-${t.post_code}-${idx}`}
+                                            center={{ lat: t.lat, lng: t.lng }}
+                                            radius={2500}
+                                            options={{
+                                                fillColor: color,
+                                                fillOpacity: 0.15,
+                                                strokeColor: color,
+                                                strokeOpacity: 0.5,
+                                                strokeWeight: 1,
+                                                clickable: false,
+                                                zIndex: 1,
+                                            }}
+                                        />
+                                    );
+                                });
+                            })}
+
+                            {groupedMapData.map((group, groupIdx) => {
+                                const firstLead = group[0];
+                                const lat = Number(firstLead.latitude);
+                                const lng = Number(firstLead.longitude);
+                                if (isNaN(lat) || isNaN(lng)) return null;
+
+                                // Determine group priority status for pin icon
+                                let displayStatus: LeadStatus = firstLead.status;
+                                if (group.some(l => l.status === 'Won')) displayStatus = 'Won';
+                                else if (group.some(l => ['Qualified', 'Pre Qualified', 'Trialing ShipMate'].includes(l.status))) displayStatus = 'Qualified';
+                                else if (group.some(l => ['In Progress', 'Contacted', 'Connected'].includes(l.status))) displayStatus = 'In Progress';
+
+                                const isSelected = group.some(l => selectedRouteLeads.some(rl => rl.id === l.id));
+                                const isHovered = group.some(l => l.id === hoveredLeadId);
+
                                 return (
-                                    <CircleF
-                                        key={`${franchisee.internalId}-${t.suburbs}-${t.post_code}-${idx}`}
-                                        center={{ lat: t.lat, lng: t.lng }}
-                                        radius={2500}
-                                        options={{
-                                            fillColor: color,
-                                            fillOpacity: 0.15,
-                                            strokeColor: color,
-                                            strokeOpacity: 0.5,
-                                            strokeWeight: 1,
-                                            clickable: false,
-                                            zIndex: 1,
+                                    <MarkerF
+                                        key={`group-${groupIdx}-${firstLead.id}`}
+                                        position={{ lat, lng }}
+                                        onClick={() => onMarkerClick(group)}
+                                        onMouseOver={() => setHoveredLeadId(group[0].id)}
+                                        onMouseOut={() => setHoveredLeadId(null)}
+                                        label={group.length > 1 ? { text: group.length.toString(), color: 'white', fontWeight: 'bold' } : undefined}
+                                        icon={{
+                                            url: getPinIcon(displayStatus, isSelected, isHovered)
                                         }}
                                     />
                                 );
-                            });
-                        })}
+                            })}
 
-                        {groupedMapData.map((group, groupIdx) => {
-                            const firstLead = group[0];
-                            const lat = Number(firstLead.latitude);
-                            const lng = Number(firstLead.longitude);
-                            if (isNaN(lat) || isNaN(lng)) return null;
-
-                            // Determine group priority status for pin icon
-                            let displayStatus: LeadStatus = firstLead.status;
-                            if (group.some(l => l.status === 'Won')) displayStatus = 'Won';
-                            else if (group.some(l => ['Qualified', 'Pre Qualified', 'Trialing ShipMate'].includes(l.status))) displayStatus = 'Qualified';
-                            else if (group.some(l => ['In Progress', 'Contacted', 'Connected'].includes(l.status))) displayStatus = 'In Progress';
-
-                            const isSelected = group.some(l => selectedRouteLeads.some(rl => rl.id === l.id));
-                            const isHovered = group.some(l => l.id === hoveredLeadId);
-
-                            return (
+                            {searchedLocation && (
                                 <MarkerF
-                                    key={`group-${groupIdx}-${firstLead.id}`}
-                                    position={{ lat, lng }}
-                                    onClick={() => onMarkerClick(group)}
-                                    onMouseOver={() => setHoveredLeadId(group[0].id)}
-                                    onMouseOut={() => setHoveredLeadId(null)}
-                                    label={group.length > 1 ? { text: group.length.toString(), color: 'white', fontWeight: 'bold' } : undefined}
+                                    position={searchedLocation}
                                     icon={{
-                                        url: getPinIcon(displayStatus, isSelected, isHovered)
+                                        url: "http://maps.google.com/mapfiles/ms/icons/orange-dot.png",
                                     }}
                                 />
-                            );
-                        })}
-                        
-                        {searchedLocation && (
-                            <MarkerF
-                                position={searchedLocation}
-                                icon={{
-                                    url: "http://maps.google.com/mapfiles/ms/icons/orange-dot.png",
-                                }}
-                            />
-                        )}
+                            )}
 
-                        {selectedGroup && (
-                            <InfoWindowF
-                                position={{ lat: Number(selectedGroup[0].latitude!), lng: Number(selectedGroup[0].longitude!) }}
-                                onCloseClick={onInfoWindowClose}
-                                options={infoWindowOptions}
-                            >
-                                <div className="p-2 max-w-md">
-                                    {selectedGroup.length === 1 ? (
-                                        <div className="space-y-2">
-                                            <h3 className="font-bold text-lg">{selectedGroup[0].companyName}</h3>
-                                            <p className="text-sm text-muted-foreground">{formatAddress(selectedGroup[0].address as Address)}</p>
-                                            <div className="flex items-center gap-2">
-                                                <LeadStatusBadge status={selectedGroup[0].status} />
-                                                {selectedGroup[0].isCompany && <Badge variant="secondary">Signed Customer</Badge>}
+                            {selectedGroup && (
+                                <InfoWindowF
+                                    position={{ lat: Number(selectedGroup[0].latitude!), lng: Number(selectedGroup[0].longitude!) }}
+                                    onCloseClick={onInfoWindowClose}
+                                    options={infoWindowOptions}
+                                >
+                                    <div className="p-2 max-w-md">
+                                        {selectedGroup.length === 1 ? (
+                                            <div className="space-y-2">
+                                                <h3 className="font-bold text-lg">{selectedGroup[0].companyName}</h3>
+                                                <p className="text-sm text-muted-foreground">{formatAddress(selectedGroup[0].address as Address)}</p>
+                                                <div className="flex items-center gap-2">
+                                                    <LeadStatusBadge status={selectedGroup[0].status} />
+                                                    {selectedGroup[0].isCompany && <Badge variant="secondary">Signed Customer</Badge>}
+                                                </div>
+                                                <div className="flex flex-col gap-2 pt-2">
+                                                    <Button size="sm" onClick={() => window.open(selectedGroup[0].isCompany ? `/companies/${selectedGroup[0].id}` : `/leads/${selectedGroup[0].id}`, '_blank')}>
+                                                        <ExternalLink className="mr-2 h-4 w-4" /> View {selectedGroup[0].isCompany ? 'Profile' : 'Lead'}
+                                                    </Button>
+                                                </div>
                                             </div>
-                                            <div className="flex flex-col gap-2 pt-2">
-                                                <Button size="sm" onClick={() => window.open(selectedGroup[0].isCompany ? `/companies/${selectedGroup[0].id}` : `/leads/${selectedGroup[0].id}`, '_blank')}>
-                                                    <ExternalLink className="mr-2 h-4 w-4" /> View {selectedGroup[0].isCompany ? 'Profile' : 'Lead'}
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    ) : (
-                                        <div className="space-y-3">
-                                            <div className="flex items-center justify-between border-b pb-2">
-                                                <h3 className="font-bold">{selectedGroup.length} Records at this Location</h3>
-                                            </div>
-                                            <ScrollArea className="h-64">
-                                                <Table>
-                                                    <TableHeader>
-                                                        <TableRow>
-                                                            <TableHead>Company</TableHead>
-                                                            <TableHead>Status</TableHead>
-                                                            <TableHead className="text-right">Action</TableHead>
-                                                        </TableRow>
-                                                    </TableHeader>
-                                                    <TableBody>
-                                                        {selectedGroup.map((lead) => (
-                                                            <TableRow key={lead.id}>
-                                                                <TableCell className="font-medium p-2 text-xs">
-                                                                    {lead.companyName}
-                                                                </TableCell>
-                                                                <TableCell className="p-2">
-                                                                    <LeadStatusBadge status={lead.status} />
-                                                                </TableCell>
-                                                                <TableCell className="text-right p-2">
-                                                                    <div className="flex flex-col gap-1">
-                                                                        <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => window.open(lead.isCompany ? `/companies/${lead.id}` : `/leads/${lead.id}`, '_blank')}>
-                                                                            View
-                                                                        </Button>
-                                                                        {selectionMode === 'select' && (
-                                                                            <Button 
-                                                                                size="sm" 
-                                                                                variant={selectedRouteLeads.some(rl => rl.id === lead.id) ? 'destructive' : 'outline'} 
-                                                                                className="h-7 text-xs"
-                                                                                onClick={() => {
-                                                                                    setSelectedRouteLeads(prev => {
-                                                                                        const isSelected = prev.some(l => l.id === lead.id);
-                                                                                        if (isSelected) return prev.filter(l => l.id !== lead.id);
-                                                                                        return [...prev, lead];
-                                                                                    });
-                                                                                }}
-                                                                            >
-                                                                                {selectedRouteLeads.some(rl => rl.id === lead.id) ? 'Remove' : 'Add'}
-                                                                            </Button>
-                                                                        )}
-                                                                    </div>
-                                                                </TableCell>
+                                        ) : (
+                                            <div className="space-y-3">
+                                                <div className="flex items-center justify-between border-b pb-2">
+                                                    <h3 className="font-bold">{selectedGroup.length} Records at this Location</h3>
+                                                </div>
+                                                <ScrollArea className="h-64">
+                                                    <Table>
+                                                        <TableHeader>
+                                                            <TableRow>
+                                                                <TableHead>Company</TableHead>
+                                                                <TableHead>Status</TableHead>
+                                                                <TableHead className="text-right">Action</TableHead>
                                                             </TableRow>
-                                                        ))}
-                                                    </TableBody>
-                                                </Table>
-                                            </ScrollArea>
-                                        </div>
-                                    )}
-                                </div>
-                            </InfoWindowF>
-                        )}
+                                                        </TableHeader>
+                                                        <TableBody>
+                                                            {selectedGroup.map((lead) => (
+                                                                <TableRow key={lead.id}>
+                                                                    <TableCell className="font-medium p-2 text-xs">
+                                                                        {lead.companyName}
+                                                                    </TableCell>
+                                                                    <TableCell className="p-2">
+                                                                        <LeadStatusBadge status={lead.status} />
+                                                                    </TableCell>
+                                                                    <TableCell className="text-right p-2">
+                                                                        <div className="flex flex-col gap-1">
+                                                                            <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => window.open(lead.isCompany ? `/companies/${lead.id}` : `/leads/${lead.id}`, '_blank')}>
+                                                                                View
+                                                                            </Button>
+                                                                            {selectionMode === 'select' && (
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    variant={selectedRouteLeads.some(rl => rl.id === lead.id) ? 'destructive' : 'outline'}
+                                                                                    className="h-7 text-xs"
+                                                                                    onClick={() => {
+                                                                                        setSelectedRouteLeads(prev => {
+                                                                                            const isSelected = prev.some(l => l.id === lead.id);
+                                                                                            if (isSelected) return prev.filter(l => l.id !== lead.id);
+                                                                                            return [...prev, lead];
+                                                                                        });
+                                                                                    }}
+                                                                                >
+                                                                                    {selectedRouteLeads.some(rl => rl.id === lead.id) ? 'Remove' : 'Add'}
+                                                                                </Button>
+                                                                            )}
+                                                                        </div>
+                                                                    </TableCell>
+                                                                </TableRow>
+                                                            ))}
+                                                        </TableBody>
+                                                    </Table>
+                                                </ScrollArea>
+                                            </div>
+                                        )}
+                                    </div>
+                                </InfoWindowF>
+                            )}
 
-                         {myLocation && <MarkerF position={myLocation} title="Your Location" icon={{ url: "http://maps.google.com/mapfiles/ms/icons/green.png" }} />}
+                            {myLocation && <MarkerF position={myLocation} title="Your Location" icon={{ url: "http://maps.google.com/mapfiles/ms/icons/green.png" }} />}
 
-                    </GoogleMap>
+                        </GoogleMap>
+                    </div>
                 </div>
             </div>
-        </div>
-        <Dialog open={isSaveAreaDialogOpen} onOpenChange={setIsSaveAreaDialogOpen}>
-            <DialogContent className={cn(areaStep === 'camera' && "max-w-2xl")}>
-                <DialogHeader>
-                    <DialogTitle>{loadedRoute ? 'Update' : 'Save'} Prospecting Area</DialogTitle>
-                    <DialogDescription>
-                        {userProfile?.activeRole === 'Franchisee' ? 'Franchisees must provide evidence photos for approval.' : 'Set details for the prospecting area.'}
-                    </DialogDescription>
-                </DialogHeader>
-                
-                {areaStep === 'details' ? (
+            <Dialog open={isSaveAreaDialogOpen} onOpenChange={setIsSaveAreaDialogOpen}>
+                <DialogContent className={cn(areaStep === 'camera' && "max-w-2xl")}>
+                    <DialogHeader>
+                        <DialogTitle>{loadedRoute ? 'Update' : 'Save'} Prospecting Area</DialogTitle>
+                        <DialogDescription>
+                            {userProfile?.activeRole === 'Franchisee' ? 'Franchisees must provide evidence photos for approval.' : 'Set details for the prospecting area.'}
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {areaStep === 'details' ? (
+                        <div className="space-y-4 py-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="area-name">Area Name</Label>
+                                <Input id="area-name" value={newAreaName} onChange={(e) => setNewAreaName(e.target.value)} placeholder="e.g. Sydney CBD North" />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="area-notes">Notes</Label>
+                                <Textarea id="area-notes" value={newAreaNotes} onChange={(e) => setNewAreaNotes(e.target.value)} placeholder="Add any relevant notes for this area..." rows={4} />
+                            </div>
+                            {(userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Field Sales Admin') && (
+                                <div className="space-y-2">
+                                    <div className="flex items-center justify-between">
+                                        <Label htmlFor="area-assignees">Assign To Field Sales Users (Leave empty for Unassigned)</Label>
+                                        <Button variant="link" size="sm" onClick={() => setNewAreaAssignees(activeFieldSalesUserOptions.map(o => o.value))}>Select All</Button>
+                                    </div>
+                                    <MultiSelectCombobox
+                                        options={activeFieldSalesUserOptions}
+                                        selected={newAreaAssignees}
+                                        onSelectedChange={setNewAreaAssignees}
+                                        placeholder="Select users..."
+                                    />
+                                </div>
+                            )}
+                            <DialogFooter>
+                                <Button variant="outline" onClick={() => setIsSaveAreaDialogOpen(false)}>Cancel</Button>
+                                {userProfile?.activeRole === 'Franchisee' ? (
+                                    <Button onClick={() => setAreaStep('camera')}>Next: Capture Evidence</Button>
+                                ) : (
+                                    <Button onClick={handleSaveProspectingArea} disabled={isSavingArea}>
+                                        {isSavingArea ? <Loader /> : 'Save Area'}
+                                    </Button>
+                                )}
+                            </DialogFooter>
+                        </div>
+                    ) : (
+                        <div className="space-y-4 py-4">
+                            <div className="flex justify-between items-center mb-2">
+                                <Button variant="ghost" size="sm" onClick={() => setAreaStep('details')}><ChevronLeft className="mr-2 h-4 w-4" /> Back to Details</Button>
+                                <Badge variant="secondary">{areaImages.length} photo(s) captured</Badge>
+                            </div>
+
+                            <div className="relative aspect-video bg-muted rounded-md overflow-hidden flex items-center justify-center">
+                                {isCameraActive ? (
+                                    <>
+                                        <video ref={videoRef} className="w-full h-full object-cover" autoPlay playsInline muted />
+                                        <Button size="icon" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full h-12 w-12" onClick={handleCaptureImage}><CircleDot className="h-8 w-8" /></Button>
+                                        <Button size="icon" variant="ghost" className="absolute top-2 right-2 text-white" onClick={handleToggleCamera}><X /></Button>
+                                    </>
+                                ) : (
+                                    <div className="flex flex-col items-center gap-4">
+                                        <Button variant="outline" onClick={handleToggleCamera}><Camera className="mr-2 h-4 w-4" /> Start Camera</Button>
+                                        <div className="flex items-center gap-2">
+                                            <Label htmlFor="area-image-upload" className={cn(buttonVariants({ variant: "outline" }), "cursor-pointer")}>
+                                                <Upload className="mr-2 h-4 w-4" /> Upload Photo
+                                            </Label>
+                                            <Input id="area-image-upload" type="file" className="sr-only" accept="image/*" multiple onChange={handleImageUpload} />
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {areaImages.length > 0 && (
+                                <div className="grid grid-cols-3 gap-2 mt-4">
+                                    {areaImages.map((img, idx) => (
+                                        <div key={idx} className="relative aspect-video rounded border overflow-hidden group">
+                                            <img src={img} alt="Evidence" className="w-full h-full object-cover" />
+                                            <Button
+                                                variant="destructive"
+                                                size="icon"
+                                                className="absolute top-1 right-1 h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
+                                                onClick={() => setAreaImages(prev => prev.filter((_, i) => i !== idx))}
+                                            >
+                                                <X className="h-3 w-3" />
+                                            </Button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            <DialogFooter className="pt-4 border-t">
+                                <Button variant="outline" onClick={() => setIsSaveAreaDialogOpen(false)}>Cancel</Button>
+                                <Button onClick={handleSaveProspectingArea} disabled={isSavingArea || areaImages.length === 0}>
+                                    {isSavingArea ? <Loader /> : 'Submit for Approval'}
+                                </Button>
+                            </DialogFooter>
+                        </div>
+                    )}
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={isSaveRouteDialogOpen} onOpenChange={setIsSaveRouteDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Save Route</DialogTitle>
+                    </DialogHeader>
                     <div className="space-y-4 py-4">
                         <div className="space-y-2">
-                            <Label htmlFor="area-name">Area Name</Label>
-                            <Input id="area-name" value={newAreaName} onChange={(e) => setNewAreaName(e.target.value)} placeholder="e.g. Sydney CBD North" />
+                            <Label htmlFor="route-name">Route Name</Label>
+                            <Input id="route-name" value={routeName} onChange={(e) => setRouteName(e.target.value)} />
                         </div>
                         <div className="space-y-2">
-                            <Label htmlFor="area-notes">Notes</Label>
-                            <Textarea id="area-notes" value={newAreaNotes} onChange={(e) => setNewAreaNotes(e.target.value)} placeholder="Add any relevant notes for this area..." rows={4} />
+                            <Label htmlFor="route-date">Scheduled Date</Label>
+                            <Popover>
+                                <PopoverTrigger asChild>
+                                    <Button variant="outline" className="w-full justify-start text-left font-normal">
+                                        <CalendarIcon className="mr-2 h-4 w-4" />
+                                        {routeDate ? format(routeDate, "PPP") : <span>Pick a date</span>}
+                                    </Button>
+                                </PopoverTrigger>
+                                <PopoverContent className="w-auto p-0 z-[51]">
+                                    <CalendarPicker mode="single" selected={routeDate} onSelect={setRouteDate} initialFocus />
+                                </PopoverContent>
+                            </Popover>
                         </div>
                         {(userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Field Sales Admin') && (
                             <div className="space-y-2">
-                                <div className="flex items-center justify-between">
-                                    <Label htmlFor="area-assignees">Assign To Field Sales Users (Leave empty for Unassigned)</Label>
-                                    <Button variant="link" size="sm" onClick={() => setNewAreaAssignees(activeFieldSalesUserOptions.map(o => o.value))}>Select All</Button>
-                                </div>
-                                <MultiSelectCombobox 
-                                    options={activeFieldSalesUserOptions}
-                                    selected={newAreaAssignees}
-                                    onSelectedChange={setNewAreaAssignees}
-                                    placeholder="Select users..."
-                                />
+                                <Label htmlFor="route-assignee">Assign To</Label>
+                                <Select value={routeAssignee} onValueChange={setRouteAssignee}>
+                                    <SelectTrigger>
+                                        <SelectValue placeholder="Select a user" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {allUsers
+                                            .filter(u => (u.assignedRoles?.includes('Field Sales') || u.assignedRoles?.includes('Dashback') || u.assignedRoles?.includes('Field Sales Admin')) && !u.disabled)
+                                            .map(u => (
+                                                <SelectItem key={u.uid} value={u.uid}>{u.displayName || u.email}</SelectItem>
+                                            ))}
+                                    </SelectContent>
+                                </Select>
                             </div>
                         )}
-                        <DialogFooter>
-                            <Button variant="outline" onClick={() => setIsSaveAreaDialogOpen(false)}>Cancel</Button>
-                            {userProfile?.activeRole === 'Franchisee' ? (
-                                <Button onClick={() => setAreaStep('camera')}>Next: Capture Evidence</Button>
-                            ) : (
-                                <Button onClick={handleSaveProspectingArea} disabled={isSavingArea}>
-                                    {isSavingArea ? <Loader /> : 'Save Area'}
-                                </Button>
-                            )}
-                        </DialogFooter>
                     </div>
-                ) : (
-                    <div className="space-y-4 py-4">
-                        <div className="flex justify-between items-center mb-2">
-                            <Button variant="ghost" size="sm" onClick={() => setAreaStep('details')}><ChevronLeft className="mr-2 h-4 w-4" /> Back to Details</Button>
-                            <Badge variant="secondary">{areaImages.length} photo(s) captured</Badge>
-                        </div>
-                        
-                        <div className="relative aspect-video bg-muted rounded-md overflow-hidden flex items-center justify-center">
-                            {isCameraActive ? (
-                                <>
-                                    <video ref={videoRef} className="w-full h-full object-cover" autoPlay playsInline muted />
-                                    <Button size="icon" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full h-12 w-12" onClick={handleCaptureImage}><CircleDot className="h-8 w-8" /></Button>
-                                    <Button size="icon" variant="ghost" className="absolute top-2 right-2 text-white" onClick={handleToggleCamera}><X /></Button>
-                                </>
-                            ) : (
-                                <div className="flex flex-col items-center gap-4">
-                                    <Button variant="outline" onClick={handleToggleCamera}><Camera className="mr-2 h-4 w-4" /> Start Camera</Button>
-                                    <div className="flex items-center gap-2">
-                                        <Label htmlFor="area-image-upload" className={cn(buttonVariants({ variant: "outline" }), "cursor-pointer")}>
-                                            <Upload className="mr-2 h-4 w-4" /> Upload Photo
-                                        </Label>
-                                        <Input id="area-image-upload" type="file" className="sr-only" accept="image/*" multiple onChange={handleImageUpload} />
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-
-                        {areaImages.length > 0 && (
-                            <div className="grid grid-cols-3 gap-2 mt-4">
-                                {areaImages.map((img, idx) => (
-                                    <div key={idx} className="relative aspect-video rounded border overflow-hidden group">
-                                        <img src={img} alt="Evidence" className="w-full h-full object-cover" />
-                                        <Button 
-                                            variant="destructive" 
-                                            size="icon" 
-                                            className="absolute top-1 right-1 h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity" 
-                                            onClick={() => setAreaImages(prev => prev.filter((_, i) => i !== idx))}
-                                        >
-                                            <X className="h-3 w-3" />
-                                        </Button>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-
-                        <DialogFooter className="pt-4 border-t">
-                            <Button variant="outline" onClick={() => setIsSaveAreaDialogOpen(false)}>Cancel</Button>
-                            <Button onClick={handleSaveProspectingArea} disabled={isSavingArea || areaImages.length === 0}>
-                                {isSavingArea ? <Loader /> : 'Submit for Approval'}
-                            </Button>
-                        </DialogFooter>
-                    </div>
-                )}
-            </DialogContent>
-        </Dialog>
-
-        <Dialog open={isSaveRouteDialogOpen} onOpenChange={setIsSaveRouteDialogOpen}>
-            <DialogContent>
-                <DialogHeader>
-                    <DialogTitle>Save Route</DialogTitle>
-                </DialogHeader>
-                <div className="space-y-4 py-4">
-                    <div className="space-y-2">
-                        <Label htmlFor="route-name">Route Name</Label>
-                        <Input id="route-name" value={routeName} onChange={(e) => setRouteName(e.target.value)} />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="route-date">Scheduled Date</Label>
-                        <Popover>
-                            <PopoverTrigger asChild>
-                                <Button variant="outline" className="w-full justify-start text-left font-normal">
-                                    <CalendarIcon className="mr-2 h-4 w-4" />
-                                    {routeDate ? format(routeDate, "PPP") : <span>Pick a date</span>}
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0 z-[51]">
-                                <CalendarPicker mode="single" selected={routeDate} onSelect={setRouteDate} initialFocus />
-                            </PopoverContent>
-                        </Popover>
-                    </div>
-                    {(userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Field Sales Admin') && (
-                        <div className="space-y-2">
-                            <Label htmlFor="route-assignee">Assign To</Label>
-                            <Select value={routeAssignee} onValueChange={setRouteAssignee}>
-                                <SelectTrigger>
-                                    <SelectValue placeholder="Select a user" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {allUsers
-                                        .filter(u => (u.assignedRoles?.includes('Field Sales') || u.assignedRoles?.includes('Dashback') || u.assignedRoles?.includes('Field Sales Admin')) && !u.disabled)
-                                        .map(u => (
-                                            <SelectItem key={u.uid} value={u.uid}>{u.displayName || u.email}</SelectItem>
-                                        ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    )}
-                </div>
-                <DialogFooter>
-                    <Button variant="outline" onClick={() => setIsSaveRouteDialogOpen(false)}>Cancel</Button>
-                    <Button onClick={handleSaveRoute} disabled={isSavingRoute}>
-                        {isSavingRoute ? <Loader /> : 'Save Route'}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
-        <canvas ref={canvasRef} style={{ display: 'none' }} />
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsSaveRouteDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveRoute} disabled={isSavingRoute}>
+                            {isSavingRoute ? <Loader /> : 'Save Route'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+            <canvas ref={canvasRef} style={{ display: 'none' }} />
         </>
     );
 }

@@ -15,6 +15,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Star, TrendingDown, TrendingUp, Minus, Download, FileText, ExternalLink, RefreshCw, Phone, PhoneCall, Mail, Filter, RotateCcw } from 'lucide-react'
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { DateRangePicker } from '@/components/ui/date-range-picker'
+import { format } from 'date-fns'
 import { getQuickDateRange } from '@/lib/utils'
 import Link from 'next/link'
 import { LogNoteDialog } from '@/components/log-note-dialog'
@@ -28,6 +30,7 @@ import {
   getActiveFranchiseeForUser,
   isCustomerLinkedToLoggedInFranchisee,
 } from '@/lib/lead-permissions'
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver'
 
 interface PackageRecord {
   code: string;
@@ -73,12 +76,12 @@ interface CustomerStats {
 const parseDateString = (dateStr: string) => {
   if (!dateStr) return new Date(NaN);
   if (typeof dateStr !== 'string') return new Date(dateStr);
-  
+
   if (dateStr.match(/^\d{2}-\d{2}-\d{4}/)) {
     const [dd, mm, yyyy] = dateStr.split('T')[0].split(' ')[0].split('-');
     return new Date(`${yyyy}-${mm}-${dd}T00:00:00`);
   }
-  
+
   if (dateStr.match(/^\d{2}\/\d{2}\/\d{4}/)) {
     const [dd, mm, yyyy] = dateStr.split(' ')[0].split('/');
     return new Date(`${yyyy}-${mm}-${dd}T00:00:00`);
@@ -98,7 +101,7 @@ const getFormattedDateDDMMYYYY = (date: Date | null) => {
 const getUsageStatus = (current: number, average: number) => {
   if (average === 0 && current > 0) return 'above';
   if (average === 0 && current === 0) return 'similar';
-  
+
   const ratio = current / average;
   if (ratio < 0.9) return 'below';
   if (ratio > 1.1) return 'above';
@@ -192,10 +195,10 @@ export function TopUsersClient() {
       if (forceRefresh) setIsRefreshing(true)
       let startStr = ''
       let endStr = ''
-      
+
       const today = new Date()
       today.setHours(23, 59, 59, 999)
-      
+
       let startDate = new Date(0)
       let endDate = new Date(today)
 
@@ -236,7 +239,7 @@ export function TopUsersClient() {
       const res = await fetch(url)
       if (!res.ok) throw new Error('API request failed')
       const data = await res.json()
-      
+
       setTopUsers(data.customers || [])
       if (data.cachedAt) {
         setCachedAt(data.cachedAt)
@@ -344,31 +347,34 @@ export function TopUsersClient() {
     });
   }, [topUsers, isFranchisee, userProfile]);
 
+  const franchiseeLookup = useMemo(() => {
+    return buildFranchiseeLookup([], scopedTopUsers);
+  }, [scopedTopUsers]);
+
   const uniqueFranchisees = useMemo(() => {
-    const franchisees = Array.from(new Set(scopedTopUsers.map(c => c.franchisee).filter(Boolean)))
-    return franchisees.map(f => ({ label: f as string, value: f as string })).sort((a, b) => a.label.localeCompare(b.label))
-  }, [scopedTopUsers])
+    return buildFranchiseeFilterOptions([], scopedTopUsers);
+  }, [scopedTopUsers]);
 
   const filteredStats = useMemo(() => {
     let result = scopedTopUsers.filter(stat => {
       // Search term
-      if (appliedSearchTerm && !stat.name.toLowerCase().includes(appliedSearchTerm.toLowerCase()) && 
-          !stat.franchisee.toLowerCase().includes(appliedSearchTerm.toLowerCase()) &&
-          !stat.id.toLowerCase().includes(appliedSearchTerm.toLowerCase()) &&
-          !(stat.prospectPlusId && stat.prospectPlusId.toLowerCase().includes(appliedSearchTerm.toLowerCase())) &&
-          !(stat.contactName && stat.contactName.toLowerCase().includes(appliedSearchTerm.toLowerCase())) &&
-          !(stat.phone && stat.phone.toLowerCase().includes(appliedSearchTerm.toLowerCase())) &&
-          !(stat.email && stat.email.toLowerCase().includes(appliedSearchTerm.toLowerCase()))) {
+      if (appliedSearchTerm && !stat.name.toLowerCase().includes(appliedSearchTerm.toLowerCase()) &&
+        !stat.franchisee.toLowerCase().includes(appliedSearchTerm.toLowerCase()) &&
+        !stat.id.toLowerCase().includes(appliedSearchTerm.toLowerCase()) &&
+        !(stat.prospectPlusId && stat.prospectPlusId.toLowerCase().includes(appliedSearchTerm.toLowerCase())) &&
+        !(stat.contactName && stat.contactName.toLowerCase().includes(appliedSearchTerm.toLowerCase())) &&
+        !(stat.phone && stat.phone.toLowerCase().includes(appliedSearchTerm.toLowerCase())) &&
+        !(stat.email && stat.email.toLowerCase().includes(appliedSearchTerm.toLowerCase()))) {
         return false
       }
 
       // Franchisee
-      if (!isFranchisee && appliedFranchise.length > 0 && !appliedFranchise.includes(stat.franchisee)) {
+      if (!isFranchisee && appliedFranchise.length > 0 && !franchiseeLookup.matchesFilter(stat, appliedFranchise)) {
         return false
       }
 
       // Color Code / Status
-      const status = appliedTimeframeMode === 'weekly' 
+      const status = appliedTimeframeMode === 'weekly'
         ? getUsageStatus(stat.currentWeekScans, stat.weeklyAverage)
         : getUsageStatus(stat.currentMonthScans, stat.monthlyAverage)
       if (appliedColorCode !== 'all' && appliedColorCode !== status) {
@@ -424,13 +430,13 @@ export function TopUsersClient() {
     const rows = filteredStats.map((stat, idx) => {
       const wStatus = getUsageStatus(stat.currentWeekScans, stat.weeklyAverage)
       const mStatus = getUsageStatus(stat.currentMonthScans, stat.monthlyAverage)
-      
+
       return [
         idx + 1,
         `"${stat.name.replace(/"/g, '""')}"`,
         `"${(stat.prospectPlusId || stat.companyId || stat.id).replace(/"/g, '""')}"`,
         `"${stat.id.replace(/"/g, '""')}"`,
-        `"${stat.franchisee.replace(/"/g, '""')}"`,
+        `"${(franchiseeLookup.resolveName(stat.franchisee, stat) || stat.franchisee).replace(/"/g, '""')}"`,
         `"${(stat.contactName || '').replace(/"/g, '""')}"`,
         `"${(stat.phone || '').replace(/"/g, '""')}"`,
         `"${(stat.email || '').replace(/"/g, '""')}"`,
@@ -463,11 +469,11 @@ export function TopUsersClient() {
 
   const last7Start = new Date(today)
   last7Start.setDate(today.getDate() - 7)
-  const last7DaysLabel = `${last7Start.getDate()}/${last7Start.getMonth()+1} - ${today.getDate()}/${today.getMonth()+1}`
+  const last7DaysLabel = `${last7Start.getDate()}/${last7Start.getMonth() + 1} - ${today.getDate()}/${today.getMonth() + 1}`
 
   const last30Start = new Date(today)
   last30Start.setDate(today.getDate() - 30)
-  const last30DaysLabel = `${last30Start.getDate()}/${last30Start.getMonth()+1} - ${today.getDate()}/${today.getMonth()+1}`
+  const last30DaysLabel = `${last30Start.getDate()}/${last30Start.getMonth() + 1} - ${today.getDate()}/${today.getMonth() + 1}`
 
   if (loading) {
     return <FullScreenLoader message="Loading top barcode users..." />
@@ -489,10 +495,10 @@ export function TopUsersClient() {
               Data Updated: {new Date(cachedAt).toLocaleString('en-AU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}
             </span>
           )}
-          <Button 
-            onClick={() => fetchData(true)} 
+          <Button
+            onClick={() => fetchData(true)}
             disabled={isRefreshing}
-            variant="outline" 
+            variant="outline"
             className="flex items-center gap-2"
           >
             <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
@@ -518,18 +524,18 @@ export function TopUsersClient() {
               </CardDescription>
             </div>
             <div className="flex items-center gap-2.5 self-end sm:self-auto">
-              <Button 
-                variant="outline" 
-                size="sm" 
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={handleResetFilters}
                 className="h-9 text-xs flex items-center gap-1.5"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Reset
               </Button>
-              <Button 
-                variant="default" 
-                size="sm" 
+              <Button
+                variant="default"
+                size="sm"
                 onClick={handleApplyFilters}
                 className="h-9 text-xs bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-white font-medium flex items-center gap-1.5 px-4 shadow-sm"
               >
@@ -563,26 +569,20 @@ export function TopUsersClient() {
             </div>
 
             {filterDateRange === 'custom' && (
-              <>
-                <div className="space-y-1">
-                  <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">Start Date</Label>
-                  <Input 
-                    type="date" 
-                    value={customStartDate} 
-                    onChange={e => setCustomStartDate(e.target.value)} 
-                    className="bg-white dark:bg-slate-800"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">End Date</Label>
-                  <Input 
-                    type="date" 
-                    value={customEndDate} 
-                    onChange={e => setCustomEndDate(e.target.value)} 
-                    className="bg-white dark:bg-slate-800"
-                  />
-                </div>
-              </>
+              <div className="space-y-1 w-64">
+                <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">Custom Date Range</Label>
+                <DateRangePicker
+                  value={{
+                    from: customStartDate ? new Date(customStartDate) : undefined,
+                    to: customEndDate ? new Date(customEndDate) : undefined,
+                  }}
+                  onChange={(range) => {
+                    setCustomStartDate(range?.from ? format(range.from, 'yyyy-MM-dd') : '')
+                    setCustomEndDate(range?.to ? format(range.to, 'yyyy-MM-dd') : '')
+                  }}
+                  placeholder="Select custom dates..."
+                />
+              </div>
             )}
 
             <div className="space-y-1">
@@ -630,21 +630,21 @@ export function TopUsersClient() {
             {!isFranchisee && (
               <div className="space-y-1">
                 <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">Franchise</Label>
-                <MultiSelectCombobox 
-                  options={uniqueFranchisees} 
-                  selected={selectedFranchise} 
-                  onSelectedChange={setSelectedFranchise} 
-                  placeholder="Filter Franchise..." 
+                <MultiSelectCombobox
+                  options={uniqueFranchisees}
+                  selected={selectedFranchise}
+                  onSelectedChange={setSelectedFranchise}
+                  placeholder="Filter Franchise..."
                 />
               </div>
             )}
 
             <div className="space-y-1">
               <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">Search Customer</Label>
-              <Input 
-                placeholder="Search name, ID, contact..." 
-                value={searchTerm} 
-                onChange={e => setSearchTerm(e.target.value)} 
+              <Input
+                placeholder="Search name, ID, contact..."
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
                 className="bg-white dark:bg-slate-800"
               />
             </div>
@@ -678,18 +678,18 @@ export function TopUsersClient() {
                   <TableHead>Franchise</TableHead>
                   <TableHead>Contact Details</TableHead>
                   <TableHead>Call Tracker</TableHead>
-                  <TableHead className="text-right whitespace-nowrap">Total Barcodes<br/><span className="text-xs text-muted-foreground font-normal">(In Period)</span></TableHead>
+                  <TableHead className="text-right whitespace-nowrap">Total Barcodes<br /><span className="text-xs text-muted-foreground font-normal">(In Period)</span></TableHead>
                   <TableHead>Last Scan Date</TableHead>
                   <TableHead>Delivery Speeds</TableHead>
                   <TableHead className="text-right">Weekly Avg</TableHead>
                   <TableHead className="text-right whitespace-nowrap">
-                    Last 7 Days<br/>
+                    Last 7 Days<br />
                     <span className="text-xs text-muted-foreground font-normal">({last7DaysLabel})</span>
                   </TableHead>
                   <TableHead>Weekly Drop-off</TableHead>
                   <TableHead className="text-right">Monthly Avg</TableHead>
                   <TableHead className="text-right whitespace-nowrap">
-                    Last 30 Days<br/>
+                    Last 30 Days<br />
                     <span className="text-xs text-muted-foreground font-normal">({last30DaysLabel})</span>
                   </TableHead>
                   <TableHead>Monthly Drop-off</TableHead>
@@ -698,10 +698,10 @@ export function TopUsersClient() {
               </TableHeader>
               <TableBody>
                 {filteredStats.map((stat, idx) => {
-                  const status = timeframeMode === 'weekly' 
+                  const status = timeframeMode === 'weekly'
                     ? getUsageStatus(stat.currentWeekScans, stat.weeklyAverage)
                     : getUsageStatus(stat.currentMonthScans, stat.monthlyAverage);
-                  
+
                   let rowClass = "";
                   if (status === 'below') rowClass = "bg-red-50/40 hover:bg-red-50";
                   else if (status === 'above') rowClass = "bg-green-50/40 hover:bg-green-50";
@@ -713,9 +713,9 @@ export function TopUsersClient() {
                       <TableCell className="font-semibold">
                         <div className="flex items-center gap-1.5">
                           {stat.companyId ? (
-                            <Link 
-                              href={`/${stat.type}/${stat.companyId}`} 
-                              target="_blank" 
+                            <Link
+                              href={`/${stat.type}/${stat.companyId}`}
+                              target="_blank"
                               className="text-indigo-600 hover:underline flex items-center gap-1 group"
                             >
                               {stat.name}
@@ -727,7 +727,7 @@ export function TopUsersClient() {
                         </div>
                       </TableCell>
                       <TableCell className="text-slate-500 font-mono text-xs">{stat.prospectPlusId || stat.companyId || stat.id}</TableCell>
-                      <TableCell className="text-slate-500">{stat.franchisee}</TableCell>
+                      <TableCell className="text-slate-500">{franchiseeLookup.resolveName(stat.franchisee, stat) || 'N/A'}</TableCell>
                       <TableCell>
                         <div className="flex flex-col text-xs gap-1 text-slate-600">
                           <span className="font-semibold text-slate-800">{stat.contactName || 'No Contact'}</span>
@@ -758,7 +758,7 @@ export function TopUsersClient() {
                             </button>
                           )}
                           {stat.email && (
-                            <a 
+                            <a
                               href={`mailto:${stat.email}`}
                               className="flex items-center gap-1.5 hover:text-[#095c7b] cursor-pointer group w-fit max-w-[180px]"
                               title="Send Email"
@@ -788,7 +788,7 @@ export function TopUsersClient() {
                         </div>
                       </TableCell>
                       <TableCell className="text-right font-bold">{stat.allTimeBarcodes.toLocaleString()}</TableCell>
-                      
+
                       <TableCell className="text-slate-500 whitespace-nowrap text-[13px]">{getFormattedDateDDMMYYYY(stat.lastScanDate ? new Date(stat.lastScanDate) : null)}</TableCell>
 
                       <TableCell>
@@ -807,7 +807,7 @@ export function TopUsersClient() {
                       <TableCell>
                         <UsageBadge current={stat.currentWeekScans} average={stat.weeklyAverage} />
                       </TableCell>
-                      
+
                       <TableCell className="text-right">{Math.round(stat.monthlyAverage)}</TableCell>
                       <TableCell className="text-right font-medium">{stat.currentMonthScans}</TableCell>
                       <TableCell>
@@ -861,7 +861,7 @@ export function TopUsersClient() {
           </div>
         </CardContent>
       </Card>
-      
+
       {selectedCustomerForNote && (
         <LogNoteDialog
           lead={{ id: selectedCustomerForNote.id, companyName: selectedCustomerForNote.companyName, type: selectedCustomerForNote.type } as any}

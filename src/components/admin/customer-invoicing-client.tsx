@@ -82,7 +82,9 @@ import {
 } from '@/lib/lead-permissions';
 import { resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
 import { useAuth } from '@/hooks/use-auth';
-import type { Lead, Invoice } from '@/lib/types';
+import type { Lead, Invoice, Franchisee } from '@/lib/types';
+import { buildFranchiseeLookup, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { safeFormatDate } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import dynamic from 'next/dynamic';
@@ -377,11 +379,21 @@ export function CustomerInvoicingClient() {
   }, [selectedMonth]);
 
   const [companies, setCompanies] = useState<Lead[]>([]);
+  const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [groupedInvoices, setGroupedInvoices] = useState<Record<string, Invoice[]>>({});
   const [loadingInvoices, setLoadingInvoices] = useState<boolean>(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [resolvedFranchiseeName, setResolvedFranchiseeName] = useState<string>('');
+
+  useEffect(() => {
+    getAllFranchisees().then(setFranchisees).catch(console.error);
+  }, []);
+
+  const franchiseeLookup = useMemo(
+    () => buildFranchiseeLookup(franchisees, companies as any),
+    [franchisees, companies]
+  );
 
   // Monthly completion state
   const [monthCompletion, setMonthCompletion] = useState<any | null>(null);
@@ -873,8 +885,7 @@ export function CustomerInvoicingClient() {
         const scopedCompanies = loadedCompanies.filter((c) => {
           if (
             activeFilters.franchisee !== 'all' &&
-            (c.franchisee || '').trim().toLowerCase() !==
-            activeFilters.franchisee.trim().toLowerCase()
+            !franchiseeLookup.matchesFilter(c as any, [activeFilters.franchisee])
           ) {
             return false;
           }
@@ -953,7 +964,7 @@ export function CustomerInvoicingClient() {
   const uniqueFranchisees = useMemo(() => {
     const counts: Record<string, number> = {};
     companies.forEach((c) => {
-      const f = (c.franchisee || '').trim();
+      const f = resolveFranchiseeDisplayName(c.franchisee, c, franchisees) || (c.franchisee || '').trim();
       if (f) {
         counts[f] = (counts[f] || 0) + 1;
       }
@@ -961,8 +972,8 @@ export function CustomerInvoicingClient() {
 
     return Object.entries(counts)
       .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [companies]);
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  }, [companies, franchisees]);
 
   // Active franchisee name for completion tracking
   const activeFranchiseeName = useMemo(() => {
@@ -1007,10 +1018,10 @@ export function CustomerInvoicingClient() {
       });
     }
     if (filters.franchisee === 'all') return companies;
-    return companies.filter(
-      (c) => (c.franchisee || '').trim().toLowerCase() === filters.franchisee.trim().toLowerCase()
+    return companies.filter((c) =>
+      franchiseeLookup.matchesFilter(c as any, [filters.franchisee])
     );
-  }, [companies, filters.franchisee, isFranchisee, userFranchisee, resolvedFranchiseeName, userFranchiseeId]);
+  }, [companies, filters.franchisee, franchiseeLookup, isFranchisee, userFranchisee, resolvedFranchiseeName, userFranchiseeId]);
 
   // Synchronously derive monthly invoice status & last invoice maps from in-memory `groupedInvoices`
   const { monthInvoicesMap, lastInvoicesMap } = useMemo(() => {
@@ -1366,7 +1377,7 @@ export function CustomerInvoicingClient() {
     }
 
     for (const c of companies) {
-      const fName = (c.franchisee || '').trim();
+      const fName = resolveFranchiseeDisplayName(c.franchisee, c, franchisees) || (c.franchisee || '').trim();
       if (!fName || !byFranchisee[fName]) continue;
       const invs = groupedInvoices[c.id] || [];
       const monthInv = invs.find(
@@ -1875,7 +1886,7 @@ export function CustomerInvoicingClient() {
         escapeCsvCell(suburb),
         escapeCsvCell(state),
         escapeCsvCell(postcode),
-        escapeCsvCell(company.franchisee || 'Unassigned'),
+        escapeCsvCell(resolveFranchiseeDisplayName(company.franchisee, company, franchisees) || 'Unassigned'),
         escapeCsvCell(specialBillingStr),
         escapeCsvCell(company.hasInvoiceTemplate ? 'Yes' : 'No'),
         escapeCsvCell(servicesStr),
@@ -2918,42 +2929,39 @@ export function CustomerInvoicingClient() {
                 <Store className="h-3.5 w-3.5 text-slate-400" />
                 Franchisee
               </label>
-              <Select
+              <SearchableSelect
                 value={filters.franchisee}
                 disabled={isFranchisee}
                 onValueChange={(val) => {
                   setFilters((prev) => ({ ...prev, franchisee: val, customerId: 'all' }));
                   setCurrentPage(1);
                 }}
+                placeholder={
+                  isFranchisee ? activeFranchiseeName : 'All Franchisees'
+                }
+                searchPlaceholder="Search franchisee..."
+                sortAlphabetically={true}
+                triggerClassName="w-full h-9 bg-white border-slate-200 text-xs"
               >
-                <SelectTrigger className="w-full h-9 bg-white border-slate-200 text-xs">
-                  <SelectValue
-                    placeholder={
-                      isFranchisee ? activeFranchiseeName : 'All Franchisees'
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent className="max-h-[300px]">
-                  <SelectItem value="all" className="font-semibold text-slate-700 text-xs">
-                    {isFranchisee
-                      ? `${activeFranchiseeName} (${franchiseeScopedCompanies.length})`
-                      : `All Franchisees (${companies.length})`}
-                  </SelectItem>
-                  {!isFranchisee &&
-                    filters.franchisee !== 'all' &&
-                    !uniqueFranchisees.some((f) => f.name === filters.franchisee) && (
-                      <SelectItem value={filters.franchisee} className="text-xs">
-                        {filters.franchisee}
-                      </SelectItem>
-                    )}
-                  {!isFranchisee &&
-                    uniqueFranchisees.map((f) => (
-                      <SelectItem key={f.name} value={f.name} className="text-xs">
-                        {f.name} ({f.count})
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
+                <SearchableSelectItem value="all" className="font-semibold text-slate-700 text-xs">
+                  {isFranchisee
+                    ? `${activeFranchiseeName} (${franchiseeScopedCompanies.length})`
+                    : `All Franchisees (${companies.length})`}
+                </SearchableSelectItem>
+                {!isFranchisee &&
+                  filters.franchisee !== 'all' &&
+                  !uniqueFranchisees.some((f) => f.name === filters.franchisee) && (
+                    <SearchableSelectItem value={filters.franchisee} className="text-xs">
+                      {filters.franchisee}
+                    </SearchableSelectItem>
+                  )}
+                {!isFranchisee &&
+                  uniqueFranchisees.map((f) => (
+                    <SearchableSelectItem key={f.name} value={f.name} className="text-xs">
+                      {f.name} ({f.count})
+                    </SearchableSelectItem>
+                  ))}
+              </SearchableSelect>
             </div>
 
             {/* 2. Customer Dropdown Filter */}
@@ -3549,7 +3557,7 @@ export function CustomerInvoicingClient() {
                         <TableCell>
                           {company.franchisee ? (
                             <Badge className="bg-sky-50 text-sky-800 hover:bg-sky-100 border-sky-200 font-medium text-xs">
-                              {company.franchisee}
+                              {resolveFranchiseeDisplayName(company.franchisee, company, franchisees) || company.franchisee}
                             </Badge>
                           ) : (
                             <span className="text-xs text-slate-400 italic">Unassigned</span>

@@ -591,14 +591,41 @@ async function runTests() {
   assert.equal(nswSchedule?.workingDays, 21); // NSW has Labour Day on 2026-10-05
   assert.equal(nswSchedule?.publicHolidaysCount, 1);
   assert.equal(nswSchedule?.totalInvoicedExGst, 1500);
+  assert.equal(nswSchedule?.customersCount, 2);
   assert.equal(nswSchedule?.avgDailyRevenueExGst, 71.43); // 1500 / 21
+  assert.equal(nswSchedule?.avgDailyRevenuePerCustomerExGst, 35.71); // 1500 / 2 customers / 21 working days
 
   const vicSchedule = dailyReport.dailyRevenueSummary.stateWorkingDays.find((s) => s.state === 'VIC');
   assert.ok(vicSchedule);
   assert.equal(vicSchedule?.workingDays, 22); // VIC has no public holidays in Oct 2026
   assert.equal(vicSchedule?.publicHolidaysCount, 0);
   assert.equal(vicSchedule?.totalInvoicedExGst, 3000);
+  assert.equal(vicSchedule?.customersCount, 1);
   assert.equal(vicSchedule?.avgDailyRevenueExGst, 136.36); // 3000 / 22
+  assert.equal(vicSchedule?.avgDailyRevenuePerCustomerExGst, 136.36); // 3000 / 1 customer / 22 working days
+
+  // Verify customer-level daily averages
+  assert.ok(dailyReport.dailyRevenueSummary.customerDailyAverages.length >= 3);
+  const custA = dailyReport.dailyRevenueSummary.customerDailyAverages.find((c) => c.customerId === 'CUST-A');
+  assert.ok(custA);
+  assert.equal(custA?.state, 'NSW');
+  assert.equal(custA?.workingDays, 21);
+  assert.equal(custA?.totalInvoicedExGst, 1000);
+  assert.equal(custA?.avgDailyRevenueExGst, 47.62); // 1000 / 21 working days
+
+  const custB = dailyReport.dailyRevenueSummary.customerDailyAverages.find((c) => c.customerId === 'CUST-B');
+  assert.ok(custB);
+  assert.equal(custB?.state, 'NSW');
+  assert.equal(custB?.workingDays, 21);
+  assert.equal(custB?.totalInvoicedExGst, 500);
+  assert.equal(custB?.avgDailyRevenueExGst, 23.81); // 500 / 21 working days
+
+  const custC = dailyReport.dailyRevenueSummary.customerDailyAverages.find((c) => c.customerId === 'CUST-C');
+  assert.ok(custC);
+  assert.equal(custC?.state, 'VIC');
+  assert.equal(custC?.workingDays, 22);
+  assert.equal(custC?.totalInvoicedExGst, 3000);
+  assert.equal(custC?.avgDailyRevenueExGst, 136.36); // 3000 / 22 working days
 
   // 2026-10-04 is a Sunday (Weekend) - should have zero revenue
   const sun04 = dailyReport.dailyRevenue.find((d) => d.date === '2026-10-04');

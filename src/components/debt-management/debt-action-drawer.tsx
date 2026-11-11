@@ -11,6 +11,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
@@ -831,11 +832,11 @@ export function DebtActionDrawer({
                           </button>
                         </div>
                       </div>
-                      <Input
-                        type="date"
+                      <DatePicker
                         value={nextCallbackDate}
-                        onChange={(e) => setNextCallbackDate(e.target.value)}
-                        className="bg-white text-xs border-slate-200 rounded-xl h-9"
+                        onChange={(_date, dateStr) => setNextCallbackDate(dateStr)}
+                        placeholder="DD/MM/YYYY"
+                        inputClassName="bg-white text-xs border-slate-200 rounded-xl h-9"
                       />
                     </div>
                   </div>
@@ -873,11 +874,11 @@ export function DebtActionDrawer({
                             </button>
                           </div>
                         </div>
-                        <Input
-                          type="date"
+                        <DatePicker
                           value={promiseToPayDate}
-                          onChange={(e) => setPromiseToPayDate(e.target.value)}
-                          className="bg-white text-xs border-emerald-300 focus-visible:ring-emerald-500 rounded-xl h-9"
+                          onChange={(_date, dateStr) => setPromiseToPayDate(dateStr)}
+                          placeholder="DD/MM/YYYY"
+                          inputClassName="bg-white text-xs border-emerald-300 focus-visible:ring-emerald-500 rounded-xl h-9"
                         />
                       </div>
 

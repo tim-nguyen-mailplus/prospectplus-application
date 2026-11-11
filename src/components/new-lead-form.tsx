@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -1421,19 +1422,24 @@ export function NewLeadForm() {
                                     ? "Select a franchisee from the alphabetical list:" 
                                     : "Multiple franchisees cover this area. Please select one to confirm:"}
                             </p>
-                            <Select value={selectedFranchiseeId} onValueChange={(val) => {
-                                setSelectedFranchiseeId(val);
-                                form.setValue('franchisee', val);
-                            }}>
-                                <SelectTrigger className="w-full max-w-sm bg-background">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {(showAllFranchisees ? sortedAllFranchisees : matchedFranchisees).map(f => (
-                                        <SelectItem key={f.internalId} value={f.internalId}>{f.name}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                            <div className="w-full max-w-sm">
+                                <SearchableSelect
+                                    value={selectedFranchiseeId}
+                                    onValueChange={(val) => {
+                                        setSelectedFranchiseeId(val);
+                                        form.setValue('franchisee', val);
+                                    }}
+                                    placeholder="Select a franchisee..."
+                                    searchPlaceholder="Search franchisees..."
+                                    sortAlphabetically={true}
+                                    options={(showAllFranchisees ? sortedAllFranchisees : matchedFranchisees).map(f => ({
+                                        value: f.internalId,
+                                        label: f.name,
+                                        sublabel: f.internalId,
+                                    }))}
+                                    triggerClassName="w-full bg-background"
+                                />
+                            </div>
                             {selectedFranchiseeId && franchiseeMatchReasons[selectedFranchiseeId] && (
                                 <p className="text-xs text-muted-foreground bg-background p-2 rounded border block mt-1 w-fit">
                                     Selected franchisee matched via:{' '}

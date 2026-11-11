@@ -25,6 +25,7 @@ import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-c
 import Link from 'next/link';
 import Image from 'next/image';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { ScrollArea } from './ui/scroll-area';
 import { cn, formatInTimezone, isOutsideOfficeHours } from '@/lib/utils';
 import { Checkbox } from './ui/checkbox';
@@ -475,16 +476,17 @@ export default function VisitNotesClient() {
                 </div>
                 <div className="space-y-2">
                   <Label>Field Sales Bucket</Label>
-                  <Select value={filters.fieldSales} onValueChange={(v) => handleFilterChange('fieldSales', v)}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="All Buckets" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All Buckets</SelectItem>
-                      <SelectItem value="yes">Field Sales Only</SelectItem>
-                      <SelectItem value="no">Not Field Sales</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    value={filters.fieldSales}
+                    onValueChange={(v) => handleFilterChange('fieldSales', v)}
+                    placeholder="All Buckets"
+                    searchPlaceholder="Search buckets..."
+                    options={[
+                      { value: "all", label: "All Buckets" },
+                      { value: "yes", label: "Field Sales Only" },
+                      { value: "no", label: "Not Field Sales" },
+                    ]}
+                  />
                 </div>
                 <div className="flex items-center space-x-2 pb-2">
                   <Checkbox 

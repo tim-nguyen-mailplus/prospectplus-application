@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableHeader, TableBody, TableRow, TableCell, TableHead } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Textarea } from '@/components/ui/textarea';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
@@ -2161,35 +2162,38 @@ export default function CSRequestsDashboard() {
                 </div>
 
                 {/* Status Filter */}
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="w-[165px] text-xs h-9 bg-white border-slate-300 font-semibold">
-                    <Filter className="w-3.5 h-3.5 mr-1.5 text-[#095c7b] shrink-0" aria-hidden="true" />
-                    <SelectValue placeholder="Status" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Status: All</SelectItem>
-                    <SelectItem value="Pending">Status: Pending ({stats.pending})</SelectItem>
-                    <SelectItem value="Completed">Status: All Resolved ({stats.resolved})</SelectItem>
-                    <SelectItem value="Service Change Processed">Service Change Processed</SelectItem>
-                    <SelectItem value="Saved">Saved (Retained)</SelectItem>
-                    <SelectItem value="Cancelled">Cancelled / Lost</SelectItem>
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  value={statusFilter}
+                  onValueChange={setStatusFilter}
+                  placeholder="Status: All"
+                  searchPlaceholder="Search statuses..."
+                  options={[
+                    { value: "all", label: "Status: All" },
+                    { value: "Pending", label: `Status: Pending (${stats.pending})` },
+                    { value: "Completed", label: `Status: All Resolved (${stats.resolved})` },
+                    { value: "Service Change Processed", label: "Service Change Processed" },
+                    { value: "Saved", label: "Saved (Retained)" },
+                    { value: "Cancelled", label: "Cancelled / Lost" },
+                  ]}
+                  triggerClassName="w-[165px] text-xs h-9 bg-white border-slate-300 font-semibold"
+                />
 
                 {/* Classification Type Filter */}
-                <Select value={typeFilter} onValueChange={setTypeFilter}>
-                  <SelectTrigger className="w-[155px] text-xs h-9 bg-white border-slate-300 font-medium">
-                    <SelectValue placeholder="Type: All" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Type: All Classifications</SelectItem>
-                    <SelectItem value="Customer">Customer</SelectItem>
-                    <SelectItem value="Franchisee">Franchisee</SelectItem>
-                    <SelectItem value="Change of Entity">Change of Entity</SelectItem>
-                    <SelectItem value="Relocation">Relocation</SelectItem>
-                    <SelectItem value="Data Wash">Data Wash</SelectItem>
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  value={typeFilter}
+                  onValueChange={setTypeFilter}
+                  placeholder="Type: All"
+                  searchPlaceholder="Search types..."
+                  options={[
+                    { value: "all", label: "Type: All Classifications" },
+                    { value: "Customer", label: "Customer" },
+                    { value: "Franchisee", label: "Franchisee" },
+                    { value: "Change of Entity", label: "Change of Entity" },
+                    { value: "Relocation", label: "Relocation" },
+                    { value: "Data Wash", label: "Data Wash" },
+                  ]}
+                  triggerClassName="w-[155px] text-xs h-9 bg-white border-slate-300 font-medium"
+                />
 
                 {/* Commission Toggle */}
                 <Button

@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button'
 import { Star, Phone, CheckCircle, XCircle, FileText, ExternalLink, Calendar, Users, Percent, Download } from 'lucide-react'
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { DateRangePicker } from '@/components/ui/date-range-picker'
+import { format } from 'date-fns'
 import { getQuickDateRange } from '@/lib/utils'
 import Link from 'next/link'
 import { LogNoteDialog } from '@/components/log-note-dialog'
@@ -19,6 +21,7 @@ import {
   getActiveFranchiseeForUser,
   isCustomerLinkedToLoggedInFranchisee,
 } from '@/lib/lead-permissions'
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver'
 
 interface CustomerStats {
   id: string;
@@ -133,10 +136,13 @@ export function ContactReportClient() {
     })
   }, [topUsers, isFranchisee, userProfile])
 
+  const franchiseeLookup = useMemo(() => {
+    return buildFranchiseeLookup([], scopedTopUsers);
+  }, [scopedTopUsers]);
+
   const uniqueFranchisees = useMemo(() => {
-    const franchisees = Array.from(new Set(scopedTopUsers.map(c => c.franchisee).filter(Boolean)))
-    return franchisees.map(f => ({ label: f as string, value: f as string })).sort((a, b) => a.label.localeCompare(b.label))
-  }, [scopedTopUsers])
+    return buildFranchiseeFilterOptions([], scopedTopUsers);
+  }, [scopedTopUsers]);
 
   const uniqueContactAuthors = useMemo(() => {
     const authors = Array.from(new Set(scopedTopUsers.map(c => c.lastContact?.author).filter(Boolean)))
@@ -160,7 +166,7 @@ export function ContactReportClient() {
       }
 
       // Franchisee
-      if (!isFranchisee && selectedFranchise.length > 0 && !selectedFranchise.includes(stat.franchisee)) {
+      if (!isFranchisee && selectedFranchise.length > 0 && !franchiseeLookup.matchesFilter(stat, selectedFranchise)) {
         return false
       }
 
@@ -197,7 +203,7 @@ export function ContactReportClient() {
         `"${stat.name.replace(/"/g, '""')}"`,
         `"${((stat as any).prospectPlusId || stat.id || '').replace(/"/g, '""')}"`,
         `"${stat.id}"`,
-        `"${stat.franchisee.replace(/"/g, '""')}"`,
+        `"${(franchiseeLookup.resolveName(stat.franchisee, stat) || stat.franchisee).replace(/"/g, '""')}"`,
         stat.allTimeBarcodes,
         `"${contactDate}"`,
         `"${contactAuthor}"`,
@@ -344,24 +350,19 @@ export function ContactReportClient() {
               </Select>
             </div>
             {filterDateRange === 'custom' && (
-              <>
-                <div className="w-40">
-                  <Input 
-                    type="date" 
-                    value={customStartDate} 
-                    onChange={e => setCustomStartDate(e.target.value)} 
-                    title="Start Date"
-                  />
-                </div>
-                <div className="w-40">
-                  <Input 
-                    type="date" 
-                    value={customEndDate} 
-                    onChange={e => setCustomEndDate(e.target.value)} 
-                    title="End Date"
-                  />
-                </div>
-              </>
+              <div className="w-64">
+                <DateRangePicker
+                  value={{
+                    from: customStartDate ? new Date(customStartDate) : undefined,
+                    to: customEndDate ? new Date(customEndDate) : undefined,
+                  }}
+                  onChange={(range) => {
+                    setCustomStartDate(range?.from ? format(range.from, 'yyyy-MM-dd') : '')
+                    setCustomEndDate(range?.to ? format(range.to, 'yyyy-MM-dd') : '')
+                  }}
+                  placeholder="Select custom dates..."
+                />
+              </div>
             )}
             <div className="w-48">
               <Input 
@@ -415,7 +416,7 @@ export function ContactReportClient() {
                         </div>
                       </TableCell>
                       <TableCell className="text-slate-500">{stat.id}</TableCell>
-                      <TableCell className="text-slate-500">{stat.franchisee}</TableCell>
+                      <TableCell className="text-slate-500">{franchiseeLookup.resolveName(stat.franchisee, stat) || 'N/A'}</TableCell>
                       <TableCell className="text-right font-bold">{stat.allTimeBarcodes.toLocaleString()}</TableCell>
                       
                       <TableCell className="text-slate-500 whitespace-nowrap text-[13px]">{contactDate}</TableCell>

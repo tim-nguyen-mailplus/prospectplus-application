@@ -250,7 +250,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     }
     if (path.startsWith('/franchisee/leave-register')) {
       const isFran = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee';
-      return isFran ? 'my-franchise-group' : 'ops-history';
+      return isFran ? 'my-franchise-group' : 'network-group';
     }
     if (path.startsWith('/my-franchise') || path.startsWith('/franchisee-home') || path.startsWith('/franchisee/update-details')) {
       return 'my-franchise-group';
@@ -509,7 +509,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/dashboard': { label: 'Executive Dashboard', category: 'Dashboards', icon: LayoutDashboard, href: '/admin/dashboard' },
     '/admin/financial-dashboard': { label: 'Financial & Accounting', category: 'Dashboards', icon: DollarSign, href: '/admin/financial-dashboard' },
     '/admin/accounting': { label: 'Accounting & Franchisee Bills', category: 'Dashboards', icon: DollarSign, href: '/admin/accounting' },
-    '/financial-reporting': { label: 'Financial Management Report', category: 'Analytics & Reports', icon: DollarSign, href: '/financial-reporting' },
+    '/financial-reporting': { label: 'Financial Management Report', category: 'Finance & Accounting', icon: TrendingUp, href: '/financial-reporting' },
     '/admin/debt-management': { label: 'Debt Management & Collections', category: 'Dashboards', icon: PhoneCall, href: '/admin/debt-management' },
     '/admin/mailbox': { label: 'AI Mailbox', category: 'Dashboards', icon: Sparkles, href: '/admin/mailbox' },
 
@@ -520,7 +520,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/franchisee-leads': { label: 'All Leads', category: 'Sales & CRM', icon: Briefcase, href: '/franchisee-leads' },
     '/franchisee-home': { label: 'Franchisee Home', category: 'My Franchise', icon: Home, href: '/franchisee-home' },
     '/my-franchise': { label: 'My Franchise Profile', category: 'My Franchise', icon: Store, href: '/my-franchise' },
-    '/franchisee/leave-register': { label: 'Franchisee Leave Register', category: 'My Franchise', icon: CalendarOff, href: '/franchisee/leave-register' },
+    '/franchisee/leave-register': { label: 'Franchisee Leave Register', category: 'Network', icon: CalendarOff, href: '/franchisee/leave-register' },
     '/operations/run-schedules': { label: 'Customer Run Schedules', category: 'Operations & History', icon: Clock, href: '/operations/run-schedules' },
     '/franchisee/update-details': { label: 'Contact & 2FA Settings', category: 'My Franchise', icon: KeyRound, href: '/franchisee/update-details' },
     '/admin/marketing/import-leads': { label: 'Import Leads', category: 'Sales & CRM', icon: PlusCircle, href: '/admin/marketing/import-leads' },
@@ -1193,7 +1193,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         const financeItems: Array<{ href: string; label: string; icon: React.ElementType }> = [];
         if (canAccessAccounting) {
           financeItems.push({ href: '/admin/financial-dashboard', label: 'Accounting & Bills', icon: DollarSign });
-          financeItems.push({ href: '/financial-reporting', label: 'Financial Management Report', icon: DollarSign });
+          financeItems.push({ href: '/financial-reporting', label: 'Financial Management Report', icon: TrendingUp });
           financeItems.push({ href: '/admin/services', label: 'Service Commissions', icon: Package });
           financeItems.push({ href: '/admin/customer-invoicing', label: 'Customer Invoicing', icon: FileText });
         }
@@ -1285,7 +1285,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (isMarketingAdmin) {
           items.push({ href: '/admin/brand-bot', label: 'Brand Bot', icon: Settings });
         }
-        if (canViewFranchiseeLeaveRegister) items.push({ href: '/franchisee/leave-register', label: 'Franchisee Leave Register', icon: CalendarOff });
         return items;
       }
       case 'partners-group':
@@ -1317,7 +1316,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       case 'ops-history': {
         const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
         if (canViewRunSchedules) items.push({ href: '/operations/run-schedules', label: 'Customer Run Schedules', icon: Clock });
-        if (canViewFranchiseeLeaveRegister) items.push({ href: '/franchisee/leave-register', label: 'Franchisee Leave Register', icon: CalendarOff });
         if (canViewHistory || canViewAleynaTraining) {
           if (canViewAleynaTraining) items.push({ href: '/operations/training-appointments', label: 'Franchisee Training', icon: CalendarCheck });
           if (canViewHistoryAppointments) items.push({ href: '/appointments', label: 'All Appointments', icon: Calendar });
@@ -1356,7 +1354,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         }
         if (canViewAccountManagerPipeline) items.push({ href: '/account-manager/reports', label: 'AM Reporting', icon: BarChart3 });
         if (canViewRevenueAnalysis) items.push({ href: '/revenue-analysis', label: 'Revenue Analysis', icon: DollarSign });
-        if (canAccessAccounting) items.push({ href: '/financial-reporting', label: 'Financial Management Report', icon: DollarSign });
         if (canDebt) items.push({ href: '/admin/debt-management', label: 'Debt Management & Collections', icon: PhoneCall });
         if (canViewCustomerSuccessPipeline) items.push({ href: '/customer-success/reporting', label: 'CS Reporting', icon: BarChart3 });
         if (canViewCancellationReporting) items.push({ href: '/customer-success/cancellation-reporting', label: 'Cancellation Reporting', icon: TrendingDown });
@@ -1367,14 +1364,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         return items;
       }
       case 'network-group': {
-        if ((!canViewFranchisees && !canViewTerritoryMap) || isFranchiseeRole) return [];
+        if ((!canViewFranchisees && !canViewTerritoryMap && !canViewFranchiseeLeaveRegister) || isFranchiseeRole) return [];
         const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
         if (isSuperAdmin) items.push({ href: '/admin/partner-locations', label: 'Partner Locations', icon: MapPin });
         items.push({ href: '/admin/franchisees/directory', label: 'Franchisees Directory', icon: Building });
         items.push({ href: '/admin/franchisees/presales', label: 'Territory Presales', icon: Tag });
         if (canViewFranchiseProspects) items.push({ href: '/operations/franchise-prospects', label: 'Franchise Prospects', icon: UserCheck });
         items.push({ href: '/admin/franchisees/operators', label: 'Operators Directory', icon: Users });
-        items.push({ href: '/franchisee/leave-register', label: 'Franchisee Leave Register', icon: CalendarOff });
+        if (canViewFranchiseeLeaveRegister) items.push({ href: '/franchisee/leave-register', label: 'Franchisee Leave Register', icon: CalendarOff });
         if (canViewTerritoryMap) items.push({ href: '/admin/franchisees/territory-map', label: 'Franchisee Territory Map', icon: Map });
         items.push({ href: '/admin/franchisees/suburb-mapping', label: 'Suburb & Lodgement Mapping', icon: MapPin });
         return items;
@@ -1846,7 +1843,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 renderCollapsedFlyoutItem('service-desk', 'Service Desk', Ticket)}
 
               {/* Group 10: OPERATIONS & HISTORY */}
-              {(canViewHistory || canViewRunSchedules || canViewAleynaTraining || canViewFranchiseeLeaveRegister) &&
+              {(canViewHistory || canViewRunSchedules || canViewAleynaTraining) &&
                 renderCollapsedFlyoutItem('ops-history', 'Operations & History', History)}
 
               {/* Group 11: ANALYTICS & REPORTS */}
@@ -1854,7 +1851,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 renderCollapsedFlyoutItem('analytics-reports', 'Analytics & Reports', BarChart2)}
 
               {/* Group 12: NETWORK */}
-              {(canViewFranchisees || canViewTerritoryMap) && !isFranchiseeRole &&
+              {(canViewFranchisees || canViewTerritoryMap || canViewFranchiseeLeaveRegister) && !isFranchiseeRole &&
                 renderCollapsedFlyoutItem('network-group', 'Network', Globe)}
             </SidebarMenu>
           ) : (
@@ -2064,6 +2061,18 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             <Link href="/admin/financial-dashboard">
                               <DollarSign />
                               <span>Accounting &amp; Bills</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton
+                            asChild
+                            isActive={isActive("/financial-reporting")}
+                            tooltip="Financial Management Report"
+                          >
+                            <Link href="/financial-reporting">
+                              <TrendingUp />
+                              <span>Financial Reporting</span>
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -2595,16 +2604,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuButton>
                           </SidebarMenuItem>
                         )}
-                        {canViewFranchiseeLeaveRegister && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/franchisee/leave-register")} tooltip="Franchisee Leave Register">
-                              <Link href="/franchisee/leave-register">
-                                <CalendarOff />
-                                <span>Franchisee Leave Register</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
                       </SidebarMenu>
                     </SidebarGroupContent>
                   )}
@@ -2753,7 +2752,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               )}
 
               {/* Group 10: OPERATIONS & HISTORY */}
-              {(canViewHistory || canViewRunSchedules || canViewAleynaTraining || canViewFranchiseeLeaveRegister) && (
+              {(canViewHistory || canViewRunSchedules || canViewAleynaTraining) && (
                 <SidebarGroup>
                   {renderGroupHeader('ops-history', 'Operations & History', History)}
                   {!isGroupCollapsed('ops-history') && (
@@ -2765,16 +2764,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                               <Link href="/operations/run-schedules">
                                 <Clock />
                                 <span>Customer Run Schedules</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewFranchiseeLeaveRegister && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/franchisee/leave-register")} tooltip="Franchisee Leave Register">
-                              <Link href="/franchisee/leave-register">
-                                <CalendarOff />
-                                <span>Franchisee Leave Register</span>
                               </Link>
                             </SidebarMenuButton>
                           </SidebarMenuItem>
@@ -2988,16 +2977,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuButton>
                           </SidebarMenuItem>
                         )}
-                        {canAccessAccounting && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/financial-reporting")} tooltip="Financial Management Report">
-                              <Link href="/financial-reporting">
-                                <DollarSign className="text-emerald-300" />
-                                <span>Financial Reporting</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
                         {canViewCustomerSuccessPipeline && (
                           <SidebarMenuItem>
                             <SidebarMenuButton asChild isActive={isActive("/customer-success/reporting")} tooltip="CS Reporting">
@@ -3065,7 +3044,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               )}
 
               {/* Group 10: NETWORK */}
-              {(canViewFranchisees || canViewTerritoryMap) && !isFranchiseeRole && (
+              {(canViewFranchisees || canViewTerritoryMap || canViewFranchiseeLeaveRegister) && !isFranchiseeRole && (
                 <SidebarGroup>
                   {renderGroupHeader('network-group', 'Network', Globe)}
                   {!isGroupCollapsed('network-group') && (
@@ -3115,14 +3094,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/franchisee/leave-register")} tooltip="Franchisee Leave Register">
-                            <Link href="/franchisee/leave-register">
-                              <CalendarOff />
-                              <span>Franchisee Leave Register</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
+                        {canViewFranchiseeLeaveRegister && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton asChild isActive={isActive("/franchisee/leave-register")} tooltip="Franchisee Leave Register">
+                              <Link href="/franchisee/leave-register">
+                                <CalendarOff />
+                                <span>Franchisee Leave Register</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
                         {canViewTerritoryMap && (
                           <SidebarMenuItem>
                             <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/territory-map")} tooltip="Franchisee Territory Map">
@@ -3265,14 +3246,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             <Link href="/admin/financial-dashboard" title="Financial & Accounting">
                               <DollarSign className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Financial &amp; Accounting</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={isActive('/financial-reporting')}>
-                            <Link href="/financial-reporting" title="Financial Management Report">
-                              <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Financial Reporting</span>
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>

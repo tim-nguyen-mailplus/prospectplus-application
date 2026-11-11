@@ -295,6 +295,27 @@ export interface StateWorkingDaysSummary {
   publicHolidays: Array<{ date: string; name: string }>;
   avgDailyRevenueExGst: number;
   avgDailyRevenueIncGst: number;
+  avgDailyRevenuePerCustomerExGst: number;
+  avgDailyRevenuePerCustomerIncGst: number;
+  avgDailyCommissionExGst: number;
+  avgDailyRetainedExGst: number;
+}
+
+export interface CustomerDailyAverageSummary {
+  customerId: string;
+  customerName: string;
+  state: string;
+  invoicesCount: number;
+  totalInvoicedExGst: number;
+  totalInvoicedIncGst: number;
+  commissionExGst: number;
+  franchisorRetainedExGst: number;
+  effectiveMarginPercent: number;
+  workingDays: number;
+  avgDailyRevenueExGst: number;
+  avgDailyRevenueIncGst: number;
+  avgDailyRevenuePerCustomerExGst: number;
+  avgDailyRevenuePerCustomerIncGst: number;
   avgDailyCommissionExGst: number;
   avgDailyRetainedExGst: number;
 }
@@ -323,8 +344,11 @@ export interface DailyRevenueSummary {
   totalCalendarDays: number;
   totalWorkingDays: number;
   totalDaysWithRevenue: number;
+  totalCustomersCount: number;
   averageDailyRevenueExGst: number;
   averageDailyRevenueIncGst: number;
+  averageDailyRevenuePerCustomerExGst: number;
+  averageDailyRevenuePerCustomerIncGst: number;
   averageDailyCommissionExGst: number;
   averageDailyRetainedExGst: number;
   averageDailyEffectiveMarginPercent: number;
@@ -344,6 +368,7 @@ export interface DailyRevenueSummary {
   weekendRevenueExGst: number;
   weekdayPercentage: number;
   stateWorkingDays: StateWorkingDaysSummary[];
+  customerDailyAverages: CustomerDailyAverageSummary[];
 }
 
 export interface FranchiseeOption {
@@ -1352,8 +1377,15 @@ export function computeDailyRevenue(
       const calCount = schedule.calendarDaysCount;
       const marginPct = data.invoicedEx > 0 ? Math.round((data.retainedEx / data.invoicedEx) * 1000) / 10 : 0;
 
+      const custCount = data.customersSet.size > 0 ? data.customersSet.size : (data.invoicesCount > 0 ? 1 : 0);
       const avgDailyRevEx = wCount > 0 ? Math.round((data.invoicedEx / wCount) * 100) / 100 : 0;
       const avgDailyRevInc = wCount > 0 ? Math.round((data.invoicedInc / wCount) * 100) / 100 : 0;
+      const avgDailyRevPerCustEx = (wCount > 0 && custCount > 0)
+        ? Math.round((data.invoicedEx / custCount / wCount) * 100) / 100
+        : 0;
+      const avgDailyRevPerCustInc = (wCount > 0 && custCount > 0)
+        ? Math.round((data.invoicedInc / custCount / wCount) * 100) / 100
+        : 0;
       const avgDailyCommEx = wCount > 0 ? Math.round((data.commissionEx / wCount) * 100) / 100 : 0;
       const avgDailyRetainedEx = wCount > 0 ? Math.round((data.retainedEx / wCount) * 100) / 100 : 0;
 
@@ -1372,12 +1404,83 @@ export function computeDailyRevenue(
         publicHolidays: schedule.publicHolidays,
         avgDailyRevenueExGst: avgDailyRevEx,
         avgDailyRevenueIncGst: avgDailyRevInc,
+        avgDailyRevenuePerCustomerExGst: avgDailyRevPerCustEx,
+        avgDailyRevenuePerCustomerIncGst: avgDailyRevPerCustInc,
         avgDailyCommissionExGst: avgDailyCommEx,
         avgDailyRetainedExGst: avgDailyRetainedEx,
       };
     })
     .filter((s) => s.invoicesCount > 0 || (selectedStatesSet && selectedStatesSet.has(s.state.toLowerCase())))
     .sort((a, b) => b.totalInvoicedExGst - a.totalInvoicedExGst);
+
+  // Customer-level daily average breakdown based on each customer's state working days in the month
+  const customerSummaryMap = new Map<string, {
+    customerId: string;
+    customerName: string;
+    state: string;
+    invoicesCount: number;
+    invoicedEx: number;
+    invoicedInc: number;
+    commissionEx: number;
+    retainedEx: number;
+  }>();
+
+  for (const item of filteredInvoices) {
+    const invState = normalizeState(
+      item.state ||
+      item.inv.billingAddress?.state ||
+      item.inv.companyAddress?.state ||
+      item.inv.state
+    );
+    const cid = String(item.inv.customerId || item.inv.companyId || item.inv.customerName || item.inv.id || 'Unknown').trim();
+    const cName = String(item.inv.customerName || item.inv.companyName || cid).trim();
+
+    const existing = customerSummaryMap.get(cid) || {
+      customerId: cid,
+      customerName: cName,
+      state: invState,
+      invoicesCount: 0,
+      invoicedEx: 0,
+      invoicedInc: 0,
+      commissionEx: 0,
+      retainedEx: 0,
+    };
+    existing.invoicesCount++;
+    existing.invoicedEx += item.subtotalExGst;
+    existing.invoicedInc += item.totalIncGst;
+    existing.commissionEx += item.commissionExGst;
+    existing.retainedEx += item.retainedExGst;
+    customerSummaryMap.set(cid, existing);
+  }
+
+  const customerDailyAverages: CustomerDailyAverageSummary[] = Array.from(customerSummaryMap.values()).map((c) => {
+    const schedule = getOrComputeStateWorkingDays(primaryMonth, c.state, stateWorkingDaysCache);
+    const wCount = schedule.workingDaysCount > 0 ? schedule.workingDaysCount : 22;
+    const avgDailyRevEx = Math.round((c.invoicedEx / wCount) * 100) / 100;
+    const avgDailyRevInc = Math.round((c.invoicedInc / wCount) * 100) / 100;
+    const avgDailyCommEx = Math.round((c.commissionEx / wCount) * 100) / 100;
+    const avgDailyRetainedEx = Math.round((c.retainedEx / wCount) * 100) / 100;
+    const marginPct = c.invoicedEx > 0 ? Math.round((c.retainedEx / c.invoicedEx) * 1000) / 10 : 0;
+
+    return {
+      customerId: c.customerId,
+      customerName: c.customerName,
+      state: c.state,
+      invoicesCount: c.invoicesCount,
+      totalInvoicedExGst: Math.round(c.invoicedEx * 100) / 100,
+      totalInvoicedIncGst: Math.round(c.invoicedInc * 100) / 100,
+      commissionExGst: Math.round(c.commissionEx * 100) / 100,
+      franchisorRetainedExGst: Math.round(c.retainedEx * 100) / 100,
+      effectiveMarginPercent: marginPct,
+      workingDays: wCount,
+      avgDailyRevenueExGst: avgDailyRevEx,
+      avgDailyRevenueIncGst: avgDailyRevInc,
+      avgDailyRevenuePerCustomerExGst: avgDailyRevEx,
+      avgDailyRevenuePerCustomerIncGst: avgDailyRevInc,
+      avgDailyCommissionExGst: avgDailyCommEx,
+      avgDailyRetainedExGst: avgDailyRetainedEx,
+    };
+  }).sort((a, b) => b.totalInvoicedExGst - a.totalInvoicedExGst);
 
   const daysAbbr = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const fullDays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -1496,12 +1599,29 @@ export function computeDailyRevenue(
     ? Math.round((franchisorRetainedExGst / totalInvoicedExGst) * 1000) / 10
     : 0;
 
+  const distinctTotalCustomers = new Set<string>();
+  filteredInvoices.forEach((item) => {
+    const cid = String(item.inv.customerId || item.inv.companyId || item.inv.customerName || item.inv.id || '').trim();
+    if (cid) distinctTotalCustomers.add(cid);
+  });
+  const totalCustomersCount = distinctTotalCustomers.size > 0 ? distinctTotalCustomers.size : (filteredInvoices.length > 0 ? 1 : 0);
+
+  const avgDailyRevenuePerCustomerExGst = (effectiveWorkingDaysCount > 0 && totalCustomersCount > 0)
+    ? Math.round((totalInvoicedExGst / totalCustomersCount / effectiveWorkingDaysCount) * 100) / 100
+    : 0;
+  const avgDailyRevenuePerCustomerIncGst = (effectiveWorkingDaysCount > 0 && totalCustomersCount > 0)
+    ? Math.round((totalInvoicedIncGst / totalCustomersCount / effectiveWorkingDaysCount) * 100) / 100
+    : 0;
+
   const dailyRevenueSummary: DailyRevenueSummary = {
     totalCalendarDays: dailyRevenue.length,
     totalWorkingDays: effectiveWorkingDaysCount,
     totalDaysWithRevenue: activeDaysWithRevenue,
+    totalCustomersCount,
     averageDailyRevenueExGst: avgDailyRevenueExGst,
     averageDailyRevenueIncGst: avgDailyRevenueIncGst,
+    averageDailyRevenuePerCustomerExGst: avgDailyRevenuePerCustomerExGst,
+    averageDailyRevenuePerCustomerIncGst: avgDailyRevenuePerCustomerIncGst,
     averageDailyCommissionExGst: avgDailyCommissionExGst,
     averageDailyRetainedExGst: avgDailyRetainedExGst,
     averageDailyEffectiveMarginPercent: avgDailyEffectiveMarginPercent,
@@ -1521,6 +1641,7 @@ export function computeDailyRevenue(
     weekendRevenueExGst: 0,
     weekdayPercentage: 100,
     stateWorkingDays,
+    customerDailyAverages,
   };
 
   return { dailyRevenue, dailyRevenueSummary };

@@ -30,7 +30,9 @@ import { OrganiseOnboardingDialog } from '@/components/customer-success/organise
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog'
 import { EnterMultiSiteLeadDialog } from '@/components/enter-multisite-lead-dialog'
 import { DiscoverMultiSitesDialog } from '@/components/discover-multisites-dialog'
-import { getCompaniesFromFirebase, getLeadsFromFirebase, createNewLead, checkForDuplicateLead, updateLeadDetails, getLastInvoicesForCompanies } from '@/services/firebase'
+import { getCompaniesFromFirebase, getLeadsFromFirebase, createNewLead, checkForDuplicateLead, updateLeadDetails, getLastInvoicesForCompanies, getAllFranchisees } from '@/services/firebase'
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver'
+import type { Franchisee } from '@/lib/types'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -83,6 +85,7 @@ const center = {
 
 export default function SignedCustomersPage() {
   const [allMapData, setAllMapData] = useState<MapLead[]>([]);
+  const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({
     companyName: '',
@@ -171,7 +174,7 @@ export default function SignedCustomersPage() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [companies, leads] = await Promise.all([
+      const [companies, leads, fetchedFrans] = await Promise.all([
         getCompaniesFromFirebase({
             franchisee: userProfile?.activeRole === 'Franchisee' ? userProfile.franchisee : undefined,
             skipCoordinateCheck: true,
@@ -180,7 +183,9 @@ export default function SignedCustomersPage() {
             summary: true,
             franchisee: userProfile?.activeRole === 'Franchisee' ? userProfile.franchisee : undefined
         }),
+        getAllFranchisees().catch(() => [] as Franchisee[])
       ]);
+      setAllFranchisees(fetchedFrans || []);
       const companyMapLeads = companies
         .filter(c => c.status !== 'Lost' && c.status !== 'Lost Customer' && c.customerStatus !== 'Lost' && c.customerStatus !== 'Lost Customer')
         .map(c => ({
@@ -246,10 +251,13 @@ export default function SignedCustomersPage() {
     setCurrentPage(1);
   };
   
+  const franchiseeLookup = useMemo(() => {
+    return buildFranchiseeLookup(allFranchisees, allMapData);
+  }, [allFranchisees, allMapData]);
+
   const uniqueFranchisees: Option[] = useMemo(() => {
-    const franchisees = new Set(allMapData.filter(l => l.isCompany).map(lead => lead.franchisee).filter((f): f is string => !!f));
-    return Array.from(franchisees).map(f => ({ value: f, label: f })).sort((a, b) => a.label.localeCompare(b.label));
-  }, [allMapData]);
+    return buildFranchiseeFilterOptions(allFranchisees, allMapData.filter(l => l.isCompany));
+  }, [allFranchisees, allMapData]);
 
   const filteredCompanies = useMemo(() => {
     return allMapData.filter(item => {
@@ -263,7 +271,7 @@ export default function SignedCustomersPage() {
             String((item as any).entityId || '').toLowerCase().includes(searchTerm) ||
             String(item.id || '').toLowerCase().includes(searchTerm)
           : true;
-        const franchiseeMatch = filters.franchisee.length === 0 || (item.franchisee && filters.franchisee.includes(item.franchisee));
+        const franchiseeMatch = franchiseeLookup.matchesFilter(item, filters.franchisee);
         
         const prospectedStatusMatch = filters.prospectedStatus === 'all' || 
                                      (filters.prospectedStatus === 'prospected' && !!item.lastProspected) || 
@@ -785,7 +793,7 @@ export default function SignedCustomersPage() {
       return [
         escapeCsvCell((lead as any).prospectPlusId || (lead as any).customerEntityId || (lead as any).entityId || 'N/A'),
         escapeCsvCell(lead.companyName),
-        escapeCsvCell(lead.franchisee || 'N/A'),
+        escapeCsvCell(franchiseeLookup.resolveName(lead.franchisee, lead) || 'N/A'),
         escapeCsvCell(formatAddress(lead.address as Address)),
         escapeCsvCell(servicesStr || 'None'),
         escapeCsvCell(inv?.invoiceDate ? new Date(inv.invoiceDate).toLocaleDateString() : 'N/A'),
@@ -1412,7 +1420,7 @@ export default function SignedCustomersPage() {
                         </Button>
                       </TableCell>
                       <TableCell>
-                        {lead.franchisee || 'N/A'}
+                        {franchiseeLookup.resolveName(lead.franchisee, lead) || 'N/A'}
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">

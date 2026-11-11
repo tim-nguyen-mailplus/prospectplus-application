@@ -59,3 +59,14 @@ When creating, updating, or redesigning any page or view in the application, you
    * **Never** use off-white (`#FFFDF6`, `bg-slate-50`, `bg-slate-100`, `bg-gray-50`, or light off-white/slate gradients) as the outer page wrapper or canvas background.
    * Content cards, panels, tables, and headers placed on top of the `#d0dfcd` canvas should use crisp white (`bg-white` or `bg-white/95`) to stand out cleanly against the light green page background.
 
+## Franchisee Dropdowns & Filter Regions Rules
+
+1. **Franchisee Dropdowns (Mandatory Alphabetical Sorting & Searchability):**
+   * Whenever there is a franchisee dropdown anywhere in the project (single-select or multi-select, in filters, forms, dialogs, or sidebars), the list of franchisees **must always be sorted in alphabetical order** (`localeCompare` with `numeric: true`).
+   * The dropdown **must have search capability** (`SearchableSelect`, `MultiSelectCombobox`, or `Command` search) allowing the user to filter franchisees by typing name or ID.
+   * Special options like "All Franchisees" or "Unassigned" must stay pinned at the top.
+
+2. **Searchable Filter Regions:**
+   * All dropdowns in all filter regions, filter toolbars, and search panels throughout the application **must be searchable** (using `SearchableSelect` or `MultiSelectCombobox`), eliminating non-searchable select lists in filter bars.
+
+

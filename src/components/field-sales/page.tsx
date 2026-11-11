@@ -15,9 +15,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { getLeadsFromFirebase, deleteUserRoute, getAllUserRoutes, getAllUsers, moveUserRoute, getAllActivities, bulkMoveLeadsToBucket, bulkUpdateLeadDialerRep, deleteLead, getAllAppointments, updateUserRoute, getUserActivitiesForPeriod } from '@/services/firebase'
+import { getLeadsFromFirebase, deleteUserRoute, getAllUserRoutes, getAllUsers, moveUserRoute, getAllActivities, bulkMoveLeadsToBucket, bulkUpdateLeadDialerRep, deleteLead, getAllAppointments, updateUserRoute, getUserActivitiesForPeriod, getAllFranchisees } from '@/services/firebase'
 import { LeadStatusBadge } from '@/components/lead-status-badge'
-import type { Lead, LeadStatus, Note, Activity, UserProfile, SavedRoute, Appointment, MapLead } from '@/lib/types'
+import type { Lead, LeadStatus, Note, Activity, UserProfile, SavedRoute, Appointment, MapLead, Franchisee } from '@/lib/types'
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver'
 import React, { useEffect, useState, useMemo, Fragment, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/use-auth'
@@ -179,6 +180,7 @@ export default function FieldSalesPage() {
   const [allRoutes, setAllRoutes] = useState<RouteWithUser[]>([]);
   const [allAppointments, setAllAppointments] = useState<Appointment[]>([]);
   const [allDialers, setAllDialers] = useState<UserProfile[]>([]);
+  const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
   const [loading, setLoading] = useState(true);
   const [routeToMove, setRouteToMove] = useState<RouteWithUser | null>(null);
   const [targetUserId, setTargetUserId] = useState<string>('');
@@ -213,16 +215,18 @@ export default function FieldSalesPage() {
  const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-        const [leads, users, routes, appointments, activities] = await Promise.all([
+        const [leads, users, routes, appointments, activities, fetchedFrans] = await Promise.all([
             getLeadsFromFirebase({ summary: true }),
             getAllUsers(),
             (userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Field Sales Admin') ? getAllUserRoutes() : Promise.resolve([]),
             getAllAppointments(),
             getAllActivities(),
+            getAllFranchisees().catch(() => [] as Franchisee[]),
         ]);
 
         const fieldSalesLeads = leads.filter(lead => lead.fieldSales === true);
         setAllLeads(fieldSalesLeads);
+        setAllFranchisees(fetchedFrans || []);
         setAllActivities(activities);
         setAllAppointments(appointments);
         if (userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Field Sales Admin') {
@@ -298,13 +302,17 @@ export default function FieldSalesPage() {
     </Card>
   );
   
+  const franchiseeLookup = useMemo(() => {
+    return buildFranchiseeLookup(allFranchisees, allLeads);
+  }, [allFranchisees, allLeads]);
+
   const filteredMyLeads = useMemo(() => {
     if (!userProfile?.displayName) return [];
     
     let leads = allLeads.filter(lead => {
       const companyNameMatch = filters.companyName ? lead.companyName.toLowerCase().includes(filters.companyName.toLowerCase()) : true;
       const statusMatch = filters.status.length > 0 ? filters.status.includes(lead.status) : true;
-      const franchiseeMatch = filters.franchisee.length > 0 ? (lead.franchisee && filters.franchisee.includes(lead.franchisee)) : true;
+      const franchiseeMatch = franchiseeLookup.matchesFilter(lead, filters.franchisee);
       const parsedDate = parseDateString(lead.dateLeadEntered);
       const dateLeadEnteredMatch = !filters.dateLeadEntered?.from || (parsedDate && parsedDate >= startOfDay(filters.dateLeadEntered.from) && parsedDate <= endOfDay(filters.dateLeadEntered.to || filters.dateLeadEntered.from));
       const sourceMatch = filters.source.length === 0 || (lead.customerSource && filters.source.includes(lead.customerSource));
@@ -320,7 +328,7 @@ export default function FieldSalesPage() {
     });
 
     return leads;
-  }, [allLeads, userProfile, filters]);
+  }, [allLeads, userProfile, filters, franchiseeLookup]);
 
 
   const groupedMyLeads = useMemo(() => {
@@ -340,7 +348,7 @@ export default function FieldSalesPage() {
     let relevantLeads = allLeads.filter(lead => {
         const companyNameMatch = filters.companyName ? lead.companyName.toLowerCase().includes(filters.companyName.toLowerCase()) : true;
         const statusMatch = filters.status.length > 0 ? filters.status.includes(lead.status) : true;
-        const franchiseeMatch = filters.franchisee.length > 0 ? (lead.franchisee && filters.franchisee.includes(lead.franchisee)) : true;
+        const franchiseeMatch = franchiseeLookup.matchesFilter(lead, filters.franchisee);
         const parsedDate = parseDateString(lead.dateLeadEntered);
         const dateLeadEnteredMatch = !filters.dateLeadEntered?.from || (parsedDate && parsedDate >= startOfDay(filters.dateLeadEntered.from) && parsedDate <= endOfDay(filters.dateLeadEntered.to || filters.dateLeadEntered.from));
         const sourceMatch = filters.source.length === 0 || (lead.customerSource && filters.source.includes(lead.customerSource));
@@ -640,9 +648,8 @@ export default function FieldSalesPage() {
 
   const leadStatusOptions: Option[] = leadStatuses.map(s => ({ value: s, label: s })).sort((a, b) => a.label.localeCompare(b.label));
   const uniqueFranchisees: Option[] = useMemo(() => {
-    const franchisees = new Set(allLeads.map(lead => lead.franchisee).filter((f): f is string => !!f));
-    return Array.from(franchisees).map(f => ({ value: f, label: f })).sort((a, b) => a.label.localeCompare(b.label));
-  }, [allLeads]);
+    return buildFranchiseeFilterOptions(allFranchisees, allLeads);
+  }, [allFranchisees, allLeads]);
   const uniqueSources: Option[] = useMemo(() => {
     const sources = new Set(allLeads.map(lead => lead.customerSource).filter((s): s is string => !!s));
     return Array.from(sources).map(s => ({ value: s, label: s })).sort((a, b) => a.label.localeCompare(b.label));
@@ -1008,7 +1015,7 @@ export default function FieldSalesPage() {
                                 <TableCell>
                                   <Button variant="link" className="p-0 h-auto text-left" onClick={() => window.open(`/leads/${lead.id}`, '_blank')}>{lead.companyName}</Button>
                                 </TableCell>
-                                <TableCell className="hidden sm:table-cell">{lead.franchisee ?? 'N/A'}</TableCell>
+                                <TableCell className="hidden sm:table-cell">{franchiseeLookup.resolveName(lead.franchisee, lead) || 'N/A'}</TableCell>
                                 <TableCell className="hidden md:table-cell">{lead.industryCategory}</TableCell>
                                 <TableCell className="text-right">
                                   <DropdownMenu>
@@ -1112,7 +1119,7 @@ export default function FieldSalesPage() {
                                                                     />
                                                                 </TableCell>
                                                                 <TableCell><Button variant="link" className="p-0 h-auto" onClick={() => window.open(`/leads/${lead.id}`, '_blank')}>{lead.companyName}</Button></TableCell>
-                                                                <TableCell className="hidden sm:table-cell">{lead.franchisee ?? 'N/A'}</TableCell>
+                                                                <TableCell className="hidden sm:table-cell">{franchiseeLookup.resolveName(lead.franchisee, lead) || 'N/A'}</TableCell>
                                                                 <TableCell className="hidden md:table-cell">{lead.industryCategory}</TableCell>
                                                             </TableRow>
                                                         ))}

@@ -21,6 +21,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { Input } from '@/components/ui/input';
 import type { Task, UserProfile } from '@/lib/types';
 import { useEffect, useState, useMemo, useCallback } from 'react';
@@ -395,17 +397,17 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
             task.isCompleted
               ? 'outline'
               : isPast(new Date(task.dueDate)) && !isToday(new Date(task.dueDate))
-              ? 'destructive'
-              : 'secondary'
+                ? 'destructive'
+                : 'secondary'
           }
           className={
             task.isCompleted
               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
               : isPast(new Date(task.dueDate)) && !isToday(new Date(task.dueDate))
-              ? 'bg-rose-100 text-rose-800 border-rose-200 font-semibold'
-              : isToday(new Date(task.dueDate))
-              ? 'bg-amber-100 text-amber-900 border-amber-300 font-semibold'
-              : 'bg-sky-50 text-sky-800 border-sky-200'
+                ? 'bg-rose-100 text-rose-800 border-rose-200 font-semibold'
+                : isToday(new Date(task.dueDate))
+                  ? 'bg-amber-100 text-amber-900 border-amber-300 font-semibold'
+                  : 'bg-sky-50 text-sky-800 border-sky-200'
           }
         >
           {format(new Date(task.dueDate), 'PP p')}
@@ -525,21 +527,20 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
                 <Users className="h-3.5 w-3.5 text-[#095c7b]" />
                 Filter by User
               </label>
-              <Select value={selectedUser} onValueChange={setSelectedUser}>
-                <SelectTrigger className="w-full h-9 bg-slate-50/50 border-slate-300">
-                  <SelectValue placeholder="Select user..." />
-                </SelectTrigger>
-                <SelectContent className="max-h-72">
-                  <SelectItem value="all" className="font-semibold text-[#095c7b]">
-                    👥 All Team Members (All Users)
-                  </SelectItem>
-                  {usersList.map((u) => (
-                    <SelectItem key={u.uid} value={u.displayName || u.email || u.uid}>
-                      👤 {u.displayName || u.email}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                value={selectedUser}
+                onValueChange={setSelectedUser}
+                placeholder="Select user..."
+                searchPlaceholder="Search team members..."
+                options={[
+                  { value: "all", label: "👥 All Team Members (All Users)" },
+                  ...usersList.map((u) => ({
+                    value: u.displayName || u.email || u.uid,
+                    label: `👤 ${u.displayName || u.email}`,
+                  }))
+                ]}
+                triggerClassName="w-full h-9 bg-slate-50/50 border-slate-300"
+              />
             </div>
           ) : (
             <div className="space-y-1.5">
@@ -559,20 +560,22 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
               <CalendarIcon className="h-3.5 w-3.5 text-[#095c7b]" />
               Time Frame
             </label>
-            <Select value={timeFrame} onValueChange={(v) => setTimeFrame(v as TimeFramePreset)}>
-              <SelectTrigger className="w-full h-9 bg-slate-50/50 border-slate-300 font-medium">
-                <SelectValue placeholder="Select period..." />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="this_month">📅 This Month (Default)</SelectItem>
-                <SelectItem value="today">⏰ Today</SelectItem>
-                <SelectItem value="this_week">🗓️ This Week</SelectItem>
-                <SelectItem value="next_30_days">⏩ Next 30 Days</SelectItem>
-                <SelectItem value="last_month">⏪ Last Month</SelectItem>
-                <SelectItem value="all_time">🌐 All Time</SelectItem>
-                <SelectItem value="custom">⚙️ Custom Date Range...</SelectItem>
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={timeFrame}
+              onValueChange={(v) => setTimeFrame(v as TimeFramePreset)}
+              placeholder="Select period..."
+              searchPlaceholder="Search time frames..."
+              options={[
+                { value: "this_month", label: "📅 This Month (Default)" },
+                { value: "today", label: "⏰ Today" },
+                { value: "this_week", label: "🗓️ This Week" },
+                { value: "next_30_days", label: "⏩ Next 30 Days" },
+                { value: "last_month", label: "⏪ Last Month" },
+                { value: "all_time", label: "🌐 All Time" },
+                { value: "custom", label: "⚙️ Custom Date Range..." },
+              ]}
+              triggerClassName="w-full h-9 bg-slate-50/50 border-slate-300 font-medium"
+            />
           </div>
 
           {/* SEARCH FILTER */}
@@ -627,27 +630,21 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
           </div>
         </div>
 
-        {/* CUSTOM DATE RANGE PICKERS (If Custom selected) */}
+        {/* CUSTOM DATE RANGE PICKER (If Custom selected) */}
         {timeFrame === 'custom' && (
-          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-4 bg-slate-50/80 p-3 rounded-lg">
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-semibold text-slate-600">Start Date:</label>
-              <Input
-                type="date"
-                value={customStartDate}
-                onChange={(e) => setCustomStartDate(e.target.value)}
-                className="h-8 w-40 text-xs bg-white"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-semibold text-slate-600">End Date:</label>
-              <Input
-                type="date"
-                value={customEndDate}
-                onChange={(e) => setCustomEndDate(e.target.value)}
-                className="h-8 w-40 text-xs bg-white"
-              />
-            </div>
+          <div className="pt-3 border-t border-slate-100 flex items-center gap-3 bg-slate-50/80 p-3 rounded-lg max-w-sm">
+            <span className="text-xs font-semibold text-slate-600 shrink-0">Custom Range:</span>
+            <DateRangePicker
+              value={{
+                from: customStartDate ? new Date(customStartDate) : undefined,
+                to: customEndDate ? new Date(customEndDate) : undefined,
+              }}
+              onChange={(range) => {
+                setCustomStartDate(range?.from ? format(range.from, 'yyyy-MM-dd') : '')
+                setCustomEndDate(range?.to ? format(range.to, 'yyyy-MM-dd') : '')
+              }}
+              placeholder="Select custom dates..."
+            />
           </div>
         )}
 

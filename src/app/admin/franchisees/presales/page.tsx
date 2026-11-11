@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Search, Tag, FileCheck, Building2, Plus, Edit3, ShieldAlert } from 'lucide-react';
 import { PresaleRecord } from '@/lib/presale-types';
@@ -194,26 +195,24 @@ export default function TerritoryPresalesPage() {
         </div>
 
         <div className="flex items-center gap-3">
-          <Select
+          <SearchableSelect
             value={selectedFranchiseeId || ''}
             onValueChange={(val) => {
               if (val) handleOpenWizard(val);
             }}
-          >
-            <SelectTrigger className="w-[280px] text-xs">
-              <SelectValue placeholder="Select Territory to Mark for Sale..." />
-            </SelectTrigger>
-            <SelectContent>
-              {sortedFranchisees.map((f) => {
-                const idVal = f.internalId || (f as any).id;
-                return (
-                  <SelectItem key={idVal} value={String(idVal)}>
-                    {f.name} ({idVal})
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
+            placeholder="Select Territory to Mark for Sale..."
+            searchPlaceholder="Search franchisee name or ID..."
+            sortAlphabetically={true}
+            options={sortedFranchisees.map((f) => {
+              const idVal = f.internalId || (f as any).id;
+              return {
+                value: String(idVal),
+                label: f.name,
+                sublabel: String(idVal),
+              };
+            })}
+            triggerClassName="w-[280px] text-xs"
+          />
         </div>
       </div>
 
@@ -229,21 +228,23 @@ export default function TerritoryPresalesPage() {
           />
         </div>
 
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-[240px] text-xs bg-white">
-            <SelectValue placeholder="Filter by Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Presale Statuses</SelectItem>
-            <SelectItem value="Step 1: Main Details">Step 1: Main Details (Draft)</SelectItem>
-            <SelectItem value="Step 2: Deed Pending">Step 2: Deed Pending</SelectItem>
-            <SelectItem value="Step 3: Verification Pending">Step 3: Verification / Deed Signed</SelectItem>
-            <SelectItem value="Step 4: Franchisee IM Confirmation">Step 4: Franchisee IM Confirmation</SelectItem>
-            <SelectItem value="Active Presale">Active Presale</SelectItem>
-            <SelectItem value="Sold">Sold</SelectItem>
-            <SelectItem value="Cancelled">Cancelled</SelectItem>
-          </SelectContent>
-        </Select>
+        <SearchableSelect
+          value={statusFilter}
+          onValueChange={setStatusFilter}
+          placeholder="Filter by Status"
+          searchPlaceholder="Search statuses..."
+          options={[
+            { value: "all", label: "All Presale Statuses" },
+            { value: "Step 1: Main Details", label: "Step 1: Main Details (Draft)" },
+            { value: "Step 2: Deed Pending", label: "Step 2: Deed Pending" },
+            { value: "Step 3: Verification Pending", label: "Step 3: Verification / Deed Signed" },
+            { value: "Step 4: Franchisee IM Confirmation", label: "Step 4: Franchisee IM Confirmation" },
+            { value: "Active Presale", label: "Active Presale" },
+            { value: "Sold", label: "Sold" },
+            { value: "Cancelled", label: "Cancelled" },
+          ]}
+          triggerClassName="w-[240px] text-xs bg-white"
+        />
       </div>
 
       {/* Table Section */}

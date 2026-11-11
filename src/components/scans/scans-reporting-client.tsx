@@ -13,6 +13,9 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { SearchableSelect, SearchableSelectItem } from "@/components/ui/searchable-select"
+import { DateRangePicker } from "@/components/ui/date-range-picker"
+import { format } from "date-fns"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Switch } from '@/components/ui/switch'
@@ -750,34 +753,40 @@ export function ScansReportingClient({
               )}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-600 block">Scan / Sync Date Range</label>
-                <Select value={filterDateRange} onValueChange={setFilterDateRange}>
-                  <SelectTrigger className="h-9 text-xs bg-white">
-                    <SelectValue placeholder="Select timeframe" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Time</SelectItem>
-                    <SelectItem value="today">Today</SelectItem>
-                    <SelectItem value="yesterday">Yesterday</SelectItem>
-                    <SelectItem value="this_week">This Week</SelectItem>
-                    <SelectItem value="last_7">Last 7 Days</SelectItem>
-                    <SelectItem value="this_month">This Month</SelectItem>
-                    <SelectItem value="last_month">Last Month</SelectItem>
-                    <SelectItem value="last_30">Last 30 Days</SelectItem>
-                    <SelectItem value="custom">Custom Date Range</SelectItem>
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  value={filterDateRange}
+                  onValueChange={setFilterDateRange}
+                  placeholder="Select timeframe"
+                  searchPlaceholder="Search timeframe..."
+                  sortAlphabetically={false}
+                  triggerClassName="h-9 text-xs bg-white w-full"
+                >
+                  <SearchableSelectItem value="all">All Time</SearchableSelectItem>
+                  <SearchableSelectItem value="today">Today</SearchableSelectItem>
+                  <SearchableSelectItem value="yesterday">Yesterday</SearchableSelectItem>
+                  <SearchableSelectItem value="this_week">This Week</SearchableSelectItem>
+                  <SearchableSelectItem value="last_7">Last 7 Days</SearchableSelectItem>
+                  <SearchableSelectItem value="this_month">This Month</SearchableSelectItem>
+                  <SearchableSelectItem value="last_month">Last Month</SearchableSelectItem>
+                  <SearchableSelectItem value="last_30">Last 30 Days</SearchableSelectItem>
+                  <SearchableSelectItem value="custom">Custom Date Range</SearchableSelectItem>
+                </SearchableSelect>
               </div>
               {filterDateRange === 'custom' && (
-                <>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-600 block">Start Date</label>
-                    <Input type="date" value={customStartDate} onChange={e => setCustomStartDate(e.target.value)} className="h-9 text-xs bg-white" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-600 block">End Date</label>
-                    <Input type="date" value={customEndDate} onChange={e => setCustomEndDate(e.target.value)} className="h-9 text-xs bg-white" />
-                  </div>
-                </>
+                <div className="space-y-1.5 w-64">
+                  <label className="text-xs font-semibold text-slate-600 block">Custom Date Range</label>
+                  <DateRangePicker
+                    value={{
+                      from: customStartDate ? new Date(customStartDate) : undefined,
+                      to: customEndDate ? new Date(customEndDate) : undefined,
+                    }}
+                    onChange={(range) => {
+                      setCustomStartDate(range?.from ? format(range.from, 'yyyy-MM-dd') : '')
+                      setCustomEndDate(range?.to ? format(range.to, 'yyyy-MM-dd') : '')
+                    }}
+                    placeholder="Select custom dates..."
+                  />
+                </div>
               )}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-600 block">Speed</label>

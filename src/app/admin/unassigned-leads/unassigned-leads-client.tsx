@@ -14,9 +14,11 @@ import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select'
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox'
-import { getLeadsFromFirebase, getAllUsers, bulkAssignUnassignedLeads } from '@/services/firebase'
-import type { Lead, UserProfile, LeadBucket } from '@/lib/types'
+import { getLeadsFromFirebase, getAllUsers, bulkAssignUnassignedLeads, getAllFranchisees } from '@/services/firebase'
+import type { Lead, UserProfile, LeadBucket, Franchisee } from '@/lib/types'
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver'
 import { useAuth } from '@/hooks/use-auth'
 import { usePermissions } from '@/hooks/use-permissions'
 import { useRouter } from 'next/navigation'
@@ -36,6 +38,7 @@ export function UnassignedLeadsClient() {
 
   const [leads, setLeads] = useState<Lead[]>([])
   const [users, setUsers] = useState<UserProfile[]>([])
+  const [franchisees, setFranchisees] = useState<Franchisee[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedLeads, setSelectedLeads] = useState<string[]>([])
   const [searchCompanyName, setSearchCompanyName] = useState('')
@@ -45,6 +48,13 @@ export function UnassignedLeadsClient() {
   const [selectedUsers, setSelectedUsers] = useState<string[]>([])
   const [isAssigning, setIsAssigning] = useState(false)
   const { toast } = useToast()
+
+  useEffect(() => {
+    getAllFranchisees().then(setFranchisees).catch(console.error)
+  }, [])
+
+  const franchiseeLookup = useMemo(() => buildFranchiseeLookup(franchisees, leads), [franchisees, leads])
+  const franchiseeOptions = useMemo(() => buildFranchiseeFilterOptions(franchisees, leads), [franchisees, leads])
 
   const fetchData = async () => {
     setLoading(true)
@@ -82,11 +92,11 @@ export function UnassignedLeadsClient() {
   const filteredLeads = useMemo(() => {
     return leads.filter(lead => {
       const matchCompany = searchCompanyName ? lead.companyName?.toLowerCase().includes(searchCompanyName.toLowerCase()) : true
-      const matchFranchisee = filterFranchisee ? lead.franchisee?.toLowerCase().includes(filterFranchisee.toLowerCase()) : true
+      const matchFranchisee = !filterFranchisee || filterFranchisee === 'all' ? true : franchiseeLookup.matchesFilter(lead, [filterFranchisee])
       const matchSource = filterSource ? lead.customerSource?.toLowerCase().includes(filterSource.toLowerCase()) : true
       return matchCompany && matchFranchisee && matchSource
     })
-  }, [leads, searchCompanyName, filterFranchisee, filterSource])
+  }, [leads, searchCompanyName, filterFranchisee, filterSource, franchiseeLookup])
 
   const eligibleUsers = useMemo(() => {
     if (!selectedBucket) return []
@@ -207,12 +217,19 @@ export function UnassignedLeadsClient() {
             {!isFranchisee && (
               <>
                 <div className="flex items-center gap-2 max-w-sm flex-1">
-                  <Filter className="w-4 h-4 text-muted-foreground" />
-                  <Input 
-                    placeholder="Filter by Franchisee..." 
-                    value={filterFranchisee} 
-                    onChange={e => setFilterFranchisee(e.target.value)} 
-                  />
+                  <SearchableSelect 
+                    value={filterFranchisee || 'all'} 
+                    onValueChange={val => setFilterFranchisee(val === 'all' ? '' : val)}
+                    placeholder="All Franchisees"
+                    searchPlaceholder="Search franchisee..."
+                    sortAlphabetically={true}
+                    triggerClassName="w-full"
+                  >
+                    <SearchableSelectItem value="all">All Franchisees</SearchableSelectItem>
+                    {franchiseeOptions.map(f => (
+                      <SearchableSelectItem key={f.value} value={f.value}>{f.label}</SearchableSelectItem>
+                    ))}
+                  </SearchableSelect>
                 </div>
                 <div className="flex items-center gap-2 max-w-sm flex-1">
                   <Filter className="w-4 h-4 text-muted-foreground" />
@@ -319,7 +336,7 @@ export function UnassignedLeadsClient() {
                     </TableCell>
                     <TableCell>{lead.entityId || '-'}</TableCell>
                     <TableCell className="font-medium">{lead.companyName}</TableCell>
-                    <TableCell>{lead.franchisee || '-'}</TableCell>
+                    <TableCell>{resolveFranchiseeDisplayName(lead.franchisee, lead, franchisees) || '-'}</TableCell>
                     <TableCell>
                       {lead.address?.city ? `${lead.address.city}, ${lead.address.state || ''}` : '-'}
                     </TableCell>

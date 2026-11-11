@@ -50,6 +50,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -65,6 +66,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import {
   Table,
   TableBody,
@@ -1713,7 +1715,7 @@ export function RunScheduleWorkbench() {
                 </div>
               ) : (
                 <div className="w-full sm:w-64">
-                  <Select
+                  <SearchableSelect
                     value={selectedFranchiseeName}
                     onValueChange={(val) => {
                       setSelectedFranchiseeName(val);
@@ -1722,26 +1724,16 @@ export function RunScheduleWorkbench() {
                         found ? String(found.internalId || found.id) : ''
                       );
                     }}
-                  >
-                    <SelectTrigger className="h-8 bg-white border-slate-300 text-xs font-semibold">
-                      <SelectValue placeholder="Choose Franchisee Territory..." />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-80">
-                      <div className="p-2 sticky top-0 bg-white z-10 border-b">
-                        <Input
-                          placeholder="Type franchisee name..."
-                          value={franchiseeSearch}
-                          onChange={(e) => setFranchiseeSearch(e.target.value)}
-                          className="h-7 text-xs"
-                        />
-                      </div>
-                      {filteredFranchiseeOptions.map((f) => (
-                        <SelectItem key={f.id} value={f.name}>
-                          {f.name} ({f.internalId || f.id})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    placeholder="Choose Franchisee Territory..."
+                    searchPlaceholder="Search franchisee name or ID..."
+                    sortAlphabetically={true}
+                    options={allFranchisees.map((f) => ({
+                      value: f.name,
+                      label: f.name,
+                      sublabel: String(f.internalId || f.id),
+                    }))}
+                    triggerClassName="h-8 bg-white border-slate-300 text-xs font-semibold"
+                  />
                 </div>
               )}
 
@@ -1916,26 +1908,25 @@ export function RunScheduleWorkbench() {
               </div>
 
               {operators.length > 0 && (
-                <Select
+                <SearchableSelect
                   value={selectedOperatorId}
                   onValueChange={setSelectedOperatorId}
+                  placeholder="All Drivers"
+                  searchPlaceholder="Search driver..."
+                  sortAlphabetically={true}
+                  triggerClassName="h-8 w-36 text-xs bg-white"
                 >
-                  <SelectTrigger className="h-8 w-36 text-xs bg-white">
-                    <SelectValue placeholder="All Drivers" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ALL">All Drivers</SelectItem>
-                    <SelectItem value="UNASSIGNED">Primary Operator</SelectItem>
-                    {operators.map((op) => {
-                      const name = `${op.givenNames || ''} ${op.surname || ''}`.trim();
-                      return (
-                        <SelectItem key={op.internalId} value={op.internalId}>
-                          {name || op.internalId}
-                        </SelectItem>
-                      );
-                    })}
-                  </SelectContent>
-                </Select>
+                  <SearchableSelectItem value="ALL">All Drivers</SearchableSelectItem>
+                  <SearchableSelectItem value="UNASSIGNED">Primary Operator</SearchableSelectItem>
+                  {operators.map((op) => {
+                    const name = `${op.givenNames || ''} ${op.surname || ''}`.trim();
+                    return (
+                      <SearchableSelectItem key={op.internalId} value={op.internalId}>
+                        {name || op.internalId}
+                      </SearchableSelectItem>
+                    );
+                  })}
+                </SearchableSelect>
               )}
 
               <div className="relative w-40 sm:w-48">
@@ -2371,12 +2362,14 @@ export function RunScheduleWorkbench() {
                 </span>
                 <div className="flex items-center gap-1.5">
                   <span>Date:</span>
-                  <Input
-                    type="date"
-                    value={selectedDateStr}
-                    onChange={(e) => setSelectedDateStr(e.target.value)}
-                    className="h-6 w-32 text-[11px] bg-white px-1.5"
-                  />
+                  <div className="w-36">
+                    <DatePicker
+                      value={selectedDateStr}
+                      onChange={(_date, dateStr) => setSelectedDateStr(dateStr)}
+                      placeholder="DD/MM/YYYY"
+                      inputClassName="h-7 text-xs bg-white px-2"
+                    />
+                  </div>
                 </div>
               </div>
             </Card>

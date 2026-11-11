@@ -10,6 +10,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { 
   Network, Building2, MapPin, Search, 
@@ -1498,76 +1499,78 @@ export function MultiSitesDashboard() {
 
                         {/* Account Manager Filter */}
                         <div>
-                            <Select value={selectedAm} onValueChange={setSelectedAm} disabled={!canSeeAll}>
-                                <SelectTrigger className="bg-white text-xs md:text-sm">
-                                    <SelectValue placeholder={canSeeAll ? "All Account Managers" : (userProfile?.displayName || "My Assigned Leads")} />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {canSeeAll && <SelectItem value="all">All Account Managers</SelectItem>}
-                                    <SelectItem value={MULTISITE_ACCOUNT_MANAGER_UID}>
-                                        ★ {targetAmDisplayName || 'Primary MultiSite AM'} (Michael O'Halloran)
-                                    </SelectItem>
-                                    {accountManagers
+                            <SearchableSelect
+                                value={selectedAm}
+                                onValueChange={setSelectedAm}
+                                disabled={!canSeeAll}
+                                placeholder={canSeeAll ? "All Account Managers" : (userProfile?.displayName || "My Assigned Leads")}
+                                searchPlaceholder="Search account managers..."
+                                options={[
+                                    ...(canSeeAll ? [{ value: "all", label: "All Account Managers" }] : []),
+                                    { value: MULTISITE_ACCOUNT_MANAGER_UID, label: `★ ${targetAmDisplayName || 'Primary MultiSite AM'} (Michael O'Halloran)` },
+                                    ...accountManagers
                                         .filter(am => am.uid !== MULTISITE_ACCOUNT_MANAGER_UID && (am as any).id !== MULTISITE_ACCOUNT_MANAGER_UID && (am.displayName || am.email) !== targetAmDisplayName)
-                                        .map(am => (
-                                            <SelectItem key={am.uid || (am as any).id} value={am.uid || am.displayName || am.email}>
-                                                {am.displayName || `${am.firstName || ''} ${am.lastName || ''}`.trim() || am.email}
-                                            </SelectItem>
-                                        ))
-                                    }
-                                </SelectContent>
-                            </Select>
+                                        .map(am => ({
+                                            value: am.uid || am.displayName || am.email,
+                                            label: am.displayName || `${am.firstName || ''} ${am.lastName || ''}`.trim() || am.email,
+                                        }))
+                                ]}
+                                triggerClassName="bg-white text-xs md:text-sm"
+                            />
                         </div>
 
                         {/* Franchisee Filter */}
                         {!isFranchisee && (
                             <div>
-                                <Select value={franchiseeFilter} onValueChange={setFranchiseeFilter}>
-                                    <SelectTrigger className="bg-white text-xs md:text-sm">
-                                        <SelectValue placeholder="All Franchisees" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">All Franchisees</SelectItem>
-                                        {franchiseesList.map(fr => (
-                                            <SelectItem key={fr} value={fr}>{fr}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                <SearchableSelect
+                                    value={franchiseeFilter}
+                                    onValueChange={setFranchiseeFilter}
+                                    placeholder="All Franchisees"
+                                    searchPlaceholder="Search franchisees..."
+                                    sortAlphabetically={true}
+                                    options={[
+                                        { value: "all", label: "All Franchisees" },
+                                        ...franchiseesList.map(fr => ({ value: fr, label: fr }))
+                                    ]}
+                                    triggerClassName="bg-white text-xs md:text-sm"
+                                />
                             </div>
                         )}
 
                         {/* State Filter */}
                         <div>
-                            <Select value={stateFilter} onValueChange={setStateFilter}>
-                                <SelectTrigger className="bg-white text-xs md:text-sm">
-                                    <SelectValue placeholder="All States" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">All States</SelectItem>
-                                    {AUSTRALIAN_STATES.map(st => (
-                                        <SelectItem key={st} value={st}>{st}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                            <SearchableSelect
+                                value={stateFilter}
+                                onValueChange={setStateFilter}
+                                placeholder="All States"
+                                searchPlaceholder="Search states..."
+                                options={[
+                                    { value: "all", label: "All States" },
+                                    ...AUSTRALIAN_STATES.map(st => ({ value: st, label: st }))
+                                ]}
+                                triggerClassName="bg-white text-xs md:text-sm"
+                            />
                         </div>
 
                         {/* Comprehensive Pipeline Status Filter */}
                         <div>
-                            <Select value={statusFilter} onValueChange={setStatusFilter}>
-                                <SelectTrigger className="bg-white text-xs md:text-sm">
-                                    <SelectValue placeholder="All Pipeline Statuses" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">All Pipeline Statuses</SelectItem>
-                                    <SelectItem value="New">New</SelectItem>
-                                    <SelectItem value="In Progress">Work in Progress (WIP)</SelectItem>
-                                    <SelectItem value="Quotes Out">Quotes Out</SelectItem>
-                                    <SelectItem value="Quote Accepted">Quote Accepted</SelectItem>
-                                    <SelectItem value="Product Pending">Product Pending</SelectItem>
-                                    <SelectItem value="Trialing">Trialing (LocalMile/ShipMate)</SelectItem>
-                                    <SelectItem value="Future Follow-up">Future Follow-up</SelectItem>
-                                </SelectContent>
-                            </Select>
+                            <SearchableSelect
+                                value={statusFilter}
+                                onValueChange={setStatusFilter}
+                                placeholder="All Pipeline Statuses"
+                                searchPlaceholder="Search statuses..."
+                                options={[
+                                    { value: "all", label: "All Pipeline Statuses" },
+                                    { value: "New", label: "New" },
+                                    { value: "In Progress", label: "Work in Progress (WIP)" },
+                                    { value: "Quotes Out", label: "Quotes Out" },
+                                    { value: "Quote Accepted", label: "Quote Accepted" },
+                                    { value: "Product Pending", label: "Product Pending" },
+                                    { value: "Trialing", label: "Trialing (LocalMile/ShipMate)" },
+                                    { value: "Future Follow-up", label: "Future Follow-up" },
+                                ]}
+                                triggerClassName="bg-white text-xs md:text-sm"
+                            />
                         </div>
                     </div>
                 </CardContent>

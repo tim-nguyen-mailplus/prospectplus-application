@@ -12,6 +12,7 @@ import { collection, getDocs, addDoc, doc, setDoc, deleteDoc, updateDoc } from '
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { CalendarIcon, Plus, Users, Send, Clock, Trash2, Edit3, X, Eye, FileText, CheckCircle2, ChevronRight, ListFilter, Play, FileDown, Search, Loader2, ShieldAlert, MailOpen, CheckCircle, Folder, Save, Smartphone, Mail, TestTube, RefreshCw, AlertTriangle, Paperclip, ExternalLink } from 'lucide-react';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { salesReps } from '@/lib/constants';
 import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
 import { FullScreenLoader } from '@/components/ui/loader';
@@ -2209,17 +2210,19 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                   {!isFranchisee && (
                                     <div className="space-y-1">
                                       <label className="text-[11px] font-semibold text-slate-700">Franchisee Territory</label>
-                                      <Select value={filterFranchisee} onValueChange={setFilterFranchisee}>
-                                        <SelectTrigger className="bg-white text-xs h-9">
-                                          <SelectValue placeholder="All Franchisees" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                          <SelectItem value="all">All Franchisees</SelectItem>
-                                          {uniqueFranchisees.map(f => (
-                                            <SelectItem key={f} value={f}>{f}</SelectItem>
-                                          ))}
-                                        </SelectContent>
-                                      </Select>
+                                      <SearchableSelect 
+                                        value={filterFranchisee} 
+                                        onValueChange={setFilterFranchisee}
+                                        placeholder="All Franchisees"
+                                        searchPlaceholder="Search franchisee..."
+                                        sortAlphabetically={true}
+                                        triggerClassName="bg-white text-xs h-9"
+                                      >
+                                        <SearchableSelectItem value="all">All Franchisees</SearchableSelectItem>
+                                        {uniqueFranchisees.map(f => (
+                                          <SearchableSelectItem key={f} value={f}>{f}</SearchableSelectItem>
+                                        ))}
+                                      </SearchableSelect>
                                     </div>
                                   )}
 

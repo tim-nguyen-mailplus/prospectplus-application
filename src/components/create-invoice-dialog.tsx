@@ -1561,11 +1561,14 @@ export function CreateInvoiceWorkbench({
     return catalogItems.filter(item => item.itemType === 'extra');
   }, [catalogItems]);
 
-  // Filtered franchisees for search in selector
+  // Filtered franchisees for search in selector (strictly sorted in alphabetical order)
   const filteredFranchisees = useMemo(() => {
-    if (!franchiseeFilterQuery.trim()) return franchiseesList;
+    const list = [...franchiseesList].sort((a, b) =>
+      (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base', numeric: true })
+    );
+    if (!franchiseeFilterQuery.trim()) return list;
     const q = franchiseeFilterQuery.toLowerCase().trim();
-    return franchiseesList.filter(f => 
+    return list.filter(f => 
       (f.name || '').toLowerCase().includes(q) ||
       String(f.internalId || '').toLowerCase().includes(q) ||
       String(f.id || '').toLowerCase().includes(q)

@@ -21,6 +21,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { 
   format, startOfDay, endOfDay, isValid, parseISO,
   startOfMonth, endOfMonth, subDays, startOfWeek, endOfWeek,
@@ -36,12 +37,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { MultiSelectCombobox, type Option } from './ui/multi-select-combobox';
 import { collection, query, getDocs, where, limit, documentId, collectionGroup } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
+import { getAllFranchisees } from '@/services/firebase';
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver';
+import type { Franchisee } from '@/lib/types';
 import { LeadStatusBadge } from './lead-status-badge';
 import { BucketBreakdownBar } from './bucket-breakdown-bar';
 import { StatusOutcomeBanner, StatusOutcomeGuideModal } from './status-outcome-guide';
 import { cn, getQuickDateRange, isManualActivity, parseDateString, getLeadDisplayDateValue, getLeadDisplayDateLabel } from '@/lib/utils';
 import Link from 'next/link';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { AnimatedNumber } from '@/components/ui/animated-number';
@@ -346,6 +351,7 @@ const USER_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
 export default function SalesSnapshotClient() {
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
+  const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
   const [activities, setActivities] = useState<(Activity & { leadId: string })[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [invoices, setInvoices] = useState<ExtendedInvoice[]>([]);
@@ -353,6 +359,10 @@ export default function SalesSnapshotClient() {
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const { setLoadTime, setPageName, setIsCustom } = usePerformance();
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  useEffect(() => {
+    getAllFranchisees().then(frans => setAllFranchisees(frans || [])).catch(() => {});
+  }, []);
 
   useEffect(() => {
     setIsCustom(true);
@@ -830,6 +840,10 @@ export default function SalesSnapshotClient() {
     fetchData();
   }, [fetchData]);
 
+  const franchiseeLookup = useMemo(() => {
+    return buildFranchiseeLookup(allFranchisees, allLeads);
+  }, [allFranchisees, allLeads]);
+
   // Client Side Filtering & Aggregation
   const filteredLeads = useMemo(() => {
     return allLeads.filter(lead => {
@@ -845,8 +859,7 @@ export default function SalesSnapshotClient() {
                             appliedFilters.status.includes(lead.customerStatus || lead.status);
 
         // Franchisee filter
-        const franchiseeMatch = appliedFilters.franchisee.length === 0 || 
-                                (lead.franchisee && appliedFilters.franchisee.includes(lead.franchisee));
+        const franchiseeMatch = franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee);
 
         // Bucket filter
         const resolvedBucket = lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound');
@@ -1230,7 +1243,7 @@ export default function SalesSnapshotClient() {
 
     // Franchisee performance table data
     const franchiseePerf = filteredLeads.reduce((acc, lead) => {
-        const f = lead.franchisee || 'Unassigned';
+        const f = franchiseeLookup.resolveName(lead.franchisee, lead) || 'Unassigned';
         if (!acc[f]) {
             acc[f] = { name: f, total: 0, quotes: 0, trials: 0, wins: 0 };
         }
@@ -1294,8 +1307,7 @@ export default function SalesSnapshotClient() {
                             appliedFilters.status.includes(lead.customerStatus || lead.status);
 
         // Franchisee filter
-        const franchiseeMatch = appliedFilters.franchisee.length === 0 || 
-                                (lead.franchisee && appliedFilters.franchisee.includes(lead.franchisee));
+        const franchiseeMatch = franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee);
 
         // Bucket filter
         const resolvedBucket = lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound');
@@ -1377,9 +1389,8 @@ export default function SalesSnapshotClient() {
 
   // Options lists
   const franchiseeOptions = useMemo(() => {
-    const franchisees = new Set(allLeads.map(l => l.franchisee).filter(Boolean));
-    return Array.from(franchisees).map(f => ({ value: f!, label: f! }));
-  }, [allLeads]);
+    return buildFranchiseeFilterOptions(allFranchisees, allLeads);
+  }, [allFranchisees, allLeads]);
 
   const amOptions = useMemo(() => {
     const ams = new Set(allLeads.map(l => l.accountManagerAssigned).filter(Boolean));
@@ -1422,7 +1433,7 @@ export default function SalesSnapshotClient() {
         `"${calculateMonthlyValue(lead)}"`,
         `"${lead.dialerAssigned || ''}"`,
         `"${lead.accountManagerAssigned || ''}"`,
-        `"${lead.franchisee || ''}"`
+        `"${(franchiseeLookup.resolveName(lead.franchisee, lead) || '').replace(/"/g, '""')}"`
       ].join(','))
     ].join('\n');
 
@@ -2009,73 +2020,68 @@ export default function SalesSnapshotClient() {
               <CardContent className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 items-end">
                 <div className="space-y-2">
                   <Label>Date Field Filter Base</Label>
-                  <Select value={filters.dateFilterType} onValueChange={(val: any) => setFilters(prev => ({ ...prev, dateFilterType: val }))}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="activityDate">Activity Date</SelectItem>
-                      <SelectItem value="dateLeadEntered">Date Lead Entered</SelectItem>
-                      <SelectItem value="quoteSentAt">Date Quote Sent</SelectItem>
-                      <SelectItem value="signedUpAt">Date Signed Up</SelectItem>
-                      <SelectItem value="scfAcceptedAt">Date SCF Accepted</SelectItem>
-                      <SelectItem value="trialStartedAt">Date Trial Started</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    value={filters.dateFilterType}
+                    onValueChange={(val: any) => setFilters(prev => ({ ...prev, dateFilterType: val }))}
+                    placeholder="Select date field..."
+                    searchPlaceholder="Search field..."
+                    sortAlphabetically={false}
+                    triggerClassName="w-full bg-white"
+                  >
+                    <SearchableSelectItem value="activityDate">Activity Date</SearchableSelectItem>
+                    <SearchableSelectItem value="dateLeadEntered">Date Lead Entered</SearchableSelectItem>
+                    <SearchableSelectItem value="quoteSentAt">Date Quote Sent</SearchableSelectItem>
+                    <SearchableSelectItem value="signedUpAt">Date Signed Up</SearchableSelectItem>
+                    <SearchableSelectItem value="scfAcceptedAt">Date SCF Accepted</SearchableSelectItem>
+                    <SearchableSelectItem value="trialStartedAt">Date Trial Started</SearchableSelectItem>
+                  </SearchableSelect>
                 </div>
 
                 {!isFranchisee && (
                   <div className="space-y-2">
                     <Label>Campaign</Label>
-                    <Select value={filters.campaign} onValueChange={(val) => setFilters(prev => ({ ...prev, campaign: val }))}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="All Campaigns" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">All Campaigns</SelectItem>
-                        {availableCampaigns.map((c) => (
-                          <SelectItem key={c.id} value={c.name}>
-                            {c.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <SearchableSelect
+                      value={filters.campaign}
+                      onValueChange={(val) => setFilters(prev => ({ ...prev, campaign: val }))}
+                      placeholder="All Campaigns"
+                      searchPlaceholder="Search campaign..."
+                      sortAlphabetically={true}
+                      triggerClassName="w-full bg-white"
+                    >
+                      <SearchableSelectItem value="all">All Campaigns</SearchableSelectItem>
+                      {availableCampaigns.map((c) => (
+                        <SearchableSelectItem key={c.id} value={c.name}>
+                          {c.name}
+                        </SearchableSelectItem>
+                      ))}
+                    </SearchableSelect>
                   </div>
                 )}
 
                 <div className="space-y-2">
                   <Label>Quick Date Range Preset</Label>
-                  <Select onValueChange={(val) => setFilters(prev => ({ ...prev, dateRange: getQuickDateRange(val) }))}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select range..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="this-month">This Month</SelectItem>
-                      <SelectItem value="last-month">Last Month</SelectItem>
-                      <SelectItem value="this-quarter">This Quarter</SelectItem>
-                      <SelectItem value="this-year">This Year</SelectItem>
-                      <SelectItem value="all-time">All Time (Past 365 days)</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    onValueChange={(val) => setFilters(prev => ({ ...prev, dateRange: getQuickDateRange(val) }))}
+                    placeholder="Select range..."
+                    searchPlaceholder="Search preset..."
+                    sortAlphabetically={false}
+                    triggerClassName="w-full bg-white"
+                  >
+                    <SearchableSelectItem value="this-month">This Month</SearchableSelectItem>
+                    <SearchableSelectItem value="last-month">Last Month</SearchableSelectItem>
+                    <SearchableSelectItem value="this-quarter">This Quarter</SearchableSelectItem>
+                    <SearchableSelectItem value="this-year">This Year</SearchableSelectItem>
+                    <SearchableSelectItem value="all-time">All Time (Past 365 days)</SearchableSelectItem>
+                  </SearchableSelect>
                 </div>
 
                 <div className="space-y-2">
                   <Label>Date Window</Label>
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <Button variant="outline" className="w-full text-left font-normal justify-start">
-                        <CalendarIcon className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
-                        <span className="truncate">
-                          {filters.dateRange?.from ? (
-                            filters.dateRange.to ? `${format(filters.dateRange.from, "LLL dd, y")} - ${format(filters.dateRange.to, "LLL dd, y")}` : format(filters.dateRange.from, "LLL dd, y")
-                          ) : "Pick a date range"}
-                        </span>
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0" align="start">
-                      <Calendar mode="range" selected={filters.dateRange} onSelect={(date) => setFilters(prev => ({ ...prev, dateRange: date }))} />
-                    </PopoverContent>
-                  </Popover>
+                  <DateRangePicker
+                    value={filters.dateRange}
+                    onChange={(range) => setFilters(prev => ({ ...prev, dateRange: range }))}
+                    placeholder="Pick a date range"
+                  />
                 </div>
 
                 {!isFranchisee && (
@@ -2084,20 +2090,19 @@ export default function SalesSnapshotClient() {
                       <span>Commencement Cohort</span>
                       <SectionHelp content="Selects the calendar months window for evaluating the Service Commencement Realization Cohort widget based on service commencement dates." />
                     </Label>
-                    <Select 
+                    <SearchableSelect 
                       value={String(filters.cohortMonthsCount)} 
                       onValueChange={(val) => setFilters(prev => ({ ...prev, cohortMonthsCount: parseInt(val, 10) }))}
+                      placeholder="Last Month (Default)"
+                      searchPlaceholder="Search cohort..."
+                      sortAlphabetically={false}
+                      triggerClassName="border-[#095c7b]/30 w-full bg-white"
                     >
-                      <SelectTrigger className="border-[#095c7b]/30">
-                        <SelectValue placeholder="Last Month (Default)" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="1">Last Month (Default)</SelectItem>
-                        <SelectItem value="3">Prior 3 Months</SelectItem>
-                        <SelectItem value="6">Prior 6 Months</SelectItem>
-                        <SelectItem value="12">Prior 12 Months</SelectItem>
-                      </SelectContent>
-                    </Select>
+                      <SearchableSelectItem value="1">Last Month (Default)</SearchableSelectItem>
+                      <SearchableSelectItem value="3">Prior 3 Months</SearchableSelectItem>
+                      <SearchableSelectItem value="6">Prior 6 Months</SearchableSelectItem>
+                      <SearchableSelectItem value="12">Prior 12 Months</SearchableSelectItem>
+                    </SearchableSelect>
                   </div>
                 )}
 
@@ -3077,7 +3082,7 @@ export default function SalesSnapshotClient() {
                         <TableCell className="text-xs py-2 font-medium text-slate-800">{getUserInCharge(lead)}</TableCell>
                         <TableCell className="text-xs py-2">{lead.leadType || 'Standard'}</TableCell>
                         <TableCell className="text-right text-xs py-2 font-bold">${calculateMonthlyValue(lead).toFixed(0)}</TableCell>
-                        <TableCell className="text-xs py-2">{lead.franchisee || '-'}</TableCell>
+                        <TableCell className="text-xs py-2">{franchiseeLookup.resolveName(lead.franchisee, lead) || '-'}</TableCell>
                       </TableRow>
                     ));
                   } else {

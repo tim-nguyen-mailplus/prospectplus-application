@@ -5,7 +5,10 @@ import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
 import { collection, query, getDocs, doc, collectionGroup } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
-import { Lead, Activity, UserProfile, LeadStatus, BucketHistory } from '@/lib/types';
+import { Lead, Activity, UserProfile, LeadStatus, BucketHistory, Franchisee } from '@/lib/types';
+import { getAllFranchisees } from '@/services/firebase';
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -132,10 +135,18 @@ export default function LifecycleDashboard() {
   
   const [lifecycle, setLifecycle] = useState<LifecycleType>('localmile');
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedLeads, setExpandedLeads] = useState<Record<string, boolean>>({});
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
+
+  useEffect(() => {
+    getAllFranchisees().then(setFranchisees).catch(console.error);
+  }, []);
+
+  const franchiseeLookup = useMemo(() => buildFranchiseeLookup(franchisees, leads), [franchisees, leads]);
+  const franchiseeFilterOptions = useMemo(() => buildFranchiseeFilterOptions(franchisees, leads), [franchisees, leads]);
   
   // Filters
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
@@ -337,7 +348,7 @@ export default function LifecycleDashboard() {
         if (leadStatus !== selectedStatus) return false;
       }
 
-      if (selectedFranchisee !== 'all' && lead.franchisee !== selectedFranchisee) return false;
+      if (selectedFranchisee !== 'all' && !franchiseeLookup.matchesFilter(lead, [selectedFranchisee])) return false;
       
       const repName = lead.accountManagerAssigned || lead.customerSuccessAssigned || lead.salesRepAssigned || 'Unassigned';
       if (selectedRep !== 'all' && repName !== selectedRep) return false;
@@ -369,13 +380,13 @@ export default function LifecycleDashboard() {
         const q = searchQuery.toLowerCase();
         const matchesName = lead.companyName.toLowerCase().includes(q);
         const matchesStatus = (lead.customerStatus || lead.status || '').toLowerCase().includes(q);
-        const matchesFranchisee = (lead.franchisee || '').toLowerCase().includes(q);
+        const matchesFranchisee = (resolveFranchiseeDisplayName(lead.franchisee, lead, franchisees) || '').toLowerCase().includes(q);
         return matchesName || matchesStatus || matchesFranchisee;
       }
 
       return true;
     });
-  }, [leads, lifecycle, selectedStatus, selectedFranchisee, selectedRep, searchQuery, dateEnteredFrom, dateEnteredTo, selectedActivityType, leadHistory]);
+  }, [leads, lifecycle, selectedStatus, selectedFranchisee, franchiseeLookup, franchisees, selectedRep, searchQuery, dateEnteredFrom, dateEnteredTo, selectedActivityType, leadHistory]);
 
   // Handle Sort toggling
   const handleSort = (field: SortField) => {
@@ -407,8 +418,8 @@ export default function LifecycleDashboard() {
         valA = a.customerStatus || a.status || '';
         valB = b.customerStatus || b.status || '';
       } else if (sortField === 'franchisee') {
-        valA = a.franchisee || '';
-        valB = b.franchisee || '';
+        valA = resolveFranchiseeDisplayName(a.franchisee, a, franchisees) || '';
+        valB = resolveFranchiseeDisplayName(b.franchisee, b, franchisees) || '';
       } else if (sortField === 'assignee') {
         valA = a.accountManagerAssigned || a.customerSuccessAssigned || a.salesRepAssigned || 'Unassigned';
         valB = b.accountManagerAssigned || b.customerSuccessAssigned || b.salesRepAssigned || 'Unassigned';
@@ -420,7 +431,7 @@ export default function LifecycleDashboard() {
       const comparison = valA.localeCompare(valB, undefined, { numeric: true, sensitivity: 'base' });
       return sortOrder === 'asc' ? comparison : -comparison;
     });
-  }, [filteredLifecycleLeads, sortField, sortOrder]);
+  }, [filteredLifecycleLeads, sortField, sortOrder, franchisees]);
 
   // Stage aggregates
   const stageStats = useMemo(() => {
@@ -572,14 +583,14 @@ export default function LifecycleDashboard() {
       return (
         lead.companyName.toLowerCase().includes(q) ||
         (lead.customerStatus || lead.status || '').toLowerCase().includes(q) ||
-        (lead.franchisee || '').toLowerCase().includes(q) ||
+        (resolveFranchiseeDisplayName(lead.franchisee, lead, franchisees) || '').toLowerCase().includes(q) ||
         assignee.toLowerCase().includes(q) ||
         originBucket.toLowerCase().includes(q) ||
         currentBucket.toLowerCase().includes(q) ||
         reason.toLowerCase().includes(q)
       );
     });
-  }, [modalLeads, modalSearch, getLeadBucketDetails]);
+  }, [modalLeads, modalSearch, getLeadBucketDetails, franchisees]);
 
   // KPI Modal Title & Subtitle helper
   const kpiModalTitle = useMemo(() => {
@@ -631,7 +642,7 @@ export default function LifecycleDashboard() {
     const rows = sortedLifecycleLeads.map(lead => [
       lead.companyName,
       lead.prospectPlusId || lead.id || 'N/A',
-      lead.franchisee || 'N/A',
+      resolveFranchiseeDisplayName(lead.franchisee, lead, franchisees) || 'N/A',
       lead.customerStatus || lead.status,
       lead.accountManagerAssigned || lead.customerSuccessAssigned || lead.salesRepAssigned || 'Unassigned',
       (lead.activeJourneys || []).join('; '),
@@ -723,17 +734,19 @@ export default function LifecycleDashboard() {
           {!isFranchisee && (
             <div className="space-y-2">
               <label className="text-xs font-semibold text-slate-600">Franchisee</label>
-              <Select value={selectedFranchisee} onValueChange={setSelectedFranchisee}>
-                <SelectTrigger className="bg-slate-50 border-[#095c7b]/20">
-                  <SelectValue placeholder="All Franchisees" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Franchisees</SelectItem>
-                  {uniqueFranchisees.map(f => (
-                    <SelectItem key={f} value={f}>{f}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableSelect 
+                value={selectedFranchisee} 
+                onValueChange={setSelectedFranchisee}
+                placeholder="All Franchisees"
+                searchPlaceholder="Search franchisee..."
+                sortAlphabetically={true}
+                triggerClassName="bg-slate-50 border-[#095c7b]/20"
+              >
+                <SearchableSelectItem value="all">All Franchisees</SearchableSelectItem>
+                {franchiseeFilterOptions.map(f => (
+                  <SearchableSelectItem key={f.value} value={f.value}>{f.label}</SearchableSelectItem>
+                ))}
+              </SearchableSelect>
             </div>
           )}
 
@@ -1095,7 +1108,7 @@ export default function LifecycleDashboard() {
                           {isExpanded ? <ChevronDown className="h-4 w-4 text-slate-500" /> : <ChevronRight className="h-4 w-4 text-slate-500" />}
                         </TableCell>
                         <TableCell className="font-semibold text-slate-800">{lead.companyName}</TableCell>
-                        <TableCell className="text-slate-600 text-xs">{lead.franchisee || 'N/A'}</TableCell>
+                        <TableCell className="text-slate-600 text-xs">{resolveFranchiseeDisplayName(lead.franchisee, lead, franchisees) || 'N/A'}</TableCell>
                         <TableCell>
                           <Badge variant="outline" className={`
                             ${leadStatus === 'Won' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : ''}
@@ -1308,7 +1321,7 @@ export default function LifecycleDashboard() {
                     return (
                       <TableRow key={lead.id} className="hover:bg-slate-50">
                         <TableCell className="font-semibold text-slate-800">{lead.companyName}</TableCell>
-                        <TableCell className="text-xs text-slate-600">{lead.franchisee || 'N/A'}</TableCell>
+                        <TableCell className="text-xs text-slate-600">{resolveFranchiseeDisplayName(lead.franchisee, lead, franchisees) || 'N/A'}</TableCell>
                         <TableCell>
                           <Badge variant="outline" className={`
                             ${leadStatus === 'Won' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : ''}

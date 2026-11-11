@@ -32,6 +32,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-combobox'
+import { SearchableSelect } from '@/components/ui/searchable-select'
 import { GoogleMap, MarkerF, InfoWindowF, DrawingManagerF } from '@react-google-maps/api'
 import { useGoogleMapsScript } from '@/hooks/use-google-maps'
 import { prospectWebsiteTool as aiProspectWebsiteTool } from '@/ai/flows/prospect-website-tool'
@@ -955,14 +956,19 @@ export default function SignedCustomersPage() {
                     )}
                      <div className="space-y-2">
                         <Label htmlFor="prospected-status">Prospected Status</Label>
-                        <Select value={filters.prospectedStatus} onValueChange={(value) => handleFilterChange('prospectedStatus', value)}>
-                            <SelectTrigger><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="all">All</SelectItem>
-                                <SelectItem value="prospected">Prospected</SelectItem>
-                                <SelectItem value="not-prospected">Not Prospected</SelectItem>
-                            </SelectContent>
-                        </Select>
+                        <SearchableSelect
+                            id="prospected-status"
+                            value={filters.prospectedStatus}
+                            onValueChange={(value) => handleFilterChange('prospectedStatus', value)}
+                            placeholder="All"
+                            searchPlaceholder="Search status..."
+                            options={[
+                                { value: "all", label: "All" },
+                                { value: "prospected", label: "Prospected" },
+                                { value: "not-prospected", label: "Not Prospected" },
+                            ]}
+                            triggerClassName="w-full h-10 px-3 py-2 text-xs md:text-sm"
+                        />
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor="prospected-date">Prospected Date</Label>

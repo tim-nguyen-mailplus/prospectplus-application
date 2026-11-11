@@ -53,6 +53,7 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { Calendar as CalendarIcon } from 'lucide-react';
 import { Calendar } from '@/components/ui/calendar';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { 
   format, startOfDay, endOfDay, isValid, parseISO,
   startOfMonth, endOfMonth, subDays, startOfWeek, endOfWeek,
@@ -71,6 +72,9 @@ import { ChartTooltipContent, ChartContainer } from './ui/chart';
 import { MultiSelectCombobox, type Option } from './ui/multi-select-combobox';
 import { collection, query, getDocs, collectionGroup, orderBy, documentId, where, limit } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
+import { getAllFranchisees } from '@/services/firebase';
+import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver';
+import type { Franchisee } from '@/lib/types';
 import { LeadStatusBadge } from './lead-status-badge';
 import { CallAttemptBadge } from './call-attempt-badge';
 import { StatusOutcomeInfo, StatusChartTooltipContent } from './status-outcome-info';
@@ -81,6 +85,7 @@ import { BucketBreakdownBar } from './bucket-breakdown-bar';
 import { cn, getQuickDateRange, isManualActivity, getLeadDisplayDateValue, getLeadDisplayDateLabel, safeFormatDate, isParentSuffixLeadOrCompany } from '@/lib/utils';
 import Link from 'next/link';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { getLeadCampaigns, LeadCampaign } from '@/services/lead-campaigns';
 import { getLeadInitialBucket, getLeadAmHandoverTrigger, formatAmHandoverTriggerLabel, type AmHandoverTrigger } from '@/lib/lead-stage-analytics';
 
@@ -392,6 +397,7 @@ export default function ReportsClientPage({
   const [allCalls, setAllCalls] = useState<CallActivity[]>([]);
   const [allActivities, setAllActivities] = useState<Array<Activity & { leadId: string }>>([]);
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
+  const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
   const [allAppointments, setAllAppointments] = useState<AppointmentWithLead[]>([]);
   const [allVisitNotes, setAllVisitNotes] = useState<VisitNote[]>([]);
   const [allDialers, setAllDialers] = useState<string[]>([]);
@@ -400,6 +406,10 @@ export default function ReportsClientPage({
   const { setLoadTime, setPageName, setIsCustom } = usePerformance();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    getAllFranchisees().then(frans => setAllFranchisees(frans || [])).catch(() => {});
+  }, []);
 
   useEffect(() => {
     setIsCustom(true);
@@ -1054,6 +1064,10 @@ export default function ReportsClientPage({
     return map;
   }, [allLeads]);
 
+  const franchiseeLookup = useMemo(() => {
+    return buildFranchiseeLookup(allFranchisees, allLeads);
+  }, [allFranchisees, allLeads]);
+
   const apptsAssignedToMap = useMemo(() => {
     const map = new Map<string, Set<string>>();
     allAppointments.forEach(a => {
@@ -1088,7 +1102,7 @@ export default function ReportsClientPage({
         }
 
         const dialerMatch = appliedFilters.dialerAssigned.length === 0 || (call.dialerAssigned && appliedFilters.dialerAssigned.includes(call.dialerAssigned));
-        const franchiseeMatch = appliedFilters.franchisee.length === 0 || (lead.franchisee && appliedFilters.franchisee.includes(lead.franchisee));
+        const franchiseeMatch = franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee);
         const statusMatch = appliedFilters.status.length === 0 || appliedFilters.status.includes(call.leadStatus);
         const sourceMatch = appliedFilters.isFieldSourced === 'all' || 
                            (appliedFilters.isFieldSourced === 'yes' && !!lead.visitNoteID) ||
@@ -1188,7 +1202,7 @@ export default function ReportsClientPage({
         }
 
         const dialerMatch = appliedFilters.dialerAssigned.length === 0 || (appointment.dialerAssigned && appliedFilters.dialerAssigned.includes(appointment.dialerAssigned));
-        const franchiseeMatch = appliedFilters.franchisee.length === 0 || (lead.franchisee && appliedFilters.franchisee.includes(lead.franchisee));
+        const franchiseeMatch = franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee);
         const statusMatch = appliedFilters.status.length === 0 || appliedFilters.status.includes(appointment.leadStatus);
         const sourceMatch = appliedFilters.isFieldSourced === 'all' || 
                            (appliedFilters.isFieldSourced === 'yes' && !!lead.visitNoteID) ||
@@ -1275,7 +1289,7 @@ export default function ReportsClientPage({
             if (!isUserMatch) return false;
         }
 
-        const franchiseeMatch = appliedFilters.franchisee.length === 0 || (l.franchisee && appliedFilters.franchisee.includes(l.franchisee));
+        const franchiseeMatch = franchiseeLookup.matchesFilter(l, appliedFilters.franchisee);
         const dialerMatch = appliedFilters.dialerAssigned.length === 0 || 
           appliedFilters.dialerAssigned.some(d => isDialerNameMatch(l.dialerAssigned, d));
         const sourceMatch = appliedFilters.isFieldSourced === 'all' || 
@@ -1614,7 +1628,7 @@ export default function ReportsClientPage({
       }
       const dialerMatch = appliedFilters.dialerAssigned.length === 0 || 
         appliedFilters.dialerAssigned.some(d => isDialerNameMatch(call.dialerAssigned, d) || isDialerNameMatch((call as any).author, d) || isDialerNameMatch(lead.dialerAssigned, d));
-      const franchiseeMatch = appliedFilters.franchisee.length === 0 || (lead.franchisee && appliedFilters.franchisee.includes(lead.franchisee));
+      const franchiseeMatch = franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee);
       const campaignMatch = appliedFilters.campaign === 'all' || (lead.campaign || (lead as any).customerCampaign) === appliedFilters.campaign;
 
       const cDate = parseDateString(call.date);
@@ -1627,7 +1641,7 @@ export default function ReportsClientPage({
       if (!lead) return false;
       const dialerMatch = appliedFilters.dialerAssigned.length === 0 || 
         appliedFilters.dialerAssigned.some(d => isDialerNameMatch(appointment.dialerAssigned, d) || isDialerNameMatch((appointment as any).author, d) || isDialerNameMatch((appointment as any).assignedTo, d) || isDialerNameMatch(lead.dialerAssigned, d));
-      const franchiseeMatch = appliedFilters.franchisee.length === 0 || (lead.franchisee && appliedFilters.franchisee.includes(lead.franchisee));
+      const franchiseeMatch = franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee);
       const campaignMatch = appliedFilters.campaign === 'all' || (lead.campaign || (lead as any).customerCampaign) === appliedFilters.campaign;
 
       const aDate = parseDateString(appointment.appointmentDate || appointment.duedate || appointment.starttime || appointment.date || (appointment as any).createdAt);
@@ -2078,7 +2092,7 @@ export default function ReportsClientPage({
         if (!isUserMatch) return false;
       }
       const dialerMatch = appliedFilters.dialerAssigned.length === 0 || (call.dialerAssigned && appliedFilters.dialerAssigned.includes(call.dialerAssigned));
-      const franchiseeMatch = appliedFilters.franchisee.length === 0 || (lead.franchisee && appliedFilters.franchisee.includes(lead.franchisee));
+      const franchiseeMatch = franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee);
       const campaignMatch = appliedFilters.campaign === 'all' || (lead.campaign || (lead as any).customerCampaign) === appliedFilters.campaign;
 
       const cDate = parseDateString(call.date);
@@ -3012,9 +3026,8 @@ export default function ReportsClientPage({
     return allDialers.map(d => ({ value: d, label: d }));
   }, [allDialers, isUserOnlyRole, currentUserIdentifiers]);
   const franchiseeOptions: Option[] = useMemo(() => {
-    const franchisees = new Set(allLeads.map(l => l.franchisee).filter(Boolean));
-    return Array.from(franchisees).map(f => ({ value: f as string, label: f as string }));
-  }, [allLeads]);
+    return buildFranchiseeFilterOptions(allFranchisees, allLeads);
+  }, [allFranchisees, allLeads]);
 
   if (loading || authLoading || !userProfile) {
     return (
@@ -3094,173 +3107,95 @@ export default function ReportsClientPage({
                     )}
                     <div className="space-y-2">
                         <Label>Sourced from Field?</Label>
-                        <Select value={filters.isFieldSourced} onValueChange={(val) => handleFilterChange('isFieldSourced', val)}>
-                            <SelectTrigger>
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="all">All Sources</SelectItem>
-                                <SelectItem value="yes">Transitioned from Field</SelectItem>
-                                <SelectItem value="no">Outbound Original Only</SelectItem>
-                            </SelectContent>
-                        </Select>
+                        <SearchableSelect
+                            value={filters.isFieldSourced}
+                            onValueChange={(val) => handleFilterChange('isFieldSourced', val)}
+                            placeholder="All Sources"
+                            searchPlaceholder="Search source..."
+                            sortAlphabetically={false}
+                            triggerClassName="w-full bg-white"
+                        >
+                            <SearchableSelectItem value="all">All Sources</SearchableSelectItem>
+                            <SearchableSelectItem value="yes">Transitioned from Field</SearchableSelectItem>
+                            <SearchableSelectItem value="no">Outbound Original Only</SearchableSelectItem>
+                        </SearchableSelect>
                     </div>
                     {!isFranchiseeRole && (
                         <div className="space-y-2">
                             <Label>Campaign</Label>
-                            <Select value={filters.campaign} onValueChange={(val) => handleFilterChange('campaign', val)}>
-                                <SelectTrigger>
-                                    <SelectValue placeholder="All Campaigns" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">All Campaigns</SelectItem>
-                                    {availableCampaigns.map((c) => (
-                                        <SelectItem key={c.id} value={c.name}>
-                                            {c.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                            <SearchableSelect
+                                value={filters.campaign}
+                                onValueChange={(val) => handleFilterChange('campaign', val)}
+                                placeholder="All Campaigns"
+                                searchPlaceholder="Search campaign..."
+                                sortAlphabetically={true}
+                                triggerClassName="w-full bg-white"
+                            >
+                                <SearchableSelectItem value="all">All Campaigns</SearchableSelectItem>
+                                {availableCampaigns.map((c) => (
+                                    <SearchableSelectItem key={c.id} value={c.name}>
+                                        {c.name}
+                                    </SearchableSelectItem>
+                                ))}
+                            </SearchableSelect>
                         </div>
                     )}
                     <div className="space-y-2"><Label>Status</Label><MultiSelectCombobox options={leadStatusOptions} selected={filters.status} onSelectedChange={(val) => handleFilterChange('status', val)} placeholder="Select statuses..." /></div>
                     <div className="space-y-2">
                         <Label>Activity Date Range Preset</Label>
-                        <Select onValueChange={(val) => handleFilterChange('activityDate', getQuickDateRange(val))}>
-                            <SelectTrigger>
-                                <SelectValue placeholder="Select preset..." />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="yesterday">Yesterday</SelectItem>
-                                <SelectItem value="yesterdayandtoday">Yesterday & Today (Working Days)</SelectItem>
-                                <SelectItem value="this-week">This Week</SelectItem>
-                                <SelectItem value="last-week">Last Week</SelectItem>
-                                <SelectItem value="last-and-this-week">Last Week & This Week</SelectItem>
-                                <SelectItem value="this-month">This Month</SelectItem>
-                                <SelectItem value="last-month">Last Month</SelectItem>
-                                <SelectItem value="this-quarter">This Quarter</SelectItem>
-                                <SelectItem value="this-year">This Year</SelectItem>
-                                <SelectItem value="last-year">Last Year</SelectItem>
-                            </SelectContent>
-                        </Select>
+                        <SearchableSelect
+                            onValueChange={(val) => handleFilterChange('activityDate', getQuickDateRange(val))}
+                            placeholder="Select preset..."
+                            searchPlaceholder="Search date preset..."
+                            sortAlphabetically={false}
+                            triggerClassName="w-full bg-white"
+                        >
+                            <SearchableSelectItem value="yesterday">Yesterday</SearchableSelectItem>
+                            <SearchableSelectItem value="yesterdayandtoday">Yesterday & Today (Working Days)</SearchableSelectItem>
+                            <SearchableSelectItem value="this-week">This Week</SearchableSelectItem>
+                            <SearchableSelectItem value="last-week">Last Week</SearchableSelectItem>
+                            <SearchableSelectItem value="last-and-this-week">Last Week & This Week</SearchableSelectItem>
+                            <SearchableSelectItem value="this-month">This Month</SearchableSelectItem>
+                            <SearchableSelectItem value="last-month">Last Month</SearchableSelectItem>
+                            <SearchableSelectItem value="this-quarter">This Quarter</SearchableSelectItem>
+                            <SearchableSelectItem value="this-year">This Year</SearchableSelectItem>
+                            <SearchableSelectItem value="last-year">Last Year</SearchableSelectItem>
+                        </SearchableSelect>
                     </div>
                     <div className="space-y-2">
                         <Label>Activity Date (Total Engagement)</Label>
-                        <div className="relative w-full">
-                            <Popover>
-                                <PopoverTrigger asChild>
-                                    <Button variant="outline" className="w-full h-10 pl-3 pr-8 py-2 justify-start text-left font-normal text-xs md:text-sm overflow-hidden whitespace-nowrap text-ellipsis">
-                                        <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
-                                        <span className="truncate">
-                                            {filters.activityDate?.from ? (
-                                                filters.activityDate.to ? <>{format(filters.activityDate.from, "LLL dd, y")} - {format(filters.activityDate.to, "LLL dd, y")}</> : format(filters.activityDate.from, "LLL dd, y")
-                                            ) : (
-                                                "Pick a date range"
-                                            )}
-                                        </span>
-                                    </Button>
-                                </PopoverTrigger>
-                                <PopoverContent className="w-auto p-0 flex" align="start"><Calendar mode="range" selected={filters.activityDate} onSelect={(date) => handleFilterChange('activityDate', date)} initialFocus /></PopoverContent>
-                            </Popover>
-                            {filters.activityDate && (
-                                <button 
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleFilterChange('activityDate', undefined);
-                                    }}
-                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground rounded-full hover:bg-slate-100 p-1"
-                                    title="Clear activity date filter"
-                                >
-                                    <X className="h-3 w-3" />
-                                </button>
-                            )}
-                        </div>
+                        <DateRangePicker
+                            value={filters.activityDate}
+                            onChange={(date) => handleFilterChange('activityDate', date)}
+                            placeholder="Pick a date range"
+                        />
                     </div>
                     <div className="space-y-2">
                         <Label>Appointment Date (Schedule)</Label>
-                        <div className="relative w-full">
-                            <Popover>
-                                <PopoverTrigger asChild>
-                                    <Button variant="outline" className="w-full h-10 pl-3 pr-8 py-2 justify-start text-left font-normal text-xs md:text-sm overflow-hidden whitespace-nowrap text-ellipsis">
-                                        <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
-                                        <span className="truncate">
-                                            {filters.appointmentDate?.from ? (
-                                                filters.appointmentDate.to ? <>{format(filters.appointmentDate.from, "LLL dd, y")} - {format(filters.appointmentDate.to, "LLL dd, y")}</> : format(filters.appointmentDate.from, "LLL dd, y")
-                                            ) : (
-                                                "Pick a date range"
-                                            )}
-                                        </span>
-                                    </Button>
-                                </PopoverTrigger>
-                                <PopoverContent className="w-auto p-0 flex" align="start"><Calendar mode="range" selected={filters.appointmentDate} onSelect={(date) => handleFilterChange('appointmentDate', date)} initialFocus /></PopoverContent>
-                            </Popover>
-                            {filters.appointmentDate && (
-                                <button 
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleFilterChange('appointmentDate', undefined);
-                                    }}
-                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground rounded-full hover:bg-slate-100 p-1"
-                                    title="Clear appointment date filter"
-                                >
-                                    <X className="h-3 w-3" />
-                                </button>
-                            )}
-                        </div>
+                        <DateRangePicker
+                            value={filters.appointmentDate}
+                            onChange={(date) => handleFilterChange('appointmentDate', date)}
+                            placeholder="Pick a date range"
+                        />
                     </div>
                     <div className="space-y-2">
                         <Label className="flex items-center gap-1">
                             Dialer Assignment Date <span className="text-red-500 font-bold">*</span>
                         </Label>
-                        <div className="relative w-full">
-                            <Popover>
-                                <PopoverTrigger asChild>
-                                    <Button variant="outline" className="w-full h-10 pl-3 pr-3 py-2 justify-start text-left font-normal text-xs md:text-sm overflow-hidden whitespace-nowrap text-ellipsis border-primary/30">
-                                        <CalendarIcon className="mr-2 h-4 w-4 shrink-0 text-primary" />
-                                        <span className="truncate font-medium">
-                                            {filters.dialerAssignmentDate?.from ? (
-                                                filters.dialerAssignmentDate.to ? <>{format(filters.dialerAssignmentDate.from, "LLL dd, y")} - {format(filters.dialerAssignmentDate.to, "LLL dd, y")}</> : format(filters.dialerAssignmentDate.from, "LLL dd, y")
-                                            ) : (
-                                                "Pick a date range"
-                                            )}
-                                        </span>
-                                    </Button>
-                                </PopoverTrigger>
-                                <PopoverContent className="w-auto p-0 flex" align="start"><Calendar mode="range" selected={filters.dialerAssignmentDate} onSelect={(date) => handleFilterChange('dialerAssignmentDate', date)} initialFocus /></PopoverContent>
-                            </Popover>
-                        </div>
+                        <DateRangePicker
+                            value={filters.dialerAssignmentDate}
+                            onChange={(date) => handleFilterChange('dialerAssignmentDate', date)}
+                            placeholder="Pick a date range"
+                            triggerClassName="border-primary/30"
+                        />
                     </div>
                     <div className="space-y-2">
                         <Label>Lead Created Date (dateCreated)</Label>
-                        <div className="relative w-full">
-                            <Popover>
-                                <PopoverTrigger asChild>
-                                    <Button variant="outline" className="w-full h-10 pl-3 pr-8 py-2 justify-start text-left font-normal text-xs md:text-sm overflow-hidden whitespace-nowrap text-ellipsis">
-                                        <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
-                                        <span className="truncate">
-                                            {filters.leadCreatedDate?.from ? (
-                                                filters.leadCreatedDate.to ? <>{format(filters.leadCreatedDate.from, "LLL dd, y")} - {format(filters.leadCreatedDate.to, "LLL dd, y")}</> : format(filters.leadCreatedDate.from, "LLL dd, y")
-                                            ) : (
-                                                "Pick a date range"
-                                            )}
-                                        </span>
-                                    </Button>
-                                </PopoverTrigger>
-                                <PopoverContent className="w-auto p-0 flex" align="start"><Calendar mode="range" selected={filters.leadCreatedDate} onSelect={(date) => handleFilterChange('leadCreatedDate', date)} initialFocus /></PopoverContent>
-                            </Popover>
-                            {filters.leadCreatedDate && (
-                                <button 
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleFilterChange('leadCreatedDate', undefined);
-                                    }}
-                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground rounded-full hover:bg-slate-100 p-1"
-                                    title="Clear lead created date filter"
-                                >
-                                    <X className="h-3 w-3" />
-                                </button>
-                            )}
-                        </div>
+                        <DateRangePicker
+                            value={filters.leadCreatedDate}
+                            onChange={(date) => handleFilterChange('leadCreatedDate', date)}
+                            placeholder="Pick a date range"
+                        />
                     </div>
                     <div className="flex justify-between items-center col-span-full pt-2">
                         <Button variant="ghost" onClick={clearFilters} className="h-9 text-xs"><X className="mr-2 h-4 w-4"/> Clear Filters</Button>
@@ -5646,19 +5581,22 @@ export default function ReportsClientPage({
                     <div className="flex items-center gap-2">
                         <div className="flex items-center gap-2 bg-muted px-3 py-1 rounded-md">
                             <Label htmlFor="status-filter" className="text-xs font-semibold whitespace-nowrap">Status:</Label>
-                            <Select value={selectedOutcomeFilter} onValueChange={setSelectedOutcomeFilter}>
-                                <SelectTrigger id="status-filter" className="h-8 w-[140px] border-none shadow-none focus:ring-0">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">All Outcomes</SelectItem>
-                                    <SelectItem value="Completed">Completed</SelectItem>
-                                    <SelectItem value="Pending">Pending</SelectItem>
-                                    <SelectItem value="Cancelled">Cancelled</SelectItem>
-                                    <SelectItem value="No Show">No Show</SelectItem>
-                                    <SelectItem value="Rescheduled">Rescheduled</SelectItem>
-                                </SelectContent>
-                            </Select>
+                            <SearchableSelect
+                                id="status-filter"
+                                value={selectedOutcomeFilter}
+                                onValueChange={setSelectedOutcomeFilter}
+                                placeholder="All Outcomes"
+                                searchPlaceholder="Search status..."
+                                sortAlphabetically={false}
+                                triggerClassName="h-8 w-[150px] bg-white border-slate-200 text-xs"
+                            >
+                                <SearchableSelectItem value="all">All Outcomes</SearchableSelectItem>
+                                <SearchableSelectItem value="Completed">Completed</SearchableSelectItem>
+                                <SearchableSelectItem value="Pending">Pending</SearchableSelectItem>
+                                <SearchableSelectItem value="Cancelled">Cancelled</SearchableSelectItem>
+                                <SearchableSelectItem value="No Show">No Show</SearchableSelectItem>
+                                <SearchableSelectItem value="Rescheduled">Rescheduled</SearchableSelectItem>
+                            </SearchableSelect>
                         </div>
                         <Button variant="outline" size="sm" onClick={() => handleExportList(
                             filteredSourcedAppts,
