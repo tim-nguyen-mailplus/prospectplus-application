@@ -267,8 +267,6 @@ export function DebtActionDrawer({
     }
   };
 
-  if (!account) return null;
-
   // Sorted Overdue Invoices: default oldest first, with user sorting by date or amount
   const sortedInvoices = useMemo(() => {
     if (!account?.invoices) return [];
@@ -300,6 +298,7 @@ export function DebtActionDrawer({
 
   // Delinquency Risk Scoring
   const getRiskLevel = () => {
+    if (!account) return { label: 'Unknown Risk', color: 'bg-slate-500 text-white' };
     if (account.cancellationRequested) return { label: 'Cancellation Escalated', color: 'bg-rose-600 text-white' };
     if (account.maxDaysOverdue >= 60) return { label: 'Critical Risk (60+ Days)', color: 'bg-red-600 text-white' };
     if (account.maxDaysOverdue >= 31) return { label: 'High Risk (31-60 Days)', color: 'bg-rose-500 text-white' };
@@ -361,6 +360,7 @@ export function DebtActionDrawer({
   };
 
   const handleSaveNote = async () => {
+    if (!account) return;
     if (!noteText.trim()) {
       toast({
         title: 'Note text required',
@@ -418,6 +418,7 @@ export function DebtActionDrawer({
   };
 
   const handleSavePricing = async () => {
+    if (!account) return;
     setIsSavingPricing(true);
     try {
       const fuelValueNum = fuelRateDraft !== '' ? parseFloat(fuelRateDraft) : undefined;
@@ -464,6 +465,7 @@ export function DebtActionDrawer({
   };
 
   const handleReassign = async (newUid: string) => {
+    if (!account) return;
     setReassignUid(newUid);
     setIsReassigning(true);
     try {
@@ -559,6 +561,8 @@ export function DebtActionDrawer({
       setMarkingPaidId(null);
     }
   };
+
+  if (!account) return null;
 
   return (
     <>

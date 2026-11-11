@@ -69,9 +69,8 @@ export function DebtCancellationDialog({
     }
   }, [open, account]);
 
-  if (!account) return null;
-
   const handleSubmit = async () => {
+    if (!account) return;
     if (!reason) {
       toast({
         title: 'Reason required',
@@ -123,6 +122,8 @@ export function DebtCancellationDialog({
       setIsSubmitting(false);
     }
   };
+
+  if (!account) return null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
