@@ -6,6 +6,7 @@ import { logEmailServer } from '@/services/firebase-server';
 
 import { encryptLeadId } from '@/lib/localmile-security';
 import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer';
+import { getFranchiseeLeaveLinks, tokenizeLeaveRegisterLinksInHtml } from '@/lib/franchisee-leave-links';
 
 const db = getFirestore(adminApp);
 
@@ -371,6 +372,30 @@ export async function POST(request: Request) {
         compiledSubject = compiledSubject.replace(/\{\{Connote\.Number\}\}/gi, connoteNumber);
         compiledSubject = compiledSubject.replace(/\{\{connote_number\}\}/gi, connoteNumber);
         compiledSubject = compiledSubject.replace(/\{\{Ticket\.Id\}\}/gi, leadData.ticketId || leadId || '');
+
+        // Tokenize any Franchisee Leave Register or Contact Update links uniquely for this recipient
+        const hasLeaveTokens =
+          compiledBody.includes('leave_register') ||
+          compiledBody.includes('leave-register') ||
+          compiledBody.includes('no_leave') ||
+          compiledBody.includes('update-details') ||
+          compiledBody.includes('contact_update');
+
+        if (hasLeaveTokens) {
+          const targetRecEmail = String(targetEmail || rec.email || franchiseeEmail || '').trim().toLowerCase();
+          if (targetRecEmail) {
+            try {
+              const leaveLinks = await getFranchiseeLeaveLinks({
+                email: targetRecEmail,
+                franchiseeId: leadData.franchisee_id || leadData.franchiseeId,
+                baseUrl,
+              });
+              compiledBody = tokenizeLeaveRegisterLinksInHtml(compiledBody, leaveLinks);
+            } catch (tErr) {
+              console.warn('[send-direct] Failed to tokenize leave links:', tErr);
+            }
+          }
+        }
 
         const wrappedBody = wrapLinks(compiledBody, deliveryId, baseUrl);
 

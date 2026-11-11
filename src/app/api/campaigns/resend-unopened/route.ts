@@ -6,6 +6,7 @@ import { logEmailServer } from '@/services/firebase-server';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { replaceTemplatePlaceholders } from '@/lib/template-replacer';
 import { generateFranchiseeProfileToken } from '@/lib/franchisee-token';
+import { getFranchiseeLeaveLinks, tokenizeLeaveRegisterLinksInHtml } from '@/lib/franchisee-leave-links';
 import { requireUser } from '@/lib/api-auth';
 
 const db = getFirestore(adminApp);
@@ -442,17 +443,22 @@ export async function POST(request: Request) {
       const sofPublicLink = targetDocData.sofLink || targetDocData.standingOrderFormLink || (targetDocId ? `https://prospectplus.com.au/sof/${encryptLeadId(targetDocId)}` : '');
 
       let franchiseeContactUpdateLink = '';
-      let franchiseeLeaveRegisterLink = `${baseUrl}/franchisee/leave-register`;
-      let franchiseeNoLeaveLink = `${baseUrl}/franchisee/leave-register?action=no_leave`;
-      if (targetAudience === 'franchisees' && targetDocId) {
-        const token = generateFranchiseeProfileToken({
-          uid: targetDocId,
-          email: parentDel.leadEmail,
-          franchiseeId: targetDocData.internalId ? String(targetDocData.internalId) : undefined,
-        });
-        franchiseeContactUpdateLink = `${baseUrl}/franchisee/update-details?token=${encodeURIComponent(token)}`;
-        franchiseeLeaveRegisterLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}`;
-        franchiseeNoLeaveLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}&action=no_leave`;
+      let franchiseeLeaveRegisterLink = '';
+      let franchiseeNoLeaveLink = '';
+
+      if (parentDel.leadEmail) {
+        try {
+          const links = await getFranchiseeLeaveLinks({
+            email: parentDel.leadEmail,
+            franchiseeId: targetDocData.internalId ? String(targetDocData.internalId) : targetDocId,
+            baseUrl,
+          });
+          franchiseeContactUpdateLink = links.contactUpdateLink;
+          franchiseeLeaveRegisterLink = links.leaveRegisterLink;
+          franchiseeNoLeaveLink = links.noLeaveLink;
+        } catch (tErr) {
+          console.warn('[resend-unopened] Error generating franchisee links:', tErr);
+        }
       }
 
       const placeholderCtx = {

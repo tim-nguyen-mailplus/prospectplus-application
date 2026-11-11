@@ -7,6 +7,7 @@ import { logEmailServer } from '@/services/firebase-server';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer';
 import { generateFranchiseeProfileToken } from '@/lib/franchisee-token';
+import { getFranchiseeLeaveLinks, tokenizeLeaveRegisterLinksInHtml } from '@/lib/franchisee-leave-links';
 import { requireUser } from '@/lib/api-auth';
 
 const db = getFirestore(adminApp);
@@ -440,7 +441,7 @@ export async function executeCampaignSend(
           matchedUser = userByFranId.get(String(fInternalId));
         }
 
-        const recipientEmail = (matchedUser?.email || docData.email || '').trim();
+        const recipientEmail = (matchedUser?.email || docData.email || docData.contactEmail || docData.primaryEmail || docData.customerServiceEmail || '').trim();
         if (recipientEmail) {
           const recipientUid = matchedUser?.uid || docData.currentOwnerUserId || docSnap.id;
           const recipientName =
@@ -607,6 +608,27 @@ export async function executeCampaignSend(
             .replace(/\{\{\s*(?:Franchisee\.Name|franchisee_name|franchise_name)\s*\}\}/gi, rec.franchiseeName || 'MailPlus Franchise')
             .replace(/\{\{\s*(?:Franchisee\.MainContact|Contact\.Name|first_name|name)\s*\}\}/gi, rec.name)
             .replace(/\{\{\s*(?:Franchisee\.Email|email)\s*\}\}/gi, rec.email);
+        }
+
+        // Guarantee all Leave Register and Franchisee links are tokenized specifically for rec.email
+        const hasLeaveTokens =
+          compiledBody.includes('leave_register') ||
+          compiledBody.includes('leave-register') ||
+          compiledBody.includes('no_leave') ||
+          compiledBody.includes('update-details') ||
+          compiledBody.includes('contact_update');
+
+        if (hasLeaveTokens && rec.email) {
+          try {
+            const leaveLinks = await getFranchiseeLeaveLinks({
+              email: rec.email,
+              franchiseeId: rec.franchiseeId || (targetAudience === 'franchisees' ? String(docSnap.id) : undefined),
+              baseUrl,
+            });
+            compiledBody = tokenizeLeaveRegisterLinksInHtml(compiledBody, leaveLinks);
+          } catch (tErr) {
+            console.warn('[campaigns/send] Failed to tokenize leave register links:', tErr);
+          }
         }
 
         if (targetAudience === 'franchisees') {

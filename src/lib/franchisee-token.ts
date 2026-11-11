@@ -22,7 +22,7 @@ export interface FranchiseeTokenPayload {
  * Encrypts a user payload into a secure URL-safe base64 token.
  */
 export function generateFranchiseeProfileToken(payload: {
-  uid: string;
+  uid?: string;
   email?: string;
   franchiseeId?: string;
 }): string {

@@ -158,18 +158,10 @@ export function TemplateBuilder() {
 
     setSendingTest(true);
     try {
-      const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://prospectplus.com.au';
-      const previewLink = `${originUrl}/franchisee/update-details`;
-      const leaveRegisterPreviewLink = `${originUrl}/franchisee/leave-register`;
-      const noLeavePreviewLink = `${originUrl}/franchisee/leave-register?action=no_leave`;
+      // Note: Franchisee leave register and contact links ({{franchisee_leave_register_link}}, etc.)
+      // are tokenized server-side in /api/campaigns/send-custom-email with a unique encrypted token for testRecipientEmail.
       const processedHtml = body
-        .replace(/\{\{\s*(?:franchisee_contact_update_link|Franchisee\.ContactUpdateLink|contact_update_link|contact_update_url|update_link)\s*\}\}/gi, previewLink)
-        .replace(/\{\{\s*(?:franchisee_leave_register_link|Franchisee\.LeaveRegisterLink|leave_register_link|leave_register_url)\s*\}\}/gi, leaveRegisterPreviewLink)
-        .replace(/\{\{\s*(?:franchisee_no_leave_link|Franchisee\.NoLeaveLink|no_leave_link|no_leave_url)\s*\}\}/gi, noLeavePreviewLink)
-        .replace(/\{\{\s*(?:Franchisee\.Name|franchisee_name|franchise_name)\s*\}\}/gi, 'Sample MailPlus Franchise')
-        .replace(/\{\{\s*(?:Franchisee\.MainContact|Contact\.Name|first_name|name)\s*\}\}/gi, userProfile?.displayName || user?.displayName || 'Franchise Owner')
-        .replace(/\{\{\s*(?:Franchisee\.Email|email)\s*\}\}/gi, testRecipientEmail)
-        .replace(/\{\{\s*Franchisee\.Mobile\s*\}\}/gi, '0412 345 678');
+        .replace(/\{\{\s*(?:Franchisee\.Email|email)\s*\}\}/gi, testRecipientEmail);
 
       const linkedCampaign = campaigns.find(
         (c: any) =>

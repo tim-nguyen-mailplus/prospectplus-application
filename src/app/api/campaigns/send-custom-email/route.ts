@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
+import { getFranchiseeLeaveLinks, tokenizeLeaveRegisterLinksInHtml } from '@/lib/franchisee-leave-links';
 
 const db = getFirestore(adminApp);
 
@@ -195,6 +196,28 @@ export async function POST(request: Request) {
     formattedHtml = formattedHtml
       .replace(/\{\{unsubscribe_link\}\}/gi, unsubscribeUrl)
       .replace(/\{\{unsubscribe_url\}\}/gi, unsubscribeUrl);
+
+    // If email contains franchisee portal / leave register links or placeholders, tokenize uniquely for recipient email
+    const recipientClean = String(to).trim().toLowerCase();
+    const hasFranchiseeTokens =
+      formattedHtml.includes('leave_register') ||
+      formattedHtml.includes('leave-register') ||
+      formattedHtml.includes('no_leave') ||
+      formattedHtml.includes('update-details') ||
+      formattedHtml.includes('contact_update') ||
+      /\{\{\s*Franchisee\./i.test(formattedHtml);
+
+    if (hasFranchiseeTokens && recipientClean) {
+      try {
+        const leaveLinks = await getFranchiseeLeaveLinks({
+          email: recipientClean,
+          baseUrl,
+        });
+        formattedHtml = tokenizeLeaveRegisterLinksInHtml(formattedHtml, leaveLinks);
+      } catch (tokenErr) {
+        console.warn('[send-custom-email] Failed to tokenize franchisee links:', tokenErr);
+      }
+    }
 
     const sendResult = await sendPhysicalEmail({
       to,

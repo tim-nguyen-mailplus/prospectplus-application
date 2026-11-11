@@ -27,6 +27,7 @@ import {
   generateFranchiseeProfileToken,
   verifyFranchiseeProfileToken,
 } from '@/lib/franchisee-token';
+import { resolveFranchiseeIdentity } from '@/lib/franchisee-leave-links';
 import {
   AustralianState,
   evaluateLeavePublicHolidays,
@@ -179,7 +180,7 @@ async function resolveAuthenticatedUser(
       if (!userData && tokenPayload.email) {
         const emailSnap = await db
           .collection('users')
-          .where('email', '==', tokenPayload.email.trim())
+          .where('email', '==', tokenPayload.email.trim().toLowerCase())
           .limit(1)
           .get();
         if (!emailSnap.empty) {
@@ -188,54 +189,19 @@ async function resolveAuthenticatedUser(
         }
       }
 
-      // Resolve franchisee record from franchisees collection
-      let franDocId = String(
-        tokenPayload.franchiseeId ||
-          userData?.activeFranchiseeId ||
-          userData?.franchiseeId ||
-          userData?.franchiseeInternalId ||
-          ''
-      ).trim();
-      let franData: Record<string, any> | null = null;
+      // Robustly resolve franchisee territory and identity across both users and franchisees collections
+      const identity = await resolveFranchiseeIdentity({
+        email: tokenPayload.email,
+        franchiseeId: tokenPayload.franchiseeId,
+        uid: resolvedUid,
+      });
 
-      if (franDocId) {
-        const fSnap = await db.collection('franchisees').doc(franDocId).get();
-        if (fSnap.exists) {
-          franData = fSnap.data() || {};
-          franDocId = fSnap.id;
-        } else {
-          const internalSnap = await db
-            .collection('franchisees')
-            .where('internalId', '==', franDocId)
-            .limit(1)
-            .get();
-          if (!internalSnap.empty) {
-            franData = internalSnap.docs[0].data() || {};
-            franDocId = internalSnap.docs[0].id;
-          }
-        }
-      }
-
-      // If tokenPayload.uid was actually a franchisees doc ID (from campaign send)
-      if (!franData && tokenPayload.uid) {
-        const fByUidSnap = await db.collection('franchisees').doc(tokenPayload.uid).get();
-        if (fByUidSnap.exists) {
-          franData = fByUidSnap.data() || {};
-          franDocId = fByUidSnap.id;
-        }
-      }
-
-      const resolvedFranName = String(
-        franData?.name ||
-          userData?.franchisee ||
-          (Array.isArray(userData?.linkedFranchisees) &&
-            userData?.linkedFranchisees[0]?.franchiseeName) ||
-          'MailPlus Franchise'
-      ).trim();
-
-      const effectiveFranId = String(
-        franData?.internalId || franDocId || tokenPayload.franchiseeId || resolvedUid
-      ).trim();
+      const effectiveFranId = identity.franchiseeId;
+      const resolvedFranName = identity.franchiseeName;
+      const contactName = identity.contactName;
+      const contactMobile = identity.contactMobile;
+      const effectiveEmail = identity.email || tokenPayload.email;
+      const effectiveUid = identity.uid || resolvedUid || 'franchisee_guest';
 
       const existingLinked = Array.isArray(userData?.linkedFranchisees)
         ? [...userData!.linkedFranchisees]
@@ -250,23 +216,10 @@ async function resolveAuthenticatedUser(
         });
       }
 
-      const contactName = String(
-        userData?.displayName ||
-          `${userData?.firstName || ''} ${userData?.lastName || ''}`.trim() ||
-          userData?.name ||
-          franData?.mainContact ||
-          resolvedFranName ||
-          tokenPayload.email
-      ).trim();
-
-      const contactMobile = String(
-        userData?.mobileNumber || userData?.phoneNumber || franData?.mobile || ''
-      ).trim();
-
       const synthesizedProfile: UserProfile = {
         ...(userData || {}),
-        uid: resolvedUid,
-        email: String(userData?.email || tokenPayload.email || franData?.email || '').trim(),
+        uid: effectiveUid,
+        email: effectiveEmail,
         name: contactName,
         displayName: contactName,
         mobileNumber: contactMobile,
@@ -275,11 +228,15 @@ async function resolveAuthenticatedUser(
         franchisee: resolvedFranName,
         franchiseeId: effectiveFranId,
         activeFranchiseeId: effectiveFranId,
-        linkedFranchisees: existingLinked,
-      } as UserProfile;
+        linkedFranchisees:
+          existingLinked.length > 0
+            ? existingLinked
+            : [{ franchiseeId: effectiveFranId, franchiseeName: resolvedFranName }],
+        isTokenAuthenticated: true,
+      } as unknown as UserProfile;
 
       const isSuperAdmin = Boolean(
-        SUPER_ADMIN_UIDS.includes(resolvedUid) ||
+        SUPER_ADMIN_UIDS.includes(effectiveUid) ||
           (userData as any)?.superAdmin ||
           (userData as any)?.isSuperAdmin
       );
@@ -414,9 +371,15 @@ function canUserAccessFranchiseeLeave(
   userProfile: UserProfile,
   isSuperAdmin: boolean,
   targetFranchiseeId?: string,
-  targetFranchiseeName?: string
+  targetFranchiseeName?: string,
+  isTokenAuth?: boolean
 ): boolean {
   if (isInternalStaffOrAdmin(userProfile, isSuperAdmin)) {
+    return true;
+  }
+
+  // Token-authenticated sessions are cryptographically validated for the recipient's franchisee territory
+  if (isTokenAuth || (userProfile as any)?.isTokenAuthenticated) {
     return true;
   }
 

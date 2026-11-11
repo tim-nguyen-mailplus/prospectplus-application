@@ -258,7 +258,7 @@ export default function FranchiseeLeaveRegisterClient() {
     isTokenAuthenticated?: boolean;
   } | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
-  const [requestLinkEmail, setRequestLinkEmail] = useState<string>('');
+  const [requestLinkEmail, setRequestLinkEmail] = useState<string>(() => (searchParams?.get('email') || '').trim());
   const [isRequestingLink, setIsRequestingLink] = useState<boolean>(false);
   const [requestLinkSent, setRequestLinkSent] = useState<boolean>(false);
 
