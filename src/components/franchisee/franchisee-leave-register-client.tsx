@@ -284,9 +284,14 @@ export default function FranchiseeLeaveRegisterClient() {
   // No-Leave (Working as Normal) states
   const [noLeaveRecords, setNoLeaveRecords] = useState<FranchiseeNoLeaveRecord[]>([]);
   const [isNoLeaveModalOpen, setIsNoLeaveModalOpen] = useState<boolean>(false);
+  const [noLeaveConfirmedSuccess, setNoLeaveConfirmedSuccess] = useState<boolean>(false);
   const [noLeaveNotes, setNoLeaveNotes] = useState<string>('');
   const [isSubmittingNoLeave, setIsSubmittingNoLeave] = useState<boolean>(false);
   const [autoPromptedAction, setAutoPromptedAction] = useState<boolean>(false);
+  const autoPromptedActionRef = useRef<boolean>(false);
+  const isFromEmailActionRef = useRef<boolean>(
+    Boolean(urlAction === 'no_leave' || urlAction === 'not_taking_leave')
+  );
   const [isAdminNoLeaveModalOpen, setIsAdminNoLeaveModalOpen] = useState<boolean>(false);
   const [adminNoLeaveFranId, setAdminNoLeaveFranId] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'leaves' | 'no_leave'>('leaves');
@@ -591,12 +596,48 @@ export default function FranchiseeLeaveRegisterClient() {
             }
           }
 
+          const targetFranId =
+            data.resolvedFranchisee?.franchiseeId ||
+            formFranchiseeId ||
+            currentFranId ||
+            '';
+
+          const hasExistingNoLeave =
+            Array.isArray(data.noLeaveRecords) &&
+            data.noLeaveRecords.some(
+              (r: any) =>
+                String(r.franchiseeId) === String(targetFranId) &&
+                (data.activeCycle ? r.periodKey === data.activeCycle.id : true) &&
+                r.status === 'active'
+            );
+
+          if (hasExistingNoLeave) {
+            autoPromptedActionRef.current = true;
+          }
+
           if (
             (urlAction === 'no_leave' || urlAction === 'not_taking_leave') &&
-            !autoPromptedAction
+            !autoPromptedActionRef.current &&
+            !hasExistingNoLeave
           ) {
-            setIsNoLeaveModalOpen(true);
+            autoPromptedActionRef.current = true;
             setAutoPromptedAction(true);
+            setNoLeaveConfirmedSuccess(false);
+            setIsNoLeaveModalOpen(true);
+
+            // Clean action parameter from URL so subsequent actions/refreshes don't re-trigger it
+            if (typeof window !== 'undefined' && window.history) {
+              try {
+                const url = new URL(window.location.href);
+                if (url.searchParams.has('action') || url.searchParams.has('response')) {
+                  url.searchParams.delete('action');
+                  url.searchParams.delete('response');
+                  window.history.replaceState({}, '', url.toString());
+                }
+              } catch {
+                // ignore
+              }
+            }
           }
         } else if (urlToken && !res.ok) {
           setTokenError(
@@ -1957,7 +1998,9 @@ export default function FranchiseeLeaveRegisterClient() {
           validUntil: activeCycle?.validUntil,
           notes: notesOverride !== undefined ? notesOverride : noLeaveNotes,
           source:
-            urlAction === 'no_leave' || urlAction === 'not_taking_leave'
+            urlAction === 'no_leave' ||
+            urlAction === 'not_taking_leave' ||
+            isFromEmailActionRef.current
               ? 'email_button'
               : isInternalStaff
               ? 'admin_manual'
@@ -1977,9 +2020,33 @@ export default function FranchiseeLeaveRegisterClient() {
           data.message || `Recorded that ${targetName} is not taking leave for ${activeCycle?.name || 'this operational cycle'}.`,
       });
 
-      setIsNoLeaveModalOpen(false);
-      setIsAdminNoLeaveModalOpen(false);
-      setNoLeaveNotes('');
+      // Mark auto prompt as completed so it never re-triggers
+      autoPromptedActionRef.current = true;
+      setAutoPromptedAction(true);
+
+      // Clean query parameter from URL so page reloads don't re-trigger it
+      if (typeof window !== 'undefined' && window.history) {
+        try {
+          const url = new URL(window.location.href);
+          if (url.searchParams.has('action') || url.searchParams.has('response')) {
+            url.searchParams.delete('action');
+            url.searchParams.delete('response');
+            window.history.replaceState({}, '', url.toString());
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (targetFranIdOverride || isAdminNoLeaveModalOpen) {
+        setIsAdminNoLeaveModalOpen(false);
+        setAdminNoLeaveFranId('');
+        setNoLeaveNotes('');
+      } else {
+        // Change green CTA button to "Thank You - Please Close Screen"
+        setNoLeaveConfirmedSuccess(true);
+      }
+
       await loadLeaveData(true);
       setActiveTab('no_leave');
     } catch (err: any) {
@@ -2991,6 +3058,7 @@ export default function FranchiseeLeaveRegisterClient() {
                 size="sm"
                 variant="outline"
                 onClick={() => {
+                  setNoLeaveConfirmedSuccess(false);
                   setNoLeaveNotes(activeFranNoLeaveRecord.notes || '');
                   setIsNoLeaveModalOpen(true);
                 }}
@@ -3053,6 +3121,7 @@ export default function FranchiseeLeaveRegisterClient() {
                   variant="outline"
                   size="sm"
                   onClick={() => {
+                    setNoLeaveConfirmedSuccess(false);
                     setNoLeaveNotes(activeFranNoLeaveRecord?.notes || '');
                     setIsNoLeaveModalOpen(true);
                   }}
@@ -5744,6 +5813,7 @@ export default function FranchiseeLeaveRegisterClient() {
                                 variant="outline"
                                 size="sm"
                                 onClick={() => {
+                                  setNoLeaveConfirmedSuccess(false);
                                   setFormFranchiseeId(rec.franchiseeId);
                                   setFormFranchiseeName(rec.franchiseeName);
                                   setNoLeaveNotes(rec.notes || '');
@@ -6161,7 +6231,15 @@ export default function FranchiseeLeaveRegisterClient() {
       </Dialog>
 
       {/* Franchisee Modal: Confirm Not Taking Leave (Working as Normal) */}
-      <Dialog open={isNoLeaveModalOpen} onOpenChange={setIsNoLeaveModalOpen}>
+      <Dialog
+        open={isNoLeaveModalOpen}
+        onOpenChange={(open) => {
+          setIsNoLeaveModalOpen(open);
+          if (!open) {
+            setNoLeaveConfirmedSuccess(false);
+          }
+        }}
+      >
         <DialogContent className="max-w-md bg-white">
           <DialogHeader>
             <div className="flex items-center gap-2">
@@ -6169,15 +6247,33 @@ export default function FranchiseeLeaveRegisterClient() {
                 <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
               </div>
               <DialogTitle className="text-lg font-bold text-slate-900">
-                Confirm Working As Normal
+                {noLeaveConfirmedSuccess
+                  ? 'Confirmed: Working As Normal'
+                  : 'Confirm Working As Normal'}
               </DialogTitle>
             </div>
             <DialogDescription className="text-xs text-slate-600">
-              Confirming that your territory has no planned time off and will run services as usual.
+              {noLeaveConfirmedSuccess
+                ? 'Your response has been recorded. Operations and Customer Service have been notified.'
+                : 'Confirming that your territory has no planned time off and will run services as usual.'}
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2 text-sm">
+            {noLeaveConfirmedSuccess && (
+              <div className="rounded-xl border border-emerald-300 bg-emerald-100/90 p-3.5 flex items-start gap-2.5 text-emerald-950 animate-in fade-in duration-200">
+                <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="text-xs space-y-1">
+                  <p className="font-bold text-emerald-900">
+                    Thank you! Your response is confirmed and recorded.
+                  </p>
+                  <p className="text-emerald-800">
+                    Operations, Dispatch, and Customer Service teams will be notified that your runs will operate as normal.
+                  </p>
+                </div>
+              </div>
+            )}
+
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-1.5">
               <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
                 Franchisee Territory
@@ -6221,39 +6317,56 @@ export default function FranchiseeLeaveRegisterClient() {
                 placeholder="e.g. Operating all morning pickup and afternoon delivery runs with usual operators."
                 value={noLeaveNotes}
                 onChange={(e) => setNoLeaveNotes(e.target.value)}
+                disabled={noLeaveConfirmedSuccess}
                 rows={3}
-                className="bg-white text-xs resize-none"
+                className="bg-white text-xs resize-none disabled:bg-slate-50 disabled:text-slate-600"
               />
             </div>
           </div>
 
           <DialogFooter className="flex flex-col sm:flex-row gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsNoLeaveModalOpen(false)}
-              className="text-xs font-semibold cursor-pointer"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={isSubmittingNoLeave}
-              onClick={() => handleConfirmNoLeave()}
-              className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
-            >
-              {isSubmittingNoLeave ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden="true" />
-                  Recording...
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                  Confirm: Working as Normal
-                </>
-              )}
-            </Button>
+            {noLeaveConfirmedSuccess ? (
+              <Button
+                type="button"
+                onClick={() => {
+                  setIsNoLeaveModalOpen(false);
+                  setNoLeaveConfirmedSuccess(false);
+                }}
+                className="w-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer h-10 shadow-sm"
+              >
+                <CheckCircle2 className="h-4 w-4 mr-1.5" aria-hidden="true" />
+                Thank You - Please Close Screen
+              </Button>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsNoLeaveModalOpen(false)}
+                  className="text-xs font-semibold cursor-pointer"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  disabled={isSubmittingNoLeave}
+                  onClick={() => handleConfirmNoLeave()}
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
+                >
+                  {isSubmittingNoLeave ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden="true" />
+                      Recording...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                      Confirm: Working as Normal
+                    </>
+                  )}
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
