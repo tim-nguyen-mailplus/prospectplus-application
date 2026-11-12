@@ -724,9 +724,9 @@ export async function executeCampaignSend(
               task.finalHtml.includes('leave-register') ||
               task.finalHtml.includes('no_leave');
 
-            const customFrom = isLeaveRegister
-              ? 'MailPlus Customer Service <customerservice@mailplus.com.au>'
-              : (campaignData.senderName ? `${campaignData.senderName} <${task.leadSenderEmail}>` : task.leadSenderEmail);
+            const customFrom = campaignData.senderName
+              ? `${campaignData.senderName} <${task.leadSenderEmail}>`
+              : task.leadSenderEmail;
 
             let campaignCc: string | undefined = undefined;
             if (isLeaveRegister && task.rec.franchiseeEmail && task.rec.franchiseeEmail.toLowerCase() !== emailLower) {

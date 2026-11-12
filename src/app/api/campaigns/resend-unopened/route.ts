@@ -567,8 +567,8 @@ export async function POST(request: Request) {
           finalHtml.includes('leave-register') ||
           finalHtml.includes('no_leave');
 
-        const customFrom = isLeaveRegister
-          ? 'MailPlus Customer Service <customerservice@mailplus.com.au>'
+        const customFrom = campaignData.senderName
+          ? `${campaignData.senderName} <${leadSenderEmail}>`
           : leadSenderEmail;
 
         let resendCc: string | undefined = undefined;
