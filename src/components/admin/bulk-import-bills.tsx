@@ -40,6 +40,7 @@ import {
   FileCheck,
   Building,
   DollarSign,
+  Calculator,
   Link as LinkIcon
 } from 'lucide-react';
 import {
@@ -219,7 +220,7 @@ export function BulkImportBills() {
   const handleMappingChange = (fieldKey: string, selectedHeader: string) => {
     setColumnMappings((prev) => {
       const next = { ...prev };
-      if (!selectedHeader || selectedHeader === '__none__') {
+      if (!selectedHeader || selectedHeader === '__none__' || selectedHeader === '__auto__') {
         delete next[fieldKey];
       } else {
         next[fieldKey] = selectedHeader;
@@ -531,11 +532,21 @@ export function BulkImportBills() {
               {STANDARD_BILL_FIELDS.map((field) => {
                 const isMapped = Boolean(columnMappings[field.key]);
                 const isRequired = field.required;
+                const isCalculated = Boolean(field.isCalculated);
+
+                let cardStyle = 'border-slate-200 bg-slate-50/50';
+                if (isRequired && !isMapped) {
+                  cardStyle = 'border-rose-200 bg-rose-50/30';
+                } else if (isMapped) {
+                  cardStyle = 'border-emerald-200 bg-emerald-50/20';
+                } else if (isCalculated) {
+                  cardStyle = 'border-teal-200 bg-teal-50/30';
+                }
 
                 return (
                   <div
                     key={field.key}
-                    className={`p-3 rounded-xl border ${isRequired && !isMapped ? 'border-rose-200 bg-rose-50/30' : isMapped ? 'border-emerald-200 bg-emerald-50/20' : 'border-slate-200 bg-slate-50/50'} space-y-1.5`}
+                    className={`p-3 rounded-xl border ${cardStyle} space-y-1.5`}
                   >
                     <div className="flex items-center justify-between">
                       <label className="text-xs font-bold text-slate-800 flex items-center gap-1">
@@ -543,23 +554,45 @@ export function BulkImportBills() {
                         {isRequired && <span className="text-rose-600">*</span>}
                       </label>
                       {isMapped ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                        <div className="flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-100/70 px-1.5 py-0.5 rounded border border-emerald-200/50">
+                          <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                          <span>Mapped</span>
+                        </div>
+                      ) : isCalculated ? (
+                        <div className="flex items-center gap-1 text-[10px] font-bold text-teal-800 bg-teal-100/80 px-1.5 py-0.5 rounded border border-teal-300/70 shadow-2xs">
+                          <Calculator className="h-3 w-3 text-teal-700" />
+                          <span>Auto-calculated</span>
+                        </div>
                       ) : isRequired ? (
-                        <AlertTriangle className="h-3.5 w-3.5 text-rose-500" />
+                        <div className="flex items-center gap-1 text-[10px] font-semibold text-rose-700 bg-rose-100/70 px-1.5 py-0.5 rounded border border-rose-200/50">
+                          <AlertTriangle className="h-3 w-3 text-rose-500" />
+                          <span>Required</span>
+                        </div>
                       ) : null}
                     </div>
 
                     <Select
-                      value={columnMappings[field.key] || '__none__'}
+                      value={columnMappings[field.key] || (isCalculated ? '__auto__' : '__none__')}
                       onValueChange={(val) => handleMappingChange(field.key, val)}
                     >
-                      <SelectTrigger className="h-8 text-xs bg-white">
-                        <SelectValue placeholder="-- Select Column --" />
+                      <SelectTrigger className={`h-8 text-xs bg-white ${isCalculated && !isMapped ? 'border-teal-300 font-semibold text-teal-800' : ''}`}>
+                        <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="__none__" className="text-slate-400">
-                          -- Not Mapped --
-                        </SelectItem>
+                        {isCalculated ? (
+                          <SelectItem value="__auto__" className="text-xs font-bold text-teal-700">
+                            ⚡ {field.calculatedDefaultLabel || 'Auto-calculated'}
+                          </SelectItem>
+                        ) : (
+                          <SelectItem value="__none__" className="text-slate-400">
+                            -- Not Mapped --
+                          </SelectItem>
+                        )}
+                        {isCalculated && (
+                          <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                            Or override with CSV column:
+                          </div>
+                        )}
                         {csvHeaders.map((hdr) => (
                           <SelectItem key={hdr} value={hdr} className="text-xs">
                             {hdr}
@@ -568,8 +601,8 @@ export function BulkImportBills() {
                       </SelectContent>
                     </Select>
 
-                    <p className="text-[10px] text-slate-500 truncate" title={field.description}>
-                      {field.description}
+                    <p className={`text-[10px] ${isCalculated && !isMapped ? 'text-teal-700 font-medium' : 'text-slate-500'} truncate`} title={field.description}>
+                      {isCalculated && !isMapped ? `⚡ ${field.description}` : field.description}
                     </p>
                   </div>
                 );
@@ -622,7 +655,7 @@ export function BulkImportBills() {
                       <TableHead className="text-xs font-bold">Franchisee Name</TableHead>
                       <TableHead className="text-xs font-bold">Bill Date</TableHead>
                       <TableHead className="text-xs font-bold text-right">Subtotal (Ex GST)</TableHead>
-                      <TableHead className="text-xs font-bold text-right">GST (10%)</TableHead>
+                      <TableHead className="text-xs font-bold text-right">GST Amount</TableHead>
                       <TableHead className="text-xs font-bold text-right">Total (Inc GST)</TableHead>
                       <TableHead className="text-xs font-bold text-center">Lines</TableHead>
                     </TableRow>

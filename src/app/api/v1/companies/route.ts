@@ -153,6 +153,7 @@ export async function POST(req: NextRequest) {
     const prospectPlusId = body.prospectPlusId || existingDoc?.data()?.prospectPlusId || await generateUniqueProspectPlusId();
 
     const companyPayload: Record<string, any> = {
+      ...body,
       companyName,
       status: body.status || body.customerStatus || 'Customer',
       customerStatus: body.customerStatus || body.status || 'Customer',
@@ -160,6 +161,10 @@ export async function POST(req: NextRequest) {
       isCompany: true,
       updatedAt: FieldValue.serverTimestamp()
     };
+
+    delete companyPayload.allowUpsert;
+    delete companyPayload.contacts;
+    delete companyPayload.services;
 
     if (!existingDoc || !existingDoc.exists) {
       companyPayload.createdAt = FieldValue.serverTimestamp();

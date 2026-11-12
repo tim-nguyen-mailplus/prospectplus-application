@@ -57,6 +57,9 @@ export interface StandardBillField {
   key: string;
   label: string;
   required: boolean;
+  isCalculated?: boolean;
+  calculatedBadge?: string;
+  calculatedDefaultLabel?: string;
   description: string;
   aliases: string[];
 }
@@ -157,8 +160,7 @@ export const STANDARD_BILL_FIELDS: StandardBillField[] = [
       'subtotal',
       'bill amount',
       'line amount',
-      'item amount',
-      'bill amount (inc gst)'
+      'item amount'
     ]
   },
   {
@@ -262,7 +264,10 @@ export const STANDARD_BILL_FIELDS: StandardBillField[] = [
     key: 'gstAmount',
     label: 'GST Amount',
     required: false,
-    description: 'Goods and Services Tax amount. Auto-extracted from Tax line if present, else 10%.',
+    isCalculated: true,
+    calculatedBadge: 'Auto-calculated',
+    calculatedDefaultLabel: 'Auto-calculated (from Tax row or 10%)',
+    description: 'Auto-calculated from CSV Tax rows (or 10% of subtotal). Mapping a column is optional.',
     aliases: [
       'gst amount',
       'gst',
@@ -275,7 +280,10 @@ export const STANDARD_BILL_FIELDS: StandardBillField[] = [
     key: 'totalAmount',
     label: 'Total Amount (Inc GST)',
     required: false,
-    description: 'Total bill amount including GST.',
+    isCalculated: true,
+    calculatedBadge: 'Auto-calculated',
+    calculatedDefaultLabel: 'Auto-calculated (Subtotal + GST)',
+    description: 'Auto-calculated as Subtotal (Ex GST) + GST Amount. Mapping a column is optional.',
     aliases: [
       'total amount',
       'total (inc gst)',
@@ -510,6 +518,8 @@ export function groupCsvRowsIntoBills(
       payload: GroupedBillImportPayload;
       hasExplicitTaxRows: boolean;
       explicitTaxSum: number;
+      explicitColumnGst?: number;
+      explicitColumnTotal?: number;
     }
   >();
 
@@ -588,6 +598,20 @@ export function groupCsvRowsIntoBills(
       bill.franchiseeName = franchiseeName;
     }
 
+    // Track explicit column GST / Total if mapped by user
+    if (mapping.gstAmount && rawGst) {
+      const explicitGstVal = parseFinancialNumber(rawGst);
+      if (explicitGstVal > 0) {
+        billEntry.explicitColumnGst = explicitGstVal;
+      }
+    }
+    if (mapping.totalAmount && rawTotal) {
+      const explicitTotalVal = parseFinancialNumber(rawTotal);
+      if (explicitTotalVal > 0) {
+        billEntry.explicitColumnTotal = explicitTotalVal;
+      }
+    }
+
     // Check if this row is a Tax / GST line
     if (parsedMemo.isTaxLine) {
       billEntry.hasExplicitTaxRows = true;
@@ -640,13 +664,20 @@ export function groupCsvRowsIntoBills(
   for (const entry of billMap.values()) {
     const bill = entry.payload;
 
-    if (entry.hasExplicitTaxRows) {
+    if (entry.explicitColumnGst !== undefined) {
+      bill.gstTotal = entry.explicitColumnGst;
+    } else if (entry.hasExplicitTaxRows) {
       bill.gstTotal = entry.explicitTaxSum;
     } else {
       bill.gstTotal = Number((bill.subtotalExGst * 0.1).toFixed(2));
     }
 
-    bill.totalIncGst = Number((bill.subtotalExGst + bill.gstTotal).toFixed(2));
+    if (entry.explicitColumnTotal !== undefined) {
+      bill.totalIncGst = entry.explicitColumnTotal;
+    } else {
+      bill.totalIncGst = Number((bill.subtotalExGst + bill.gstTotal).toFixed(2));
+    }
+
     results.push(bill);
   }
 
