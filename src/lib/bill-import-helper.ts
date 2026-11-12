@@ -10,10 +10,20 @@ export interface RawBillRow {
 }
 
 export interface BillImportLineItem {
+  lineNumber?: number;
   item: string;
-  rate: number;
+  itemName: string;
+  service?: string;
+  qty: number;
   quantity: number;
-  amount: number;
+  rate: number; // Franchisee unit rate earned after Head Office margin (Ex GST)
+  amount: number; // Franchisee line total earned (Ex GST) from Amount (Gross)
+  customerUnitRate: number; // Full 100% rate shown to customer (from Memo e.g. @ $21.00)
+  customerLineTotalExGst: number; // 100% customer line total (qty * customerUnitRate)
+  franchisorRetainedExGst?: number; // Head Office / franchisor retained margin
+  commissionPercentageEffective?: number; // (amount / customerLineTotalExGst) * 100
+  memo?: string;
+  account?: string;
   gstApplicable?: boolean;
 }
 
@@ -31,7 +41,9 @@ export interface GroupedBillImportPayload {
   dueDate?: string;
   rawDueDate?: string;
   billStatus?: string;
-  subtotalExGst: number;
+  subtotalExGst: number; // Franchisee bill total earned (Ex GST)
+  customerInvoiceSubtotalExGst?: number; // Customer 100% invoice total (Ex GST)
+  franchisorRetainedExGst?: number; // Head Office retained margin
   gstTotal: number;
   totalIncGst: number;
   lineItems: BillImportLineItem[];
@@ -49,19 +61,28 @@ export interface StandardBillField {
   aliases: string[];
 }
 
+export interface ParsedBillMemo {
+  isTaxLine: boolean;
+  serviceName: string;
+  qty: number;
+  customerUnitRate: number;
+  customerLineTotalExGst: number;
+}
+
 export const STANDARD_BILL_FIELDS: StandardBillField[] = [
   {
     key: 'billDocumentNumber',
     label: 'Bill Document Number',
     required: true,
-    description: 'Unique vendor bill document number or NetSuite bill reference (e.g. BILL109283).',
+    description: 'Unique vendor bill document number or NetSuite bill reference (e.g. BILL109283 or 5514436).',
     aliases: [
       'bill document number',
       'bill document id',
+      'bill internal id',
+      'internal id',
       'bill #',
       'bill number',
       'vendor bill #',
-      'bill internal id',
       'transaction id',
       'bill id',
       'bill id / doc #',
@@ -73,16 +94,15 @@ export const STANDARD_BILL_FIELDS: StandardBillField[] = [
     key: 'invoiceDocumentNumber',
     label: 'Invoice Document Number',
     required: true,
-    description: 'Linked customer invoice document number or internal reference (e.g. INV1330942).',
+    description: 'Linked customer invoice document number or internal reference (e.g. Invoice #INV1330942).',
     aliases: [
+      'invoice number',
       'invoice document number',
       'invoice document id',
       'invoice #',
-      'invoice number',
       'linked invoice',
       'linked invoice #',
       'customer invoice #',
-      'invoice internal id',
       'document number',
       'invoicenumber',
       'invoice ref'
@@ -94,6 +114,7 @@ export const STANDARD_BILL_FIELDS: StandardBillField[] = [
     required: true,
     description: 'Name or territory name of the franchisee / vendor.',
     aliases: [
+      'linked franchisee',
       'franchisee',
       'franchisee name',
       'vendor',
@@ -113,19 +134,21 @@ export const STANDARD_BILL_FIELDS: StandardBillField[] = [
     description: 'Date of the vendor bill (e.g. DD/MM/YYYY or YYYY-MM-DD).',
     aliases: [
       'bill date',
+      'invoice date',
       'date',
       'transaction date',
       'vendor bill date',
-      'invoice date',
       'trandate'
     ]
   },
   {
     key: 'amount',
-    label: 'Amount (Ex GST)',
+    label: 'Amount (Gross)',
     required: true,
-    description: 'Subtotal or line amount excluding GST.',
+    description: 'Franchisee earned amount after minusing Head Office margin (Ex GST).',
     aliases: [
+      'amount (gross)',
+      'amount gross',
       'amount',
       'amount (ex gst)',
       'amount ex gst',
@@ -134,76 +157,73 @@ export const STANDARD_BILL_FIELDS: StandardBillField[] = [
       'subtotal',
       'bill amount',
       'line amount',
-      'item amount'
+      'item amount',
+      'bill amount (inc gst)'
+    ]
+  },
+  {
+    key: 'memo',
+    label: 'Memo (Service & Rates)',
+    required: false,
+    description: 'Memo line containing service item, quantity, and 100% customer rate (e.g. 4 x Service @ $21.00).',
+    aliases: [
+      'memo',
+      'line memo',
+      'item description',
+      'service description',
+      'description',
+      'transaction memo'
+    ]
+  },
+  {
+    key: 'account',
+    label: 'Account',
+    required: false,
+    description: 'GL account name or code (e.g. 31110 COGS or 20140 GST Payable).',
+    aliases: [
+      'account',
+      'gl account',
+      'account number',
+      'account name'
+    ]
+  },
+  {
+    key: 'taxItem',
+    label: 'Tax Item',
+    required: false,
+    description: 'Tax code or tax item indicator (e.g. GST).',
+    aliases: [
+      'tax item',
+      'tax code',
+      'tax'
     ]
   },
   {
     key: 'customerInternalId',
     label: 'Customer Internal ID',
     required: false,
-    description: 'NetSuite Customer Internal ID or Company ID in database (e.g. 411787).',
+    description: 'NetSuite Customer Internal ID or Company ID in database (e.g. 597 or 411787).',
     aliases: [
       'customer internal id',
       'customer internalid',
       'customer id',
+      'customer int',
       'client id',
       'entity id',
-      'company id',
-      'customer internal id (netsuite)'
+      'company id'
     ]
   },
   {
     key: 'companyName',
-    label: 'Company Name',
+    label: 'Customer Name',
     required: false,
     description: 'Name of the billed customer/client company.',
     aliases: [
-      'company name',
       'customer name',
+      'company name',
       'client name',
       'company',
       'customer'
-    ]
-  },
-  {
-    key: 'gstAmount',
-    label: 'GST Amount',
-    required: false,
-    description: 'Goods and Services Tax amount. Defaults to 10% of subtotal if omitted.',
-    aliases: [
-      'gst amount',
-      'gst',
-      'tax amount',
-      'tax',
-      'vat',
-      'gst total'
-    ]
-  },
-  {
-    key: 'totalAmount',
-    label: 'Total Amount (Inc GST)',
-    required: false,
-    description: 'Total bill amount including GST. Calculated automatically if omitted.',
-    aliases: [
-      'total amount',
-      'total (inc gst)',
-      'total inc gst',
-      'gross amount',
-      'amount (gross)',
-      'total',
-      'bill total'
-    ]
-  },
-  {
-    key: 'dueDate',
-    label: 'Due Date',
-    required: false,
-    description: 'Payment due date for the vendor bill.',
-    aliases: [
-      'due date',
-      'bill due date',
-      'payment due date',
-      'bill payment due date'
     ]
   },
   {
@@ -219,49 +239,12 @@ export const STANDARD_BILL_FIELDS: StandardBillField[] = [
     ]
   },
   {
-    key: 'item',
-    label: 'Item / Service',
-    required: false,
-    description: 'Service line item, description, or memo.',
-    aliases: [
-      'item',
-      'service',
-      'description',
-      'item description',
-      'service description',
-      'memo'
-    ]
-  },
-  {
-    key: 'quantity',
-    label: 'Quantity',
-    required: false,
-    description: 'Quantity for line items. Defaults to 1 if omitted.',
-    aliases: [
-      'quantity',
-      'qty'
-    ]
-  },
-  {
-    key: 'rate',
-    label: 'Item Rate',
-    required: false,
-    description: 'Unit rate or price per unit.',
-    aliases: [
-      'item rate',
-      'rate',
-      'price',
-      'unit price'
-    ]
-  },
-  {
     key: 'billInternalId',
     label: 'Bill Internal ID',
     required: false,
     description: 'NetSuite Internal ID for the vendor bill.',
     aliases: [
       'bill internal id',
-      'internal id',
       'bill internalid'
     ]
   },
@@ -273,6 +256,44 @@ export const STANDARD_BILL_FIELDS: StandardBillField[] = [
     aliases: [
       'invoice internal id',
       'invoice internalid'
+    ]
+  },
+  {
+    key: 'gstAmount',
+    label: 'GST Amount',
+    required: false,
+    description: 'Goods and Services Tax amount. Auto-extracted from Tax line if present, else 10%.',
+    aliases: [
+      'gst amount',
+      'gst',
+      'tax amount',
+      'vat',
+      'gst total'
+    ]
+  },
+  {
+    key: 'totalAmount',
+    label: 'Total Amount (Inc GST)',
+    required: false,
+    description: 'Total bill amount including GST.',
+    aliases: [
+      'total amount',
+      'total (inc gst)',
+      'total inc gst',
+      'gross amount',
+      'total',
+      'bill total'
+    ]
+  },
+  {
+    key: 'dueDate',
+    label: 'Due Date',
+    required: false,
+    description: 'Payment due date for the vendor bill.',
+    aliases: [
+      'due date',
+      'bill due date',
+      'payment due date'
     ]
   }
 ];
@@ -368,14 +389,129 @@ export function formatBillDate(dateVal: any): string {
 }
 
 /**
+ * Normalizes an invoice number from CSV values, stripping prefixes like "Invoice #" or "Invoice".
+ * Example: "Invoice #INV1330942" -> "INV1330942"
+ * Example: "Invoice #5514435" -> "5514435"
+ */
+export function cleanInvoiceNumber(invNum: any): string {
+  if (!invNum) return '';
+  return String(invNum)
+    .trim()
+    .replace(/^Invoice\s*#?\s*/i, '')
+    .trim();
+}
+
+/**
+ * Parses the NetSuite Memo column into structured service items, quantity,
+ * and 100% customer rate. Detects tax lines (e.g. "Tax").
+ *
+ * Example Memo: "4 x Pick up and Delivery from PO @ $21.00"
+ *   -> qty: 4, service: "Pick up and Delivery from PO", customerUnitRate: 21.00
+ * Example Tax Memo: "Tax"
+ *   -> isTaxLine: true
+ */
+export function parseBillMemo(
+  memoRaw: string,
+  lineAmount: number,
+  accountRaw?: string
+): ParsedBillMemo {
+  const memo = String(memoRaw || '').trim();
+  const account = String(accountRaw || '').trim().toLowerCase();
+
+  // 1. Detect GST / Tax Line
+  if (
+    memo.toLowerCase() === 'tax' ||
+    memo.toLowerCase().startsWith('tax') ||
+    account.includes('20140') ||
+    account.includes('gst payable') ||
+    account.includes('gst paid')
+  ) {
+    return {
+      isTaxLine: true,
+      serviceName: 'GST Tax',
+      qty: 1,
+      customerUnitRate: lineAmount,
+      customerLineTotalExGst: lineAmount
+    };
+  }
+
+  // 2. Pattern: "<Qty> x <Service Name> @ $<Customer Rate>"
+  // Example: "4 x Pick up and Delivery from PO @ $21.00"
+  // Example: "1 x Registered Post @ $2.10"
+  // Example: "1 x Account Administration Fee @ $9.00"
+  // Example: "1 x Fuel Surcharge @ $31.49"
+  const fullMatch = memo.match(/^(\d+(?:\.\d+)?)\s*[xX]\s*(.*?)\s*@\s*\$?\s*([\d,]+(?:\.\d+)?)$/);
+  if (fullMatch) {
+    const qty = Math.max(1, parseFloat(fullMatch[1]) || 1);
+    const serviceName = fullMatch[2].trim();
+    const customerUnitRate = parseFinancialNumber(fullMatch[3]);
+    const customerLineTotalExGst = Number((qty * customerUnitRate).toFixed(2));
+    return {
+      isTaxLine: false,
+      serviceName: serviceName || 'Delivery Services',
+      qty,
+      customerUnitRate,
+      customerLineTotalExGst
+    };
+  }
+
+  // 3. Pattern with Qty only: "<Qty> x <Service Name>"
+  // Example: "4 x Pick up and Delivery from PO"
+  const qtyMatch = memo.match(/^(\d+(?:\.\d+)?)\s*[xX]\s*(.*)$/);
+  if (qtyMatch) {
+    const qty = Math.max(1, parseFloat(qtyMatch[1]) || 1);
+    const serviceName = qtyMatch[2].trim();
+    const customerUnitRate = lineAmount > 0 ? Number((lineAmount / qty).toFixed(2)) : 0;
+    return {
+      isTaxLine: false,
+      serviceName: serviceName || 'Delivery Services',
+      qty,
+      customerUnitRate,
+      customerLineTotalExGst: lineAmount
+    };
+  }
+
+  // 4. Pattern with Rate only: "<Service Name> @ $<Customer Rate>"
+  const rateMatch = memo.match(/^(.*?)\s*@\s*\$?\s*([\d,]+(?:\.\d+)?)$/);
+  if (rateMatch) {
+    const serviceName = rateMatch[1].trim();
+    const customerUnitRate = parseFinancialNumber(rateMatch[2]);
+    return {
+      isTaxLine: false,
+      serviceName: serviceName || 'Delivery Services',
+      qty: 1,
+      customerUnitRate,
+      customerLineTotalExGst: customerUnitRate
+    };
+  }
+
+  // 5. Fallback: Memo as freeform service name
+  return {
+    isTaxLine: false,
+    serviceName: memo || 'Delivery / Commission Services',
+    qty: 1,
+    customerUnitRate: lineAmount,
+    customerLineTotalExGst: lineAmount
+  };
+}
+
+/**
  * Groups raw CSV rows into distinct Bill documents.
- * Handles both single-row summary bill files and multi-row line item bill files.
+ * Extracts service items, quantities, and customer rates from the Memo column,
+ * separates tax lines into GST totals, and computes franchisor retained margin.
  */
 export function groupCsvRowsIntoBills(
   rows: RawBillRow[],
   mapping: BillColumnMapping
 ): GroupedBillImportPayload[] {
-  const billMap = new Map<string, GroupedBillImportPayload>();
+  const billMap = new Map<
+    string,
+    {
+      payload: GroupedBillImportPayload;
+      hasExplicitTaxRows: boolean;
+      explicitTaxSum: number;
+    }
+  >();
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
@@ -395,168 +531,229 @@ export function groupCsvRowsIntoBills(
     const rawAmount = mapping.amount ? row[mapping.amount] : '';
     const rawGst = mapping.gstAmount ? row[mapping.gstAmount] : '';
     const rawTotal = mapping.totalAmount ? row[mapping.totalAmount] : '';
-    const rawItem = mapping.item ? row[mapping.item] : '';
-    const rawQty = mapping.quantity ? row[mapping.quantity] : '';
-    const rawRate = mapping.rate ? row[mapping.rate] : '';
+    const rawMemo = mapping.memo ? row[mapping.memo] : '';
+    const rawAccount = mapping.account ? row[mapping.account] : '';
 
     const billDocumentNumber = String(rawBillNum || rawBillInternalId || `BILL_ROW_${i + 1}`).trim();
-    const invoiceDocumentNumber = String(rawInvNum || rawInvInternalId || '').trim();
+    const invoiceDocumentNumber = cleanInvoiceNumber(rawInvNum || rawInvInternalId || '');
     const franchiseeName = String(rawFranName || '').trim();
 
     // Grouping key: uniquely identifies this vendor bill
     const groupingKey = billDocumentNumber.toLowerCase();
 
     const lineAmount = parseFinancialNumber(rawAmount);
-    const lineQty = rawQty ? Math.max(1, parseFinancialNumber(rawQty)) : 1;
-    const lineRate = rawRate ? parseFinancialNumber(rawRate) : lineAmount / (lineQty || 1);
-    const explicitLineGst = rawGst !== '' && rawGst !== undefined ? parseFinancialNumber(rawGst) : null;
-    const explicitLineTotal = rawTotal !== '' && rawTotal !== undefined ? parseFinancialNumber(rawTotal) : null;
-
-    const lineItem: BillImportLineItem = {
-      item: String(rawItem || 'Commission / Delivery Services').trim(),
-      rate: Number(lineRate.toFixed(4)),
-      quantity: lineQty,
-      amount: Number(lineAmount.toFixed(2)),
-      gstApplicable: explicitLineGst === null ? true : explicitLineGst > 0
-    };
+    const parsedMemo = parseBillMemo(rawMemo, lineAmount, rawAccount);
 
     if (!billMap.has(groupingKey)) {
       billMap.set(groupingKey, {
-        billDocumentNumber,
-        billInternalId: rawBillInternalId ? String(rawBillInternalId).trim() : undefined,
-        invoiceDocumentNumber,
-        invoiceInternalId: rawInvInternalId ? String(rawInvInternalId).trim() : undefined,
-        customerInternalId: rawCustId ? String(rawCustId).trim() : undefined,
-        companyName: rawCompName ? String(rawCompName).trim() : undefined,
-        franchiseeName,
-        billDate: formatBillDate(rawDate),
-        rawBillDate: rawDate ? String(rawDate).trim() : undefined,
-        dueDate: rawDueDate ? formatBillDate(rawDueDate) : undefined,
-        rawDueDate: rawDueDate ? String(rawDueDate).trim() : undefined,
-        billStatus: rawStatus ? String(rawStatus).trim() : 'Open',
-        subtotalExGst: lineAmount,
-        gstTotal: explicitLineGst !== null ? explicitLineGst : Number((lineAmount * 0.1).toFixed(2)),
-        totalIncGst:
-          explicitLineTotal !== null
-            ? explicitLineTotal
-            : explicitLineGst !== null
-            ? Number((lineAmount + explicitLineGst).toFixed(2))
-            : Number((lineAmount * 1.1).toFixed(2)),
-        lineItems: [lineItem]
+        payload: {
+          billDocumentNumber,
+          billInternalId: rawBillInternalId ? String(rawBillInternalId).trim() : undefined,
+          invoiceDocumentNumber,
+          invoiceInternalId: rawInvInternalId ? String(rawInvInternalId).trim() : undefined,
+          customerInternalId: rawCustId ? String(rawCustId).trim() : undefined,
+          companyName: rawCompName ? String(rawCompName).trim() : undefined,
+          franchiseeName,
+          billDate: formatBillDate(rawDate),
+          rawBillDate: rawDate ? String(rawDate).trim() : undefined,
+          dueDate: rawDueDate ? formatBillDate(rawDueDate) : undefined,
+          rawDueDate: rawDueDate ? String(rawDueDate).trim() : undefined,
+          billStatus: rawStatus ? String(rawStatus).trim() : 'Open',
+          subtotalExGst: 0,
+          customerInvoiceSubtotalExGst: 0,
+          franchisorRetainedExGst: 0,
+          gstTotal: 0,
+          totalIncGst: 0,
+          lineItems: []
+        },
+        hasExplicitTaxRows: false,
+        explicitTaxSum: 0
       });
-    } else {
-      const existing = billMap.get(groupingKey)!;
-      existing.lineItems.push(lineItem);
-      existing.subtotalExGst = Number((existing.subtotalExGst + lineAmount).toFixed(2));
-
-      if (explicitLineGst !== null) {
-        existing.gstTotal = Number((existing.gstTotal + explicitLineGst).toFixed(2));
-      } else {
-        existing.gstTotal = Number((existing.subtotalExGst * 0.1).toFixed(2));
-      }
-
-      if (explicitLineTotal !== null) {
-        existing.totalIncGst = Number((existing.totalIncGst + explicitLineTotal).toFixed(2));
-      } else {
-        existing.totalIncGst = Number((existing.subtotalExGst + existing.gstTotal).toFixed(2));
-      }
-
-      // Fill in any missing metadata from subsequent rows
-      if (!existing.invoiceDocumentNumber && invoiceDocumentNumber) {
-        existing.invoiceDocumentNumber = invoiceDocumentNumber;
-      }
-      if (!existing.customerInternalId && rawCustId) {
-        existing.customerInternalId = String(rawCustId).trim();
-      }
-      if (!existing.companyName && rawCompName) {
-        existing.companyName = String(rawCompName).trim();
-      }
-      if (!existing.franchiseeName && franchiseeName) {
-        existing.franchiseeName = franchiseeName;
-      }
     }
+
+    const billEntry = billMap.get(groupingKey)!;
+    const bill = billEntry.payload;
+
+    // Fill in any missing bill metadata from subsequent rows
+    if (!bill.invoiceDocumentNumber && invoiceDocumentNumber) {
+      bill.invoiceDocumentNumber = invoiceDocumentNumber;
+    }
+    if (!bill.customerInternalId && rawCustId) {
+      bill.customerInternalId = String(rawCustId).trim();
+    }
+    if (!bill.companyName && rawCompName) {
+      bill.companyName = String(rawCompName).trim();
+    }
+    if (!bill.franchiseeName && franchiseeName) {
+      bill.franchiseeName = franchiseeName;
+    }
+
+    // Check if this row is a Tax / GST line
+    if (parsedMemo.isTaxLine) {
+      billEntry.hasExplicitTaxRows = true;
+      billEntry.explicitTaxSum = Number((billEntry.explicitTaxSum + lineAmount).toFixed(2));
+      continue; // Do NOT add as a service line item
+    }
+
+    // Standard Service Line Item
+    const qty = parsedMemo.qty;
+    const customerUnitRate = parsedMemo.customerUnitRate;
+    const customerLineTotalExGst = parsedMemo.customerLineTotalExGst;
+    const franchiseeAmount = lineAmount; // Value franchisee earns after minusing Head Office margin (Ex GST)
+    const franchiseeRate = Number((franchiseeAmount / qty).toFixed(4));
+    const franchisorRetained = Number((customerLineTotalExGst - franchiseeAmount).toFixed(2));
+    const commissionPercent =
+      customerLineTotalExGst > 0
+        ? Number(((franchiseeAmount / customerLineTotalExGst) * 100).toFixed(2))
+        : 100;
+
+    const lineItem: BillImportLineItem = {
+      lineNumber: bill.lineItems.length + 1,
+      item: parsedMemo.serviceName,
+      itemName: parsedMemo.serviceName,
+      service: parsedMemo.serviceName,
+      qty,
+      quantity: qty,
+      rate: franchiseeRate,
+      amount: franchiseeAmount,
+      customerUnitRate,
+      customerLineTotalExGst,
+      franchisorRetainedExGst: franchisorRetained,
+      commissionPercentageEffective: commissionPercent,
+      memo: rawMemo ? String(rawMemo).trim() : undefined,
+      account: rawAccount ? String(rawAccount).trim() : undefined,
+      gstApplicable: true
+    };
+
+    bill.lineItems.push(lineItem);
+    bill.subtotalExGst = Number((bill.subtotalExGst + franchiseeAmount).toFixed(2));
+    bill.customerInvoiceSubtotalExGst = Number(
+      ((bill.customerInvoiceSubtotalExGst || 0) + customerLineTotalExGst).toFixed(2)
+    );
+    bill.franchisorRetainedExGst = Number(
+      ((bill.franchisorRetainedExGst || 0) + franchisorRetained).toFixed(2)
+    );
   }
 
-  return Array.from(billMap.values());
+  // Finalize totals and GST for all compiled bills
+  const results: GroupedBillImportPayload[] = [];
+  for (const entry of billMap.values()) {
+    const bill = entry.payload;
+
+    if (entry.hasExplicitTaxRows) {
+      bill.gstTotal = entry.explicitTaxSum;
+    } else {
+      bill.gstTotal = Number((bill.subtotalExGst * 0.1).toFixed(2));
+    }
+
+    bill.totalIncGst = Number((bill.subtotalExGst + bill.gstTotal).toFixed(2));
+    results.push(bill);
+  }
+
+  return results;
 }
 
 /**
- * Generates sample CSV content for bills import download.
+ * Generates sample CSV content matching NetSuite vendor bill export format.
  */
 export function generateSampleBillCSV(): string {
   const headers = [
-    'Bill Document Number',
-    'Bill Internal ID',
-    'Invoice Document Number',
+    'Internal ID',
     'Invoice Internal ID',
+    'Invoice Number',
     'Customer Internal ID',
-    'Company Name',
-    'Franchisee Name',
-    'Bill Date',
-    'Due Date',
+    'Customer Name',
+    'Linked Franchisee',
+    'Invoice Date',
+    'Bill Internal ID',
     'Bill Status',
-    'Item',
-    'Item Rate',
-    'Quantity',
-    'Amount (Ex GST)',
-    'GST Amount',
-    'Total Amount (Inc GST)'
+    'Account',
+    'Amount (Gross)',
+    'Tax Item',
+    'Memo',
+    'Bill Amount (inc GST)'
   ];
 
   const rows = [
     [
-      'BILL109283',
-      '8921102',
-      'INV1330942',
-      '5271068',
-      '411787',
-      'Icon Cancer Centre Greenslopes',
-      'South Bank',
-      '31/01/2026',
-      '15/02/2026',
+      '5514436',
+      '5514435',
+      'Invoice #INV1330942',
+      '597',
+      '1300 Rubbish',
+      'Bondi Junction',
+      '31/10/2026',
+      '5514436',
       'Open',
-      'Standard Parcel Delivery Commission',
-      '4.50',
-      '20',
-      '90.00',
-      '9.00',
-      '99.00'
+      '31110 COGS : Subcontractors',
+      '58.80',
+      'GST',
+      '4 x Pick up and Delivery from PO @ $21.00',
+      '58.80'
     ],
     [
-      'BILL109283',
-      '8921102',
-      'INV1330942',
-      '5271068',
-      '411787',
-      'Icon Cancer Centre Greenslopes',
-      'South Bank',
-      '31/01/2026',
-      '15/02/2026',
+      '5514436',
+      '5514435',
+      'Invoice #INV1330942',
+      '597',
+      '1300 Rubbish',
+      'Bondi Junction',
+      '31/10/2026',
+      '5514436',
       'Open',
-      'Express Courier Satchel Commission',
-      '8.00',
-      '5',
-      '40.00',
-      '4.00',
-      '44.00'
+      '31110 COGS : Subcontractors',
+      '2.10',
+      'GST',
+      '1 x Registered Post @ $2.10',
+      '2.10'
     ],
     [
-      'BILL109284',
-      '8921103',
-      'INV1330945',
-      '5271071',
-      '398812',
-      'Brisbane Radiology Clinic',
-      'Brisbane CBD',
-      '31/01/2026',
-      '15/02/2026',
+      '5514436',
+      '5514435',
+      'Invoice #INV1330942',
+      '597',
+      '1300 Rubbish',
+      'Bondi Junction',
+      '31/10/2026',
+      '5514436',
       'Open',
-      'Scheduled Daily Mail Collection',
-      '150.00',
-      '1',
-      '150.00',
-      '15.00',
-      '165.00'
+      '31110 COGS : Subcontractors',
+      '6.30',
+      'GST',
+      '1 x Account Administration Fee @ $9.00',
+      '6.30'
+    ],
+    [
+      '5514436',
+      '5514435',
+      'Invoice #INV1330942',
+      '597',
+      '1300 Rubbish',
+      'Bondi Junction',
+      '31/10/2026',
+      '5514436',
+      'Open',
+      '31110 COGS : Subcontractors',
+      '22.04',
+      'GST',
+      '1 x Fuel Surcharge @ $31.49',
+      '22.04'
+    ],
+    [
+      '5514436',
+      '5514435',
+      'Invoice #INV1330942',
+      '597',
+      '1300 Rubbish',
+      'Bondi Junction',
+      '31/10/2026',
+      '5514436',
+      'Open',
+      '20140 GST Payable',
+      '8.92',
+      'GST',
+      'Tax',
+      '8.92'
     ]
   ];
 
@@ -567,4 +764,3 @@ export function generateSampleBillCSV(): string {
 
   return csvRows.join('\r\n');
 }
-

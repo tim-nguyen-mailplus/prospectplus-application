@@ -27,7 +27,8 @@ import {
   groupCsvRowsIntoBills,
   autoDetectBillColumnMappings,
   BillColumnMapping,
-  STANDARD_BILL_FIELDS
+  STANDARD_BILL_FIELDS,
+  cleanInvoiceNumber
 } from '../src/lib/bill-import-helper';
 
 const db = getFirestore(adminApp);
@@ -138,6 +139,7 @@ async function runCliImport() {
   // Live Import: Process in batches
   console.log('\n🚀 Starting Firestore resolution and writes...');
   let totalImported = 0;
+  let totalUpdated = 0;
   let totalLinked = 0;
   const unmatchedList: Array<{ bill: string; invoice: string; reason: string }> = [];
 
@@ -152,7 +154,8 @@ async function runCliImport() {
     let batchOps = 0;
 
     for (const bill of chunk) {
-      const invDocNum = String(bill.invoiceDocumentNumber || bill.invoiceInternalId || '').trim();
+      const rawInvDocNum = String(bill.invoiceDocumentNumber || bill.invoiceInternalId || '').trim();
+      const invDocNum = cleanInvoiceNumber(rawInvDocNum);
       const cleanInvId = invDocNum.replace(/^INV/i, '');
       const billId = `BILL-${cleanInvId}`;
 
@@ -172,11 +175,35 @@ async function runCliImport() {
 
       if (!matchedDoc) {
         // Query collectionGroup
-        const qSnap = await db
+        let qSnap = await db
           .collectionGroup('invoices')
           .where('documentNumber', '==', invDocNum)
           .limit(1)
           .get();
+
+        if (qSnap.empty && rawInvDocNum !== invDocNum) {
+          qSnap = await db
+            .collectionGroup('invoices')
+            .where('documentNumber', '==', rawInvDocNum)
+            .limit(1)
+            .get();
+        }
+
+        if (qSnap.empty && cleanInvId !== invDocNum) {
+          qSnap = await db
+            .collectionGroup('invoices')
+            .where('documentNumber', '==', `INV${cleanInvId}`)
+            .limit(1)
+            .get();
+        }
+
+        if (qSnap.empty) {
+          qSnap = await db
+            .collectionGroup('invoices')
+            .where('invoiceDocumentID', '==', invDocNum)
+            .limit(1)
+            .get();
+        }
 
         if (!qSnap.empty) {
           matchedDoc = qSnap.docs[0];
@@ -189,30 +216,44 @@ async function runCliImport() {
         const invData = matchedDoc.data() || {};
         const billDocRef = db.collection('franchisee_bills').doc(billId);
 
-        const billRecord = {
+        const existingBillSnap = await billDocRef.get();
+        const isExisting = existingBillSnap.exists;
+        const existingData = isExisting ? existingBillSnap.data() || {} : {};
+
+        const billRecord: any = {
           id: billId,
           billNumber: bill.billDocumentNumber || billId,
-          billInternalId: bill.billInternalId || null,
+          billInternalId: bill.billInternalId || existingData.billInternalId || null,
           linkedInvoiceId: cleanInvId,
           linkedInvoiceDocumentId: invDocNum,
           linkedInvoiceDocId: matchedDoc.id,
           linkedCompanyId: compDocId,
           customerId: String(bill.customerInternalId || invData.customerInternalId || compDocId),
           customerName: String(bill.companyName || invData.companyName || ''),
-          franchiseeId: bill.franchiseeId || invData.franchiseeId || '',
+          franchiseeId: bill.franchiseeId || invData.franchiseeId || existingData.franchiseeId || '',
           franchiseeName: String(bill.franchiseeName || invData.franchisee || ''),
           billingMonth: bill.billDate ? bill.billDate.slice(0, 7) : '',
-          billDate: bill.billDate || new Date().toISOString().slice(0, 10),
-          dueDate: bill.dueDate || null,
+          billDate: bill.billDate || existingData.billDate || new Date().toISOString().slice(0, 10),
+          dueDate: bill.dueDate || existingData.dueDate || null,
           billSubtotalExGst: bill.subtotalExGst,
+          customerInvoiceSubtotalExGst: bill.customerInvoiceSubtotalExGst || bill.subtotalExGst,
+          franchisorRetainedExGst: bill.franchisorRetainedExGst || 0,
           billGstTotal: bill.gstTotal,
           billTotalIncGst: bill.totalIncGst,
-          status: bill.billStatus || 'Open',
+          status: bill.billStatus || existingData.status || 'Open',
           source: 'cli_bulk_import',
-          lineItems: bill.lineItems || [],
-          createdAt: FieldValue.serverTimestamp(),
+          lineItems: bill.lineItems || existingData.lineItems || [],
           updatedAt: FieldValue.serverTimestamp()
         };
+
+        if (isExisting) {
+          billRecord.createdAt = existingData.createdAt || FieldValue.serverTimestamp();
+          if (existingData.paidAt) billRecord.paidAt = existingData.paidAt;
+          totalUpdated++;
+        } else {
+          billRecord.createdAt = FieldValue.serverTimestamp();
+          totalImported++;
+        }
 
         currentBatch.set(billDocRef, billRecord, { merge: true });
         batchOps++;
@@ -223,14 +264,13 @@ async function runCliImport() {
           linkedBillSubtotalExGst: bill.subtotalExGst,
           linkedBillGstTotal: bill.gstTotal,
           linkedBillTotalIncGst: bill.totalIncGst,
-          billStatus: bill.billStatus || 'Open',
+          billStatus: billRecord.status,
           lastUpdatedAt: FieldValue.serverTimestamp()
         };
 
         currentBatch.set(matchedDoc.ref, invoicePatch, { merge: true });
         batchOps++;
 
-        totalImported++;
         totalLinked++;
       } else {
         unmatchedList.push({
@@ -257,7 +297,8 @@ async function runCliImport() {
   console.log('='.repeat(70));
   console.log(`📄 CSV Rows Read     : ${accumulatedRows.length}`);
   console.log(`📦 Bills Compiled    : ${groupedBills.length}`);
-  console.log(`✅ Bills Imported    : ${totalImported}`);
+  console.log(`✅ New Bills Created : ${totalImported}`);
+  console.log(`🔄 Existing Updated  : ${totalUpdated}`);
   console.log(`🔗 Invoices Linked   : ${totalLinked}`);
   console.log(`⚠️  Unmatched Invoices: ${unmatchedList.length}`);
   if (unmatchedList.length > 0) {

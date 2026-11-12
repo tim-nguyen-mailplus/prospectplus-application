@@ -86,6 +86,10 @@ export async function PUT(request: Request, { params }: { params: Promise<{ inte
   }
 }
 
+export async function PATCH(request: Request, context: { params: Promise<{ internalId: string }> }) {
+  return PUT(request, context);
+}
+
 export async function DELETE(request: Request, { params }: { params: Promise<{ internalId: string }> }) {
   let internalId = '';
   try {

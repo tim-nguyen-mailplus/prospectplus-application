@@ -44,6 +44,7 @@ async function runTests() {
   assert.equal(data3.success, true);
   assert.equal(data3.totalProcessed, 0);
   assert.equal(data3.totalImported, 0);
+  assert.equal(data3.totalUpdated, 0);
   assert.equal(data3.totalLinked, 0);
   assert.deepEqual(data3.unmatchedInvoices, []);
   passed++;

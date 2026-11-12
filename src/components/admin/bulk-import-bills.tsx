@@ -659,6 +659,61 @@ export function BulkImportBills() {
                   </TableBody>
                 </Table>
               </div>
+
+              {/* Detailed Line Items Breakdown for First Preview Bill */}
+              {previewBills[0]?.lineItems && previewBills[0].lineItems.length > 0 && (
+                <div className="space-y-2 pt-3 border-t border-slate-100">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-800">
+                      Line Items Parsed from Memo (Bill #{previewBills[0].billDocumentNumber}):
+                    </span>
+                    <Badge variant="outline" className="text-[10px] text-[#095c7b] bg-sky-50 border-sky-200">
+                      Memo Parser Active
+                    </Badge>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <Table>
+                      <TableHeader className="bg-slate-50">
+                        <TableRow>
+                          <TableHead className="text-[11px] font-bold">#</TableHead>
+                          <TableHead className="text-[11px] font-bold">Service Item (from Memo)</TableHead>
+                          <TableHead className="text-[11px] font-bold text-center">Qty</TableHead>
+                          <TableHead className="text-[11px] font-bold text-right">Customer Rate (100%)</TableHead>
+                          <TableHead className="text-[11px] font-bold text-right">Customer Total</TableHead>
+                          <TableHead className="text-[11px] font-bold text-right">Franchisee Rate</TableHead>
+                          <TableHead className="text-[11px] font-bold text-right">Amount (Gross) Ex GST</TableHead>
+                          <TableHead className="text-[11px] font-bold text-right">Head Office Margin</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {previewBills[0].lineItems.map((li, lidx) => (
+                          <TableRow key={lidx}>
+                            <TableCell className="text-[11px] font-mono text-slate-500">{lidx + 1}</TableCell>
+                            <TableCell className="text-xs font-bold text-slate-900">{li.itemName}</TableCell>
+                            <TableCell className="text-xs text-center font-semibold text-slate-700">{li.qty}</TableCell>
+                            <TableCell className="text-xs text-right font-medium text-slate-600">
+                              ${li.customerUnitRate.toFixed(2)}
+                            </TableCell>
+                            <TableCell className="text-xs text-right font-medium text-slate-600">
+                              ${li.customerLineTotalExGst.toFixed(2)}
+                            </TableCell>
+                            <TableCell className="text-xs text-right font-semibold text-[#095c7b]">
+                              ${li.rate.toFixed(2)}
+                            </TableCell>
+                            <TableCell className="text-xs text-right font-bold text-emerald-700">
+                              ${li.amount.toFixed(2)}
+                            </TableCell>
+                            <TableCell className="text-xs text-right font-medium text-amber-700">
+                              ${(li.franchisorRetainedExGst || 0).toFixed(2)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -732,11 +787,17 @@ export function BulkImportBills() {
             </div>
 
             {/* KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
               <div className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-1">
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">Bills Imported</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">New Bills</span>
                 <p className="text-2xl font-black text-emerald-900">{summary.totalImported}</p>
-                <span className="text-[11px] text-emerald-700">Saved in franchisee_bills</span>
+                <span className="text-[11px] text-emerald-700">Created in database</span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-amber-50/50 border border-amber-200 space-y-1">
+                <span className="text-xs font-bold uppercase tracking-wider text-amber-800">Existing Updated</span>
+                <p className="text-2xl font-black text-amber-900">{summary.totalUpdated}</p>
+                <span className="text-[11px] text-amber-700">Amounts &amp; lines updated</span>
               </div>
 
               <div className="p-4 rounded-xl bg-sky-50/50 border border-sky-200 space-y-1">

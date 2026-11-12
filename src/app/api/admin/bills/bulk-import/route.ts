@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
-import { GroupedBillImportPayload } from '@/lib/bill-import-helper';
+import { GroupedBillImportPayload, cleanInvoiceNumber } from '@/lib/bill-import-helper';
 
 export const dynamic = 'force-dynamic';
 
@@ -190,7 +190,8 @@ export async function POST(req: NextRequest) {
     const unresolvedBills: GroupedBillImportPayload[] = [];
 
     for (const bill of bills as GroupedBillImportPayload[]) {
-      const invDocNum = String(bill.invoiceDocumentNumber || bill.invoiceInternalId || '').trim();
+      const rawInvDocNum = String(bill.invoiceDocumentNumber || bill.invoiceInternalId || '').trim();
+      const invDocNum = cleanInvoiceNumber(rawInvDocNum);
       const billDocNum = String(bill.billDocumentNumber || '').trim();
 
       if (!invDocNum) {
@@ -214,6 +215,7 @@ export async function POST(req: NextRequest) {
             invDocNum,
             cleanInvId,
             `INV${cleanInvId}`,
+            rawInvDocNum,
             bill.invoiceInternalId ? String(bill.invoiceInternalId).trim() : ''
           ])
         ).filter(Boolean);
@@ -278,17 +280,26 @@ export async function POST(req: NextRequest) {
     // Tier 2: Query collectionGroup('invoices') for unresolved bills
     if (unresolvedBills.length > 0) {
       for (const bill of unresolvedBills) {
-        const invDocNum = String(bill.invoiceDocumentNumber || bill.invoiceInternalId || '').trim();
+        const rawInvDocNum = String(bill.invoiceDocumentNumber || bill.invoiceInternalId || '').trim();
+        const invDocNum = cleanInvoiceNumber(rawInvDocNum);
         const cleanInvId = invDocNum.replace(/^INV/i, '');
         const billDocNum = String(bill.billDocumentNumber || '').trim();
 
         try {
-          // 1. Try querying by documentNumber
+          // 1. Try querying by documentNumber across cleaned variants
           let qSnap = await db
             .collectionGroup('invoices')
             .where('documentNumber', '==', invDocNum)
             .limit(1)
             .get();
+
+          if (qSnap.empty && rawInvDocNum !== invDocNum) {
+            qSnap = await db
+              .collectionGroup('invoices')
+              .where('documentNumber', '==', rawInvDocNum)
+              .limit(1)
+              .get();
+          }
 
           if (qSnap.empty && cleanInvId !== invDocNum) {
             qSnap = await db
@@ -356,7 +367,29 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 3. Batch write bills to `franchisee_bills` and patch parent customer invoices
+    // 3. Pre-fetch existing bills to distinguish between new creations and updates
+    const billDocRefsToCheck: FirebaseFirestore.DocumentReference[] = [];
+    for (const match of resolvedBills) {
+      const primaryRef = db.collection('franchisee_bills').doc(`BILL-${match.cleanInvoiceId}`);
+      billDocRefsToCheck.push(primaryRef);
+      if (match.bill.billDocumentNumber && match.bill.billDocumentNumber !== `BILL-${match.cleanInvoiceId}`) {
+        const altRef = db.collection('franchisee_bills').doc(match.bill.billDocumentNumber);
+        billDocRefsToCheck.push(altRef);
+      }
+    }
+
+    const existingBillsMap = new Map<string, FirebaseFirestore.DocumentSnapshot>();
+    for (let i = 0; i < billDocRefsToCheck.length; i += 100) {
+      const chunk = billDocRefsToCheck.slice(i, i + 100);
+      const snaps = await db.getAll(...chunk);
+      for (const snap of snaps) {
+        if (snap.exists) {
+          existingBillsMap.set(snap.ref.path, snap);
+        }
+      }
+    }
+
+    // 4. Batch write bills to `franchisee_bills` and patch parent customer invoices
     let totalImported = 0;
     let totalUpdated = 0;
     let totalLinked = 0;
@@ -371,6 +404,16 @@ export async function POST(req: NextRequest) {
       // Deterministic bill ID matching existing accounting system standard
       const billId = `BILL-${cleanInvoiceId}`;
       const billDocRef = db.collection('franchisee_bills').doc(billId);
+
+      const existingPrimarySnap = existingBillsMap.get(billDocRef.path);
+      const altDocPath = bill.billDocumentNumber && bill.billDocumentNumber !== billId
+        ? db.collection('franchisee_bills').doc(bill.billDocumentNumber).path
+        : null;
+      const existingAltSnap = altDocPath ? existingBillsMap.get(altDocPath) : null;
+
+      const existingBillSnap = existingPrimarySnap || existingAltSnap;
+      const isExisting = Boolean(existingBillSnap && existingBillSnap.exists);
+      const existingData = isExisting ? existingBillSnap!.data() || {} : {};
 
       const billingMonth = bill.billDate
         ? bill.billDate.slice(0, 7)
@@ -397,30 +440,44 @@ export async function POST(req: NextRequest) {
         companyData.internalid ||
         companyDocId;
 
-      const billRecord = {
+      const billRecord: any = {
         id: billId,
         billNumber: bill.billDocumentNumber || billId,
-        billInternalId: bill.billInternalId || null,
+        billInternalId: bill.billInternalId || existingData.billInternalId || null,
         linkedInvoiceId: cleanInvoiceId,
         linkedInvoiceDocumentId: bill.invoiceDocumentNumber || invoiceData.documentNumber || `INV${cleanInvoiceId}`,
         linkedInvoiceDocId: invoiceDocRef.id,
         linkedCompanyId: companyDocId,
         customerId: String(customerId || ''),
         customerName: String(customerName || ''),
-        franchiseeId: bill.franchiseeId || invoiceData.franchiseeId || '',
+        franchiseeId: bill.franchiseeId || invoiceData.franchiseeId || existingData.franchiseeId || '',
         franchiseeName: String(franchiseeName || ''),
         billingMonth,
-        billDate: bill.billDate || invoiceData.invoiceDate || new Date().toISOString().slice(0, 10),
-        dueDate: bill.dueDate || null,
+        billDate: bill.billDate || invoiceData.invoiceDate || existingData.billDate || new Date().toISOString().slice(0, 10),
+        dueDate: bill.dueDate || existingData.dueDate || null,
         billSubtotalExGst: bill.subtotalExGst,
+        customerInvoiceSubtotalExGst: bill.customerInvoiceSubtotalExGst || bill.subtotalExGst,
+        franchisorRetainedExGst: bill.franchisorRetainedExGst || 0,
         billGstTotal: bill.gstTotal,
         billTotalIncGst: bill.totalIncGst,
-        status: bill.billStatus || 'Open',
+        status: bill.billStatus || existingData.status || 'Open',
         source: 'csv_bulk_import',
-        lineItems: bill.lineItems || [],
-        createdAt: FieldValue.serverTimestamp(),
+        lineItems: bill.lineItems || existingData.lineItems || [],
         updatedAt: FieldValue.serverTimestamp()
       };
+
+      if (isExisting) {
+        // Preserve original createdAt and payment fields if previously settled
+        billRecord.createdAt = existingData.createdAt || FieldValue.serverTimestamp();
+        if (existingData.paidAt) billRecord.paidAt = existingData.paidAt;
+        if (existingData.amountPaidExGst !== undefined) billRecord.amountPaidExGst = existingData.amountPaidExGst;
+        if (existingData.amountPaidIncGst !== undefined) billRecord.amountPaidIncGst = existingData.amountPaidIncGst;
+        if (existingData.paymentReference) billRecord.paymentReference = existingData.paymentReference;
+        totalUpdated++;
+      } else {
+        billRecord.createdAt = FieldValue.serverTimestamp();
+        totalImported++;
+      }
 
       currentBatch.set(billDocRef, billRecord, { merge: true });
       currentBatchCount++;
@@ -432,15 +489,13 @@ export async function POST(req: NextRequest) {
         linkedBillSubtotalExGst: bill.subtotalExGst,
         linkedBillGstTotal: bill.gstTotal,
         linkedBillTotalIncGst: bill.totalIncGst,
-        billStatus: bill.billStatus || 'Open',
+        billStatus: billRecord.status,
         lastUpdatedAt: FieldValue.serverTimestamp()
       };
 
       currentBatch.set(invoiceDocRef, invoicePatch, { merge: true });
       currentBatchCount++;
 
-      totalImported++;
-      totalUpdated++;
       totalLinked++;
 
       if (currentBatchCount >= CHUNK_SIZE) {
