@@ -29,3 +29,4 @@
 6. **Type Safety & Zero Regressions**:
    - Updated `scfLinks` type in `src/lib/types.ts` to include `'Cancelled'` and cancellation metadata.
    - Verified clean type checking across the entire project (`npx tsc --noEmit` passed with 0 errors).
+
