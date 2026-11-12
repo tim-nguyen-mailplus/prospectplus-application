@@ -129,6 +129,18 @@ export function generateSearchKeywords(data: any): string[] {
     }
   }
 
+  if (data.accountsPhone) {
+    const rawPhone = String(data.accountsPhone);
+    addText(rawPhone);
+    const digits = rawPhone.replace(/\D/g, '');
+    if (digits.length >= 3) {
+      keywords.add(digits);
+      if (digits.startsWith('61')) {
+        keywords.add(`0${digits.substring(2)}`);
+      }
+    }
+  }
+
   // 3. Address components
   if (data.address) {
     addText(data.address.address1);

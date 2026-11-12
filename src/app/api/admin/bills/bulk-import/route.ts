@@ -1,0 +1,476 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { adminApp } from '@/lib/firebase-admin';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { GroupedBillImportPayload } from '@/lib/bill-import-helper';
+
+export const dynamic = 'force-dynamic';
+
+const db = getFirestore(adminApp);
+
+/**
+ * Validates whether the requestor has authorization to import franchisee bills.
+ */
+async function isAuthorizedRequest(req: NextRequest, requestorUid?: string): Promise<boolean> {
+  // 1. API Key Check
+  const apiKeyHeader = req.headers.get('x-api-key');
+  const { searchParams } = new URL(req.url);
+  const apiKeyQuery = searchParams.get('api_key');
+  const providedKey = apiKeyHeader || apiKeyQuery;
+  const validKey = process.env.PROSPECTPLUS_API_KEY || process.env.NETSUITE_API_KEY;
+
+  if (validKey && providedKey && providedKey === validKey) {
+    return true;
+  }
+
+  // 2. Requestor UID Check
+  if (!requestorUid) return false;
+  if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
+
+  try {
+    const userDoc = await db.collection('users').doc(requestorUid).get();
+    if (!userDoc.exists) return false;
+
+    const uData = userDoc.data() || {};
+    if (uData.isSuperAdmin === true || uData.superAdmin === true) return true;
+
+    const role = String(uData.role || uData.activeRole || uData.defaultRole || '').trim().toLowerCase();
+    const assignedRoles = Array.isArray(uData.assignedRoles)
+      ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
+      : [];
+
+    const allowedRoles = [
+      'admin',
+      'superadmin',
+      'super_admin',
+      'super admin',
+      'super user',
+      'finance',
+      'finance manager',
+      'operations manager',
+      'operations',
+      'sales manager'
+    ];
+
+    return allowedRoles.includes(role) || assignedRoles.some((r) => allowedRoles.includes(r));
+  } catch (error) {
+    console.error('[Bills Bulk Import] Failed to verify user authorization:', error);
+    return false;
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const { bills, requestorUid } = body;
+
+    if (!bills || !Array.isArray(bills)) {
+      return NextResponse.json(
+        { success: false, message: "The request payload must contain a 'bills' array." },
+        { status: 400 }
+      );
+    }
+
+    const authorized = await isAuthorizedRequest(req, requestorUid);
+    if (!authorized) {
+      return NextResponse.json(
+        { success: false, message: 'Unauthorized: Admin or Finance role required to import bills.' },
+        { status: 403 }
+      );
+    }
+
+    if (bills.length === 0) {
+      return NextResponse.json({
+        success: true,
+        totalProcessed: 0,
+        totalImported: 0,
+        totalUpdated: 0,
+        totalLinked: 0,
+        unmatchedInvoices: []
+      });
+    }
+
+    // 1. Collect unique Customer Internal IDs and batch verify existence in `companies`
+    const uniqueCustomerIds = Array.from(
+      new Set(
+        bills
+          .map((b: GroupedBillImportPayload) => String(b.customerInternalId || '').trim())
+          .filter(Boolean)
+      )
+    );
+
+    const companyResolveMap = new Map<string, { exists: boolean; docId: string; data: any }>();
+
+    // Batch check direct document ID in chunks of 100
+    for (let i = 0; i < uniqueCustomerIds.length; i += 100) {
+      const chunk = uniqueCustomerIds.slice(i, i + 100);
+      const refs = chunk.map((id) => db.collection('companies').doc(id));
+      const snaps = await db.getAll(...refs);
+
+      for (let j = 0; j < snaps.length; j++) {
+        const snap = snaps[j];
+        const custId = chunk[j];
+        if (snap.exists) {
+          companyResolveMap.set(custId, {
+            exists: true,
+            docId: snap.id,
+            data: snap.data() || {}
+          });
+        }
+      }
+    }
+
+    // Fallback: Check internalid / internalId on `companies`
+    for (const custId of uniqueCustomerIds) {
+      if (!companyResolveMap.has(custId)) {
+        try {
+          let querySnap = await db
+            .collection('companies')
+            .where('internalid', '==', custId)
+            .limit(1)
+            .get();
+
+          if (querySnap.empty && !isNaN(Number(custId))) {
+            querySnap = await db
+              .collection('companies')
+              .where('internalid', '==', Number(custId))
+              .limit(1)
+              .get();
+          }
+
+          if (querySnap.empty) {
+            querySnap = await db
+              .collection('companies')
+              .where('internalId', '==', custId)
+              .limit(1)
+              .get();
+          }
+
+          if (!querySnap.empty) {
+            const foundDoc = querySnap.docs[0];
+            companyResolveMap.set(custId, {
+              exists: true,
+              docId: foundDoc.id,
+              data: foundDoc.data() || {}
+            });
+          }
+        } catch {
+          // ignore lookup error
+        }
+      }
+    }
+
+    // 2. Multi-tier resolution of parent customer invoices
+    interface ResolvedBillMatch {
+      bill: GroupedBillImportPayload;
+      cleanInvoiceId: string;
+      invoiceDocRef: FirebaseFirestore.DocumentReference;
+      companyDocId: string;
+      companyData: any;
+      invoiceData: any;
+    }
+
+    const resolvedBills: ResolvedBillMatch[] = [];
+    const unmatchedInvoices: Array<{
+      billDocumentNumber: string;
+      invoiceDocumentNumber: string;
+      franchiseeName: string;
+      reason: string;
+    }> = [];
+
+    // Tier 1: Direct lookup under known companies
+    const pendingDirectLookups: Array<{
+      bill: GroupedBillImportPayload;
+      cleanInvoiceId: string;
+      companyDocId: string;
+      companyData: any;
+      candidateRefs: FirebaseFirestore.DocumentReference[];
+    }> = [];
+
+    const unresolvedBills: GroupedBillImportPayload[] = [];
+
+    for (const bill of bills as GroupedBillImportPayload[]) {
+      const invDocNum = String(bill.invoiceDocumentNumber || bill.invoiceInternalId || '').trim();
+      const billDocNum = String(bill.billDocumentNumber || '').trim();
+
+      if (!invDocNum) {
+        unmatchedInvoices.push({
+          billDocumentNumber: billDocNum,
+          invoiceDocumentNumber: 'EMPTY',
+          franchiseeName: bill.franchiseeName,
+          reason: 'Missing Invoice Document Number in bill record'
+        });
+        continue;
+      }
+
+      const cleanInvId = invDocNum.replace(/^INV/i, '');
+      const custId = String(bill.customerInternalId || '').trim();
+      const compInfo = custId ? companyResolveMap.get(custId) : null;
+
+      if (compInfo && compInfo.exists) {
+        // Build candidate refs to check under this company
+        const candidateIds = Array.from(
+          new Set([
+            invDocNum,
+            cleanInvId,
+            `INV${cleanInvId}`,
+            bill.invoiceInternalId ? String(bill.invoiceInternalId).trim() : ''
+          ])
+        ).filter(Boolean);
+
+        const candidateRefs = candidateIds.map((cid) =>
+          db.collection('companies').doc(compInfo.docId).collection('invoices').doc(cid)
+        );
+
+        pendingDirectLookups.push({
+          bill,
+          cleanInvoiceId: cleanInvId || invDocNum,
+          companyDocId: compInfo.docId,
+          companyData: compInfo.data,
+          candidateRefs
+        });
+      } else {
+        unresolvedBills.push(bill);
+      }
+    }
+
+    // Execute direct lookups in batches
+    if (pendingDirectLookups.length > 0) {
+      const allDirectRefs = pendingDirectLookups.flatMap((p) => p.candidateRefs);
+      const directSnapsMap = new Map<string, FirebaseFirestore.DocumentSnapshot>();
+
+      for (let i = 0; i < allDirectRefs.length; i += 100) {
+        const chunk = allDirectRefs.slice(i, i + 100);
+        const snaps = await db.getAll(...chunk);
+        for (const snap of snaps) {
+          if (snap.exists) {
+            directSnapsMap.set(snap.ref.path, snap);
+          }
+        }
+      }
+
+      for (const item of pendingDirectLookups) {
+        let matchedSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+        for (const ref of item.candidateRefs) {
+          const s = directSnapsMap.get(ref.path);
+          if (s) {
+            matchedSnap = s;
+            break;
+          }
+        }
+
+        if (matchedSnap) {
+          resolvedBills.push({
+            bill: item.bill,
+            cleanInvoiceId: item.cleanInvoiceId,
+            invoiceDocRef: matchedSnap.ref,
+            companyDocId: item.companyDocId,
+            companyData: item.companyData,
+            invoiceData: matchedSnap.data() || {}
+          });
+        } else {
+          // Fall back to collectionGroup search
+          unresolvedBills.push(item.bill);
+        }
+      }
+    }
+
+    // Tier 2: Query collectionGroup('invoices') for unresolved bills
+    if (unresolvedBills.length > 0) {
+      for (const bill of unresolvedBills) {
+        const invDocNum = String(bill.invoiceDocumentNumber || bill.invoiceInternalId || '').trim();
+        const cleanInvId = invDocNum.replace(/^INV/i, '');
+        const billDocNum = String(bill.billDocumentNumber || '').trim();
+
+        try {
+          // 1. Try querying by documentNumber
+          let qSnap = await db
+            .collectionGroup('invoices')
+            .where('documentNumber', '==', invDocNum)
+            .limit(1)
+            .get();
+
+          if (qSnap.empty && cleanInvId !== invDocNum) {
+            qSnap = await db
+              .collectionGroup('invoices')
+              .where('documentNumber', '==', `INV${cleanInvId}`)
+              .limit(1)
+              .get();
+          }
+
+          if (qSnap.empty) {
+            qSnap = await db
+              .collectionGroup('invoices')
+              .where('invoiceDocumentID', '==', invDocNum)
+              .limit(1)
+              .get();
+          }
+
+          if (qSnap.empty && bill.invoiceInternalId) {
+            qSnap = await db
+              .collectionGroup('invoices')
+              .where('invoiceInternalId', '==', String(bill.invoiceInternalId).trim())
+              .limit(1)
+              .get();
+          }
+
+          if (!qSnap.empty) {
+            const invDoc = qSnap.docs[0];
+            const invData = invDoc.data() || {};
+            // Extract companyDocId from path: companies/{companyDocId}/invoices/{invoiceId}
+            const pathParts = invDoc.ref.path.split('/');
+            const compDocId = pathParts[0] === 'companies' && pathParts[1] ? pathParts[1] : '';
+
+            let compData: any = {};
+            if (compDocId) {
+              const compSnap = await db.collection('companies').doc(compDocId).get();
+              if (compSnap.exists) {
+                compData = compSnap.data() || {};
+              }
+            }
+
+            resolvedBills.push({
+              bill,
+              cleanInvoiceId: cleanInvId || invDoc.id,
+              invoiceDocRef: invDoc.ref,
+              companyDocId: compDocId,
+              companyData: compData,
+              invoiceData: invData
+            });
+          } else {
+            unmatchedInvoices.push({
+              billDocumentNumber: billDocNum,
+              invoiceDocumentNumber: invDocNum,
+              franchiseeName: bill.franchiseeName,
+              reason: `Parent customer invoice '${invDocNum}' not found in database`
+            });
+          }
+        } catch (queryErr) {
+          unmatchedInvoices.push({
+            billDocumentNumber: billDocNum,
+            invoiceDocumentNumber: invDocNum,
+            franchiseeName: bill.franchiseeName,
+            reason: `Error querying invoice '${invDocNum}': ${String(queryErr)}`
+          });
+        }
+      }
+    }
+
+    // 3. Batch write bills to `franchisee_bills` and patch parent customer invoices
+    let totalImported = 0;
+    let totalUpdated = 0;
+    let totalLinked = 0;
+
+    const CHUNK_SIZE = 400;
+    let currentBatch = db.batch();
+    let currentBatchCount = 0;
+
+    for (const match of resolvedBills) {
+      const { bill, cleanInvoiceId, invoiceDocRef, companyDocId, companyData, invoiceData } = match;
+
+      // Deterministic bill ID matching existing accounting system standard
+      const billId = `BILL-${cleanInvoiceId}`;
+      const billDocRef = db.collection('franchisee_bills').doc(billId);
+
+      const billingMonth = bill.billDate
+        ? bill.billDate.slice(0, 7)
+        : invoiceData.invoiceDate
+        ? String(invoiceData.invoiceDate).slice(0, 7)
+        : new Date().toISOString().slice(0, 7);
+
+      const franchiseeName =
+        bill.franchiseeName ||
+        invoiceData.franchisee ||
+        invoiceData.franchiseeName ||
+        companyData.franchisee ||
+        '';
+
+      const customerName =
+        bill.companyName ||
+        invoiceData.companyName ||
+        companyData.companyName ||
+        '';
+
+      const customerId =
+        bill.customerInternalId ||
+        invoiceData.customerInternalId ||
+        companyData.internalid ||
+        companyDocId;
+
+      const billRecord = {
+        id: billId,
+        billNumber: bill.billDocumentNumber || billId,
+        billInternalId: bill.billInternalId || null,
+        linkedInvoiceId: cleanInvoiceId,
+        linkedInvoiceDocumentId: bill.invoiceDocumentNumber || invoiceData.documentNumber || `INV${cleanInvoiceId}`,
+        linkedInvoiceDocId: invoiceDocRef.id,
+        linkedCompanyId: companyDocId,
+        customerId: String(customerId || ''),
+        customerName: String(customerName || ''),
+        franchiseeId: bill.franchiseeId || invoiceData.franchiseeId || '',
+        franchiseeName: String(franchiseeName || ''),
+        billingMonth,
+        billDate: bill.billDate || invoiceData.invoiceDate || new Date().toISOString().slice(0, 10),
+        dueDate: bill.dueDate || null,
+        billSubtotalExGst: bill.subtotalExGst,
+        billGstTotal: bill.gstTotal,
+        billTotalIncGst: bill.totalIncGst,
+        status: bill.billStatus || 'Open',
+        source: 'csv_bulk_import',
+        lineItems: bill.lineItems || [],
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
+      };
+
+      currentBatch.set(billDocRef, billRecord, { merge: true });
+      currentBatchCount++;
+
+      // Patch parent customer invoice with linked bill details
+      const invoicePatch = {
+        linkedBillId: billId,
+        linkedBillNumber: bill.billDocumentNumber || billId,
+        linkedBillSubtotalExGst: bill.subtotalExGst,
+        linkedBillGstTotal: bill.gstTotal,
+        linkedBillTotalIncGst: bill.totalIncGst,
+        billStatus: bill.billStatus || 'Open',
+        lastUpdatedAt: FieldValue.serverTimestamp()
+      };
+
+      currentBatch.set(invoiceDocRef, invoicePatch, { merge: true });
+      currentBatchCount++;
+
+      totalImported++;
+      totalUpdated++;
+      totalLinked++;
+
+      if (currentBatchCount >= CHUNK_SIZE) {
+        await currentBatch.commit();
+        currentBatch = db.batch();
+        currentBatchCount = 0;
+      }
+    }
+
+    if (currentBatchCount > 0) {
+      await currentBatch.commit();
+    }
+
+    return NextResponse.json({
+      success: true,
+      totalProcessed: bills.length,
+      totalImported,
+      totalUpdated,
+      totalLinked,
+      unmatchedInvoices
+    });
+  } catch (error: any) {
+    console.error('[Bills Bulk Import] Error processing bulk import:', error);
+    return NextResponse.json(
+      {
+        success: false,
+        message: error?.message || 'Internal Server Error while importing bills.'
+      },
+      { status: 500 }
+    );
+  }
+}
+

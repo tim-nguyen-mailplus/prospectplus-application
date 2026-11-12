@@ -27,12 +27,18 @@ import type { Lead, Address } from "@/lib/types"
 import { industryCategories } from "@/lib/constants"
 import { ScrollArea } from "./ui/scroll-area"
 import { validateABN } from "@/lib/utils"
+import { Headphones, Receipt, Phone, Mail } from "lucide-react"
 
 const formSchema = z.object({
   companyName: z.string().min(1, "Company name is required"),
   customerEmail: z.string().trim().email("Invalid email address").or(z.literal('')).optional(),
   customerServiceEmail: z.string().trim().email("Invalid email address").or(z.literal('')),
   customerPhone: z.string()
+    .refine((val) => !val || val.trim() === '' || val.replace(/\D/g, '').length >= 7, {
+      message: 'Phone number should have seven digits or more.',
+    })
+    .optional(),
+  accountsPhone: z.string()
     .refine((val) => !val || val.trim() === '' || val.replace(/\D/g, '').length >= 7, {
       message: 'Phone number should have seven digits or more.',
     })
@@ -63,6 +69,7 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
       customerEmail: lead.customerEmail ?? '',
       customerServiceEmail: lead.customerServiceEmail ?? '',
       customerPhone: lead.customerPhone ?? '',
+      accountsPhone: lead.accountsPhone ?? '',
       websiteUrl: lead.websiteUrl ?? '',
       industryCategory: lead.industryCategory ?? '',
       leadType: lead.leadType ?? '',
@@ -85,6 +92,9 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
       }
       if (values.customerPhone !== (lead.customerPhone ?? '')) {
         changes.push(`Phone ("${lead.customerPhone || 'None'}" → "${values.customerPhone || 'None'}")`);
+      }
+      if ((values.accountsPhone ?? '') !== (lead.accountsPhone ?? '')) {
+        changes.push(`Accounts Phone ("${lead.accountsPhone || 'None'}" → "${values.accountsPhone || 'None'}")`);
       }
       if (values.websiteUrl !== (lead.websiteUrl ?? '')) {
         changes.push(`Website ("${lead.websiteUrl || 'None'}" → "${values.websiteUrl || 'None'}")`);
@@ -121,6 +131,7 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
         serviceEmail: values.customerServiceEmail ?? lead.customerServiceEmail ?? '',
         accountsEmail: values.customerEmail ?? lead.customerEmail ?? '',
         phone: values.customerPhone ?? lead.customerPhone ?? '',
+        accountsPhone: values.accountsPhone ?? lead.accountsPhone ?? '',
         website: values.websiteUrl ?? lead.websiteUrl ?? '',
         industry: values.industryCategory ?? lead.industryCategory ?? '',
         franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
@@ -157,57 +168,107 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
         <ScrollArea className="max-h-[60vh] pr-4">
           <div className="space-y-4">
             <FormField
-                control={form.control}
-                name="companyName"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Company Name</FormLabel>
-                    <FormControl>
-                      <Input placeholder="Acme Inc." {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            <FormField
               control={form.control}
-              name="customerServiceEmail"
+              name="companyName"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Service Email</FormLabel>
+                  <FormLabel>Company Name</FormLabel>
                   <FormControl>
-                    <Input placeholder="service@acme.com" {...field} />
+                    <Input placeholder="Acme Inc." {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
               )}
             />
-            <FormField
-              control={form.control}
-              name="customerEmail"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Accounts Email</FormLabel>
-                  <FormControl>
-                    <Input placeholder="accounts@acme.com" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="customerPhone"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Phone</FormLabel>
-                  <FormControl>
-                    <Input placeholder="0400 000 000" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+            {/* Service & Operational Contact */}
+            <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 p-3.5 space-y-3 shadow-2xs">
+              <div className="flex items-center justify-between pb-1 border-b border-slate-200/60">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                  <Headphones className="w-3.5 h-3.5 text-[#095c7b]" />
+                  Service &amp; Operations Contact
+                </div>
+                <span className="text-[10px] font-semibold text-[#095c7b] bg-[#095c7b]/10 px-2 py-0.5 rounded-full">
+                  Day-to-day
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormField
+                  control={form.control}
+                  name="customerPhone"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                        <Phone className="w-3 h-3 text-slate-400" /> Service Phone
+                      </FormLabel>
+                      <FormControl>
+                        <Input placeholder="0400 000 000" className="h-8 text-xs bg-white" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="customerServiceEmail"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                        <Mail className="w-3 h-3 text-slate-400" /> Service Email
+                      </FormLabel>
+                      <FormControl>
+                        <Input placeholder="service@acme.com" className="h-8 text-xs bg-white" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            </div>
+
+            {/* Accounts Payable & Billing Contact */}
+            <div className="rounded-xl border border-purple-100 bg-purple-50/30 p-3.5 space-y-3 shadow-2xs">
+              <div className="flex items-center justify-between pb-1 border-b border-purple-100">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                  <Receipt className="w-3.5 h-3.5 text-purple-700" />
+                  Accounts Payable &amp; Billing
+                </div>
+                <span className="text-[10px] font-semibold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full">
+                  Accounts
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormField
+                  control={form.control}
+                  name="accountsPhone"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                        <Phone className="w-3 h-3 text-purple-400" /> Accounts Phone
+                      </FormLabel>
+                      <FormControl>
+                        <Input placeholder="0400 000 000" className="h-8 text-xs bg-white" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="customerEmail"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                        <Mail className="w-3 h-3 text-purple-400" /> Accounts Email
+                      </FormLabel>
+                      <FormControl>
+                        <Input placeholder="accounts@acme.com" className="h-8 text-xs bg-white" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            </div>
             <FormField
               control={form.control}
               name="websiteUrl"
@@ -271,9 +332,9 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                        <SelectItem value="Product">Product</SelectItem>
-                        <SelectItem value="Service">Service</SelectItem>
-                        <SelectItem value="Service & Product">Service &amp; Product</SelectItem>
+                      <SelectItem value="Product">Product</SelectItem>
+                      <SelectItem value="Service">Service</SelectItem>
+                      <SelectItem value="Service & Product">Service &amp; Product</SelectItem>
                     </SelectContent>
                   </Select>
                   <FormMessage />
@@ -283,9 +344,9 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
           </div>
         </ScrollArea>
         <div className="flex justify-end gap-2 pt-4 border-t">
-            <Button type="submit" disabled={form.formState.isSubmitting}>
-              {form.formState.isSubmitting ? "Saving..." : "Save Changes"}
-            </Button>
+          <Button type="submit" disabled={form.formState.isSubmitting}>
+            {form.formState.isSubmitting ? "Saving..." : "Save Changes"}
+          </Button>
         </div>
       </form>
     </Form>

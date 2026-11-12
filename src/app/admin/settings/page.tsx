@@ -606,6 +606,7 @@ export default function AdminSettingsPage() {
             <UserManagementTable
               refreshTrigger={userRefreshTrigger}
               quickFilter={quickFilter}
+              franchisee2FAEnabled={franchisee2FAEnabled}
             />
           </CardContent>
         </Card>

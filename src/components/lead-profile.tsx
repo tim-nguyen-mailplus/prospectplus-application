@@ -93,6 +93,7 @@ import {
   Store,
   ShoppingBag,
   Receipt,
+  Headphones,
   ShieldAlert,
   Flame,
   Percent,
@@ -103,7 +104,7 @@ import { rekeyLeadToNetSuite } from '@/services/rekey-lead'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
 import { encryptLeadId } from '@/lib/localmile-security'
-import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules } from '@/lib/lead-permissions'
+import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement } from '@/lib/lead-permissions'
 import { AccessDenied } from '@/components/access-denied'
 import { checkHasAmpo, checkHasAmStreet, checkHasSofAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order'
 import { Pencil } from 'lucide-react'
@@ -387,6 +388,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [abnValue, setAbnValue] = useState(initialLead.abn || '');
   const [isSavingAbn, setIsSavingAbn] = useState(false);
 
+  const [isEditingCustomerPhone, setIsEditingCustomerPhone] = useState(false);
+  const [customerPhoneValue, setCustomerPhoneValue] = useState(initialLead.customerPhone || '');
+  const [isSavingCustomerPhone, setIsSavingCustomerPhone] = useState(false);
+
   const [isEditingServiceEmail, setIsEditingServiceEmail] = useState(false);
   const [serviceEmailValue, setServiceEmailValue] = useState(initialLead.customerServiceEmail || '');
   const [isSavingServiceEmail, setIsSavingServiceEmail] = useState(false);
@@ -394,6 +399,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [isEditingAccountsEmail, setIsEditingAccountsEmail] = useState(false);
   const [accountsEmailValue, setAccountsEmailValue] = useState(initialLead.customerEmail || '');
   const [isSavingAccountsEmail, setIsSavingAccountsEmail] = useState(false);
+
+  const [isEditingAccountsPhone, setIsEditingAccountsPhone] = useState(false);
+  const [accountsPhoneValue, setAccountsPhoneValue] = useState(initialLead.accountsPhone || '');
+  const [isSavingAccountsPhone, setIsSavingAccountsPhone] = useState(false);
 
   const [isEditingWebsite, setIsEditingWebsite] = useState(false);
   const [websiteValue, setWebsiteValue] = useState(initialLead.websiteUrl || (initialLead as any).website || '');
@@ -2201,6 +2210,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [invoices, setInvoices] = useState<any[]>([]);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
   const [invoicesLoaded, setInvoicesLoaded] = useState(false);
+  const [debtNotes, setDebtNotes] = useState<any[]>([]);
+  const [loadingDebtNotes, setLoadingDebtNotes] = useState(false);
   const [showAllInvoices, setShowAllInvoices] = useState(false);
   const [expandedInvoiceIds, setExpandedInvoiceIds] = useState<Set<string>>(new Set());
   const [isCreateInvoiceOpen, setIsCreateInvoiceOpen] = useState(false);
@@ -3654,6 +3665,41 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     fetchInvoices();
   }, [lead.id, isCompanyProfile, activeTab, invoicesLoaded, compareInvoicesByDateDesc]);
 
+  useEffect(() => {
+    const fetchDebtNotes = async () => {
+      if (!lead?.id || activeTab !== 'invoices') return;
+      const isAllowed = Boolean(
+        canAccessDebtManagement(userProfile, isSuperAdmin) ||
+        (isFranchiseeRole(userProfile) && canFranchiseeAccessLead(lead, userProfile))
+      );
+      if (!isAllowed) return;
+
+      setLoadingDebtNotes(true);
+      try {
+        const res = await fetch(`/api/debt-management?notesForCompany=${encodeURIComponent(lead.id)}`, {
+          headers: {
+            'x-user-uid': user?.uid || '',
+            'x-user-role': userProfile?.activeRole || userProfile?.role || '',
+            'x-user-email': user?.email || '',
+          },
+        });
+        if (res.ok) {
+          const d = await res.json();
+          setDebtNotes(d.notes || []);
+        } else {
+          setDebtNotes([]);
+        }
+      } catch (err) {
+        console.error('Failed to fetch debt notes in profile:', err);
+        setDebtNotes([]);
+      } finally {
+        setLoadingDebtNotes(false);
+      }
+    };
+
+    fetchDebtNotes();
+  }, [lead?.id, activeTab, userProfile, isSuperAdmin, lead, user?.uid, user?.email]);
+
 
 
   const handleEndSession = useCallback(async () => {
@@ -4734,6 +4780,18 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
   const handleLeadUpdated = (updatedLeadData: Partial<Lead>) => {
     setLead(prev => ({ ...prev!, ...updatedLeadData }));
+    if (updatedLeadData.customerPhone !== undefined) {
+      setCustomerPhoneValue(updatedLeadData.customerPhone || '');
+    }
+    if (updatedLeadData.accountsPhone !== undefined) {
+      setAccountsPhoneValue(updatedLeadData.accountsPhone || '');
+    }
+    if (updatedLeadData.customerEmail !== undefined) {
+      setAccountsEmailValue(updatedLeadData.customerEmail || '');
+    }
+    if (updatedLeadData.customerServiceEmail !== undefined) {
+      setServiceEmailValue(updatedLeadData.customerServiceEmail || '');
+    }
     setIsEditLeadDialogOpen(false);
     logActivity(lead.id, {
       type: 'Update',
@@ -4741,6 +4799,56 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       author: user?.displayName || 'Unknown'
     }, isCompanyProfile ? 'companies' : 'leads');
   }
+
+  const handleSaveCustomerPhone = async () => {
+    const cleaned = customerPhoneValue.trim();
+    if (cleaned !== '' && cleaned.replace(/\D/g, '').length < 7) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid Phone Number',
+        description: 'Phone number should have seven digits or more.',
+      });
+      return;
+    }
+
+    setIsSavingCustomerPhone(true);
+    try {
+      await updateLeadDetails(lead.id, lead, { customerPhone: cleaned });
+
+      sendCompanyCustomerUpdateToNetSuite({
+        internalId: lead.id,
+        companyName: lead.companyName || '',
+        email: lead.customerServiceEmail || '',
+        serviceEmail: lead.customerServiceEmail || '',
+        accountsEmail: lead.customerEmail || '',
+        phone: cleaned,
+        accountsPhone: lead.accountsPhone || '',
+        website: lead.websiteUrl || '',
+        industry: lead.industryCategory || '',
+        franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
+        prospectPlusId: lead.id,
+        abn: lead.abn || '',
+      }).catch(() => { });
+
+      setLead(prev => ({ ...prev, customerPhone: cleaned }));
+      setCustomerPhoneValue(cleaned);
+      setIsEditingCustomerPhone(false);
+
+      toast({
+        title: 'Service Phone Updated',
+        description: 'Service phone number has been saved.',
+      });
+    } catch (error) {
+      console.error('Failed to update Service Phone:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Failed to save Service Phone. Please try again.',
+      });
+    } finally {
+      setIsSavingCustomerPhone(false);
+    }
+  };
 
   const handleSaveServiceEmail = async () => {
     const cleaned = serviceEmailValue.trim();
@@ -4837,6 +4945,56 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       });
     } finally {
       setIsSavingAccountsEmail(false);
+    }
+  };
+
+  const handleSaveAccountsPhone = async () => {
+    const cleaned = accountsPhoneValue.trim();
+    if (cleaned !== '' && cleaned.replace(/\D/g, '').length < 7) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid Phone Number',
+        description: 'Phone number should have seven digits or more.',
+      });
+      return;
+    }
+
+    setIsSavingAccountsPhone(true);
+    try {
+      await updateLeadDetails(lead.id, lead, { accountsPhone: cleaned });
+
+      sendCompanyCustomerUpdateToNetSuite({
+        internalId: lead.id,
+        companyName: lead.companyName || '',
+        email: lead.customerServiceEmail || '',
+        serviceEmail: lead.customerServiceEmail || '',
+        accountsEmail: lead.customerEmail || '',
+        phone: lead.customerPhone || '',
+        accountsPhone: cleaned,
+        website: lead.websiteUrl || '',
+        industry: lead.industryCategory || '',
+        franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
+        prospectPlusId: lead.id,
+        abn: lead.abn || '',
+      }).catch(() => { });
+
+      setLead(prev => ({ ...prev, accountsPhone: cleaned }));
+      setAccountsPhoneValue(cleaned);
+      setIsEditingAccountsPhone(false);
+
+      toast({
+        title: 'Accounts Phone Updated',
+        description: 'Accounts phone number has been saved and synced.',
+      });
+    } catch (error) {
+      console.error('Failed to update Accounts Phone:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Failed to save Accounts Phone. Please try again.',
+      });
+    } finally {
+      setIsSavingAccountsPhone(false);
     }
   };
 
@@ -5803,12 +5961,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     return isValid(date) ? format(date, 'MMM d, yyyy') : '-';
   };
 
-  const DetailItem = ({ icon: Icon, label, value, copyable, isLink, linkUrl, isWebsite, callable, leadId, emailClickable, actionIcon: ActionIcon, onActionClick, isActionLoading, actionClassName }: any) => {
+  const DetailItem = ({ icon: Icon, label, value, copyable, isLink, linkUrl, isWebsite, callable, leadId, emailClickable, actionIcon: ActionIcon, onActionClick, isActionLoading, actionClassName, className }: any) => {
     const isEmpty = !value || value === '-' || value === '- None -' || value === '- Unassigned -' || value === '- Not Set -';
     const isMonoField = ['Customer ID', 'Prospect+ ID', 'NetSuite Internal ID', 'ABN', 'MAAP Bank Account No.'].includes(label);
     return (
       <div
-        className="group rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30 hover:bg-white dark:hover:bg-slate-900/60 hover:border-slate-300/90 hover:shadow-xs p-3.5 sm:p-4 transition-all flex flex-col justify-between gap-2 min-w-0"
+        className={cn("group rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30 hover:bg-white dark:hover:bg-slate-900/60 hover:border-slate-300/90 hover:shadow-xs p-3.5 sm:p-4 transition-all flex flex-col justify-between gap-2 min-w-0", className)}
         id={callable ? "step-aircall-link" : undefined}
       >
         <div className="flex items-start justify-between gap-2">
@@ -7624,8 +7782,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     </Button>
                   </CardHeader>
                   <CardContent className="p-5 space-y-5">
-                    {/* Core Essentials Grid (Customer ID, ABN, Industry, Phone, Email, Website Always Visible) */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(210px,1fr))] gap-3.5 sm:gap-4">
+                    {/* 1. Core Profile & Identifiers (Customer ID, ABN, Industry, Website) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
                       <DetailItem icon={Key} label="Customer ID" value={lead.entityId} copyable />
                       {isEditingAbn ? (
                         <div className="rounded-xl border border-[#095c7b]/40 bg-white p-3.5 sm:p-4 shadow-2xs space-y-2 flex flex-col justify-between">
@@ -7684,116 +7842,6 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         label="Industry"
                         value={lead.industryCategory ? (lead.industrySubCategory ? `${lead.industryCategory} · ${lead.industrySubCategory}` : lead.industryCategory) : '-'}
                       />
-
-                      <DetailItem icon={Phone} label="Phone" value={lead.customerPhone} copyable callable leadId={lead.id} />
-                      {isEditingServiceEmail ? (
-                        <div className="rounded-xl border border-[#095c7b]/40 bg-white p-3.5 sm:p-4 shadow-2xs space-y-2 flex flex-col justify-between">
-                          <div className="flex items-center gap-1.5 text-slate-500">
-                            <span className="w-5 h-5 rounded-md bg-[#095c7b]/8 text-[#095c7b] flex items-center justify-center shrink-0">
-                              <Mail className="h-3 w-3" />
-                            </span>
-                            <span className="text-[10px] font-bold uppercase tracking-wider">Service Email</span>
-                          </div>
-                          <div className="flex items-center gap-1.5 min-h-[1.5rem]">
-                            <Input
-                              type="email"
-                              value={serviceEmailValue}
-                              onChange={(e) => setServiceEmailValue(e.target.value)}
-                              placeholder="service@example.com"
-                              className="h-7 flex-1 text-xs bg-slate-50/50"
-                              disabled={isSavingServiceEmail}
-                            />
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 shrink-0"
-                              onClick={handleSaveServiceEmail}
-                              disabled={isSavingServiceEmail}
-                            >
-                              {isSavingServiceEmail ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50 shrink-0"
-                              onClick={() => {
-                                setIsEditingServiceEmail(false);
-                                setServiceEmailValue(lead.customerServiceEmail || '');
-                              }}
-                              disabled={isSavingServiceEmail}
-                            >
-                              <XCircle className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <DetailItem
-                          icon={Mail}
-                          label="Service Email"
-                          value={lead.customerServiceEmail}
-                          copyable
-                          emailClickable
-                          actionIcon={Pencil}
-                          onActionClick={() => {
-                            setServiceEmailValue(lead.customerServiceEmail || '');
-                            setIsEditingServiceEmail(true);
-                          }}
-                        />
-                      )}
-                      {isEditingAccountsEmail ? (
-                        <div className="rounded-xl border border-[#095c7b]/40 bg-white p-3.5 sm:p-4 shadow-2xs space-y-2 flex flex-col justify-between">
-                          <div className="flex items-center gap-1.5 text-slate-500">
-                            <span className="w-5 h-5 rounded-md bg-[#095c7b]/8 text-[#095c7b] flex items-center justify-center shrink-0">
-                              <Mail className="h-3 w-3" />
-                            </span>
-                            <span className="text-[10px] font-bold uppercase tracking-wider">Accounts Email</span>
-                          </div>
-                          <div className="flex items-center gap-1.5 min-h-[1.5rem]">
-                            <Input
-                              type="email"
-                              value={accountsEmailValue}
-                              onChange={(e) => setAccountsEmailValue(e.target.value)}
-                              placeholder="accounts@example.com"
-                              className="h-7 flex-1 text-xs bg-slate-50/50"
-                              disabled={isSavingAccountsEmail}
-                            />
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 shrink-0"
-                              onClick={handleSaveAccountsEmail}
-                              disabled={isSavingAccountsEmail}
-                            >
-                              {isSavingAccountsEmail ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50 shrink-0"
-                              onClick={() => {
-                                setIsEditingAccountsEmail(false);
-                                setAccountsEmailValue(lead.customerEmail || '');
-                              }}
-                              disabled={isSavingAccountsEmail}
-                            >
-                              <XCircle className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <DetailItem
-                          icon={Mail}
-                          label="Accounts Email"
-                          value={lead.customerEmail}
-                          copyable
-                          emailClickable
-                          actionIcon={Pencil}
-                          onActionClick={() => {
-                            setAccountsEmailValue(lead.customerEmail || '');
-                            setIsEditingAccountsEmail(true);
-                          }}
-                        />
-                      )}
                       {isEditingWebsite ? (
                         <div className="rounded-xl border border-[#095c7b]/40 bg-white p-3.5 sm:p-4 shadow-2xs space-y-2 flex flex-col justify-between">
                           <div className="flex items-center gap-1.5 text-slate-500">
@@ -7847,6 +7895,287 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           actionClassName="text-primary hover:text-primary/80 hover:bg-primary/5 h-6 w-6"
                         />
                       )}
+                    </div>
+
+                    {/* 2. Paired Contact Channels (Service & Operations | Accounts Payable & Billing) */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+                      {/* Service & Operational Contact Panel */}
+                      <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/30 p-4 space-y-3.5 shadow-2xs">
+                        <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 dark:border-slate-800 pb-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className="w-6 h-6 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
+                              <Headphones className="w-3.5 h-3.5" />
+                            </span>
+                            <div>
+                              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block leading-tight">
+                                Service &amp; Operations Contact
+                              </span>
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
+                                Day-to-day pickups &amp; logistics inquiries
+                              </span>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#095c7b] bg-[#095c7b]/10 border border-[#095c7b]/20 px-2 py-0.5 rounded-full shrink-0">
+                            Service / Ops
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {/* Service Phone */}
+                          {isEditingCustomerPhone ? (
+                            <div className="rounded-xl border border-[#095c7b]/40 bg-white p-3.5 sm:p-4 shadow-2xs space-y-2 flex flex-col justify-between">
+                              <div className="flex items-center gap-1.5 text-slate-500">
+                                <span className="w-5 h-5 rounded-md bg-[#095c7b]/8 text-[#095c7b] flex items-center justify-center shrink-0">
+                                  <Phone className="h-3 w-3" />
+                                </span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider">Service Phone</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 min-h-[1.5rem]">
+                                <Input
+                                  type="tel"
+                                  value={customerPhoneValue}
+                                  onChange={(e) => setCustomerPhoneValue(e.target.value)}
+                                  placeholder="0400 000 000"
+                                  className="h-7 flex-1 text-xs bg-slate-50/50"
+                                  disabled={isSavingCustomerPhone}
+                                />
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 shrink-0"
+                                  onClick={handleSaveCustomerPhone}
+                                  disabled={isSavingCustomerPhone}
+                                >
+                                  {isSavingCustomerPhone ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50 shrink-0"
+                                  onClick={() => {
+                                    setIsEditingCustomerPhone(false);
+                                    setCustomerPhoneValue(lead.customerPhone || '');
+                                  }}
+                                  disabled={isSavingCustomerPhone}
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            </div>
+                          ) : (
+                            <DetailItem
+                              icon={Phone}
+                              label="Service Phone"
+                              value={lead.customerPhone}
+                              copyable
+                              callable
+                              leadId={lead.id}
+                              actionIcon={Pencil}
+                              onActionClick={() => {
+                                setCustomerPhoneValue(lead.customerPhone || '');
+                                setIsEditingCustomerPhone(true);
+                              }}
+                              className="bg-white hover:border-[#095c7b]/40 shadow-2xs"
+                            />
+                          )}
+
+                          {/* Service Email */}
+                          {isEditingServiceEmail ? (
+                            <div className="rounded-xl border border-[#095c7b]/40 bg-white p-3.5 sm:p-4 shadow-2xs space-y-2 flex flex-col justify-between">
+                              <div className="flex items-center gap-1.5 text-slate-500">
+                                <span className="w-5 h-5 rounded-md bg-[#095c7b]/8 text-[#095c7b] flex items-center justify-center shrink-0">
+                                  <Mail className="h-3 w-3" />
+                                </span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider">Service Email</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 min-h-[1.5rem]">
+                                <Input
+                                  type="email"
+                                  value={serviceEmailValue}
+                                  onChange={(e) => setServiceEmailValue(e.target.value)}
+                                  placeholder="service@example.com"
+                                  className="h-7 flex-1 text-xs bg-slate-50/50"
+                                  disabled={isSavingServiceEmail}
+                                />
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 shrink-0"
+                                  onClick={handleSaveServiceEmail}
+                                  disabled={isSavingServiceEmail}
+                                >
+                                  {isSavingServiceEmail ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50 shrink-0"
+                                  onClick={() => {
+                                    setIsEditingServiceEmail(false);
+                                    setServiceEmailValue(lead.customerServiceEmail || '');
+                                  }}
+                                  disabled={isSavingServiceEmail}
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            </div>
+                          ) : (
+                            <DetailItem
+                              icon={Mail}
+                              label="Service Email"
+                              value={lead.customerServiceEmail}
+                              copyable
+                              emailClickable
+                              actionIcon={Pencil}
+                              onActionClick={() => {
+                                setServiceEmailValue(lead.customerServiceEmail || '');
+                                setIsEditingServiceEmail(true);
+                              }}
+                              className="bg-white hover:border-[#095c7b]/40 shadow-2xs"
+                            />
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Accounts Payable & Billing Contact Panel */}
+                      <div className="rounded-xl border border-purple-100 dark:border-purple-900/40 bg-purple-50/30 dark:bg-purple-950/15 p-4 space-y-3.5 shadow-2xs">
+                        <div className="flex items-center justify-between gap-2 border-b border-purple-100 dark:border-purple-900/40 pb-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className="w-6 h-6 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+                              <Receipt className="w-3.5 h-3.5" />
+                            </span>
+                            <div>
+                              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block leading-tight">
+                                Accounts Payable &amp; Billing
+                              </span>
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
+                                Invoices, statements &amp; remittance clearance
+                              </span>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300 bg-purple-100/70 border border-purple-200 dark:border-purple-800 px-2 py-0.5 rounded-full shrink-0">
+                            Accounts / Billing
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {/* Accounts Phone */}
+                          {isEditingAccountsPhone ? (
+                            <div className="rounded-xl border border-purple-300 bg-white p-3.5 sm:p-4 shadow-2xs space-y-2 flex flex-col justify-between">
+                              <div className="flex items-center gap-1.5 text-slate-500">
+                                <span className="w-5 h-5 rounded-md bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
+                                  <Phone className="h-3 w-3" />
+                                </span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-900">Accounts Phone</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 min-h-[1.5rem]">
+                                <Input
+                                  type="tel"
+                                  value={accountsPhoneValue}
+                                  onChange={(e) => setAccountsPhoneValue(e.target.value)}
+                                  placeholder="0400 000 000"
+                                  className="h-7 flex-1 text-xs bg-slate-50/50"
+                                  disabled={isSavingAccountsPhone}
+                                />
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 shrink-0"
+                                  onClick={handleSaveAccountsPhone}
+                                  disabled={isSavingAccountsPhone}
+                                >
+                                  {isSavingAccountsPhone ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50 shrink-0"
+                                  onClick={() => {
+                                    setIsEditingAccountsPhone(false);
+                                    setAccountsPhoneValue(lead.accountsPhone || '');
+                                  }}
+                                  disabled={isSavingAccountsPhone}
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            </div>
+                          ) : (
+                            <DetailItem
+                              icon={Phone}
+                              label="Accounts Phone"
+                              value={lead.accountsPhone}
+                              copyable
+                              callable
+                              leadId={lead.id}
+                              actionIcon={Pencil}
+                              onActionClick={() => {
+                                setAccountsPhoneValue(lead.accountsPhone || '');
+                                setIsEditingAccountsPhone(true);
+                              }}
+                              className="bg-white hover:border-purple-300 shadow-2xs"
+                            />
+                          )}
+
+                          {/* Accounts Email */}
+                          {isEditingAccountsEmail ? (
+                            <div className="rounded-xl border border-purple-300 bg-white p-3.5 sm:p-4 shadow-2xs space-y-2 flex flex-col justify-between">
+                              <div className="flex items-center gap-1.5 text-slate-500">
+                                <span className="w-5 h-5 rounded-md bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
+                                  <Mail className="h-3 w-3" />
+                                </span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-900">Accounts Email</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 min-h-[1.5rem]">
+                                <Input
+                                  type="email"
+                                  value={accountsEmailValue}
+                                  onChange={(e) => setAccountsEmailValue(e.target.value)}
+                                  placeholder="accounts@example.com"
+                                  className="h-7 flex-1 text-xs bg-slate-50/50"
+                                  disabled={isSavingAccountsEmail}
+                                />
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 shrink-0"
+                                  onClick={handleSaveAccountsEmail}
+                                  disabled={isSavingAccountsEmail}
+                                >
+                                  {isSavingAccountsEmail ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50 shrink-0"
+                                  onClick={() => {
+                                    setIsEditingAccountsEmail(false);
+                                    setAccountsEmailValue(lead.customerEmail || '');
+                                  }}
+                                  disabled={isSavingAccountsEmail}
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            </div>
+                          ) : (
+                            <DetailItem
+                              icon={Mail}
+                              label="Accounts Email"
+                              value={lead.customerEmail}
+                              copyable
+                              emailClickable
+                              actionIcon={Pencil}
+                              onActionClick={() => {
+                                setAccountsEmailValue(lead.customerEmail || '');
+                                setIsEditingAccountsEmail(true);
+                              }}
+                              className="bg-white hover:border-purple-300 shadow-2xs"
+                            />
+                          )}
+                        </div>
+                      </div>
                     </div>
 
                     {/* Special Customer Program Details */}
@@ -11109,6 +11438,132 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               </TabsContent>
 
               <TabsContent value="invoices" className="flex flex-col gap-6 mt-0">
+                {/* Debt Collection Notes & Payment History Card (Visible to Debt/Finance Staff & Linked Franchisee) */}
+                {(() => {
+                  const canViewDebt = Boolean(
+                    canAccessDebtManagement(userProfile, isSuperAdmin) ||
+                    (isFranchiseeRole(userProfile) && canFranchiseeAccessLead(lead, userProfile))
+                  );
+                  if (!canViewDebt) return null;
+
+                  const isFran = isFranchiseeRole(userProfile);
+                  const isStaff = canAccessDebtManagement(userProfile, isSuperAdmin);
+
+                  return (
+                    <Card className="w-full border-amber-200/80 bg-white shadow-xs">
+                      <CardContent className="p-5 sm:p-6 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+                          <div className="flex items-center gap-2">
+                            <span className="p-1.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200">
+                              <PhoneCall className="w-4 h-4" />
+                            </span>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <h3 className="text-sm font-bold text-slate-800">Debt Collection Notes &amp; Payment History</h3>
+                                {lead.debtStatus && (
+                                  <Badge variant="outline" className={cn(
+                                    "text-[11px] font-semibold",
+                                    lead.debtStatus === 'Payment Promise' || lead.debtStatus === 'Promise to Pay'
+                                      ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                                      : lead.debtStatus === 'Disputed'
+                                        ? "bg-rose-50 text-rose-700 border-rose-300"
+                                        : "bg-amber-50 text-amber-800 border-amber-300"
+                                  )}>
+                                    {lead.debtStatus}
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="text-xs text-muted-foreground mt-0.5">
+                                {isFran ? (
+                                  <span className="text-amber-700 font-medium">Read-only view for your linked franchise territory</span>
+                                ) : (
+                                  "Track collection calls, promises to pay, disputes, and payment arrangements."
+                                )}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            {lead.debtPromiseDate && (
+                              <div className="text-right text-xs bg-emerald-50 border border-emerald-200 rounded-md px-2.5 py-1 text-emerald-800">
+                                <span className="font-semibold block">Promise to Pay</span>
+                                <span>{lead.debtPromiseDate} {lead.debtPromiseAmount ? `($${Number(lead.debtPromiseAmount).toFixed(2)})` : ''}</span>
+                              </div>
+                            )}
+                            {isStaff && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                asChild
+                                className="h-7 text-xs text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/5 font-semibold"
+                              >
+                                <a href={`/admin/debt-management?search=${encodeURIComponent(lead.companyName || lead.id || '')}`} target="_blank" rel="noopener noreferrer">
+                                  <ExternalLink className="w-3.5 h-3.5 mr-1" /> Open Debt Workbench
+                                </a>
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+
+                        {loadingDebtNotes ? (
+                          <div className="flex items-center justify-center py-6 text-xs text-muted-foreground gap-2">
+                            <span className="w-4 h-4 rounded-full border-2 border-[#095c7b] border-t-transparent animate-spin" />
+                            Loading debt notes...
+                          </div>
+                        ) : debtNotes.length === 0 ? (
+                          <div className="text-center py-6 text-xs text-muted-foreground bg-slate-50/50 rounded-lg border border-dashed border-slate-200">
+                            No debt collection call notes recorded for this customer yet.
+                          </div>
+                        ) : (
+                          <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1">
+                            {debtNotes.map((dn: any) => {
+                              const outcomeColor =
+                                dn.outcome === 'Payment Taken' || dn.outcome === 'Promise to Pay'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                                  : dn.outcome === 'Disputed' || dn.outcome === 'Escalated to CS'
+                                    ? 'bg-rose-50 text-rose-700 border-rose-300'
+                                    : 'bg-slate-50 text-slate-700 border-slate-200';
+
+                              return (
+                                <div key={dn.id} className="p-3 bg-slate-50/70 hover:bg-slate-50 rounded-lg border border-slate-200 text-xs space-y-1.5 transition-colors">
+                                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-muted-foreground">
+                                    <div className="flex items-center gap-2">
+                                      <Badge variant="outline" className={cn("text-[10px] font-semibold py-0", outcomeColor)}>
+                                        {dn.outcome || 'Call Note'}
+                                      </Badge>
+                                      <span className="font-medium text-slate-700">{dn.authorName || dn.authorEmail || 'Debt Collector'}</span>
+                                    </div>
+                                    <span className="text-[11px]">
+                                      {dn.createdAt ? new Date(dn.createdAt).toLocaleString('en-AU', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}
+                                    </span>
+                                  </div>
+
+                                  <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">{dn.note}</p>
+
+                                  {(dn.promiseToPayDate || dn.promisedAmount || dn.nextCallbackDate) && (
+                                    <div className="flex flex-wrap gap-2 pt-1 border-t border-slate-200/60 text-[11px]">
+                                      {dn.promiseToPayDate && (
+                                        <span className="inline-flex items-center gap-1 font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                                          Promised Date: {dn.promiseToPayDate} {dn.promisedAmount ? `($${Number(dn.promisedAmount).toFixed(2)})` : ''}
+                                        </span>
+                                      )}
+                                      {dn.nextCallbackDate && (
+                                        <span className="inline-flex items-center gap-1 font-medium text-sky-700 bg-sky-50 px-2 py-0.5 rounded border border-sky-200">
+                                          Follow-up Callback: {dn.nextCallbackDate}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  );
+                })()}
+
                 {/* Invoicing, Fee & Surcharge Settings */}
                 <Card className="w-full">
                   <CardContent className="p-5 sm:p-6">
@@ -11875,223 +12330,223 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   )}
 
                   {pendingCancellationRequest && (
-                  <Card id="cancellation-request-section" className="bg-white border-rose-200/90 shadow-xs overflow-hidden">
-                    <CardHeader className="py-4 px-5 bg-rose-50/85 border-b border-rose-200/80 flex flex-row flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-start sm:items-center gap-3">
-                        <span className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 border border-rose-200/90 shadow-2xs flex items-center justify-center shrink-0">
-                          <FileX className="w-5 h-5" />
-                        </span>
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <CardTitle className="font-sans text-base sm:text-lg font-bold text-rose-950">
-                              Cancellation Request
-                            </CardTitle>
-                            <Badge variant="outline" className="bg-rose-100 text-rose-900 border-rose-300 text-[10px] uppercase font-bold tracking-wide px-2 py-0.5">
-                              {pendingCancellationRequest.statusLabel}
-                            </Badge>
-                            <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px] font-semibold px-2 py-0.5">
-                              Customer Status: Signed
-                            </Badge>
+                    <Card id="cancellation-request-section" className="bg-white border-rose-200/90 shadow-xs overflow-hidden">
+                      <CardHeader className="py-4 px-5 bg-rose-50/85 border-b border-rose-200/80 flex flex-row flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-start sm:items-center gap-3">
+                          <span className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 border border-rose-200/90 shadow-2xs flex items-center justify-center shrink-0">
+                            <FileX className="w-5 h-5" />
+                          </span>
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <CardTitle className="font-sans text-base sm:text-lg font-bold text-rose-950">
+                                Cancellation Request
+                              </CardTitle>
+                              <Badge variant="outline" className="bg-rose-100 text-rose-900 border-rose-300 text-[10px] uppercase font-bold tracking-wide px-2 py-0.5">
+                                {pendingCancellationRequest.statusLabel}
+                              </Badge>
+                              <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px] font-semibold px-2 py-0.5">
+                                Customer Status: Signed
+                              </Badge>
+                            </div>
+                            <p className="text-xs text-rose-900/80 mt-0.5">
+                              This cancellation request is tracked separately from the customer&apos;s primary status. The account remains <strong>Signed</strong> until finalized by Customer Success.
+                            </p>
                           </div>
-                          <p className="text-xs text-rose-900/80 mt-0.5">
-                            This cancellation request is tracked separately from the customer&apos;s primary status. The account remains <strong>Signed</strong> until finalized by Customer Success.
-                          </p>
                         </div>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-8 text-xs font-semibold bg-white border-rose-200 text-slate-800 hover:bg-rose-100/50 shadow-2xs"
-                          onClick={() => window.open('/customer-success/cs-requests', '_blank')}
-                        >
-                          <ExternalLink className="w-3.5 h-3.5 mr-1.5 text-[#095c7b]" />
-                          Open in CS Requests
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={isWithdrawingCancelReq}
-                          className="h-8 text-xs font-semibold bg-white border-rose-300 text-rose-700 hover:bg-rose-600 hover:text-white hover:border-rose-600 transition-colors shadow-2xs"
-                          onClick={handleWithdrawCancellationRequest}
-                        >
-                          {isWithdrawingCancelReq ? (
-                            <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                          ) : (
-                            <X className="w-3.5 h-3.5 mr-1.5" />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 text-xs font-semibold bg-white border-rose-200 text-slate-800 hover:bg-rose-100/50 shadow-2xs"
+                            onClick={() => window.open('/customer-success/cs-requests', '_blank')}
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 mr-1.5 text-[#095c7b]" />
+                            Open in CS Requests
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isWithdrawingCancelReq}
+                            className="h-8 text-xs font-semibold bg-white border-rose-300 text-rose-700 hover:bg-rose-600 hover:text-white hover:border-rose-600 transition-colors shadow-2xs"
+                            onClick={handleWithdrawCancellationRequest}
+                          >
+                            {isWithdrawingCancelReq ? (
+                              <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                            ) : (
+                              <X className="w-3.5 h-3.5 mr-1.5" />
+                            )}
+                            Withdraw Request
+                          </Button>
+                        </div>
+                      </CardHeader>
+
+                      <CardContent className="p-5 sm:p-6 bg-white space-y-5">
+                        {/* Status Preservation Notice */}
+                        <div className="rounded-xl border border-rose-200/80 bg-rose-50/50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 text-xs text-rose-950">
+                            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                            <span>
+                              <strong>Pending Customer Success Review:</strong> Services remain active and customer status stays <strong>Signed</strong> while this request is in the retention &amp; review queue.
+                            </span>
+                          </div>
+                          {pendingCancellationRequest.cancellationDate && (
+                            <Badge variant="outline" className="bg-white text-rose-800 border-rose-200 text-xs font-semibold shrink-0 w-fit">
+                              Target Stop: {safeFormatDate(pendingCancellationRequest.cancellationDate, 'MMM d, yyyy')}
+                            </Badge>
                           )}
-                          Withdraw Request
-                        </Button>
-                      </div>
-                    </CardHeader>
-
-                    <CardContent className="p-5 sm:p-6 bg-white space-y-5">
-                      {/* Status Preservation Notice */}
-                      <div className="rounded-xl border border-rose-200/80 bg-rose-50/50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 text-xs text-rose-950">
-                          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-                          <span>
-                            <strong>Pending Customer Success Review:</strong> Services remain active and customer status stays <strong>Signed</strong> while this request is in the retention &amp; review queue.
-                          </span>
                         </div>
-                        {pendingCancellationRequest.cancellationDate && (
-                          <Badge variant="outline" className="bg-white text-rose-800 border-rose-200 text-xs font-semibold shrink-0 w-fit">
-                            Target Stop: {safeFormatDate(pendingCancellationRequest.cancellationDate, 'MMM d, yyyy')}
-                          </Badge>
+
+                        {/* 3-Column Classification Hierarchy */}
+                        <div>
+                          <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+                            Cancellation Classification
+                          </h4>
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div className="rounded-xl border border-rose-100 bg-rose-50/30 p-4 flex flex-col justify-between shadow-2xs">
+                              <div className="space-y-1.5">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700/80 flex items-center gap-1.5">
+                                  <Tag className="w-3.5 h-3.5 text-rose-600" />
+                                  Cancellation Theme
+                                </span>
+                                <div className="text-sm font-bold text-slate-900 pt-0.5">
+                                  {pendingCancellationRequest.themeName}
+                                </div>
+                              </div>
+                              <Badge variant="outline" className="w-fit text-[10px] mt-3 bg-white text-rose-700 border-rose-200">
+                                Top-Level Theme
+                              </Badge>
+                            </div>
+
+                            <div className="rounded-xl border border-rose-100 bg-rose-50/30 p-4 flex flex-col justify-between shadow-2xs">
+                              <div className="space-y-1.5">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700/80 flex items-center gap-1.5">
+                                  <Layers className="w-3.5 h-3.5 text-rose-600" />
+                                  Cancellation Category (Why)
+                                </span>
+                                <div className="text-sm font-bold text-slate-900 pt-0.5">
+                                  {pendingCancellationRequest.categoryName}
+                                </div>
+                              </div>
+                              <Badge variant="outline" className="w-fit text-[10px] mt-3 bg-white text-rose-700 border-rose-200">
+                                Category / Driver
+                              </Badge>
+                            </div>
+
+                            <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-4 flex flex-col justify-between shadow-2xs">
+                              <div className="space-y-1.5">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-rose-800 flex items-center gap-1.5">
+                                  <HelpCircle className="w-3.5 h-3.5 text-rose-600" />
+                                  Specific Cancellation Reason
+                                </span>
+                                <div className="text-sm font-bold text-rose-950 pt-0.5">
+                                  {pendingCancellationRequest.reasonName}
+                                </div>
+                              </div>
+                              <Badge variant="outline" className="w-fit text-[10px] mt-3 bg-rose-100/80 text-rose-900 border-rose-300 font-semibold">
+                                Primary Root Cause
+                              </Badge>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Request Metadata Grid */}
+                        <div>
+                          <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+                            Submission &amp; Timeline Details
+                          </h4>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
+                            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 flex items-start gap-2.5 shadow-2xs">
+                              <span className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center shrink-0 mt-0.5">
+                                <Calendar className="w-3.5 h-3.5" />
+                              </span>
+                              <div>
+                                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">Requested Stop Date</span>
+                                <span className="font-bold text-slate-900 text-xs mt-0.5 block">
+                                  {pendingCancellationRequest.cancellationDate
+                                    ? safeFormatDate(pendingCancellationRequest.cancellationDate, 'MMM d, yyyy')
+                                    : 'Not specified'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 flex items-start gap-2.5 shadow-2xs">
+                              <span className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center shrink-0 mt-0.5">
+                                <Clock className="w-3.5 h-3.5" />
+                              </span>
+                              <div>
+                                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">Submitted On</span>
+                                <span className="font-bold text-slate-900 text-xs mt-0.5 block">
+                                  {pendingCancellationRequest.requestedDate
+                                    ? safeFormatDate(pendingCancellationRequest.requestedDate, 'MMM d, yyyy')
+                                    : 'Recorded on Profile'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 flex items-start gap-2.5 shadow-2xs">
+                              <span className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center shrink-0 mt-0.5">
+                                <User className="w-3.5 h-3.5" />
+                              </span>
+                              <div>
+                                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">Requested By</span>
+                                <span className="font-bold text-slate-900 text-xs mt-0.5 block">
+                                  {pendingCancellationRequest.requestedBy || 'Customer / Franchisee'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 flex items-start gap-2.5 shadow-2xs">
+                              <span className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center shrink-0 mt-0.5">
+                                <User className="w-3.5 h-3.5" />
+                              </span>
+                              <div>
+                                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">Captured By</span>
+                                <span className="font-bold text-slate-900 text-xs mt-0.5 block">
+                                  {pendingCancellationRequest.capturedBy || 'Staff User'}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Notes Section */}
+                        {pendingCancellationRequest.notes && (
+                          <div className="rounded-xl border border-rose-200/70 bg-rose-50/25 p-4 text-xs text-slate-800">
+                            <span className="text-[10px] uppercase font-bold tracking-wider text-rose-800 flex items-center gap-1.5 mb-1.5">
+                              <Clipboard className="w-3.5 h-3.5 text-rose-600" />
+                              Cancellation Request Notes
+                            </span>
+                            <p className="whitespace-pre-wrap leading-relaxed text-slate-700 font-medium">
+                              {pendingCancellationRequest.notes}
+                            </p>
+                          </div>
                         )}
-                      </div>
 
-                      {/* 3-Column Classification Hierarchy */}
-                      <div>
-                        <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
-                          Cancellation Classification
-                        </h4>
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                          <div className="rounded-xl border border-rose-100 bg-rose-50/30 p-4 flex flex-col justify-between shadow-2xs">
-                            <div className="space-y-1.5">
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700/80 flex items-center gap-1.5">
-                                <Tag className="w-3.5 h-3.5 text-rose-600" />
-                                Cancellation Theme
-                              </span>
-                              <div className="text-sm font-bold text-slate-900 pt-0.5">
-                                {pendingCancellationRequest.themeName}
-                              </div>
-                            </div>
-                            <Badge variant="outline" className="w-fit text-[10px] mt-3 bg-white text-rose-700 border-rose-200">
-                              Top-Level Theme
-                            </Badge>
-                          </div>
-
-                          <div className="rounded-xl border border-rose-100 bg-rose-50/30 p-4 flex flex-col justify-between shadow-2xs">
-                            <div className="space-y-1.5">
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700/80 flex items-center gap-1.5">
-                                <Layers className="w-3.5 h-3.5 text-rose-600" />
-                                Cancellation Category (Why)
-                              </span>
-                              <div className="text-sm font-bold text-slate-900 pt-0.5">
-                                {pendingCancellationRequest.categoryName}
-                              </div>
-                            </div>
-                            <Badge variant="outline" className="w-fit text-[10px] mt-3 bg-white text-rose-700 border-rose-200">
-                              Category / Driver
-                            </Badge>
-                          </div>
-
-                          <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-4 flex flex-col justify-between shadow-2xs">
-                            <div className="space-y-1.5">
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-rose-800 flex items-center gap-1.5">
-                                <HelpCircle className="w-3.5 h-3.5 text-rose-600" />
-                                Specific Cancellation Reason
-                              </span>
-                              <div className="text-sm font-bold text-rose-950 pt-0.5">
-                                {pendingCancellationRequest.reasonName}
-                              </div>
-                            </div>
-                            <Badge variant="outline" className="w-fit text-[10px] mt-3 bg-rose-100/80 text-rose-900 border-rose-300 font-semibold">
-                              Primary Root Cause
-                            </Badge>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Request Metadata Grid */}
-                      <div>
-                        <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
-                          Submission &amp; Timeline Details
-                        </h4>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
-                          <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 flex items-start gap-2.5 shadow-2xs">
-                            <span className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center shrink-0 mt-0.5">
-                              <Calendar className="w-3.5 h-3.5" />
+                        {/* Attachments Section */}
+                        {pendingCancellationRequest.attachmentUrls && pendingCancellationRequest.attachmentUrls.length > 0 && (
+                          <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 text-xs">
+                            <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block mb-2">
+                              Supporting Attachments ({pendingCancellationRequest.attachmentUrls.length})
                             </span>
-                            <div>
-                              <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">Requested Stop Date</span>
-                              <span className="font-bold text-slate-900 text-xs mt-0.5 block">
-                                {pendingCancellationRequest.cancellationDate
-                                  ? safeFormatDate(pendingCancellationRequest.cancellationDate, 'MMM d, yyyy')
-                                  : 'Not specified'}
-                              </span>
+                            <div className="flex flex-wrap gap-2">
+                              {pendingCancellationRequest.attachmentUrls.map((url: string, idx: number) => (
+                                <a
+                                  key={idx}
+                                  href={url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-800 hover:bg-rose-50 font-semibold text-xs shadow-2xs transition-colors"
+                                >
+                                  <FileText className="w-3.5 h-3.5 text-rose-600" />
+                                  <span>Attachment {idx + 1}</span>
+                                  <ExternalLink className="w-3 h-3 opacity-70" />
+                                </a>
+                              ))}
                             </div>
                           </div>
-
-                          <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 flex items-start gap-2.5 shadow-2xs">
-                            <span className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center shrink-0 mt-0.5">
-                              <Clock className="w-3.5 h-3.5" />
-                            </span>
-                            <div>
-                              <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">Submitted On</span>
-                              <span className="font-bold text-slate-900 text-xs mt-0.5 block">
-                                {pendingCancellationRequest.requestedDate
-                                  ? safeFormatDate(pendingCancellationRequest.requestedDate, 'MMM d, yyyy')
-                                  : 'Recorded on Profile'}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 flex items-start gap-2.5 shadow-2xs">
-                            <span className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center shrink-0 mt-0.5">
-                              <User className="w-3.5 h-3.5" />
-                            </span>
-                            <div>
-                              <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">Requested By</span>
-                              <span className="font-bold text-slate-900 text-xs mt-0.5 block">
-                                {pendingCancellationRequest.requestedBy || 'Customer / Franchisee'}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 flex items-start gap-2.5 shadow-2xs">
-                            <span className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center shrink-0 mt-0.5">
-                              <User className="w-3.5 h-3.5" />
-                            </span>
-                            <div>
-                              <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">Captured By</span>
-                              <span className="font-bold text-slate-900 text-xs mt-0.5 block">
-                                {pendingCancellationRequest.capturedBy || 'Staff User'}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Notes Section */}
-                      {pendingCancellationRequest.notes && (
-                        <div className="rounded-xl border border-rose-200/70 bg-rose-50/25 p-4 text-xs text-slate-800">
-                          <span className="text-[10px] uppercase font-bold tracking-wider text-rose-800 flex items-center gap-1.5 mb-1.5">
-                            <Clipboard className="w-3.5 h-3.5 text-rose-600" />
-                            Cancellation Request Notes
-                          </span>
-                          <p className="whitespace-pre-wrap leading-relaxed text-slate-700 font-medium">
-                            {pendingCancellationRequest.notes}
-                          </p>
-                        </div>
-                      )}
-
-                      {/* Attachments Section */}
-                      {pendingCancellationRequest.attachmentUrls && pendingCancellationRequest.attachmentUrls.length > 0 && (
-                        <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 text-xs">
-                          <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block mb-2">
-                            Supporting Attachments ({pendingCancellationRequest.attachmentUrls.length})
-                          </span>
-                          <div className="flex flex-wrap gap-2">
-                            {pendingCancellationRequest.attachmentUrls.map((url: string, idx: number) => (
-                              <a
-                                key={idx}
-                                href={url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-800 hover:bg-rose-50 font-semibold text-xs shadow-2xs transition-colors"
-                              >
-                                <FileText className="w-3.5 h-3.5 text-rose-600" />
-                                <span>Attachment {idx + 1}</span>
-                                <ExternalLink className="w-3 h-3 opacity-70" />
-                              </a>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
+                        )}
+                      </CardContent>
+                    </Card>
                   )}
                 </TabsContent>
               )}

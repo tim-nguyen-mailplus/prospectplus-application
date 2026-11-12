@@ -34,6 +34,33 @@ export interface DebtPaymentWatcher {
   taggedAt: string;
 }
 
+export interface DebtOpenTicket {
+  id: string;
+  ticketNumber: string;
+  status: string;
+  priority?: string;
+  enquiryType?: string[] | string;
+  issueDescription?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  assignedUser?: string;
+  customerCompany?: string;
+  customerAccountNumber?: string;
+}
+
+export interface DebtContact {
+  id?: string;
+  name: string;
+  firstName?: string;
+  lastName?: string;
+  title?: string;
+  email?: string;
+  phone?: string;
+  mobile?: string;
+  isPrimary?: boolean;
+  isAccountsPayable?: boolean;
+}
+
 export interface DebtInvoice {
   id: string;
   invoiceDocumentID: string;
@@ -77,8 +104,12 @@ export interface DebtAccount {
   companyName: string;
   accountNumber: string;
   phone: string;
+  customerPhone?: string;
   email: string;
   contactName: string;
+  contacts?: DebtContact[];
+  openTicketsCount?: number;
+  openTickets?: DebtOpenTicket[];
   abn?: string;
   franchiseeId?: string;
   franchiseeName?: string;
@@ -230,4 +261,111 @@ export function formatCurrency(
  */
 export function formatCurrencyRounded(val: number | string | undefined | null): string {
   return formatCurrency(val, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+}
+
+/**
+ * Checks whether an account or any of its overdue invoices is assigned to or watched by a user.
+ */
+export function isAccountAssignedToUser(
+  acc: DebtAccount | null | undefined,
+  userUid?: string | null,
+  userEmail?: string | null
+): boolean {
+  if (!acc) return false;
+  const cleanEmail = userEmail?.trim().toLowerCase();
+
+  // 1. Direct company / customer assignment
+  if (acc.assignedTo) {
+    if (userUid && acc.assignedTo.uid === userUid) return true;
+    if (cleanEmail && acc.assignedTo.email && acc.assignedTo.email.toLowerCase() === cleanEmail) {
+      return true;
+    }
+  }
+
+  // 2. Invoices tagged or watched by user
+  if (acc.invoices && acc.invoices.length > 0) {
+    const hasWatchedInvoice = acc.invoices.some((inv) => {
+      if (inv.isTaggedByCurrentUser) return true;
+      if (inv.paymentWatchers && inv.paymentWatchers.length > 0) {
+        return inv.paymentWatchers.some((w) => {
+          if (userUid && w.uid === userUid) return true;
+          if (cleanEmail && w.email && w.email.toLowerCase() === cleanEmail) return true;
+          return false;
+        });
+      }
+      return false;
+    });
+    if (hasWatchedInvoice) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Resolves the next account assigned to the user from the accounts queue.
+ * For users that have customers/invoices assigned to them, clicking "Next Account"
+ * takes them directly to the next account assigned to them.
+ */
+export function resolveNextAssignedAccount(
+  accounts: DebtAccount[],
+  currentAccount: DebtAccount | null,
+  userUid?: string | null,
+  userEmail?: string | null
+): DebtAccount | null {
+  if (!accounts || accounts.length === 0 || !currentAccount) return null;
+  const assigned = accounts.filter((a) => isAccountAssignedToUser(a, userUid, userEmail));
+
+  // If user has assigned accounts, navigate through assigned accounts
+  if (assigned.length > 0) {
+    const currentAssignedIdx = assigned.findIndex((a) => a.companyId === currentAccount.companyId);
+    if (currentAssignedIdx >= 0) {
+      return currentAssignedIdx < assigned.length - 1 ? assigned[currentAssignedIdx + 1] : null;
+    }
+    // If currently on an unassigned account, find next assigned account in the main list
+    const currentGlobalIdx = accounts.findIndex((a) => a.companyId === currentAccount.companyId);
+    if (currentGlobalIdx >= 0) {
+      const nextAssigned = accounts.slice(currentGlobalIdx + 1).find((a) => isAccountAssignedToUser(a, userUid, userEmail));
+      if (nextAssigned) return nextAssigned;
+    }
+    return assigned[0].companyId !== currentAccount.companyId ? assigned[0] : null;
+  }
+
+  // If user has no assigned accounts, follow standard queue order
+  const globalIdx = accounts.findIndex((a) => a.companyId === currentAccount.companyId);
+  return globalIdx >= 0 && globalIdx < accounts.length - 1 ? accounts[globalIdx + 1] : null;
+}
+
+/**
+ * Resolves the previous account assigned to the user from the accounts queue.
+ */
+export function resolvePrevAssignedAccount(
+  accounts: DebtAccount[],
+  currentAccount: DebtAccount | null,
+  userUid?: string | null,
+  userEmail?: string | null
+): DebtAccount | null {
+  if (!accounts || accounts.length === 0 || !currentAccount) return null;
+  const assigned = accounts.filter((a) => isAccountAssignedToUser(a, userUid, userEmail));
+
+  // If user has assigned accounts, navigate backwards through assigned accounts
+  if (assigned.length > 0) {
+    const currentAssignedIdx = assigned.findIndex((a) => a.companyId === currentAccount.companyId);
+    if (currentAssignedIdx > 0) {
+      return assigned[currentAssignedIdx - 1];
+    }
+    if (currentAssignedIdx === 0) {
+      return null;
+    }
+    // If currently on an unassigned account, find previous assigned account in the main list
+    const currentGlobalIdx = accounts.findIndex((a) => a.companyId === currentAccount.companyId);
+    if (currentGlobalIdx > 0) {
+      const prevAssigned = accounts.slice(0, currentGlobalIdx).reverse().find((a) => isAccountAssignedToUser(a, userUid, userEmail));
+      if (prevAssigned) return prevAssigned;
+    }
+    return null;
+  }
+
+  // If user has no assigned accounts, follow standard queue order
+  const globalIdx = accounts.findIndex((a) => a.companyId === currentAccount.companyId);
+  return globalIdx > 0 ? accounts[globalIdx - 1] : null;
 }

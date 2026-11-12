@@ -8,6 +8,8 @@ import {
   DebtStatus,
   DebtCallOutcome,
   DebtPaymentWatcher,
+  DebtOpenTicket,
+  DebtContact,
   LogCallNoteRequest,
   AdjustPricingRequest,
   SendCancellationEscalationRequest,
@@ -340,6 +342,152 @@ export function computeDebtSummary(accounts: DebtAccount[], asOfDateStr?: string
 }
 
 /**
+ * Resolves a company's phone number across all potential database properties,
+ * contacts array, and invoice-level fallbacks.
+ */
+export function resolveCompanyPhoneNumber(comp: any, rawInvoice?: any): string {
+  if (!comp && !rawInvoice) return '';
+
+  const candidates: any[] = [
+    comp?.customerPhone,
+    comp?.phone,
+    comp?.companyPhone,
+    comp?.billingPhone,
+    comp?.mobile,
+    comp?.telephone,
+    comp?.mainPhone,
+    comp?.directPhone,
+    comp?.accountsPhone,
+    comp?.contactPhone,
+    // Accounts payable contact phone
+    Array.isArray(comp?.contacts)
+      ? comp.contacts.find((c: any) => c?.isAccountsPayable && (c?.phone || c?.mobile))?.phone ||
+        comp.contacts.find((c: any) => c?.isAccountsPayable && (c?.phone || c?.mobile))?.mobile
+      : null,
+    // Primary contact phone
+    Array.isArray(comp?.contacts)
+      ? comp.contacts.find((c: any) => c?.isPrimary && (c?.phone || c?.mobile))?.phone ||
+        comp.contacts.find((c: any) => c?.isPrimary && (c?.phone || c?.mobile))?.mobile
+      : null,
+    // First contact phone or mobile
+    Array.isArray(comp?.contacts) && comp.contacts[0]?.phone ? comp.contacts[0].phone : null,
+    Array.isArray(comp?.contacts) && comp.contacts[0]?.mobile ? comp.contacts[0].mobile : null,
+    // Invoice level fallbacks
+    rawInvoice?.customerPhone,
+    rawInvoice?.phone,
+    rawInvoice?.contactPhone,
+    rawInvoice?.mobile,
+  ];
+
+  for (const cand of candidates) {
+    if (cand && typeof cand === 'string' && cand.trim().length >= 6) {
+      return cand.trim();
+    }
+  }
+  return '';
+}
+
+/**
+ * Fetches all open customer service, delivery, or dispute tickets for a company.
+ * Filters out tickets with closed/resolved/cancelled/completed statuses.
+ */
+export async function fetchOpenTicketsForCompany(
+  db: Firestore,
+  companyId: string,
+  accountNumber?: string,
+  companyName?: string
+): Promise<DebtOpenTicket[]> {
+  if (!companyId && !accountNumber && !companyName) return [];
+
+  const closedStatuses = new Set(['closed', 'resolved', 'cancelled', 'completed', 'declined']);
+  const ticketMap = new Map<string, DebtOpenTicket>();
+
+  const processDoc = (docSnap: any) => {
+    if (!docSnap || !docSnap.exists) return;
+    const data = docSnap.data() || {};
+    const st = String(data.status || 'Open').toLowerCase().trim();
+    if (closedStatuses.has(st)) return; // Skip closed
+
+    const ticketNumber = String(data.ticketNumber || `MP-${docSnap.id.substring(0, 6)}`);
+    ticketMap.set(docSnap.id, {
+      id: docSnap.id,
+      ticketNumber,
+      status: String(data.status || 'Open'),
+      priority: data.priority ? String(data.priority) : 'Standard',
+      enquiryType: data.enquiryType || data.issueCategory || 'General Enquiry',
+      issueDescription: data.issueDescription || data.description || data.notes || data.comments || '',
+      createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : normalizeDateString(data.createdAt) || '',
+      updatedAt: data.updatedAt?.toDate ? data.updatedAt.toDate().toISOString() : normalizeDateString(data.updatedAt) || '',
+      assignedUser: data.assignedUser || data.assignedTo || 'Unassigned',
+      customerCompany: data.customerCompany || data.companyName || companyName || '',
+      customerAccountNumber: data.customerAccountNumber || accountNumber || '',
+    });
+  };
+
+  const queries: Promise<any>[] = [];
+
+  // Query by customerAccountNumber
+  if (accountNumber && accountNumber.trim().length >= 2) {
+    queries.push(
+      db.collection('tickets')
+        .where('customerAccountNumber', '==', accountNumber.trim())
+        .limit(30)
+        .get()
+        .catch(() => null)
+    );
+  }
+
+  // Query by customerId or companyId or leadId
+  if (companyId && companyId.trim() && companyId !== 'unassigned-company') {
+    queries.push(
+      db.collection('tickets')
+        .where('customerId', '==', companyId.trim())
+        .limit(30)
+        .get()
+        .catch(() => null)
+    );
+    queries.push(
+      db.collection('tickets')
+        .where('companyId', '==', companyId.trim())
+        .limit(30)
+        .get()
+        .catch(() => null)
+    );
+    queries.push(
+      db.collection('tickets')
+        .where('leadId', '==', companyId.trim())
+        .limit(30)
+        .get()
+        .catch(() => null)
+    );
+  }
+
+  // Query by customerCompany if provided and not generic
+  if (companyName && companyName.trim().length >= 4 && !companyName.startsWith('Customer #')) {
+    queries.push(
+      db.collection('tickets')
+        .where('customerCompany', '==', companyName.trim())
+        .limit(30)
+        .get()
+        .catch(() => null)
+    );
+  }
+
+  const results = await Promise.all(queries);
+  for (const snap of results) {
+    if (snap && !snap.empty) {
+      snap.docs.forEach(processDoc);
+    }
+  }
+
+  // Sort by createdAt descending (newest first)
+  const tickets = Array.from(ticketMap.values());
+  tickets.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+  return tickets;
+}
+
+/**
  * Server-side loader to fetch and organize all overdue accounts and delinquent invoices.
  * Rule: Shows invoices strictly AFTER their due date.
  */
@@ -523,6 +671,62 @@ export async function loadOverdueDebtAccounts(
       });
     }
 
+    // For any IDs not found by doc id in either collection, check secondary matching fields
+    const stillMissingIds = missingCompIds.filter((id) => !companyDataMap.has(id));
+    if (stillMissingIds.length > 0) {
+      await Promise.all(
+        stillMissingIds.map(async (missingId) => {
+          try {
+            const byCustEntity = await db
+              .collection('companies')
+              .where('customerEntityId', '==', missingId)
+              .limit(1)
+              .get()
+              .catch(() => null);
+            if (byCustEntity && !byCustEntity.empty) {
+              companyDataMap.set(missingId, byCustEntity.docs[0].data() || {});
+              return;
+            }
+
+            const byAccNum = await db
+              .collection('companies')
+              .where('accountNumber', '==', missingId)
+              .limit(1)
+              .get()
+              .catch(() => null);
+            if (byAccNum && !byAccNum.empty) {
+              companyDataMap.set(missingId, byAccNum.docs[0].data() || {});
+              return;
+            }
+
+            const byNetsuite = await db
+              .collection('companies')
+              .where('netsuiteId', '==', missingId)
+              .limit(1)
+              .get()
+              .catch(() => null);
+            if (byNetsuite && !byNetsuite.empty) {
+              companyDataMap.set(missingId, byNetsuite.docs[0].data() || {});
+              return;
+            }
+
+            const byInternalId = await db
+              .collection('companies')
+              .where('internalid', '==', missingId)
+              .limit(1)
+              .get()
+              .catch(() => null);
+            if (byInternalId && !byInternalId.empty) {
+              companyDataMap.set(missingId, byInternalId.docs[0].data() || {});
+              return;
+            }
+          } catch {
+            // Ignore secondary fallback errors
+          }
+        })
+      );
+    }
+
     // Fetch debt_metadata
     const metaRefs = chunk.map((id) => db.collection('debt_metadata').doc(id));
     const metaDocs = await db.getAll(...metaRefs).catch(() => []);
@@ -676,19 +880,13 @@ export async function loadOverdueDebtAccounts(
       rawInvoices[0]?.poNumber ||
       companyId;
 
-    const resolvedPhone =
-      comp.phone ||
-      comp.companyPhone ||
-      comp.billingPhone ||
-      comp.mobile ||
-      rawInvoices[0]?.phone ||
-      rawInvoices[0]?.contactPhone ||
-      '';
+    const resolvedPhone = resolveCompanyPhoneNumber(comp, rawInvoices[0]);
 
     const resolvedEmail =
       comp.email ||
       comp.billingEmail ||
       comp.accountsEmail ||
+      comp.customerEmail ||
       rawInvoices[0]?.email ||
       rawInvoices[0]?.billingEmail ||
       '';
@@ -699,6 +897,31 @@ export async function loadOverdueDebtAccounts(
       comp.accountsContact ||
       rawInvoices[0]?.contactName ||
       '';
+
+    const resolvedContacts: DebtContact[] = Array.isArray(comp.contacts)
+      ? comp.contacts.map((c: any) => ({
+          id: c.id || String(Math.random()),
+          name: c.name || [c.firstName, c.lastName].filter(Boolean).join(' ') || 'Unnamed Contact',
+          firstName: c.firstName,
+          lastName: c.lastName,
+          title: c.title || c.role || '',
+          email: c.email || '',
+          phone: c.phone || '',
+          mobile: c.mobile || '',
+          isPrimary: Boolean(c.isPrimary),
+          isAccountsPayable: Boolean(c.isAccountsPayable),
+        }))
+      : [];
+
+    if (resolvedContacts.length === 0 && (resolvedContactName || resolvedPhone || resolvedEmail)) {
+      resolvedContacts.push({
+        name: resolvedContactName || 'Main Contact',
+        title: 'Primary Contact',
+        phone: resolvedPhone,
+        email: resolvedEmail,
+        isPrimary: true,
+      });
+    }
 
     const resolvedAbn =
       comp.abn ||
@@ -712,8 +935,10 @@ export async function loadOverdueDebtAccounts(
       companyName: resolvedCompanyName,
       accountNumber: resolvedAccountNumber,
       phone: resolvedPhone,
+      customerPhone: comp.customerPhone || resolvedPhone,
       email: resolvedEmail,
       contactName: resolvedContactName,
+      contacts: resolvedContacts,
       abn: resolvedAbn,
       franchiseeId: comp.franchiseeId || comp.franchisee_id || rawInvoices[0]?.franchiseeId,
       franchiseeName: comp.franchiseeName || comp.franchisee || comp.assignedFranchisee || rawInvoices[0]?.franchiseeName,

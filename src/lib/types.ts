@@ -831,6 +831,9 @@ export interface Lead {
   createShipMateAccount?: boolean;
   createLocalMileAccount?: boolean;
   runSchedule?: import('./run-schedule-types').CustomerRunScheduleSummary;
+  debtStatus?: string;
+  debtPromiseDate?: string;
+  debtPromiseAmount?: number;
   scfLinks?: { id: string; url: string; createdAt: string; status: 'Pending' | 'Accepted' | 'Cancelled'; acceptedAt?: string; cancelledAt?: string; cancelledReason?: string; supersededByScfId?: string }[];
   lastSelectionType?: 'services' | 'products' | 'both' | null;
   checkinQuestions?: CheckinQuestion[];
@@ -864,6 +867,7 @@ export interface Lead {
   customerEmail?: string
   customerServiceEmail?: string
   customerPhone?: string
+  accountsPhone?: string;
   abn?: string;
   city?: string;
   dynamicScfUrl?: string;
@@ -1203,7 +1207,7 @@ export interface InteractionLog {
   metadata: Record<string, any>;
 }
 
-export type MapLead = Pick<Lead, 'id' | 'companyName' | 'status' | 'address' | 'latitude' | 'longitude' | 'dialerAssigned' | 'fieldSales' | 'lastProspected' | 'industryCategory' | 'websiteUrl' | 'visitNoteID' | 'franchisee' | 'customerEmail' | 'customerServiceEmail' | 'customerPhone' | 'accountManagerAssigned' | 'services' | 'bucket'> & { isCompany: boolean; isProspect?: boolean };
+export type MapLead = Pick<Lead, 'id' | 'companyName' | 'status' | 'address' | 'latitude' | 'longitude' | 'dialerAssigned' | 'fieldSales' | 'lastProspected' | 'industryCategory' | 'websiteUrl' | 'visitNoteID' | 'franchisee' | 'customerEmail' | 'customerServiceEmail' | 'customerPhone' | 'accountsPhone' | 'accountManagerAssigned' | 'services' | 'bucket'> & { isCompany: boolean; isProspect?: boolean };
 
 export interface SuburbMapping {
   suburbs: string;       // Upper-case suburb text (e.g., "ACACIA RIDGE")

@@ -25,6 +25,7 @@ import {
   MapPin,
   Megaphone,
   Package,
+  Receipt,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -58,6 +59,7 @@ const BulkExportInvoices = dynamic(() => import('@/components/admin/bulk-export-
 const BulkImportProducts = dynamic(() => import('@/components/admin/bulk-import-products').then(m => m.BulkImportProducts));
 const BulkImportServices = dynamic(() => import('@/components/admin/bulk-import-services').then(m => m.BulkImportServices));
 const BulkImportInvoices = dynamic(() => import('@/components/admin/bulk-import-invoices').then(m => m.BulkImportInvoices));
+const BulkImportBills = dynamic(() => import('@/components/admin/bulk-import-bills').then(m => m.BulkImportBills));
 const BulkImportInvoiceTemplates = dynamic(() => import('@/components/admin/bulk-import-invoice-templates').then(m => m.BulkImportInvoiceTemplates));
 const LeadTagManager = dynamic(() => import('@/components/admin/lead-tag-manager').then(m => m.LeadTagManager));
 const LeadStatusUpdater = dynamic(() => import('@/components/admin/lead-status-updater').then(m => m.LeadStatusUpdater));
@@ -414,6 +416,17 @@ export default function AdminDataPage() {
         keywords: ['import', 'upload', 'invoices', 'csv', 'billing'],
         icon: Upload,
         render: () => <BulkImportInvoices />,
+      },
+      {
+        id: 'bulk-import-bills',
+        title: 'Bulk Import Franchisee Bills (CSV)',
+        description:
+          'Upload a NetSuite or standard CSV file to bulk import franchisee commission bills and automatically link them with customer invoices.',
+        category: 'import-export',
+        badge: 'CSV Import',
+        keywords: ['import', 'bills', 'franchisee bills', 'vendor bills', 'csv', 'invoice linking', 'commissions'],
+        icon: Receipt,
+        render: () => <BulkImportBills />,
       },
     ];
 

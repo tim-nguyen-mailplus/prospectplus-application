@@ -76,6 +76,7 @@ export async function POST(request: Request) {
       const updateData: Record<string, any> = {
         twoFactorVerifiedAt: new Date(),
         twoFactorMethod: 'totp',
+        requires2FA: true,
       };
       if (secret && (!userData.totpConfirmed || userData.totpSecret !== secret)) {
         updateData.totpSecret = secret;
@@ -157,6 +158,7 @@ export async function POST(request: Request) {
         twoFactorVerifiedAt: new Date(),
         twoFactorMethod: 'sms',
         mobileVerified: true,
+        requires2FA: true,
       },
       { merge: true }
     );

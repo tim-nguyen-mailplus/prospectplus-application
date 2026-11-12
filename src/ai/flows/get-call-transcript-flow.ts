@@ -15,6 +15,7 @@ const GetTranscriptByCallIdInputSchema = z.object({
   leadId: z.string().describe('The ID of the lead to associate the transcript with.'),
   leadAuthor: z.string().describe('The author to associate with the logged note.'),
   provider: z.string().optional().describe('Telephony provider: "dialpad" or "aircall"'),
+  collectionType: z.enum(['leads', 'companies']).optional(),
 });
 export type GetTranscriptByCallIdInput = z.infer<typeof GetTranscriptByCallIdInputSchema>;
 
@@ -32,12 +33,14 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
     inputSchema: GetTranscriptByCallIdInputSchema,
     outputSchema: GetTranscriptByCallIdOutputSchema,
   },
-  async ({ callId, leadId, leadAuthor, provider }) => {
+  async ({ callId, leadId, leadAuthor, provider, collectionType }) => {
+    const targetCollection = collectionType || 'leads';
+
     // If provider is explicitly Dialpad, fetch directly from Dialpad API
     if (provider === 'dialpad') {
       const dialpadTranscript = await fetchDialpadTranscript(callId);
       if (dialpadTranscript?.utterances?.length) {
-        await logTranscriptActivityServer(leadId, 'leads', {
+        await logTranscriptActivityServer(leadId, targetCollection, {
           content: JSON.stringify(dialpadTranscript.utterances),
           author: leadAuthor,
           callId: callId,
@@ -54,7 +57,7 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
       // Fallback: try Dialpad in case this was a Dialpad call
       const dialpadTranscript = await fetchDialpadTranscript(callId);
       if (dialpadTranscript?.utterances?.length) {
-        await logTranscriptActivityServer(leadId, 'leads', {
+        await logTranscriptActivityServer(leadId, targetCollection, {
           content: JSON.stringify(dialpadTranscript.utterances),
           author: leadAuthor,
           callId: callId,
@@ -89,7 +92,7 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
                     fallbackData?.call?.utterances;
 
                 if (fallbackUtterances?.length) {
-                    await logTranscriptActivityServer(leadId, 'leads', {
+                    await logTranscriptActivityServer(leadId, targetCollection, {
                         content: JSON.stringify(fallbackUtterances),
                         author: leadAuthor,
                         callId: callId
@@ -130,7 +133,7 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
         
         if (utterances?.length) {
             // Using the Server Service exclusively to prevent environment boundary errors
-            await logTranscriptActivityServer(leadId, 'leads', {
+            await logTranscriptActivityServer(leadId, targetCollection, {
                 content: JSON.stringify(utterances),
                 author: leadAuthor,
                 callId: callId
@@ -156,6 +159,7 @@ export async function getCallTranscriptByCallId(input: GetTranscriptByCallIdInpu
             leadId: String(input.leadId || ''),
             leadAuthor: String(input.leadAuthor || ''),
             provider: input.provider ? String(input.provider) : undefined,
+            collectionType: input.collectionType || 'leads',
         };
         const result = await getCallTranscriptByCallIdFlow(cleanInput);
         return result ?? { transcriptFound: false, error: 'No response returned from server.' };

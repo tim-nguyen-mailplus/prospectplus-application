@@ -64,6 +64,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -2661,6 +2667,17 @@ export default function FranchiseeLeaveRegisterClient() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="bg-white/20 hover:bg-white/30 text-white border-white/35 text-xs font-bold h-9 cursor-pointer gap-1.5 shadow-xs"
+            >
+              <Link href="/franchisee/leave-coverage">
+                <ShieldCheck className="h-4 w-4 text-[#eaf143]" aria-hidden="true" />
+                Leave &amp; Coverage Tracker ↗
+              </Link>
+            </Button>
             {isAdminOrSuperAdmin && (
               <Button
                 type="button"
@@ -5232,35 +5249,36 @@ export default function FranchiseeLeaveRegisterClient() {
                   )}
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader className="bg-slate-50/90">
-                      <TableRow>
-                        {!isFranchiseeUser && (
-                          <TableHead className="text-xs font-bold text-slate-700">
-                            Franchisee
+                <TooltipProvider delayDuration={150}>
+                  <div className="overflow-x-auto">
+                    <Table className="min-w-[1080px]">
+                      <TableHeader className="bg-slate-50/90">
+                        <TableRow>
+                          {!isFranchiseeUser && (
+                            <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[150px] w-[170px]">
+                              Franchisee
+                            </TableHead>
+                          )}
+                          <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[190px] w-[210px]">
+                            Start Date – End Date
                           </TableHead>
-                        )}
-                        <TableHead className="text-xs font-bold text-slate-700">
-                          Start Date – End Date
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700">
-                          Status
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700">
-                          Operator / Driver Covering?
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700">
-                          Covering Driver Details
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700">
-                          Customers Know?
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700 text-right">
-                          Actions
-                        </TableHead>
-                      </TableRow>
-                    </TableHeader>
+                          <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[95px] w-[105px]">
+                            Status
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[140px] w-[150px]">
+                            Operator / Driver Covering?
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 min-w-[260px]">
+                            Covering Driver Details
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[140px] w-[155px]">
+                            Customers Know?
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 text-right whitespace-nowrap w-[150px] min-w-[150px]">
+                            Actions
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
                     <TableBody>
                       {filteredEntries.map((entry) => {
                         const isCancelled = entry.status === 'Cancelled';
@@ -5284,22 +5302,28 @@ export default function FranchiseeLeaveRegisterClient() {
                             )}
 
                             {/* Dates & Duration */}
-                            <TableCell className="align-top py-3.5">
-                              <div className="font-bold text-xs text-slate-900">
-                                {formatAusDateDisplay(entry.startDate)} –{' '}
-                                {formatAusDateDisplay(entry.endDate)}
+                            <TableCell className="align-top py-3.5 min-w-[190px] w-[210px]">
+                              <div className="font-bold text-xs text-slate-900 whitespace-nowrap flex items-center gap-1.5">
+                                <CalendarRange
+                                  className="h-3.5 w-3.5 text-[#095c7b] shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {formatAusDateDisplay(entry.startDate)} –{' '}
+                                  {formatAusDateDisplay(entry.endDate)}
+                                </span>
                               </div>
-                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                                 <Badge
                                   variant="outline"
-                                  className="text-[10px] font-semibold bg-slate-50 text-slate-700 border-slate-200"
+                                  className="text-[10px] font-semibold bg-slate-50 text-slate-700 border-slate-200 whitespace-nowrap px-1.5 py-0"
                                 >
                                   {entry.totalCalendarDays} cal day
                                   {entry.totalCalendarDays === 1 ? '' : 's'} (
                                   {entry.totalBusinessDays} bus)
                                 </Badge>
                                 {entry.leaveType && (
-                                  <span className="text-[11px] text-slate-500">
+                                  <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap">
                                     {entry.leaveType}
                                   </span>
                                 )}
@@ -5308,7 +5332,7 @@ export default function FranchiseeLeaveRegisterClient() {
                                 <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                                   <Badge
                                     variant="outline"
-                                    className="text-[10px] font-bold bg-amber-50 text-amber-900 border-amber-300"
+                                    className="text-[10px] font-bold bg-amber-50 text-amber-900 border-amber-300 whitespace-nowrap"
                                     title={entry.detectedPublicHolidays?.join(', ')}
                                   >
                                     Public Holidays Only ({entry.franchiseeState || 'AU'})
@@ -5316,7 +5340,7 @@ export default function FranchiseeLeaveRegisterClient() {
                                   {entry.publicHolidayWarningAnswer && (
                                     <Badge
                                       variant="outline"
-                                      className={`text-[10px] font-semibold ${
+                                      className={`text-[10px] font-semibold whitespace-nowrap ${
                                         entry.publicHolidayWarningAnswer === 'Yes'
                                           ? 'bg-blue-50 text-blue-800 border-blue-200'
                                           : 'bg-slate-100 text-slate-700 border-slate-200'
@@ -5330,21 +5354,21 @@ export default function FranchiseeLeaveRegisterClient() {
                             </TableCell>
 
                             {/* Status Badge */}
-                            <TableCell className="align-top py-3.5">
+                            <TableCell className="align-top py-3.5 min-w-[95px] w-[105px]">
                               {entry.status === 'Active' && (
-                                <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[11px] font-bold">
+                                <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[11px] font-bold whitespace-nowrap">
                                   Active Now
                                 </Badge>
                               )}
                               {entry.status === 'Upcoming' && (
-                                <Badge className="bg-[#095c7b] hover:bg-[#095c7b] text-white text-[11px] font-bold">
+                                <Badge className="bg-[#095c7b] hover:bg-[#095c7b] text-white text-[11px] font-bold whitespace-nowrap">
                                   Upcoming
                                 </Badge>
                               )}
                               {entry.status === 'Completed' && (
                                 <Badge
                                   variant="outline"
-                                  className="bg-slate-100 text-slate-700 border-slate-300 text-[11px] font-semibold"
+                                  className="bg-slate-100 text-slate-700 border-slate-300 text-[11px] font-semibold whitespace-nowrap"
                                 >
                                   Completed
                                 </Badge>
@@ -5352,7 +5376,7 @@ export default function FranchiseeLeaveRegisterClient() {
                               {entry.status === 'Cancelled' && (
                                 <Badge
                                   variant="outline"
-                                  className="bg-rose-50 text-rose-700 border-rose-200 text-[11px] font-semibold"
+                                  className="bg-rose-50 text-rose-700 border-rose-200 text-[11px] font-semibold whitespace-nowrap"
                                 >
                                   Cancelled
                                 </Badge>
@@ -5360,7 +5384,7 @@ export default function FranchiseeLeaveRegisterClient() {
                             </TableCell>
 
                             {/* Has Operator Covering? */}
-                            <TableCell className="align-top py-3.5">
+                            <TableCell className="align-top py-3.5 min-w-[140px] w-[150px]">
                               {(() => {
                                 const entryOps = normalizeOperatorsOnLeave(
                                   entry.operatorsOnLeave,
@@ -5379,7 +5403,7 @@ export default function FranchiseeLeaveRegisterClient() {
 
                                 if (allCovered) {
                                   return (
-                                    <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-semibold gap-1">
+                                    <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
                                       <CheckCircle2
                                         className="h-3 w-3 text-emerald-600"
                                         aria-hidden="true"
@@ -5390,7 +5414,7 @@ export default function FranchiseeLeaveRegisterClient() {
                                 }
                                 if (anyCovered) {
                                   return (
-                                    <Badge className="bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-50 text-[11px] font-semibold gap-1">
+                                    <Badge className="bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
                                       <CheckCircle2
                                         className="h-3 w-3 text-sky-600"
                                         aria-hidden="true"
@@ -5400,7 +5424,7 @@ export default function FranchiseeLeaveRegisterClient() {
                                   );
                                 }
                                 return (
-                                  <Badge className="bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-50 text-[11px] font-semibold gap-1">
+                                  <Badge className="bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
                                     <AlertTriangle
                                       className="h-3 w-3 text-amber-600"
                                       aria-hidden="true"
@@ -5412,7 +5436,7 @@ export default function FranchiseeLeaveRegisterClient() {
                             </TableCell>
 
                             {/* Operators on Leave & Relief Coverage */}
-                            <TableCell className="align-top py-3.5 max-w-[320px]">
+                            <TableCell className="align-top py-3.5 min-w-[260px]">
                               {(() => {
                                 const entryOps = normalizeOperatorsOnLeave(
                                   entry.operatorsOnLeave,
@@ -5442,11 +5466,11 @@ export default function FranchiseeLeaveRegisterClient() {
                                               )}
                                             </div>
                                             {op.hasReliefDriver ? (
-                                              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded shrink-0">
+                                              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap">
                                                 {op.shiftScope || 'Covered'}
                                               </span>
                                             ) : (
-                                              <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded shrink-0">
+                                              <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap">
                                                 No Relief
                                               </span>
                                             )}
@@ -5494,10 +5518,10 @@ export default function FranchiseeLeaveRegisterClient() {
                             </TableCell>
 
                             {/* Do Customers Know? */}
-                            <TableCell className="align-top py-3.5">
+                            <TableCell className="align-top py-3.5 min-w-[140px] w-[155px]">
                               <div className="space-y-1.5">
                                 {entry.customersInformed ? (
-                                  <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-semibold gap-1">
+                                  <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
                                     <CheckCircle2
                                       className="h-3 w-3 text-emerald-600"
                                       aria-hidden="true"
@@ -5505,7 +5529,7 @@ export default function FranchiseeLeaveRegisterClient() {
                                     Yes — Informed
                                   </Badge>
                                 ) : (
-                                  <Badge className="bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-50 text-[11px] font-semibold gap-1">
+                                  <Badge className="bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
                                     <BellRing
                                       className="h-3 w-3 text-amber-600"
                                       aria-hidden="true"
@@ -5523,7 +5547,7 @@ export default function FranchiseeLeaveRegisterClient() {
 
                                 {!entry.customersInformed &&
                                   entry.needsHeadOfficeAssistance && (
-                                    <div className="text-[10px] font-bold text-amber-800 bg-amber-100/80 px-1.5 py-0.5 rounded inline-block">
+                                    <div className="text-[10px] font-bold text-amber-800 bg-amber-100/80 px-1.5 py-0.5 rounded inline-block whitespace-nowrap">
                                       Requested HO Help
                                     </div>
                                   )}
@@ -5538,7 +5562,7 @@ export default function FranchiseeLeaveRegisterClient() {
                                       onClick={() =>
                                         handleQuickMarkCustomersInformed(entry)
                                       }
-                                      className="h-6 px-2 text-[10px] font-semibold border-emerald-300 text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                                      className="h-6 px-2 text-[10px] font-semibold border-emerald-300 text-emerald-800 hover:bg-emerald-50 cursor-pointer whitespace-nowrap"
                                     >
                                       <Check
                                         className="h-3 w-3 mr-1"
@@ -5554,83 +5578,146 @@ export default function FranchiseeLeaveRegisterClient() {
                             </TableCell>
 
                             {/* Actions */}
-                            <TableCell className="align-top py-3.5 text-right">
-                              <div className="inline-flex items-center justify-end gap-1.5">
+                            <TableCell className="align-top py-3.5 text-right whitespace-nowrap w-[150px] min-w-[150px]">
+                              <div className="inline-flex items-center justify-end gap-1">
                                 {isAdminOrSuperAdmin && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => handleGenerateLinkForFranchiseeId(entry.franchiseeId, true)}
-                                    title={`Copy shareable leave register link for ${entry.franchiseeName || entry.franchiseeId}`}
-                                    className="h-8 px-2 text-xs font-semibold text-slate-700 hover:text-[#095c7b] hover:bg-sky-50 cursor-pointer"
-                                  >
-                                    <Share2 className="h-3.5 w-3.5 mr-1 text-[#095c7b]" aria-hidden="true" />
-                                    Share
-                                  </Button>
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        onClick={() =>
+                                          handleGenerateLinkForFranchiseeId(
+                                            entry.franchiseeId,
+                                            true
+                                          )
+                                        }
+                                        aria-label={`Copy shareable leave register link for ${
+                                          entry.franchiseeName || entry.franchiseeId
+                                        }`}
+                                        className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-sky-50 transition-colors cursor-pointer"
+                                      >
+                                        <Share2
+                                          className="h-4 w-4"
+                                          aria-hidden="true"
+                                        />
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top">
+                                      <p className="text-xs font-medium">
+                                        Share leave register link
+                                      </p>
+                                    </TooltipContent>
+                                  </Tooltip>
                                 )}
 
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setSelectedDetailEntry(entry)}
-                                  title="View full leave details"
-                                  className="h-8 px-2.5 text-xs font-semibold text-slate-700 hover:text-[#095c7b] cursor-pointer"
-                                >
-                                  <Eye className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-                                  View
-                                </Button>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      onClick={() => setSelectedDetailEntry(entry)}
+                                      aria-label="View full leave details"
+                                      className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-sky-50 transition-colors cursor-pointer"
+                                    >
+                                      <Eye className="h-4 w-4" aria-hidden="true" />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">
+                                    <p className="text-xs font-medium">
+                                      View leave details
+                                    </p>
+                                  </TooltipContent>
+                                </Tooltip>
 
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleStartEdit(entry)}
-                                  title="Edit leave entry"
-                                  className="h-8 px-2.5 text-xs font-semibold border-slate-200 text-slate-700 hover:text-[#095c7b] cursor-pointer"
-                                >
-                                  <Edit3
-                                    className="h-3.5 w-3.5 mr-1"
-                                    aria-hidden="true"
-                                  />
-                                  Edit
-                                </Button>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      onClick={() => handleStartEdit(entry)}
+                                      aria-label="Edit leave entry"
+                                      className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-amber-50/70 transition-colors cursor-pointer"
+                                    >
+                                      <Edit3
+                                        className="h-4 w-4"
+                                        aria-hidden="true"
+                                      />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">
+                                    <p className="text-xs font-medium">
+                                      Edit leave entry
+                                    </p>
+                                  </TooltipContent>
+                                </Tooltip>
 
                                 {(entry.status === 'Upcoming' ||
                                   entry.status === 'Active') && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    disabled={cancellingId === entry.id}
-                                    onClick={() => handleCancelLeaveEntry(entry)}
-                                    title="Cancel leave period"
-                                    className="h-8 px-2.5 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
-                                  >
-                                    <XCircle
-                                      className="h-3.5 w-3.5 mr-1"
-                                      aria-hidden="true"
-                                    />
-                                    {cancellingId === entry.id
-                                      ? 'Cancelling...'
-                                      : 'Cancel'}
-                                  </Button>
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        disabled={cancellingId === entry.id}
+                                        onClick={() =>
+                                          handleCancelLeaveEntry(entry)
+                                        }
+                                        aria-label="Cancel leave period"
+                                        className="h-8 w-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                                      >
+                                        {cancellingId === entry.id ? (
+                                          <Loader2
+                                            className="h-4 w-4 animate-spin"
+                                            aria-hidden="true"
+                                          />
+                                        ) : (
+                                          <XCircle
+                                            className="h-4 w-4"
+                                            aria-hidden="true"
+                                          />
+                                        )}
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top">
+                                      <p className="text-xs font-medium">
+                                        Cancel leave period
+                                      </p>
+                                    </TooltipContent>
+                                  </Tooltip>
                                 )}
 
                                 {isAdminOrSuperAdmin && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    disabled={isDeletingEntry && deletingEntry?.id === entry.id}
-                                    onClick={() => setDeletingEntry(entry)}
-                                    title="Permanently delete leave register (Admin only)"
-                                    className="h-8 px-2 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-                                    Delete
-                                  </Button>
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        disabled={
+                                          isDeletingEntry &&
+                                          deletingEntry?.id === entry.id
+                                        }
+                                        onClick={() => setDeletingEntry(entry)}
+                                        aria-label="Permanently delete leave register (Admin only)"
+                                        className="h-8 w-8 text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                                      >
+                                        <Trash2
+                                          className="h-4 w-4"
+                                          aria-hidden="true"
+                                        />
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top">
+                                      <p className="text-xs font-medium">
+                                        Permanently delete record
+                                      </p>
+                                    </TooltipContent>
+                                  </Tooltip>
                                 )}
                               </div>
                             </TableCell>
@@ -5640,6 +5727,7 @@ export default function FranchiseeLeaveRegisterClient() {
                     </TableBody>
                   </Table>
                 </div>
+              </TooltipProvider>
               )}
             </CardContent>
           </TabsContent>
@@ -5665,36 +5753,37 @@ export default function FranchiseeLeaveRegisterClient() {
                   </div>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader className="bg-slate-50/90">
-                      <TableRow className="border-b border-slate-200">
-                        <TableHead className="text-xs font-bold text-slate-700 py-3">
-                          Franchise Territory
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700 py-3">
-                          Operational Cycle / Period
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700 py-3">
-                          Status
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700 py-3">
-                          Confirmed By
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700 py-3">
-                          Date &amp; Time Confirmed
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700 py-3">
-                          Operational Notes
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700 py-3">
-                          Response Channel
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700 py-3 text-right">
-                          Actions
-                        </TableHead>
-                      </TableRow>
-                    </TableHeader>
+                <TooltipProvider delayDuration={150}>
+                  <div className="overflow-x-auto">
+                    <Table className="min-w-[1050px]">
+                      <TableHeader className="bg-slate-50/90">
+                        <TableRow className="border-b border-slate-200">
+                          <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[150px] w-[170px]">
+                            Franchise Territory
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[150px] w-[170px]">
+                            Operational Cycle / Period
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[110px] w-[125px]">
+                            Status
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[140px] w-[160px]">
+                            Confirmed By
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[140px] w-[150px]">
+                            Date &amp; Time Confirmed
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 py-3 min-w-[200px]">
+                            Operational Notes
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[130px] w-[145px]">
+                            Response Channel
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 py-3 text-right whitespace-nowrap w-[90px] min-w-[90px]">
+                            Actions
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
                     <TableBody>
                       {filteredNoLeaveRecords.map((rec) => (
                         <TableRow
@@ -5806,39 +5895,54 @@ export default function FranchiseeLeaveRegisterClient() {
                                 : 'Franchisee Portal'}
                             </Badge>
                           </TableCell>
-                          <TableCell className="py-3 text-right">
-                            <div className="inline-flex items-center justify-end gap-1.5">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  setNoLeaveConfirmedSuccess(false);
-                                  setFormFranchiseeId(rec.franchiseeId);
-                                  setFormFranchiseeName(rec.franchiseeName);
-                                  setNoLeaveNotes(rec.notes || '');
-                                  setIsNoLeaveModalOpen(true);
-                                }}
-                                className="h-7 px-2 text-xs font-semibold border-slate-200 text-slate-700 hover:text-[#095c7b] cursor-pointer"
-                              >
-                                <Edit3 className="h-3 w-3 mr-1" />
-                                Edit Notes
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() =>
-                                  handleDeleteNoLeave(
-                                    rec.franchiseeId,
-                                    rec.franchiseeName
-                                  )
-                                }
-                                className="h-7 px-2 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
-                              >
-                                <Trash2 className="h-3 w-3 mr-1" />
-                                Clear
-                              </Button>
+                          <TableCell className="py-3 text-right whitespace-nowrap w-[90px] min-w-[90px]">
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => {
+                                      setNoLeaveConfirmedSuccess(false);
+                                      setFormFranchiseeId(rec.franchiseeId);
+                                      setFormFranchiseeName(rec.franchiseeName);
+                                      setNoLeaveNotes(rec.notes || '');
+                                      setIsNoLeaveModalOpen(true);
+                                    }}
+                                    aria-label="Edit operational notes"
+                                    className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-sky-50 transition-colors cursor-pointer"
+                                  >
+                                    <Edit3 className="h-4 w-4" aria-hidden="true" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent side="top">
+                                  <p className="text-xs font-medium">Edit notes</p>
+                                </TooltipContent>
+                              </Tooltip>
+
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() =>
+                                      handleDeleteNoLeave(
+                                        rec.franchiseeId,
+                                        rec.franchiseeName
+                                      )
+                                    }
+                                    aria-label="Clear declaration"
+                                    className="h-8 w-8 text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent side="top">
+                                  <p className="text-xs font-medium">Clear declaration</p>
+                                </TooltipContent>
+                              </Tooltip>
                             </div>
                           </TableCell>
                         </TableRow>
@@ -5846,6 +5950,7 @@ export default function FranchiseeLeaveRegisterClient() {
                     </TableBody>
                   </Table>
                 </div>
+              </TooltipProvider>
               )}
             </CardContent>
           </TabsContent>

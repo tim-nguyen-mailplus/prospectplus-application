@@ -48,6 +48,7 @@ export default function ScfClient({
     contactPhone: contact?.phone || '',
     customerServiceEmail: lead.customerServiceEmail || '',
     customerPhone: lead.customerPhone || '',
+    accountsPhone: lead.accountsPhone || '',
   });
 
   const [savingDetails, setSavingDetails] = useState(false);
@@ -89,6 +90,7 @@ export default function ScfClient({
       contactPhone: formData.contactPhone,
       customerServiceEmail: formData.customerServiceEmail,
       customerPhone: formData.customerPhone,
+      accountsPhone: formData.accountsPhone,
     }, scf.id);
     setSavingContacts(false);
     if (res.success) {
@@ -100,6 +102,7 @@ export default function ScfClient({
       }
       lead.customerServiceEmail = formData.customerServiceEmail;
       lead.customerPhone = formData.customerPhone;
+      lead.accountsPhone = formData.accountsPhone;
     } else {
       alert(res.message || 'Failed to update contacts.');
     }
@@ -516,12 +519,12 @@ export default function ScfClient({
                     {isEditingContacts ? (
                       <div className="space-y-1.5">
                         <Input value={formData.customerServiceEmail} onChange={e => setFormData({...formData, customerServiceEmail: e.target.value})} placeholder="AP Email" className="h-7 text-xs" />
-                        <Input value={formData.customerPhone} onChange={e => setFormData({...formData, customerPhone: e.target.value})} placeholder="AP Phone" className="h-7 text-xs" />
+                        <Input value={formData.accountsPhone} onChange={e => setFormData({...formData, accountsPhone: e.target.value})} placeholder="AP Phone" className="h-7 text-xs" />
                       </div>
                     ) : (
                       <div className="space-y-1">
                         <p className="text-xs font-semibold text-slate-700 break-all leading-normal">{lead.customerServiceEmail || 'Same as service contact'}</p>
-                        <p className="text-xs text-slate-500 leading-normal">{lead.customerPhone || '-'}</p>
+                        <p className="text-xs text-slate-500 leading-normal">{lead.accountsPhone || lead.customerPhone || '-'}</p>
                       </div>
                     )}
                   </div>
@@ -529,7 +532,7 @@ export default function ScfClient({
 
                 {isEditingContacts && (
                   <div className="flex justify-end gap-2 pt-1 animate-in fade-in slide-in-from-top-1">
-                    <Button variant="outline" size="sm" onClick={() => { setIsEditingContacts(false); setFormData({...formData, contactName: contact?.name || '', contactEmail: contact?.email || '', contactPhone: contact?.phone || '', customerServiceEmail: lead.customerServiceEmail || '', customerPhone: lead.customerPhone || ''}); }} disabled={savingContacts} className="h-7 text-xs">
+                    <Button variant="outline" size="sm" onClick={() => { setIsEditingContacts(false); setFormData({...formData, contactName: contact?.name || '', contactEmail: contact?.email || '', contactPhone: contact?.phone || '', customerServiceEmail: lead.customerServiceEmail || '', customerPhone: lead.customerPhone || '', accountsPhone: lead.accountsPhone || ''}); }} disabled={savingContacts} className="h-7 text-xs">
                       Cancel
                     </Button>
                     <Button size="sm" onClick={handleSaveContacts} disabled={savingContacts} className="h-7 text-xs bg-primary text-white">

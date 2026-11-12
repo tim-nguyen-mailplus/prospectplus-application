@@ -54,6 +54,7 @@ export interface UserManagementQuickFilter {
 interface UserManagementTableProps {
   refreshTrigger?: number;
   quickFilter?: UserManagementQuickFilter | null;
+  franchisee2FAEnabled?: boolean;
 }
 
 import { 
@@ -65,7 +66,29 @@ import {
   SUPER_ADMIN_REQUIRING_APPROVAL_UID 
 } from '@/services/admin-approval';
 
-export function UserManagementTable({ refreshTrigger = 0, quickFilter = null }: UserManagementTableProps = {}) {
+export function UserManagementTable({ 
+  refreshTrigger = 0, 
+  quickFilter = null,
+  franchisee2FAEnabled: propFranchisee2FAEnabled,
+}: UserManagementTableProps = {}) {
+  const [internalFranchisee2FAEnabled, setInternalFranchisee2FAEnabled] = useState<boolean>(false);
+  const effectiveFranchisee2FAEnabled = typeof propFranchisee2FAEnabled === 'boolean'
+    ? propFranchisee2FAEnabled
+    : internalFranchisee2FAEnabled;
+
+  useEffect(() => {
+    if (typeof propFranchisee2FAEnabled !== 'boolean') {
+      fetch('/api/admin/settings/security')
+        .then(res => res.json())
+        .then(data => {
+          if (data.success && typeof data.franchisee2FAEnabled === 'boolean') {
+            setInternalFranchisee2FAEnabled(data.franchisee2FAEnabled);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [propFranchisee2FAEnabled]);
+
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [approvalRequests, setApprovalRequests] = useState<AdminApprovalRequest[]>([]);
   const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
@@ -334,7 +357,8 @@ export function UserManagementTable({ refreshTrigger = 0, quickFilter = null }: 
       setNewPhoneNumber(userToEdit.phoneNumber || '');
       setNewMobileNumber(userToEdit.mobileNumber || userToEdit.phoneNumber || '');
       const isTargetFranchisee = Boolean(isFranchiseeUser);
-      if (!userToEdit.requires2FA) {
+      const isTarget2FAActive = Boolean(userToEdit.requires2FA) || (isTargetFranchisee && effectiveFranchisee2FAEnabled);
+      if (!isTarget2FAActive) {
         setNewTwoFactorOption('disabled');
       } else if (isTargetFranchisee) {
         if (userToEdit.twoFactorMethod === 'totp' && userToEdit.totpConfirmed && !userToEdit.mobileNumber) {
@@ -362,7 +386,7 @@ export function UserManagementTable({ refreshTrigger = 0, quickFilter = null }: 
       setNewContactDetailsConfirmed(Boolean(userToEdit.contactDetailsConfirmed || userToEdit.mobileVerified));
       setNewCustomerInvoicingAccess(hasFranchiseeCustomerInvoicingAccess(userToEdit));
     }
-  }, [userToEdit]);
+  }, [userToEdit, effectiveFranchisee2FAEnabled]);
 
   const handleReset2FA = async (targetUser: UserProfile, disable = false) => {
     if (!userProfile?.uid) return;
@@ -523,6 +547,13 @@ export function UserManagementTable({ refreshTrigger = 0, quickFilter = null }: 
       : [];
     return roleStr === 'franchisee' || assigned.includes('franchisee');
   }, []);
+
+  const isUser2FAActive = useCallback((u: UserProfile | null | undefined): boolean => {
+    if (!u) return false;
+    if (u.requires2FA) return true;
+    if (isFranchiseeUser(u) && effectiveFranchisee2FAEnabled) return true;
+    return false;
+  }, [effectiveFranchisee2FAEnabled, isFranchiseeUser]);
 
   const handleToggleCustomerInvoicingAccess = async (targetUser: UserProfile, enabled: boolean) => {
     setTogglingInvoicingUid(targetUser.uid);
@@ -1176,7 +1207,7 @@ export function UserManagementTable({ refreshTrigger = 0, quickFilter = null }: 
 
     if (twoFactorFilter !== 'all') {
       result = result.filter(u => {
-        const has2FA = Boolean(u.requires2FA);
+        const has2FA = isUser2FAActive(u);
         if (twoFactorFilter === 'enabled') return has2FA;
         if (twoFactorFilter === 'disabled') return !has2FA;
         if (twoFactorFilter === 'totp') return has2FA && u.twoFactorMethod === 'totp';
@@ -1228,7 +1259,7 @@ export function UserManagementTable({ refreshTrigger = 0, quickFilter = null }: 
     }
 
     return result;
-  }, [statusFilteredUsers, selectedRoles, nameFilter, emailFilter, emailVerifiedFilter, twoFactorFilter, franchisee2FAFilter, searchTerm, sortConfig, verificationMap, isFranchiseeUser]);
+  }, [statusFilteredUsers, selectedRoles, nameFilter, emailFilter, emailVerifiedFilter, twoFactorFilter, franchisee2FAFilter, searchTerm, sortConfig, verificationMap, isFranchiseeUser, isUser2FAActive]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -2256,12 +2287,22 @@ export function UserManagementTable({ refreshTrigger = 0, quickFilter = null }: 
 
                     {/* 2FA Method Cell */}
                     <TableCell className="py-3">
-                      {!user.requires2FA ? (
+                      {!isUser2FAActive(user) ? (
                         <span className="text-muted-foreground text-xs font-normal">Off</span>
                       ) : isFranchiseeUser(user) ? (
-                        <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[11px] font-medium">
-                          <ShieldCheck className="mr-1 h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> Auth / SMS
-                        </Badge>
+                        user.twoFactorMethod === 'totp' ? (
+                          <Badge className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300 whitespace-nowrap text-[11px] font-medium">
+                            <Key className="mr-1 h-3 w-3 text-purple-600 dark:text-purple-400" aria-hidden="true" /> Google Auth
+                          </Badge>
+                        ) : user.twoFactorMethod === 'sms' ? (
+                          <Badge className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300 whitespace-nowrap text-[11px] font-medium">
+                            <Smartphone className="mr-1 h-3 w-3 text-blue-600 dark:text-blue-400" aria-hidden="true" /> SMS 2FA
+                          </Badge>
+                        ) : (
+                          <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[11px] font-medium">
+                            <ShieldCheck className="mr-1 h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> Auth / SMS
+                          </Badge>
+                        )
                       ) : user.twoFactorMethod === 'totp' ? (
                         <Badge className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300 whitespace-nowrap text-[11px] font-medium">
                           <Key className="mr-1 h-3 w-3 text-purple-600 dark:text-purple-400" aria-hidden="true" /> Google Auth
@@ -3268,7 +3309,7 @@ export function UserManagementTable({ refreshTrigger = 0, quickFilter = null }: 
                      );
                    })()}
 
-                   {userToEdit?.requires2FA && isSuperAdmin && (
+                   {userToEdit && (userToEdit.requires2FA || isUser2FAActive(userToEdit)) && isSuperAdmin && (
                      <div className="pt-2 border-t flex items-center justify-between">
                        <span className="text-xs text-muted-foreground">Having login or verification issues?</span>
                        <Button

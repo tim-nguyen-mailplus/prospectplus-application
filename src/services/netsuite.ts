@@ -589,6 +589,7 @@ export interface NetSuiteUpdateCustomerPayload {
     serviceEmail?: string;
     accountsEmail?: string;
     phone: string;
+    accountsPhone?: string;
     franchiseeId: string;
     prospectPlusId: string;
     abn?: string;
@@ -612,6 +613,7 @@ export async function sendCompanyCustomerUpdateToNetSuite(payload: NetSuiteUpdat
         serviceEmail,
         accountsEmail,
         phone,
+        accountsPhone,
         franchiseeId,
         prospectPlusId,
         abn,
@@ -641,6 +643,7 @@ export async function sendCompanyCustomerUpdateToNetSuite(payload: NetSuiteUpdat
         serviceEmail: resolvedServiceEmail,
         accountsEmail: resolvedAccountsEmail,
         phone: phone || '',
+        accountsPhone: accountsPhone || '',
         website: website || '',
         industry: industry || '',
         franchiseeId: franchiseeId || '',

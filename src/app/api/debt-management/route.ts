@@ -10,10 +10,12 @@ import {
   escalateDebtCancellationRequest,
   toggleInvoicePaymentWatch,
   notifyInvoicePaymentWatchers,
+  fetchOpenTicketsForCompany,
+  resolveCompanyPhoneNumber,
 } from '@/lib/debt-management-server';
 import { sendOverdueInvoicesEmail } from '@/lib/debt-management-email';
 import { DebtManagementPostRequest, DebtAssignedUser } from '@/lib/debt-management-types';
-import { canManageDebtAllocations } from '@/lib/lead-permissions';
+import { canManageDebtAllocations, canAccessDebtManagement, canFranchiseeAccessLead, isFranchiseeRole } from '@/lib/lead-permissions';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,8 +26,48 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const notesForCompany = (searchParams.get('notesForCompany') || '').trim();
 
+    // Caller identity and permissions check
+    const callerUid = (req.headers.get('x-user-uid') || searchParams.get('userUid') || '').trim();
+    const callerRole = (req.headers.get('x-user-role') || searchParams.get('userRole') || '').trim();
+    const callerEmail = (req.headers.get('x-user-email') || '').trim().toLowerCase();
+
+    let uData: any = null;
+    if (callerUid) {
+      const userDoc = await db.collection('users').doc(callerUid).get().catch(() => null);
+      uData = userDoc && userDoc.exists ? userDoc.data() : null;
+    }
+    const resolvedProfile = uData || { role: callerRole as any, activeRole: callerRole, email: callerEmail, uid: callerUid };
+    const isSuperAdmin = Boolean(uData?.superAdmin || uData?.isSuperAdmin);
+
     // If caller wants specific notes for a company:
     if (notesForCompany) {
+      // Permission check: Admins, Superadmins, Finance, and Finance Managers can view all notes.
+      // Franchisees can view notes ONLY if the company belongs to their linked franchise territory.
+      const isDebtStaff = canAccessDebtManagement(resolvedProfile, isSuperAdmin, callerUid);
+
+      if (!isDebtStaff) {
+        const isFran = isFranchiseeRole(resolvedProfile);
+        if (isFran) {
+          const compDoc = await db.collection('companies').doc(notesForCompany).get().catch(() => null);
+          if (!compDoc || !compDoc.exists) {
+            return NextResponse.json({ success: false, error: 'Company not found' }, { status: 404 });
+          }
+          const compData = compDoc.data();
+          const canAccess = canFranchiseeAccessLead(compData as any, resolvedProfile);
+          if (!canAccess) {
+            return NextResponse.json(
+              { success: false, error: 'Forbidden: You do not have access to debt collection notes for this company.' },
+              { status: 403 }
+            );
+          }
+        } else {
+          return NextResponse.json(
+            { success: false, error: 'Forbidden: Unauthorized access to debt collection notes.' },
+            { status: 403 }
+          );
+        }
+      }
+
       const notesSnap = await db
         .collection('companies')
         .doc(notesForCompany)
@@ -43,24 +85,112 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, notes });
     }
 
+    // If caller wants open tickets for a company:
+    const ticketsForCompany = (searchParams.get('ticketsForCompany') || '').trim();
+    if (ticketsForCompany) {
+      const isDebtStaff = canAccessDebtManagement(resolvedProfile, isSuperAdmin, callerUid);
+      if (!isDebtStaff) {
+        const isFran = isFranchiseeRole(resolvedProfile);
+        if (isFran) {
+          const compDoc = await db.collection('companies').doc(ticketsForCompany).get().catch(() => null);
+          if (!compDoc || !compDoc.exists) {
+            return NextResponse.json({ success: false, error: 'Company not found' }, { status: 404 });
+          }
+          const compData = compDoc.data();
+          const canAccess = canFranchiseeAccessLead(compData as any, resolvedProfile);
+          if (!canAccess) {
+            return NextResponse.json(
+              { success: false, error: 'Forbidden: You do not have access to tickets for this company.' },
+              { status: 403 }
+            );
+          }
+        } else {
+          return NextResponse.json(
+            { success: false, error: 'Forbidden: Unauthorized access to customer tickets.' },
+            { status: 403 }
+          );
+        }
+      }
+
+      const accNum = (searchParams.get('accountNumber') || '').trim();
+      const compName = (searchParams.get('companyName') || '').trim();
+      const tickets = await fetchOpenTicketsForCompany(db, ticketsForCompany, accNum, compName);
+      return NextResponse.json({ success: true, tickets });
+    }
+
+    // If caller wants live company details (latest phone, contacts, info):
+    const companyDetails = (searchParams.get('companyDetails') || '').trim();
+    if (companyDetails) {
+      const isDebtStaff = canAccessDebtManagement(resolvedProfile, isSuperAdmin, callerUid);
+      let compDoc = await db.collection('companies').doc(companyDetails).get().catch(() => null);
+      if (!compDoc || !compDoc.exists) {
+        compDoc = await db.collection('leads').doc(companyDetails).get().catch(() => null);
+      }
+
+      // If still not found by doc id, search secondary fields
+      if (!compDoc || !compDoc.exists) {
+        const byEntity = await db
+          .collection('companies')
+          .where('customerEntityId', '==', companyDetails)
+          .limit(1)
+          .get()
+          .catch(() => null);
+        if (byEntity && !byEntity.empty) {
+          compDoc = byEntity.docs[0] as any;
+        }
+      }
+
+      if (!compDoc || !compDoc.exists) {
+        return NextResponse.json({ success: false, error: 'Company not found' }, { status: 404 });
+      }
+
+      const compData = compDoc.data() || {};
+      if (!isDebtStaff) {
+        const isFran = isFranchiseeRole(resolvedProfile);
+        if (isFran) {
+          const canAccess = canFranchiseeAccessLead(compData as any, resolvedProfile);
+          if (!canAccess) {
+            return NextResponse.json(
+              { success: false, error: 'Forbidden: You do not have access to this company.' },
+              { status: 403 }
+            );
+          }
+        } else {
+          return NextResponse.json(
+            { success: false, error: 'Forbidden: Unauthorized access.' },
+            { status: 403 }
+          );
+        }
+      }
+
+      const phone = resolveCompanyPhoneNumber(compData);
+      const contacts = Array.isArray(compData.contacts) ? compData.contacts : [];
+
+      return NextResponse.json({
+        success: true,
+        company: {
+          id: compDoc.id,
+          phone,
+          customerPhone: compData.customerPhone || phone,
+          contacts,
+          companyName: compData.companyName || compData.name || '',
+          accountNumber: compData.accountNumber || compData.customerEntityId || compData.netsuiteId || compDoc.id,
+          email: compData.email || compData.billingEmail || compData.accountsEmail || '',
+        },
+      });
+    }
+
     const search = (searchParams.get('search') || '').trim().toLowerCase();
     const assignedTo = (searchParams.get('assignedTo') || 'all').trim();
     const agingBucket = (searchParams.get('agingBucket') || 'all').trim();
     const debtStatus = (searchParams.get('status') || 'all').trim();
     const asOfDate = searchParams.get('asOfDate') || undefined;
 
-    // Caller identity and permissions check
-    const callerUid = (req.headers.get('x-user-uid') || searchParams.get('userUid') || '').trim();
-    const callerRole = (req.headers.get('x-user-role') || searchParams.get('userRole') || '').trim();
-    const callerEmail = (req.headers.get('x-user-email') || '').trim().toLowerCase();
-
     let isManager = false;
     if (callerUid) {
-      const userDoc = await db.collection('users').doc(callerUid).get().catch(() => null);
-      const uData = userDoc && userDoc.exists ? userDoc.data() : null;
       isManager = canManageDebtAllocations(
-        uData || { role: callerRole as any, email: callerEmail },
-        false,
+        resolvedProfile,
+        isSuperAdmin,
         callerUid
       );
     } else if (callerRole) {

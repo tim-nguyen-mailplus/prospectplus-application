@@ -28,8 +28,11 @@ import {
   DebtCallOutcome,
   DebtInvoice,
   DebtAssignedUser,
+  DebtOpenTicket,
+  DebtContact,
   formatCurrency,
 } from '@/lib/debt-management-types';
+import { cn } from '@/lib/utils';
 import {
   Phone,
   Mail,
@@ -37,6 +40,7 @@ import {
   Clock,
   DollarSign,
   AlertTriangle,
+  AlertCircle,
   FileText,
   UserCheck,
   Send,
@@ -48,6 +52,7 @@ import {
   ExternalLink,
   Receipt,
   User,
+  Users,
   Zap,
   Sparkles,
   ArrowRight,
@@ -65,8 +70,21 @@ import { useToast } from '@/hooks/use-toast';
 import { DebtCancellationDialog } from './debt-cancellation-dialog';
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
 import { DebtEmailInvoicesDialog } from './debt-email-invoices-dialog';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, collection, query, where, orderBy, getDocs, limit } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
+import { useAuth } from '@/hooks/use-auth';
+import { initiateOutboundCall, buildInitiatedCallActivity, resolveUserTelephonyProvider } from '@/lib/telephony';
+import { logActivity } from '@/services/firebase';
+import { getCallTranscriptByCallId } from '@/ai/flows/get-call-transcript-flow';
+import { analyzeDebtCall, AnalyzeDebtCallOutput } from '@/ai/flows/analyze-debt-call-flow';
+import { TranscriptViewer } from '@/components/transcript-viewer';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Headphones, Volume2, Play, RefreshCw, Wand2 } from 'lucide-react';
 
 interface DebtActionDrawerProps {
   open: boolean;
@@ -163,6 +181,7 @@ export function DebtActionDrawer({
   onToggleWatch,
 }: DebtActionDrawerProps) {
   const { toast } = useToast();
+  const { user, userProfile } = useAuth();
 
   const [markingPaidId, setMarkingPaidId] = useState<string | null>(null);
 
@@ -173,6 +192,21 @@ export function DebtActionDrawer({
   const [promiseToPayDate, setPromiseToPayDate] = useState('');
   const [promisedAmount, setPromisedAmount] = useState<string>('');
   const [isSavingNote, setIsSavingNote] = useState(false);
+
+  // Telephony Calls & Transcripts State
+  const [callActivities, setCallActivities] = useState<any[]>([]);
+  const [transcriptsMap, setTranscriptsMap] = useState<Record<string, any>>({});
+  const [isLoadingCalls, setIsLoadingCalls] = useState(false);
+  const [fetchingTranscriptId, setFetchingTranscriptId] = useState<string | null>(null);
+  const [selectedTranscript, setSelectedTranscript] = useState<any | null>(null);
+  const [isTranscriptViewerOpen, setIsTranscriptViewerOpen] = useState(false);
+
+  // Active Dialing Indicator
+  const [activeDialingNumber, setActiveDialingNumber] = useState<string | null>(null);
+
+  // AI Extraction & Note Polish State
+  const [isAnalyzingAI, setIsAnalyzingAI] = useState(false);
+  const [aiAnalysisResult, setAiAnalysisResult] = useState<AnalyzeDebtCallOutput | null>(null);
 
   // Rate Adjustment States
   const [fuelRateDraft, setFuelRateDraft] = useState('');
@@ -204,6 +238,14 @@ export function DebtActionDrawer({
   const [invoiceSortKey, setInvoiceSortKey] = useState<'date' | 'amount'>('date');
   const [invoiceSortDir, setInvoiceSortDir] = useState<'asc' | 'desc'>('asc');
 
+  // Phone, Linked Contacts & Open Tickets States
+  const [resolvedPhone, setResolvedPhone] = useState<string>('');
+  const [contacts, setContacts] = useState<DebtContact[]>([]);
+  const [openTickets, setOpenTickets] = useState<DebtOpenTicket[]>([]);
+  const [isLoadingTickets, setIsLoadingTickets] = useState(false);
+  const [selectedContact, setSelectedContact] = useState<DebtContact | null>(null);
+  const [activeTab, setActiveTab] = useState<string>('call_down');
+
   // Quick date calculators
   const getOffsetDate = (days: number) => {
     const d = new Date();
@@ -225,9 +267,65 @@ export function DebtActionDrawer({
     return end.toISOString().slice(0, 10);
   };
 
+  const fetchOpenTickets = async (companyId: string, accountNumber?: string, companyName?: string) => {
+    if (!companyId && !accountNumber && !companyName) return;
+    setIsLoadingTickets(true);
+    try {
+      const res = await fetch(
+        `/api/debt-management?ticketsForCompany=${encodeURIComponent(companyId)}&accountNumber=${encodeURIComponent(accountNumber || '')}&companyName=${encodeURIComponent(companyName || '')}`,
+        {
+          headers: {
+            'x-user-uid': user?.uid || '',
+            'x-user-role': userProfile?.activeRole || userProfile?.role || '',
+            'x-user-email': user?.email || '',
+          },
+        }
+      );
+      if (res.ok) {
+        const d = await res.json();
+        setOpenTickets(d.tickets || []);
+      }
+    } catch (err) {
+      console.error('Error fetching company open tickets:', err);
+    } finally {
+      setIsLoadingTickets(false);
+    }
+  };
+
+  const fetchLiveCompanyDetails = async (companyId: string) => {
+    if (!companyId) return;
+    try {
+      const res = await fetch(`/api/debt-management?companyDetails=${encodeURIComponent(companyId)}`, {
+        headers: {
+          'x-user-uid': user?.uid || '',
+          'x-user-role': userProfile?.activeRole || userProfile?.role || '',
+          'x-user-email': user?.email || '',
+        },
+      });
+      if (res.ok) {
+        const d = await res.json();
+        if (d.company) {
+          if (d.company.phone) {
+            setResolvedPhone(d.company.phone);
+          }
+          if (Array.isArray(d.company.contacts) && d.company.contacts.length > 0) {
+            setContacts(d.company.contacts);
+          }
+        }
+      }
+    } catch (err) {
+      console.error('Error fetching live company details:', err);
+    }
+  };
+
   // Sync draft states on account load
   useEffect(() => {
     if (account) {
+      setResolvedPhone(account.phone || account.customerPhone || '');
+      setContacts(account.contacts || []);
+      setOpenTickets(account.openTickets || []);
+      setSelectedContact(null);
+      setActiveTab('call_down');
       setNextCallbackDate(account.nextCallbackDate || '');
       setPromiseToPayDate(account.promiseToPayDate || '');
       setPromisedAmount(
@@ -246,9 +344,202 @@ export function DebtActionDrawer({
       setReassignUid(account.assignedTo?.uid || 'none');
       setInvoiceSortKey('date');
       setInvoiceSortDir('asc');
+      setAiAnalysisResult(null);
+      setActiveDialingNumber(null);
       fetchNotes(account.companyId);
+      fetchCallsAndTranscripts(account.companyId);
+      fetchOpenTickets(account.companyId, account.accountNumber, account.companyName);
+      if (!account.phone || !account.contacts || account.contacts.length === 0) {
+        fetchLiveCompanyDetails(account.companyId);
+      }
     }
   }, [account]);
+
+  const fetchCallsAndTranscripts = async (companyId: string) => {
+    if (!companyId) return;
+    setIsLoadingCalls(true);
+    try {
+      const actRef = collection(firestore, 'companies', companyId, 'activity');
+      const actSnap = await getDocs(
+        query(actRef, where('type', '==', 'Call'), orderBy('date', 'desc'), limit(50))
+      ).catch(() => null);
+
+      if (actSnap && !actSnap.empty) {
+        setCallActivities(actSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      } else {
+        setCallActivities([]);
+      }
+
+      const transRef = collection(firestore, 'companies', companyId, 'transcripts');
+      const transSnap = await getDocs(
+        query(transRef, orderBy('date', 'desc'), limit(50))
+      ).catch(() => null);
+
+      if (transSnap && !transSnap.empty) {
+        const tMap: Record<string, any> = {};
+        transSnap.docs.forEach((d) => {
+          const data = d.data();
+          if (data.callId) {
+            tMap[String(data.callId)] = { id: d.id, ...data };
+          }
+        });
+        setTranscriptsMap(tMap);
+      } else {
+        setTranscriptsMap({});
+      }
+    } catch (e) {
+      console.error('Error loading debt customer calls/transcripts:', e);
+    } finally {
+      setIsLoadingCalls(false);
+    }
+  };
+
+  const handleInitiateCall = async (phoneToCall?: string, contactName?: string) => {
+    const rawPhone = phoneToCall || resolvedPhone || account?.phone || account?.customerPhone;
+    if (!rawPhone || !account) return;
+    const cleanPhone = rawPhone.trim().replace(/[^\d+]/g, '');
+    if (!cleanPhone) {
+      toast({ variant: 'destructive', title: 'Invalid Phone', description: 'No valid phone number to dial.' });
+      return;
+    }
+
+    const provider = resolveUserTelephonyProvider(userProfile);
+    const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'AirCall';
+
+    initiateOutboundCall(cleanPhone, userProfile);
+    setActiveDialingNumber(cleanPhone);
+
+    if (contactName) {
+      const matched = contacts.find((c) => c.name === contactName);
+      if (matched) {
+        setSelectedContact(matched);
+      }
+    }
+
+    try {
+      const activityPayload = buildInitiatedCallActivity(cleanPhone, userProfile, {
+        sourceLabel: 'Debt Management',
+        contextLabel: `${account.companyName}${contactName ? ` (${contactName})` : ''}`,
+      });
+      await logActivity(account.companyId, activityPayload, 'companies');
+      toast({
+        title: `Opening ${providerLabel}`,
+        description: `Dialing ${cleanPhone} for ${account.companyName}${contactName ? ` (${contactName})` : ''}...`,
+      });
+      // Refresh call activities list after a brief delay
+      setTimeout(() => {
+        fetchCallsAndTranscripts(account.companyId);
+      }, 1500);
+    } catch (err: any) {
+      console.error('Error logging initiated call activity:', err);
+    }
+  };
+
+  const handleFetchTranscript = async (callId: string) => {
+    if (!callId || !account) return;
+    setFetchingTranscriptId(callId);
+    try {
+      const provider = resolveUserTelephonyProvider(userProfile);
+      const res = await getCallTranscriptByCallId({
+        callId,
+        leadId: account.companyId,
+        leadAuthor: currentUser?.name || user?.displayName || 'Debt Collector',
+        provider,
+        collectionType: 'companies',
+      });
+
+      if (res.transcriptFound) {
+        toast({ title: 'Transcript Retrieved', description: 'Call transcript loaded successfully.' });
+        // Refresh transcripts
+        const transRef = collection(firestore, 'companies', account.companyId, 'transcripts');
+        const snap = await getDocs(query(transRef, where('callId', '==', callId), limit(1)));
+        if (!snap.empty) {
+          const tDoc = { id: snap.docs[0].id, ...snap.docs[0].data() };
+          setTranscriptsMap((prev) => ({ ...prev, [callId]: tDoc }));
+          setSelectedTranscript(tDoc);
+          setIsTranscriptViewerOpen(true);
+        }
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Transcript Pending',
+          description:
+            res.error ||
+            'Transcript is still processing or unavailable in your telephony account. You can listen to the audio recording or click "⚡ Polish with AI" on your rough notes.',
+        });
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: err?.message || 'Failed to fetch transcript.',
+      });
+    } finally {
+      setFetchingTranscriptId(null);
+    }
+  };
+
+  const handleAnalyzeWithAI = async (sourceType: 'transcript' | 'rough_notes', contentToAnalyze?: string) => {
+    if (!account) return;
+    const text = (contentToAnalyze || (sourceType === 'rough_notes' ? noteText : '')).trim();
+    if (!text) {
+      toast({
+        variant: 'destructive',
+        title: 'No Content to Analyze',
+        description:
+          sourceType === 'rough_notes'
+            ? 'Please enter some rough notes or bullet points into the note box first.'
+            : 'No transcript content found to analyze.',
+      });
+      return;
+    }
+
+    setIsAnalyzingAI(true);
+    try {
+      const res = await analyzeDebtCall({
+        sourceType,
+        content: text,
+        companyName: account.companyName,
+        totalOverdueBalance: account.totalOverdueBalance,
+        overdueInvoices: account.invoices.map((i) => i.invoiceDocumentID || i.id),
+      });
+
+      if (res.success && res.data) {
+        setAiAnalysisResult(res.data);
+        toast({
+          title: '✨ AI Analysis Complete',
+          description: 'Review the extracted summary and click "Apply" to populate the form.',
+        });
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Analysis Failed',
+          description: res.error || 'Could not analyze call content.',
+        });
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Analysis Error',
+        description: err?.message || 'Failed to analyze call.',
+      });
+    } finally {
+      setIsAnalyzingAI(false);
+    }
+  };
+
+  const handleApplyAISummary = (analysis: AnalyzeDebtCallOutput) => {
+    if (analysis.outcome) setOutcome(analysis.outcome);
+    if (analysis.promiseToPayDate) setPromiseToPayDate(analysis.promiseToPayDate);
+    if (analysis.promisedAmount != null) setPromisedAmount(String(analysis.promisedAmount));
+    if (analysis.recommendedCallbackDate) setNextCallbackDate(analysis.recommendedCallbackDate);
+    if (analysis.structuredNote) setNoteText(analysis.structuredNote);
+
+    toast({
+      title: 'Applied to Call Log',
+      description: 'Outcome, commitments, dates, and structured note have been populated.',
+    });
+  };
 
   const fetchNotes = async (companyId: string) => {
     setIsLoadingNotes(true);
@@ -372,6 +663,14 @@ export function DebtActionDrawer({
 
     setIsSavingNote(true);
     try {
+      let formattedNote = noteText.trim();
+      if (selectedContact) {
+        const contactHeader = `Spoke with: ${selectedContact.name}${selectedContact.title ? ` (${selectedContact.title})` : ''}`;
+        if (!formattedNote.includes(selectedContact.name)) {
+          formattedNote = `[${contactHeader}]\n${formattedNote}`;
+        }
+      }
+
       const res = await fetch('/api/debt-management', {
         method: 'POST',
         headers: {
@@ -383,7 +682,7 @@ export function DebtActionDrawer({
         body: JSON.stringify({
           action: 'log_call_note',
           companyId: account.companyId,
-          note: noteText.trim(),
+          note: formattedNote,
           outcome,
           nextCallbackDate: nextCallbackDate || null,
           promiseToPayDate: promiseToPayDate || null,
@@ -567,33 +866,43 @@ export function DebtActionDrawer({
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent className="w-full sm:max-w-2xl bg-white overflow-y-auto p-0 flex flex-col border-l border-slate-200">
+        <SheetContent className="w-full sm:max-w-3xl md:max-w-5xl lg:max-w-6xl xl:max-w-[94vw] 2xl:max-w-[1440px] bg-slate-100 overflow-y-auto p-0 flex flex-col border-l border-slate-200 shadow-2xl">
+          <SheetHeader className="sr-only">
+            <SheetTitle>Debt Action Drawer - {account.companyName}</SheetTitle>
+            <SheetDescription>Work account, log calls, review overdue invoices, and manage debt recovery.</SheetDescription>
+          </SheetHeader>
+
           {/* Top Header Card */}
           <div className="relative overflow-hidden p-6 bg-gradient-to-br from-[#095c7b] via-[#074760] to-[#042838] text-white border-b border-white/10 shadow-md">
             {/* Ambient decorative glow */}
             <div className="absolute top-0 right-0 w-80 h-80 bg-white/5 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
             <div className="absolute bottom-0 left-1/3 w-60 h-60 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
 
-            <div className="relative z-10 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-              <div className="space-y-2">
+            <div className="relative z-10 flex flex-col lg:flex-row lg:items-start justify-between gap-5">
+              <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-mono uppercase px-2.5 py-0.5 rounded-md bg-white/15 border border-white/20 text-white font-semibold tracking-wider backdrop-blur-sm">
-                    {account.accountNumber}
+                    ACCT: {account.accountNumber}
                   </span>
                   <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wide shadow-2xs ${risk.color}`}>
                     {risk.label}
                   </span>
+                  {account.cancellationRequested && (
+                    <Badge variant="destructive" className="text-[10px] uppercase font-bold bg-rose-600 text-white border-0 shadow-2xs">
+                      Escalated to Sarah
+                    </Badge>
+                  )}
                 </div>
 
-                <div className="flex items-center gap-3 pt-0.5">
-                  <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center font-black text-sm text-white shrink-0 shadow-inner">
+                <div className="flex items-center gap-3.5 pt-0.5">
+                  <div className="w-12 h-12 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center font-black text-base text-white shrink-0 shadow-inner">
                     {account.companyName.slice(0, 2).toUpperCase()}
                   </div>
                   <div>
                     <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white leading-tight">
                       {account.companyName}
                     </h2>
-                    <div className="text-xs text-white/75 flex flex-wrap items-center gap-x-3.5 gap-y-1 mt-1 font-medium">
+                    <div className="text-xs text-white/80 flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 font-medium">
                       <span className="flex items-center gap-1.5">
                         <Building className="w-3.5 h-3.5 text-white/60" />
                         Franchisee: <strong className="text-white font-semibold">{account.franchiseeName || 'MailPlus'}</strong>
@@ -604,65 +913,125 @@ export function DebtActionDrawer({
                           Contact: <strong className="text-white font-semibold">{account.contactName}</strong>
                         </span>
                       )}
+                      {account.abn && (
+                        <span className="text-white/60 font-mono text-[11px]">
+                          ABN: {account.abn}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Total Overdue Exposure Glassmorphic Card */}
-              <div className="text-left sm:text-right shrink-0 bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-4 shadow-lg min-w-[185px]">
+              {/* Total Delinquent Balance Glassmorphic Card */}
+              <div className="text-left lg:text-right shrink-0 bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-4 shadow-lg min-w-[200px]">
                 <div className="text-[10px] uppercase tracking-wider text-white/75 font-bold">
                   Total Delinquent Balance
                 </div>
                 <div className="text-2xl sm:text-3xl font-black text-white font-mono tracking-tight mt-0.5 drop-shadow-sm">
                   ${account.totalOverdueBalance.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
-                <div className="text-[11px] text-white/85 font-medium flex items-center sm:justify-end gap-1.5 mt-1">
+                <div className="text-[11px] text-white/85 font-medium flex items-center lg:justify-end gap-1.5 mt-1">
                   <span className="inline-block w-2 h-2 rounded-full bg-rose-400 animate-pulse" />
                   <span>{account.overdueInvoicesCount} overdue invoice{account.overdueInvoicesCount !== 1 ? 's' : ''}</span>
                 </div>
               </div>
             </div>
 
-            {/* Quick Contact & Action Buttons */}
-            <div className="relative z-10 flex flex-wrap items-center gap-2.5 mt-5 pt-4 border-t border-white/15">
-              {account.phone ? (
-                <a
-                  href={`tel:${account.phone.replace(/\s+/g, '')}`}
-                  className="inline-flex items-center gap-1.5 py-1.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition-all shadow-sm active:scale-95"
-                >
-                  <Phone className="w-3.5 h-3.5" />
-                  Call: {account.phone}
-                </a>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 text-xs text-white/65 bg-white/10 px-3 py-1.5 rounded-xl border border-white/10 italic">
-                  No phone number on record
-                </span>
-              )}
+            {/* Quick Contact & Action Buttons Toolbar */}
+            <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5 mt-5 pt-4 border-t border-white/15">
+              <div className="flex flex-wrap items-center gap-2">
+                {(resolvedPhone || account.phone || account.customerPhone) ? (
+                  <button
+                    type="button"
+                    onClick={() => handleInitiateCall(resolvedPhone || account.phone || account.customerPhone)}
+                    className="inline-flex items-center gap-1.5 py-1.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
+                    title="Click to dial via AirCall / Dialpad and record call activity"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    Call: {resolvedPhone || account.phone || account.customerPhone}
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-white/65 bg-white/10 px-3 py-1.5 rounded-xl border border-white/10 italic">
+                    No phone number on record
+                  </span>
+                )}
 
-              {account.email && (
-                <a
-                  href={`mailto:${account.email}?subject=Overdue%20MailPlus%20Invoices%20-%20${encodeURIComponent(account.companyName)}`}
-                  className="inline-flex items-center gap-1.5 py-1.5 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-medium transition-colors"
+                {/* Open Tickets Pill */}
+                {openTickets.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      document.getElementById('open-tickets-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="inline-flex items-center gap-1.5 py-1.5 px-3.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
+                    title="Customer has open support or delivery tickets. Click to inspect."
+                  >
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    {openTickets.length} Open {openTickets.length === 1 ? 'Ticket' : 'Tickets'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      document.getElementById('open-tickets-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="inline-flex items-center gap-1.5 py-1.5 px-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white/80 text-xs font-medium transition-colors cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
+                    0 Tickets
+                  </button>
+                )}
+
+                {/* Linked Contacts Pill */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    document.getElementById('linked-contacts-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="inline-flex items-center gap-1.5 py-1.5 px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-medium transition-colors cursor-pointer"
+                  title="View linked contacts"
+                >
+                  <Users className="w-3.5 h-3.5 text-white/80" />
+                  {contacts.length} Linked Contact{contacts.length !== 1 ? 's' : ''}
+                </button>
+
+                {/* Invoices Pill */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    document.getElementById('overdue-invoices-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="inline-flex items-center gap-1.5 py-1.5 px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-medium transition-colors cursor-pointer"
+                  title="View overdue invoices"
+                >
+                  <FileText className="w-3.5 h-3.5 text-white/80" />
+                  {account.overdueInvoicesCount} Overdue Invoice{account.overdueInvoicesCount !== 1 ? 's' : ''}
+                </button>
+
+                {account.email && (
+                  <a
+                    href={`mailto:${account.email}?subject=Overdue%20MailPlus%20Invoices%20-%20${encodeURIComponent(account.companyName)}`}
+                    className="inline-flex items-center gap-1.5 py-1.5 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-medium transition-colors"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    Email Accounts
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenEmailDialog()}
+                  className="inline-flex items-center gap-1.5 py-1.5 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-medium transition-colors cursor-pointer"
+                  title="Attach overdue invoices and send email statement"
                 >
                   <Mail className="w-3.5 h-3.5" />
-                  Email Accounts
-                </a>
-              )}
+                  <span>Email Invoices Statement</span>
+                </button>
+              </div>
 
-              {/* Attach Invoices into Email */}
-              <button
-                type="button"
-                onClick={() => handleOpenEmailDialog()}
-                className="inline-flex items-center gap-1.5 py-1.5 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-medium transition-colors cursor-pointer"
-                title="Attach overdue invoices and send email statement to customer or a new email ID"
-              >
-                <Mail className="w-3.5 h-3.5" />
-                <span>Email Invoices Statement</span>
-              </button>
-
-              {/* Reassignment Dropdown (Only Admins, Superadmins, and Finance Managers) */}
-              <div className="ml-auto flex items-center gap-2">
+              {/* Reassignment Dropdown */}
+              <div className="flex items-center gap-2">
                 <span className="text-xs text-white/70 font-medium">Assigned:</span>
                 {canManageAllocations ? (
                   <Select
@@ -692,359 +1061,328 @@ export function DebtActionDrawer({
                 )}
               </div>
             </div>
+
+            {/* Active Dialing Status Alert */}
+            {activeDialingNumber && (
+              <div className="relative z-10 mt-3 p-3 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-white flex items-center justify-between text-xs animate-in fade-in-50">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
+                  <span>
+                    Call placed to <strong>{activeDialingNumber}</strong>. When call ends in AirCall / Dialpad, recording and transcript will sync below.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveDialingNumber(null)}
+                  className="text-[11px] text-white/80 hover:text-white underline ml-3 shrink-0 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Tabbed Interactive Workbench */}
-          <div className="p-6 flex-1 bg-white">
-            <Tabs defaultValue="call_down" className="w-full">
-              <TabsList className="grid grid-cols-3 bg-slate-100/90 p-1.5 rounded-2xl mb-6 border border-slate-200/80">
-                <TabsTrigger
-                  value="call_down"
-                  className="rounded-xl py-2 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-sm text-slate-600 hover:text-slate-900"
-                >
-                  Call Down &amp; Notes
-                </TabsTrigger>
-                <TabsTrigger
-                  value="invoices"
-                  className="rounded-xl py-2 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-sm text-slate-600 hover:text-slate-900"
-                >
-                  Overdue Invoices ({account.overdueInvoicesCount})
-                </TabsTrigger>
-                <TabsTrigger
-                  value="concessions"
-                  className="rounded-xl py-2 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-sm text-slate-600 hover:text-slate-900"
-                >
-                  Rates &amp; Concessions
-                </TabsTrigger>
-              </TabsList>
-
-              {/* TAB 1: CALL DOWN & NOTES */}
-              <TabsContent value="call_down" className="space-y-6">
-                {/* Active Reminders Banner */}
-                {(account.nextCallbackDate || account.promiseToPayDate) && (
-                  <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
-                    {account.nextCallbackDate && (
-                      <div className="flex items-center gap-2 text-amber-900">
-                        <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-                        <span>
-                          Next Call Back: <strong>{account.nextCallbackDate}</strong>
-                        </span>
-                      </div>
-                    )}
-                    {account.promiseToPayDate && (
-                      <div className="flex items-center gap-2 text-emerald-900">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span>
-                          Promised Payment: <strong className="font-mono">{formatCurrency(account.promisedAmount ?? account.totalOverdueBalance)}</strong> on <strong>{account.promiseToPayDate}</strong>
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Quick Note Fill Chips */}
-                <div>
-                  <div className="flex items-center justify-between mb-2.5">
-                    <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                      <Zap className="w-3.5 h-3.5 text-amber-500" />
-                      Quick Call Note Templates
-                    </div>
-                    <span className="text-[10px] text-slate-400">Click to pre-fill outcome &amp; conversation</span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {QUICK_NOTE_TEMPLATES.map((tpl) => {
-                      const Icon = tpl.icon;
-                      return (
-                        <button
-                          key={tpl.label}
-                          type="button"
-                          onClick={() => handleApplyTemplate(tpl)}
-                          className={`text-xs px-3 py-1.5 rounded-xl border flex items-center gap-1.5 font-medium transition-all cursor-pointer shadow-2xs hover:-translate-y-0.5 active:translate-y-0 ${tpl.chipClass}`}
-                        >
-                          <Icon className={`w-3.5 h-3.5 ${tpl.iconClass}`} />
-                          <span>{tpl.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Log Call Form Card */}
-                <div className="p-5 rounded-2xl border border-slate-200/90 bg-slate-50/70 space-y-4 shadow-2xs">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-200/70">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-xl bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center font-bold">
-                        <Phone className="w-4 h-4" />
+          {/* DUAL-PANE OPERATIONAL WORKBENCH */}
+          <div className="p-4 sm:p-6 bg-slate-100/90 flex-1">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              
+              {/* LEFT COLUMN: CONTEXT & INTELLIGENCE (5 COLS) */}
+              <div className="lg:col-span-5 space-y-5">
+                
+                {/* 1. Linked Company Contacts Card */}
+                <div id="linked-contacts-section" className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center font-bold">
+                        <Users className="w-4 h-4" />
                       </div>
                       <div>
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                          Record Call Outcome &amp; Schedule
+                        <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider">
+                          Linked Contacts ({contacts.length})
                         </h3>
-                        <p className="text-[11px] text-slate-400">Log customer communication &amp; next follow-up</p>
+                        <p className="text-[11px] text-slate-400">Direct contacts &amp; accounts payable</p>
                       </div>
                     </div>
-                    <Badge variant="outline" className="text-[11px] bg-white border-slate-200 font-medium text-slate-600 px-2.5 py-1 shadow-2xs">
-                      Collector: <strong className="text-slate-900 ml-1">{currentUser?.name || 'You'}</strong>
-                    </Badge>
+                    {(resolvedPhone || account.phone) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => handleInitiateCall(resolvedPhone || account.phone)}
+                        className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs h-7 px-2.5 font-bold gap-1 shadow-2xs cursor-pointer"
+                        title="Dial main company number"
+                      >
+                        <Phone className="w-3 h-3 text-emerald-300" />
+                        <span>Dial Main</span>
+                      </Button>
+                    )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <div>
-                      <Label className="text-xs font-semibold text-slate-700 mb-1.5 block">
-                        Call Outcome
-                      </Label>
-                      <Select value={outcome} onValueChange={(val: any) => setOutcome(val)}>
-                        <SelectTrigger className="bg-white text-xs border-slate-200 rounded-xl h-9">
-                          <SelectValue placeholder="Select outcome" />
-                        </SelectTrigger>
-                        <SelectContent className="bg-white">
-                          {CALL_OUTCOMES.map((o) => (
-                            <SelectItem key={o.value} value={o.value} className="text-xs">
-                              {o.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <Label className="text-xs font-semibold text-slate-700 block">
-                          Next Call Back Date
-                        </Label>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setNextCallbackDate(getOffsetDate(1))}
-                            className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 hover:border-[#095c7b] hover:text-[#095c7b] text-[10px] font-semibold transition-colors"
-                          >
-                            +1d
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setNextCallbackDate(getOffsetDate(2))}
-                            className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 hover:border-[#095c7b] hover:text-[#095c7b] text-[10px] font-semibold transition-colors"
-                          >
-                            +2d
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setNextCallbackDate(getOffsetDate(7))}
-                            className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 hover:border-[#095c7b] hover:text-[#095c7b] text-[10px] font-semibold transition-colors"
-                          >
-                            +1w
-                          </button>
-                        </div>
-                      </div>
-                      <DatePicker
-                        value={nextCallbackDate}
-                        onChange={(_date, dateStr) => setNextCallbackDate(dateStr)}
-                        placeholder="DD/MM/YYYY"
-                        inputClassName="bg-white text-xs border-slate-200 rounded-xl h-9"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Promise to Pay Container */}
-                  <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200/80 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        <span className="text-xs font-bold text-emerald-950">Promise to Pay Commitment (Optional)</span>
-                      </div>
-                      <span className="text-[10px] text-emerald-700 font-medium">Secures timeline &amp; halts escalation</span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                      <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                          <Label className="text-xs font-semibold text-emerald-900 block">
-                            Promise to Pay Date
-                          </Label>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setPromiseToPayDate(getUpcomingFriday())}
-                              className="px-2 py-0.5 rounded-md bg-white/90 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-[10px] font-semibold transition-colors"
-                            >
-                              This Friday
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setPromiseToPayDate(getEndOfMonth())}
-                              className="px-2 py-0.5 rounded-md bg-white/90 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-[10px] font-semibold transition-colors"
-                            >
-                              Month End
-                            </button>
-                          </div>
-                        </div>
-                        <DatePicker
-                          value={promiseToPayDate}
-                          onChange={(_date, dateStr) => setPromiseToPayDate(dateStr)}
-                          placeholder="DD/MM/YYYY"
-                          inputClassName="bg-white text-xs border-emerald-300 focus-visible:ring-emerald-500 rounded-xl h-9"
-                        />
-                      </div>
-
-                      <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                          <Label className="text-xs font-semibold text-emerald-900 block">
-                            Promised Amount ($ AUD)
-                          </Label>
-                          <button
-                            type="button"
-                            onClick={() => setPromisedAmount(String(account.totalOverdueBalance))}
-                            className="px-2 py-0.5 rounded-md bg-white/90 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-[10px] font-semibold transition-colors"
-                          >
-                            Full (${account.totalOverdueBalance.toLocaleString('en-AU', { maximumFractionDigits: 0 })})
-                          </button>
-                        </div>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          placeholder={account.totalOverdueBalance.toFixed(2)}
-                          value={promisedAmount}
-                          onChange={(e) => setPromisedAmount(e.target.value)}
-                          className="bg-white text-xs border-emerald-300 focus-visible:ring-emerald-500 font-mono rounded-xl h-9"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Notes Textarea */}
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <Label className="text-xs font-semibold text-slate-700 block">
-                        Call Notes &amp; Conversation Details
-                      </Label>
-                      <span className="text-[10px] text-slate-400">Recorded into permanent audit timeline</span>
-                    </div>
-                    <Textarea
-                      rows={3}
-                      value={noteText}
-                      onChange={(e) => setNoteText(e.target.value)}
-                      placeholder="e.g. Spoke to Jane in accounts. Confirmed invoice received. Scheduled EFT payment for Friday..."
-                      className="bg-white text-xs border-slate-200 focus-visible:ring-[#095c7b] rounded-xl resize-y"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap justify-between items-center gap-3 pt-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setShowCancelModal(true)}
-                      className="border border-rose-200 bg-rose-50/80 text-rose-700 hover:bg-rose-100 hover:text-rose-800 hover:border-rose-300 text-xs font-semibold rounded-xl px-4 py-2 h-9 gap-2 shadow-2xs transition-all active:scale-[0.98]"
-                    >
-                      <ShieldAlert className="w-4 h-4 text-rose-600" />
-                      Escalate to Sarah (Cancel)
-                    </Button>
-
-                    <Button
-                      type="button"
-                      onClick={handleSaveNote}
-                      disabled={isSavingNote || !noteText.trim()}
-                      className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl px-5 py-2 h-9 gap-2 shadow-sm shadow-[#095c7b]/25 active:scale-[0.98] transition-all disabled:opacity-50"
-                    >
-                      {isSavingNote ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          Saving Log...
-                        </>
-                      ) : (
-                        <>
-                          <Save className="w-4 h-4" />
-                          Save Call Note &amp; Schedule
-                        </>
-                      )}
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Notes History Timeline */}
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-2">
-                      <Clock className="w-3.5 h-3.5 text-slate-500" />
-                      Contact &amp; Call History Timeline
-                    </h4>
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold">
-                      {callNotes.length} log{callNotes.length !== 1 ? 's' : ''}
-                    </span>
-                  </div>
-
-                  {isLoadingNotes ? (
-                    <div className="py-8 text-center text-xs text-slate-400">
-                      <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#095c7b]" />
-                      Loading history...
-                    </div>
-                  ) : callNotes.length === 0 ? (
-                    <div className="p-6 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-400">
-                      {account.lastNoteSnippet ? (
-                        <div className="text-left bg-slate-50 p-3 rounded-lg border border-slate-200 text-slate-700">
-                          <div className="text-[11px] font-bold text-slate-500 mb-1">
-                            Latest Recorded Log:
-                          </div>
-                          <div>{account.lastNoteSnippet}</div>
-                          {account.lastContactOutcome && (
-                            <Badge variant="outline" className="mt-2 text-[10px]">
-                              {account.lastContactOutcome}
-                            </Badge>
-                          )}
-                        </div>
-                      ) : (
-                        'No previous call logs recorded. Log your first call attempt above.'
-                      )}
+                  {contacts.length === 0 ? (
+                    <div className="text-xs text-slate-500 py-3 text-center bg-slate-50 rounded-xl border border-slate-100 italic">
+                      No individual contacts linked. Main number: {resolvedPhone || account.phone || 'N/A'}
                     </div>
                   ) : (
-                    <div className="relative pl-5 space-y-3.5 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
-                      {callNotes.map((note) => (
-                        <div
-                          key={note.id}
-                          className="relative p-3.5 rounded-xl border border-slate-200 bg-white shadow-2xs text-xs space-y-2 hover:border-slate-300 transition-colors"
-                        >
-                          <span className="absolute -left-[23px] top-3.5 w-2.5 h-2.5 rounded-full bg-[#095c7b] ring-4 ring-white" />
-                          <div className="flex items-center justify-between">
-                            <Badge variant="outline" className={`text-[10px] font-bold ${getOutcomeBadgeStyle(note.outcome)}`}>
-                              {note.outcome}
-                            </Badge>
-                            <span className="text-[11px] text-slate-400 font-medium">
-                              {new Date(note.createdAt).toLocaleString('en-AU', {
-                                dateStyle: 'medium',
-                                timeStyle: 'short',
-                              })}
-                            </span>
-                          </div>
-                          <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">
-                            {note.note}
-                          </p>
-                          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                            <span>Logged by: <strong className="text-slate-700">{note.authorName}</strong></span>
-                            {note.promiseToPayDate && (
-                              <span className="text-emerald-800 font-bold font-mono bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                                Promise: {note.promiseToPayDate} ({formatCurrency(note.promisedAmount ?? 0)})
-                              </span>
+                    <div className="space-y-2.5">
+                      {contacts.map((contact, idx) => {
+                        const isSelected = selectedContact?.name === contact.name;
+                        return (
+                          <div
+                            key={contact.id || idx}
+                            className={cn(
+                              "p-3 rounded-xl border transition-all text-xs flex flex-col justify-between gap-2",
+                              isSelected
+                                ? "bg-sky-50/90 border-sky-300 shadow-xs"
+                                : "bg-slate-50/60 hover:bg-slate-50 border-slate-200/90"
                             )}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-900 flex items-center gap-1.5 truncate">
+                                  <span className="truncate">{contact.name}</span>
+                                  {contact.isAccountsPayable && (
+                                    <Badge variant="outline" className="text-[9px] uppercase px-1.5 py-0 font-bold bg-emerald-50 text-emerald-700 border-emerald-300 shrink-0">
+                                      Accounts Payable
+                                    </Badge>
+                                  )}
+                                  {contact.isPrimary && !contact.isAccountsPayable && (
+                                    <Badge variant="outline" className="text-[9px] uppercase px-1.5 py-0 font-bold bg-sky-50 text-sky-700 border-sky-300 shrink-0">
+                                      Primary
+                                    </Badge>
+                                  )}
+                                </div>
+                                {contact.title && (
+                                  <div className="text-[11px] text-slate-500 truncate">{contact.title}</div>
+                                )}
+                              </div>
+
+                              <Button
+                                type="button"
+                                variant={isSelected ? "default" : "outline"}
+                                size="sm"
+                                onClick={() => setSelectedContact(isSelected ? null : contact)}
+                                className={cn(
+                                  "h-6 text-[10px] px-2 font-semibold shrink-0 cursor-pointer",
+                                  isSelected ? "bg-[#095c7b] text-white" : "bg-white text-slate-600 hover:text-slate-900 border-slate-200"
+                                )}
+                              >
+                                {isSelected ? "✓ Spoke With" : "Select"}
+                              </Button>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-200/60 text-[11px]">
+                              {contact.phone && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleInitiateCall(contact.phone, contact.name)}
+                                  className="inline-flex items-center gap-1 text-slate-700 hover:text-emerald-700 bg-white hover:bg-emerald-50 px-2 py-0.5 rounded font-mono border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
+                                  title={`Dial Phone for ${contact.name}`}
+                                >
+                                  <Phone className="w-3 h-3 text-emerald-600" />
+                                  {contact.phone}
+                                </button>
+                              )}
+                              {contact.mobile && contact.mobile !== contact.phone && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleInitiateCall(contact.mobile, contact.name)}
+                                  className="inline-flex items-center gap-1 text-slate-700 hover:text-emerald-700 bg-white hover:bg-emerald-50 px-2 py-0.5 rounded font-mono border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
+                                  title={`Dial Mobile for ${contact.name}`}
+                                >
+                                  <Phone className="w-3 h-3 text-emerald-600" />
+                                  {contact.mobile}
+                                </button>
+                              )}
+                              {contact.email && (
+                                <a
+                                  href={`mailto:${contact.email}?subject=Overdue%20Invoices%20-%20${encodeURIComponent(account.companyName)}`}
+                                  className="inline-flex items-center gap-1 text-slate-600 hover:text-sky-700 hover:underline px-1 py-0.5"
+                                  title={`Email ${contact.email}`}
+                                >
+                                  <Mail className="w-3 h-3 text-slate-400" />
+                                  <span className="truncate max-w-[140px]">{contact.email}</span>
+                                </a>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
-              </TabsContent>
 
-              {/* TAB 2: OVERDUE INVOICES */}
-              <TabsContent value="invoices" className="space-y-4">
-                {/* Summary & Sorting Controls Toolbar */}
-                <div className="p-3.5 bg-slate-50/80 border border-slate-200/90 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5 mr-1">
-                      <ArrowUpDown className="w-3.5 h-3.5 text-[#095c7b]" />
-                      Sort Invoices:
+                {/* 2. Open Support & Delivery Tickets Card */}
+                <div id="open-tickets-section" className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-3">
+                  <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <div className={cn(
+                        "w-7 h-7 rounded-lg flex items-center justify-center font-bold",
+                        openTickets.length > 0 ? "bg-rose-100 text-rose-700" : "bg-emerald-100 text-emerald-700"
+                      )}>
+                        <AlertCircle className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-2">
+                          <span>Open Tickets &amp; Disputes</span>
+                          {openTickets.length > 0 ? (
+                            <Badge variant="destructive" className="h-4 px-1.5 text-[10px] font-black leading-none bg-rose-500">
+                              {openTickets.length}
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="h-4 px-1.5 text-[10px] font-bold leading-none bg-emerald-50 text-emerald-700 border-emerald-300">
+                              Clear
+                            </Badge>
+                          )}
+                        </h3>
+                        <p className="text-[11px] text-slate-400">Delivery, billing &amp; customer operations</p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => fetchOpenTickets(account.companyId, account.accountNumber, account.companyName)}
+                      disabled={isLoadingTickets}
+                      className="h-7 text-xs px-2 gap-1 border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer"
+                      title="Check latest tickets"
+                    >
+                      <RefreshCw className={cn("w-3 h-3", isLoadingTickets && "animate-spin")} />
+                    </Button>
+                  </div>
+
+                  {isLoadingTickets ? (
+                    <div className="py-6 text-center text-xs text-slate-400">
+                      <RefreshCw className="w-5 h-5 animate-spin mx-auto text-[#095c7b] mb-1.5" />
+                      Checking tickets...
+                    </div>
+                  ) : openTickets.length === 0 ? (
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>No open tickets on record. No delivery disputes detected.</span>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <div className="text-[11px] leading-relaxed">
+                          <strong>Dispute Context:</strong> Verify whether unpaid balance is linked to an open service ticket before escalating.
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5 max-h-[300px] overflow-y-auto pr-1">
+                        {openTickets.map((ticket) => {
+                          const enquiry = Array.isArray(ticket.enquiryType) ? ticket.enquiryType.join(', ') : (ticket.enquiryType || 'General Enquiry');
+                          return (
+                            <div key={ticket.id} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 space-y-2 transition-all text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <div className="flex items-center gap-1.5">
+                                  <a
+                                    href={`/admin/tickets/${ticket.id}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="font-bold text-[#095c7b] hover:underline font-mono text-xs flex items-center gap-1"
+                                  >
+                                    {ticket.ticketNumber}
+                                    <ExternalLink className="w-3 h-3 inline text-slate-400" />
+                                  </a>
+                                  <Badge
+                                    variant="outline"
+                                    className={cn(
+                                      "text-[9px] font-semibold py-0",
+                                      ticket.status.toLowerCase() === 'open' ? "bg-rose-50 text-rose-700 border-rose-300" : "bg-amber-50 text-amber-800 border-amber-300"
+                                    )}
+                                  >
+                                    {ticket.status}
+                                  </Badge>
+                                  {ticket.priority && (
+                                    <Badge variant="outline" className="text-[9px] bg-white text-slate-600 border-slate-200">
+                                      {ticket.priority}
+                                    </Badge>
+                                  )}
+                                </div>
+
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    const refText = `Customer raised dispute regarding Ticket ${ticket.ticketNumber} (${enquiry}).`;
+                                    setNoteText((prev) => (prev ? `${prev}
+${refText}` : refText));
+                                    setOutcome('Spoke - Payment Disputed');
+                                    setActiveTab('call_down');
+                                    toast({
+                                      title: 'Referenced in Note',
+                                      description: `Added Ticket ${ticket.ticketNumber} to call note.`,
+                                    });
+                                  }}
+                                  className="h-6 text-[10px] px-2 font-bold text-amber-900 bg-amber-100/80 hover:bg-amber-200/80 border-amber-300 cursor-pointer"
+                                >
+                                  <ArrowRight className="w-3 h-3 mr-1" /> Ref in Note
+                                </Button>
+                              </div>
+
+                              <div className="text-[11px] text-slate-700 font-medium flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <span className="text-slate-900 font-bold">{enquiry}</span>
+                                {ticket.assignedUser && (
+                                  <span className="text-slate-500">
+                                    · Agent: <strong className="text-slate-700">{ticket.assignedUser}</strong>
+                                  </span>
+                                )}
+                                {ticket.createdAt && (
+                                  <span className="text-slate-400 text-[10px]">
+                                    · {new Date(ticket.createdAt).toLocaleDateString('en-AU', { day: '2-digit', month: 'short' })}
+                                  </span>
+                                )}
+                              </div>
+
+                              {ticket.issueDescription && (
+                                <p className="text-[11px] text-slate-600 bg-white p-2 rounded-lg border border-slate-200/80 leading-relaxed line-clamp-2">
+                                  {ticket.issueDescription}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Overdue Invoices Roster Card */}
+                <div id="overdue-invoices-section" className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center font-bold">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-2">
+                          <span>Overdue Invoices ({account.overdueInvoicesCount})</span>
+                        </h3>
+                        <p className="text-[11px] text-slate-400">Aging breakdown &amp; dispute clearance</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => handleOpenEmailDialog()}
+                        className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl px-2.5 h-7 gap-1 shadow-2xs cursor-pointer"
+                        title="Email statement with invoices attached"
+                      >
+                        <Mail className="w-3 h-3" />
+                        <span>Email Invoices</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Sorting Toolbar */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200/80 text-xs">
+                    <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
+                      <ArrowUpDown className="w-3 h-3 text-[#095c7b]" />
+                      Sort:
                     </span>
-
-                    {/* Segmented Sort Buttons */}
-                    <div className="inline-flex p-0.5 bg-white border border-slate-200/90 rounded-xl shadow-2xs">
-                      {/* Date Sort Toggle */}
+                    <div className="inline-flex p-0.5 bg-white border border-slate-200 rounded-lg shadow-2xs">
                       <button
                         type="button"
                         onClick={() => {
@@ -1052,39 +1390,24 @@ export function DebtActionDrawer({
                             setInvoiceSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
                           } else {
                             setInvoiceSortKey('date');
-                            setInvoiceSortDir('asc'); // Default oldest first
+                            setInvoiceSortDir('asc');
                           }
                         }}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+                        className={`px-2 py-1 text-[11px] font-semibold rounded flex items-center gap-1 transition-all cursor-pointer ${
                           invoiceSortKey === 'date'
-                            ? 'bg-[#095c7b] text-white shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                            ? 'bg-[#095c7b] text-white'
+                            : 'text-slate-600 hover:text-slate-900'
                         }`}
-                        title={
-                          invoiceSortKey === 'date'
-                            ? invoiceSortDir === 'asc'
-                              ? 'Currently sorted by Oldest Date First. Click for Newest First.'
-                              : 'Currently sorted by Newest Date First. Click for Oldest First.'
-                            : 'Sort by Invoice Date (Oldest First)'
-                        }
                       >
-                        <Calendar className="w-3.5 h-3.5" />
-                        <span>Invoice Date</span>
+                        <Calendar className="w-3 h-3" />
+                        <span>Date</span>
                         {invoiceSortKey === 'date' && (
-                          <span className="text-[10px] font-bold bg-white/20 px-1.5 py-0.2 rounded ml-0.5">
-                            {invoiceSortDir === 'asc' ? 'Oldest First' : 'Newest First'}
+                          <span className="text-[9px] bg-white/20 px-1 py-0.2 rounded">
+                            {invoiceSortDir === 'asc' ? 'Oldest' : 'Newest'}
                           </span>
-                        )}
-                        {invoiceSortKey === 'date' && (
-                          invoiceSortDir === 'asc' ? (
-                            <ArrowUp className="w-3 h-3 text-white" />
-                          ) : (
-                            <ArrowDown className="w-3 h-3 text-white" />
-                          )
                         )}
                       </button>
 
-                      {/* Amount Sort Toggle */}
                       <button
                         type="button"
                         onClick={() => {
@@ -1092,332 +1415,934 @@ export function DebtActionDrawer({
                             setInvoiceSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'));
                           } else {
                             setInvoiceSortKey('amount');
-                            setInvoiceSortDir('desc'); // Default highest first
+                            setInvoiceSortDir('desc');
                           }
                         }}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+                        className={`px-2 py-1 text-[11px] font-semibold rounded flex items-center gap-1 transition-all cursor-pointer ${
                           invoiceSortKey === 'amount'
-                            ? 'bg-[#095c7b] text-white shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                            ? 'bg-[#095c7b] text-white'
+                            : 'text-slate-600 hover:text-slate-900'
                         }`}
-                        title={
-                          invoiceSortKey === 'amount'
-                            ? invoiceSortDir === 'desc'
-                              ? 'Currently sorted by Highest Amount First. Click for Lowest First.'
-                              : 'Currently sorted by Lowest Amount First. Click for Highest First.'
-                            : 'Sort by Invoice Amount (Highest First)'
-                        }
                       >
-                        <DollarSign className="w-3.5 h-3.5" />
+                        <DollarSign className="w-3 h-3" />
                         <span>Amount</span>
                         {invoiceSortKey === 'amount' && (
-                          <span className="text-[10px] font-bold bg-white/20 px-1.5 py-0.2 rounded ml-0.5">
-                            {invoiceSortDir === 'desc' ? 'High → Low' : 'Low → High'}
+                          <span className="text-[9px] bg-white/20 px-1 py-0.2 rounded">
+                            {invoiceSortDir === 'desc' ? 'High' : 'Low'}
                           </span>
-                        )}
-                        {invoiceSortKey === 'amount' && (
-                          invoiceSortDir === 'desc' ? (
-                            <ArrowDown className="w-3 h-3 text-white" />
-                          ) : (
-                            <ArrowUp className="w-3 h-3 text-white" />
-                          )
                         )}
                       </button>
                     </div>
                   </div>
 
-                  {/* Total Overdue Balance Chip & Email Action Button */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-slate-500 font-medium">
-                      {sortedInvoices.length} overdue invoice{sortedInvoices.length !== 1 ? 's' : ''}
-                    </span>
-                    <div className="font-mono font-extrabold text-[#095c7b] text-xs bg-[#095c7b]/10 border border-[#095c7b]/20 px-3 py-1 rounded-xl">
-                      Total: ${account.totalOverdueBalance.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => handleOpenEmailDialog()}
-                      className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl px-3.5 h-8 gap-1.5 shadow-2xs active:scale-95 transition-all"
-                      title="Attach overdue invoices into an email to send to customer or a new email ID"
-                    >
-                      <Mail className="w-3.5 h-3.5" />
-                      <span>Email Invoices ({sortedInvoices.length})</span>
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  {sortedInvoices.map((inv) => (
-                    <div
-                      key={inv.id}
-                      className="p-4 rounded-2xl border border-slate-200 hover:border-[#095c7b]/30 hover:shadow-sm transition-all bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleViewInvoice(inv)}
-                            className="font-mono font-bold text-slate-900 text-sm hover:text-[#095c7b] hover:underline flex items-center gap-1 cursor-pointer transition-colors"
-                            title="Click to view full invoice"
-                          >
-                            <span>{inv.invoiceDocumentID}</span>
-                            <ExternalLink className="w-3 h-3 text-slate-400 group-hover:text-[#095c7b]" />
-                          </button>
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] bg-rose-50 text-rose-700 border-rose-200 font-bold"
-                          >
-                            {inv.daysOverdue} days overdue
-                          </Badge>
-                          {inv.isTaggedByCurrentUser && (
-                            <Badge className="text-[10px] bg-emerald-100 text-emerald-800 border-emerald-300 font-bold flex items-center gap-1">
-                              <BellRing className="w-2.5 h-2.5 text-emerald-600" />
-                              Alert Active
+                  {/* Invoice List */}
+                  <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
+                    {sortedInvoices.map((inv) => (
+                      <div
+                        key={inv.id}
+                        className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 hover:border-slate-300 transition-all space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => handleViewInvoice(inv)}
+                              className="font-mono font-bold text-slate-900 text-xs hover:text-[#095c7b] hover:underline flex items-center gap-1 cursor-pointer transition-colors truncate"
+                              title="Click to view full invoice"
+                            >
+                              <span>{inv.invoiceDocumentID}</span>
+                              <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                            </button>
+                            <Badge
+                              variant="outline"
+                              className="text-[9px] bg-rose-50 text-rose-700 border-rose-200 font-bold shrink-0"
+                            >
+                              {inv.daysOverdue}d overdue
                             </Badge>
-                          )}
-                        </div>
-                        <div className="text-slate-500 text-[11px] flex flex-wrap gap-x-4 gap-y-0.5">
-                          <span>Invoice Date: <strong>{inv.invoiceDate || 'N/A'}</strong></span>
-                          <span>Due Date: <strong className="text-rose-600">{inv.dueDate}</strong></span>
-                        </div>
-                        {inv.paymentWatchers && inv.paymentWatchers.length > 0 && (
-                          <div className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
-                            <Bell className="w-2.5 h-2.5 text-slate-400" />
-                            <span>
-                              Watching for payment: {inv.paymentWatchers.map((w) => w.name).join(', ')}
-                            </span>
+                            {inv.isTaggedByCurrentUser && (
+                              <Badge className="text-[9px] bg-emerald-100 text-emerald-800 border-emerald-300 font-bold shrink-0 flex items-center gap-0.5">
+                                <BellRing className="w-2.5 h-2.5 text-emerald-600" />
+                                Alert
+                              </Badge>
+                            )}
                           </div>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-3 justify-between sm:justify-end border-t sm:border-t-0 pt-2 sm:pt-0">
-                        <div className="text-left sm:text-right">
-                          <div className="font-extrabold text-slate-900 text-base font-mono">
-                            {formatCurrency(inv.invoiceTotal)}
-                          </div>
-                          <div className="text-[10px] text-slate-400 uppercase font-semibold">
-                            {inv.status || 'Unpaid'}
+                          <div className="text-right shrink-0">
+                            <div className="font-extrabold text-slate-900 text-sm font-mono">
+                              {formatCurrency(inv.invoiceTotal)}
+                            </div>
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {/* View Full Invoice Details */}
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleViewInvoice(inv)}
-                            className="h-8 px-2.5 text-xs font-semibold rounded-xl gap-1 text-slate-700 border-slate-200 hover:bg-slate-100 hover:text-slate-900"
-                            title="View full printable invoice details and line items"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-[#095c7b]" />
-                            <span>View</span>
-                          </Button>
+                        <div className="text-slate-500 text-[11px] flex flex-wrap items-center justify-between gap-1 pt-1 border-t border-slate-200/60">
+                          <div>
+                            <span>Due: <strong className="text-rose-600">{inv.dueDate}</strong></span>
+                            {inv.invoiceDate && <span className="text-slate-400 ml-2">Inv: {inv.invoiceDate}</span>}
+                          </div>
 
-                          {/* Attach to Email */}
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleOpenEmailDialog(inv.id)}
-                            className="h-8 px-2.5 text-xs font-semibold rounded-xl gap-1 text-slate-700 border-slate-200 hover:bg-slate-100 hover:text-slate-900"
-                            title="Attach this invoice into an email"
-                          >
-                            <Mail className="w-3.5 h-3.5 text-[#095c7b]" />
-                            <span>Email</span>
-                          </Button>
-
-                          {/* Alert Watcher Toggle Button */}
-                          {onToggleWatch && (
+                          <div className="flex items-center gap-1">
                             <Button
                               type="button"
                               size="sm"
                               variant="outline"
-                              onClick={() => onToggleWatch(account.companyId, inv.id, inv.invoiceDocumentID)}
-                              className={`h-8 px-2.5 text-xs font-semibold rounded-xl gap-1.5 transition-all ${
-                                inv.isTaggedByCurrentUser
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100 hover:text-emerald-900'
-                                  : 'text-slate-700 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
-                              }`}
-                              title={
-                                inv.isTaggedByCurrentUser
-                                  ? 'You will receive email & in-app alerts when this invoice is paid. Click to remove.'
-                                  : 'Tag this invoice to get notified via email & in-app when paid.'
-                              }
+                              onClick={() => handleViewInvoice(inv)}
+                              className="h-6 px-1.5 text-[10px] rounded-lg gap-1 text-slate-700 bg-white border-slate-200 hover:bg-slate-100 cursor-pointer"
+                              title="View full invoice"
                             >
-                              {inv.isTaggedByCurrentUser ? (
-                                <>
-                                  <BellRing className="w-3.5 h-3.5 text-emerald-600" />
-                                  <span>Tagged</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Bell className="w-3.5 h-3.5 text-slate-500" />
-                                  <span>Tag for Paid Alert</span>
-                                </>
-                              )}
+                              <Eye className="w-3 h-3 text-[#095c7b]" />
+                              <span>View</span>
                             </Button>
-                          )}
 
-                          {/* Quick Mark Paid Button */}
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleOpenEmailDialog(inv.id)}
+                              className="h-6 px-1.5 text-[10px] rounded-lg gap-1 text-slate-700 bg-white border-slate-200 hover:bg-slate-100 cursor-pointer"
+                              title="Email invoice"
+                            >
+                              <Mail className="w-3 h-3 text-[#095c7b]" />
+                              <span>Email</span>
+                            </Button>
+
+                            {onToggleWatch && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => onToggleWatch(account.companyId, inv.id, inv.invoiceDocumentID)}
+                                className={cn(
+                                  "h-6 px-1.5 text-[10px] rounded-lg gap-1 cursor-pointer",
+                                  inv.isTaggedByCurrentUser
+                                    ? "bg-emerald-50 text-emerald-800 border-emerald-300"
+                                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                                )}
+                                title={inv.isTaggedByCurrentUser ? "Tagged for payment alert" : "Tag to alert when paid"}
+                              >
+                                {inv.isTaggedByCurrentUser ? (
+                                  <BellRing className="w-3 h-3 text-emerald-600" />
+                                ) : (
+                                  <Bell className="w-3 h-3 text-slate-400" />
+                                )}
+                              </Button>
+                            )}
+
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={markingPaidId === inv.id}
+                              onClick={() => handleMarkPaid(inv)}
+                              className="h-6 px-2 text-[10px] rounded-lg font-bold text-emerald-700 bg-white border-emerald-300 hover:bg-emerald-50 cursor-pointer"
+                              title="Mark invoice paid"
+                            >
+                              {markingPaidId === inv.id ? (
+                                <Loader2 className="w-3 h-3 animate-spin text-emerald-600" />
+                              ) : (
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                              )}
+                              <span className="ml-1">Paid</span>
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+              </div>
+
+              {/* RIGHT COLUMN: ACTION & ENGAGEMENT TABS (7 COLS) */}
+              <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-4">
+                <Tabs defaultValue="call_down" value={activeTab} onValueChange={setActiveTab} className="w-full">
+                  <TabsList className="grid grid-cols-4 bg-slate-100 p-1.5 rounded-xl border border-slate-200/80 mb-5">
+                    <TabsTrigger
+                      value="call_down"
+                      className="rounded-lg py-2 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5"
+                    >
+                      <Phone className="w-3.5 h-3.5 text-[#095c7b]" />
+                      <span>Log Call &amp; Notes</span>
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="call_history"
+                      className="rounded-lg py-2 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5"
+                    >
+                      <Headphones className="w-3.5 h-3.5 text-[#095c7b]" />
+                      <span>Audio ({callActivities.length})</span>
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="notes_history"
+                      className="rounded-lg py-2 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5"
+                    >
+                      <Clock className="w-3.5 h-3.5 text-[#095c7b]" />
+                      <span>History ({callNotes.length})</span>
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="concessions"
+                      className="rounded-lg py-2 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5"
+                    >
+                      <Percent className="w-3.5 h-3.5 text-[#095c7b]" />
+                      <span>Concessions</span>
+                    </TabsTrigger>
+                  </TabsList>
+
+                  {/* TAB 1: LOG CALL & NOTES */}
+                  <TabsContent value="call_down" className="space-y-5">
+                    {/* AI Extracted Call Summary Banner (if analysis available) */}
+                    {aiAnalysisResult && (
+                      <div className="p-4 rounded-2xl bg-emerald-50/90 border border-emerald-300 text-xs space-y-3 shadow-2xs animate-in fade-in-50 duration-200">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <Sparkles className="w-4 h-4 text-emerald-700" />
+                            <span className="font-bold text-emerald-950 uppercase tracking-wide">
+                              AI Call Analysis Ready
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => handleApplyAISummary(aiAnalysisResult)}
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-7 text-xs rounded-lg gap-1 shadow-2xs cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              Apply to Form
+                            </Button>
+                            <button
+                              type="button"
+                              onClick={() => setAiAnalysisResult(null)}
+                              className="text-[11px] text-emerald-800 hover:underline cursor-pointer"
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-emerald-200/80 text-[11px]">
+                          <div>
+                            <span className="text-emerald-700 block font-medium">Outcome:</span>
+                            <Badge variant="outline" className={`text-[10px] mt-0.5 ${getOutcomeBadgeStyle(aiAnalysisResult.outcome)}`}>
+                              {aiAnalysisResult.outcome}
+                            </Badge>
+                          </div>
+                          <div>
+                            <span className="text-emerald-700 block font-medium">Promise Date:</span>
+                            <strong className="text-slate-900">{aiAnalysisResult.promiseToPayDate || 'None'}</strong>
+                          </div>
+                          <div>
+                            <span className="text-emerald-700 block font-medium">Promised Amount:</span>
+                            <strong className="text-slate-900 font-mono">
+                              {aiAnalysisResult.promisedAmount != null ? formatCurrency(aiAnalysisResult.promisedAmount) : 'None'}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="text-emerald-700 block font-medium">Next Callback:</span>
+                            <strong className="text-slate-900">{aiAnalysisResult.recommendedCallbackDate || 'None'}</strong>
+                          </div>
+                        </div>
+                        {aiAnalysisResult.disputeType !== 'None' && (
+                          <div className="p-2 bg-amber-50 rounded-lg border border-amber-200 text-amber-900 text-[11px]">
+                            <strong>Dispute Flagged ({aiAnalysisResult.disputeType}):</strong> {aiAnalysisResult.disputeSummary}
+                          </div>
+                        )}
+                        <div className="bg-white/80 p-2.5 rounded-lg border border-emerald-200 text-slate-800 font-mono text-[11px] whitespace-pre-wrap max-h-36 overflow-y-auto">
+                          {aiAnalysisResult.structuredNote}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Active Reminders Banner */}
+                    {(account.nextCallbackDate || account.promiseToPayDate) && (
+                      <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        {account.nextCallbackDate && (
+                          <div className="flex items-center gap-2 text-amber-900">
+                            <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                            <span>
+                              Next Call Back: <strong>{account.nextCallbackDate}</strong>
+                            </span>
+                          </div>
+                        )}
+                        {account.promiseToPayDate && (
+                          <div className="flex items-center gap-2 text-emerald-900">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span>
+                              Promised Payment: <strong className="font-mono">{formatCurrency(account.promisedAmount ?? account.totalOverdueBalance)}</strong> on <strong>{account.promiseToPayDate}</strong>
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Quick Note Fill Chips */}
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                          <Zap className="w-3.5 h-3.5 text-amber-500" />
+                          Quick Call Note Templates
+                        </div>
+                        <span className="text-[10px] text-slate-400">Click to pre-fill outcome &amp; details</span>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {QUICK_NOTE_TEMPLATES.map((tpl) => {
+                          const Icon = tpl.icon;
+                          return (
+                            <button
+                              key={tpl.label}
+                              type="button"
+                              onClick={() => handleApplyTemplate(tpl)}
+                              className={`text-xs px-3 py-1.5 rounded-xl border flex items-center gap-1.5 font-medium transition-all cursor-pointer shadow-2xs hover:-translate-y-0.5 active:translate-y-0 ${tpl.chipClass}`}
+                            >
+                              <Icon className={`w-3.5 h-3.5 ${tpl.iconClass}`} />
+                              <span>{tpl.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Log Call Form Card */}
+                    <div className="p-5 rounded-2xl border border-slate-200/90 bg-slate-50/70 space-y-4 shadow-2xs">
+                      <div className="flex items-center justify-between pb-3 border-b border-slate-200/70">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-xl bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center font-bold">
+                            <Phone className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                              Record Call Outcome &amp; Schedule
+                            </h3>
+                            <p className="text-[11px] text-slate-400">Log customer communication &amp; next follow-up</p>
+                          </div>
+                        </div>
+                        <Badge variant="outline" className="text-[11px] bg-white border-slate-200 font-medium text-slate-600 px-2.5 py-1 shadow-2xs">
+                          Collector: <strong className="text-slate-900 ml-1">{currentUser?.name || 'You'}</strong>
+                        </Badge>
+                      </div>
+
+                      {selectedContact && (
+                        <div className="p-2.5 bg-sky-50/90 rounded-xl border border-sky-200 text-sky-950 text-xs flex items-center justify-between shadow-2xs">
+                          <div className="flex items-center gap-2">
+                            <User className="w-3.5 h-3.5 text-[#095c7b]" />
+                            <span>
+                              Spoke with: <strong>{selectedContact.name}</strong>
+                              {selectedContact.title && <span className="text-slate-500 font-normal"> ({selectedContact.title})</span>}
+                              {selectedContact.isAccountsPayable && <Badge variant="outline" className="ml-1 text-[9px] bg-emerald-50 text-emerald-700 border-emerald-300">AP</Badge>}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedContact(null)}
+                            className="text-[11px] text-sky-700 hover:text-sky-900 underline font-medium cursor-pointer"
+                          >
+                            Clear Selection
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div>
+                          <Label className="text-xs font-semibold text-slate-700 mb-1.5 block">
+                            Call Outcome
+                          </Label>
+                          <Select value={outcome} onValueChange={(val: any) => setOutcome(val)}>
+                            <SelectTrigger className="bg-white text-xs border-slate-200 rounded-xl h-9">
+                              <SelectValue placeholder="Select outcome" />
+                            </SelectTrigger>
+                            <SelectContent className="bg-white">
+                              {CALL_OUTCOMES.map((o) => (
+                                <SelectItem key={o.value} value={o.value} className="text-xs">
+                                  {o.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between mb-1.5">
+                            <Label className="text-xs font-semibold text-slate-700 block">
+                              Next Call Back Date
+                            </Label>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setNextCallbackDate(getOffsetDate(1))}
+                                className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 hover:border-[#095c7b] hover:text-[#095c7b] text-[10px] font-semibold transition-colors cursor-pointer"
+                              >
+                                +1d
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setNextCallbackDate(getOffsetDate(2))}
+                                className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 hover:border-[#095c7b] hover:text-[#095c7b] text-[10px] font-semibold transition-colors cursor-pointer"
+                              >
+                                +2d
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setNextCallbackDate(getOffsetDate(7))}
+                                className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 hover:border-[#095c7b] hover:text-[#095c7b] text-[10px] font-semibold transition-colors cursor-pointer"
+                              >
+                                +1w
+                              </button>
+                            </div>
+                          </div>
+                          <DatePicker
+                            value={nextCallbackDate}
+                            onChange={(_date, dateStr) => setNextCallbackDate(dateStr)}
+                            placeholder="DD/MM/YYYY"
+                            inputClassName="bg-white text-xs border-slate-200 rounded-xl h-9"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Promise to Pay Container */}
+                      <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200/80 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            <span className="text-xs font-bold text-emerald-950">Promise to Pay Commitment (Optional)</span>
+                          </div>
+                          <span className="text-[10px] text-emerald-700 font-medium">Secures timeline &amp; halts escalation</span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                          <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                              <Label className="text-xs font-semibold text-emerald-900 block">
+                                Promise to Pay Date
+                              </Label>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setPromiseToPayDate(getUpcomingFriday())}
+                                  className="px-2 py-0.5 rounded-md bg-white/90 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-[10px] font-semibold transition-colors cursor-pointer"
+                                >
+                                  This Friday
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPromiseToPayDate(getEndOfMonth())}
+                                  className="px-2 py-0.5 rounded-md bg-white/90 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-[10px] font-semibold transition-colors cursor-pointer"
+                                >
+                                  Month End
+                                </button>
+                              </div>
+                            </div>
+                            <DatePicker
+                              value={promiseToPayDate}
+                              onChange={(_date, dateStr) => setPromiseToPayDate(dateStr)}
+                              placeholder="DD/MM/YYYY"
+                              inputClassName="bg-white text-xs border-emerald-300 focus-visible:ring-emerald-500 rounded-xl h-9"
+                            />
+                          </div>
+
+                          <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                              <Label className="text-xs font-semibold text-emerald-900 block">
+                                Promised Amount ($ AUD)
+                              </Label>
+                              <button
+                                type="button"
+                                onClick={() => setPromisedAmount(String(account.totalOverdueBalance))}
+                                className="px-2 py-0.5 rounded-md bg-white/90 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-[10px] font-semibold transition-colors cursor-pointer"
+                              >
+                                Full (${account.totalOverdueBalance.toLocaleString('en-AU', { maximumFractionDigits: 0 })})
+                              </button>
+                            </div>
+                            <Input
+                              type="number"
+                              step="0.01"
+                              placeholder={account.totalOverdueBalance.toFixed(2)}
+                              value={promisedAmount}
+                              onChange={(e) => setPromisedAmount(e.target.value)}
+                              className="bg-white text-xs border-emerald-300 focus-visible:ring-emerald-500 font-mono rounded-xl h-9"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Notes Textarea */}
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <Label className="text-xs font-semibold text-slate-700 block">
+                            Call Notes &amp; Conversation Details
+                          </Label>
                           <Button
                             type="button"
-                            size="sm"
                             variant="outline"
-                            disabled={markingPaidId === inv.id}
-                            onClick={() => handleMarkPaid(inv)}
-                            className="h-8 px-2.5 text-xs font-semibold rounded-xl gap-1.5 text-emerald-700 border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800"
-                            title="Record invoice as paid in full and notify watchers"
+                            size="sm"
+                            onClick={() => handleAnalyzeWithAI('rough_notes')}
+                            disabled={isAnalyzingAI || !noteText.trim()}
+                            className="h-7 text-[11px] font-bold text-[#095c7b] border-[#095c7b]/30 bg-[#095c7b]/5 hover:bg-[#095c7b]/10 rounded-lg gap-1.5 transition-all shadow-2xs cursor-pointer"
+                            title="Transforms rough bullet points or shorthand into a structured credit audit note with auto-detected outcome and dates"
                           >
-                            {markingPaidId === inv.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                            {isAnalyzingAI ? (
+                              <>
+                                <Loader2 className="w-3 h-3 animate-spin text-[#095c7b]" />
+                                <span>Polishing...</span>
+                              </>
                             ) : (
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                              <>
+                                <Wand2 className="w-3 h-3 text-[#095c7b]" />
+                                <span>⚡ Polish with AI</span>
+                              </>
                             )}
-                            <span>Mark Paid</span>
+                          </Button>
+                        </div>
+                        <Textarea
+                          rows={4}
+                          value={noteText}
+                          onChange={(e) => setNoteText(e.target.value)}
+                          placeholder="e.g. Spoke to Jane in accounts. Confirmed invoice received. Scheduled EFT payment for Friday... (Or type rough bullet points and click 'Polish with AI')"
+                          className="bg-white text-xs border-slate-200 focus-visible:ring-[#095c7b] rounded-xl resize-y"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap justify-between items-center gap-3 pt-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => setShowCancelModal(true)}
+                          className="border border-rose-200 bg-rose-50/80 text-rose-700 hover:bg-rose-100 hover:text-rose-800 hover:border-rose-300 text-xs font-semibold rounded-xl px-4 py-2 h-9 gap-2 shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
+                        >
+                          <ShieldAlert className="w-4 h-4 text-rose-600" />
+                          Escalate to Sarah (Cancel)
+                        </Button>
+
+                        <Button
+                          type="button"
+                          onClick={handleSaveNote}
+                          disabled={isSavingNote || !noteText.trim()}
+                          className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl px-5 py-2 h-9 gap-2 shadow-sm shadow-[#095c7b]/25 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
+                        >
+                          {isSavingNote ? (
+                            <>
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                              Saving Log...
+                            </>
+                          ) : (
+                            <>
+                              <Save className="w-4 h-4" />
+                              Save Call Note &amp; Schedule
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+                  </TabsContent>
+
+                  {/* TAB 2: CALL HISTORY & AUDIO PLAYBACK */}
+                  <TabsContent value="call_history" className="space-y-4">
+                    <div className="p-3.5 bg-slate-50/80 border border-slate-200/90 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5 uppercase tracking-wider">
+                          <Headphones className="w-4 h-4 text-[#095c7b]" />
+                          Telephony Calls &amp; Audio Recordings
+                        </h4>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Logged AirCall and Dialpad calls with audio recordings, speech-to-text transcripts, and AI analysis.
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => account && fetchCallsAndTranscripts(account.companyId)}
+                        disabled={isLoadingCalls}
+                        className="h-8 text-xs bg-white rounded-xl gap-1.5 text-slate-700 shadow-2xs hover:bg-slate-50 cursor-pointer"
+                      >
+                        <RefreshCw className={cn("w-3.5 h-3.5", isLoadingCalls && "animate-spin")} />
+                        <span>Refresh Calls</span>
+                      </Button>
+                    </div>
+
+                    {isLoadingCalls ? (
+                      <div className="py-12 text-center text-xs text-slate-400">
+                        <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#095c7b]" />
+                        Loading call history &amp; audio...
+                      </div>
+                    ) : callActivities.length === 0 ? (
+                      <div className="p-8 rounded-2xl border border-dashed border-slate-200 text-center text-xs text-slate-500 space-y-3">
+                        <Phone className="w-8 h-8 text-slate-300 mx-auto" />
+                        <div>
+                          <p className="font-semibold text-slate-700">No telephony calls recorded yet</p>
+                          <p className="text-slate-400 mt-1">
+                            Click &quot;Call Main&quot; or dial any contact in the left pane to place a call via AirCall or Dialpad.
+                          </p>
+                        </div>
+                        {(resolvedPhone || account.phone) && (
+                          <Button
+                            type="button"
+                            onClick={() => handleInitiateCall(resolvedPhone || account.phone)}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl h-8 gap-1.5 cursor-pointer"
+                          >
+                            <Phone className="w-3.5 h-3.5" />
+                            Call {resolvedPhone || account.phone} Now
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {callActivities.map((call) => {
+                          const hasTranscript = Boolean(call.callId && transcriptsMap[String(call.callId)]);
+                          const transcriptDoc = call.callId ? transcriptsMap[String(call.callId)] : null;
+                          const isFetchingThis = fetchingTranscriptId === call.callId;
+
+                          return (
+                            <div
+                              key={call.id}
+                              className="p-4 rounded-2xl border border-slate-200 bg-white hover:border-slate-300 transition-all shadow-2xs space-y-3 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <Badge
+                                    variant="outline"
+                                    className={cn(
+                                      "text-[10px] font-bold uppercase",
+                                      call.direction === 'inbound'
+                                        ? "bg-sky-50 text-sky-700 border-sky-200"
+                                        : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                    )}
+                                  >
+                                    {call.direction || 'Outbound'}
+                                  </Badge>
+                                  {call.telephonyProvider && (
+                                    <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-700 border-slate-200 font-medium">
+                                      {call.telephonyProvider === 'dialpad' ? 'Dialpad' : 'AirCall'}
+                                    </Badge>
+                                  )}
+                                  <span className="text-[11px] text-slate-500 font-medium">
+                                    {call.date ? new Date(call.date).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }) : 'Unknown date'}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                  {call.duration && (
+                                    <span className="font-mono text-[11px] bg-slate-100 text-slate-700 font-bold px-2 py-0.5 rounded-lg border border-slate-200">
+                                      {call.duration}
+                                    </span>
+                                  )}
+                                  <span className="text-[11px] text-slate-400">
+                                    Agent: <strong className="text-slate-700">{call.author || 'You'}</strong>
+                                  </span>
+                                </div>
+                              </div>
+
+                              {call.notes && (
+                                <p className="text-slate-600 text-[11px] bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                                  {call.notes}
+                                </p>
+                              )}
+
+                              {/* Audio Player if recording URL exists */}
+                              {call.recordingUrl ? (
+                                <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                  <div className="flex items-center gap-2 text-slate-700 text-[11px] font-semibold">
+                                    <Volume2 className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
+                                    <span>Call Recording Audio</span>
+                                  </div>
+                                  <audio
+                                    controls
+                                    preload="none"
+                                    className="w-full sm:w-72 h-8"
+                                    src={call.recordingUrl}
+                                  />
+                                </div>
+                              ) : (
+                                call.callId && (
+                                  <div className="text-[10px] text-slate-400 italic flex items-center gap-1.5">
+                                    <Clock className="w-3 h-3 text-slate-400" />
+                                    <span>Audio recording synchronizing from telephony provider...</span>
+                                  </div>
+                                )
+                              )}
+
+                              {/* Transcripts and AI Extraction Actions */}
+                              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  {hasTranscript ? (
+                                    <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
+                                      <Check className="w-3 h-3 text-emerald-600" />
+                                      Transcript Available
+                                    </span>
+                                  ) : call.callId ? (
+                                    <span className="text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-lg border border-amber-200 font-medium">
+                                      Transcript processing or ready to fetch
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-400 italic">
+                                      Call initiated — pending telephony completion
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                  {hasTranscript ? (
+                                    <>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                          setSelectedTranscript(transcriptDoc);
+                                          setIsTranscriptViewerOpen(true);
+                                        }}
+                                        className="h-7 text-xs rounded-xl bg-white border-slate-200 text-slate-700 hover:text-[#095c7b] gap-1 shadow-2xs cursor-pointer"
+                                      >
+                                        <FileText className="w-3 h-3" />
+                                        <span>View Transcript</span>
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        onClick={() => {
+                                          handleAnalyzeWithAI('transcript', transcriptDoc.content);
+                                        }}
+                                        className="h-7 text-xs rounded-xl bg-[#095c7b] hover:bg-[#074760] text-white font-bold gap-1 shadow-2xs cursor-pointer"
+                                      >
+                                        <Sparkles className="w-3 h-3 text-[#eaf143]" />
+                                        <span>⚡ Analyze with AI</span>
+                                      </Button>
+                                    </>
+                                  ) : call.callId ? (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={isFetchingThis}
+                                      onClick={() => handleFetchTranscript(call.callId)}
+                                      className="h-7 text-xs rounded-xl bg-white border-slate-200 text-[#095c7b] font-bold hover:bg-slate-50 gap-1 shadow-2xs cursor-pointer"
+                                    >
+                                      {isFetchingThis ? (
+                                        <>
+                                          <Loader2 className="w-3 h-3 animate-spin text-[#095c7b]" />
+                                          <span>Checking AirCall/Dialpad...</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <RefreshCw className="w-3 h-3 text-[#095c7b]" />
+                                          <span>Fetch Transcript</span>
+                                        </>
+                                      )}
+                                    </Button>
+                                  ) : null}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </TabsContent>
+
+                  {/* TAB 3: NOTES & AUDIT HISTORY TIMELINE */}
+                  <TabsContent value="notes_history" className="space-y-4">
+                    <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                      <div>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
+                          <Clock className="w-3.5 h-3.5 text-[#095c7b]" />
+                          Contact &amp; Call History Timeline
+                        </h4>
+                        <p className="text-[11px] text-slate-400">Complete log of customer conversations and commitments</p>
+                      </div>
+                      <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold border border-slate-200">
+                        {callNotes.length} log{callNotes.length !== 1 ? 's' : ''}
+                      </span>
+                    </div>
+
+                    {isLoadingNotes ? (
+                      <div className="py-8 text-center text-xs text-slate-400">
+                        <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#095c7b]" />
+                        Loading history...
+                      </div>
+                    ) : callNotes.length === 0 ? (
+                      <div className="p-6 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-400">
+                        {account.lastNoteSnippet ? (
+                          <div className="text-left bg-slate-50 p-3 rounded-lg border border-slate-200 text-slate-700">
+                            <div className="text-[11px] font-bold text-slate-500 mb-1">
+                              Latest Recorded Log:
+                            </div>
+                            <div>{account.lastNoteSnippet}</div>
+                            {account.lastContactOutcome && (
+                              <Badge variant="outline" className="mt-2 text-[10px]">
+                                {account.lastContactOutcome}
+                              </Badge>
+                            )}
+                          </div>
+                        ) : (
+                          'No previous call logs recorded. Log your first call attempt in the "Log Call & Notes" tab.'
+                        )}
+                      </div>
+                    ) : (
+                      <div className="relative pl-5 space-y-3.5 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
+                        {callNotes.map((note) => (
+                          <div
+                            key={note.id}
+                            className="relative p-3.5 rounded-xl border border-slate-200 bg-white shadow-2xs text-xs space-y-2 hover:border-slate-300 transition-colors"
+                          >
+                            <span className="absolute -left-[23px] top-3.5 w-2.5 h-2.5 rounded-full bg-[#095c7b] ring-4 ring-white" />
+                            <div className="flex items-center justify-between">
+                              <Badge variant="outline" className={`text-[10px] font-bold ${getOutcomeBadgeStyle(note.outcome)}`}>
+                                {note.outcome}
+                              </Badge>
+                              <span className="text-[11px] text-slate-400 font-medium">
+                                {new Date(note.createdAt).toLocaleString('en-AU', {
+                                  dateStyle: 'medium',
+                                  timeStyle: 'short',
+                                })}
+                              </span>
+                            </div>
+                            <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">
+                              {note.note}
+                            </p>
+                            <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                              <span>Logged by: <strong className="text-slate-700">{note.authorName}</strong></span>
+                              {note.promiseToPayDate && (
+                                <span className="text-emerald-800 font-bold font-mono bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                                  Promise: {note.promiseToPayDate} ({formatCurrency(note.promisedAmount ?? 0)})
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </TabsContent>
+
+                  {/* TAB 4: RATES & CONCESSIONS */}
+                  <TabsContent value="concessions" className="space-y-4">
+                    <div className="p-3.5 bg-blue-50/80 border border-blue-200 rounded-xl text-xs text-blue-950 leading-relaxed">
+                      <strong>Fee &amp; Surcharge Negotiation:</strong> Debt collectors are authorized to adjust rates or waive administrative fees if needed to overcome price sensitivity and secure overdue invoice payments.
+                    </div>
+
+                    {/* Fuel Surcharge Card */}
+                    <div className="p-4 rounded-xl border border-slate-200/90 bg-slate-50/70 space-y-3 shadow-2xs">
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                          <Percent className="w-3.5 h-3.5 text-[#095c7b]" />
+                          Fuel Surcharge Rate
+                        </h4>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          Current Profile Rate: <strong>{account.serviceFuelSurchargeValue ? `${account.serviceFuelSurchargeValue}%` : 'Standard Rate (Active)'}</strong>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label className="text-xs font-semibold text-slate-700">
+                          Target Fuel Surcharge Rate (%)
+                        </Label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Input
+                            type="number"
+                            step="0.1"
+                            placeholder="e.g. 5.0"
+                            value={fuelRateDraft}
+                            onChange={(e) => setFuelRateDraft(e.target.value)}
+                            className="bg-white text-xs border-slate-200 font-mono w-28 rounded-xl"
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setFuelRateDraft('5.0')}
+                            className="text-xs bg-white hover:bg-slate-50 rounded-xl cursor-pointer"
+                          >
+                            Set 5%
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setFuelRateDraft('0')}
+                            className="text-xs bg-white text-rose-600 border-rose-200 hover:bg-rose-50 rounded-xl cursor-pointer"
+                          >
+                            Waive (0%)
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setFuelRateDraft('')}
+                            className="text-xs bg-white text-slate-500 hover:bg-slate-50 rounded-xl cursor-pointer"
+                          >
+                            Reset to Default
                           </Button>
                         </div>
                       </div>
                     </div>
-                  ))}
-                </div>
-              </TabsContent>
 
-              {/* TAB 3: RATES & CONCESSIONS */}
-              <TabsContent value="concessions" className="space-y-5">
-                <div className="p-3.5 bg-blue-50/80 border border-blue-200 rounded-xl text-xs text-blue-950 leading-relaxed">
-                  <strong>Fee &amp; Surcharge Negotiation:</strong> Debt collectors are authorized to adjust rates or waive administrative fees if needed to overcome price sensitivity and secure overdue invoice payments.
-                </div>
+                    {/* Admin Fee Card */}
+                    <div className="p-4 rounded-xl border border-slate-200/90 bg-slate-50/70 space-y-3 shadow-2xs">
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                          <DollarSign className="w-3.5 h-3.5 text-[#095c7b]" />
+                          Account Admin Fee
+                        </h4>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          Current Setting: <strong>{adminFeeWaivedDraft ? 'Waived (Not Applicable)' : 'Active / Charged'}</strong>
+                        </div>
+                      </div>
 
-                {/* Fuel Surcharge Card */}
-                <div className="p-4.5 rounded-2xl border border-slate-200/90 bg-slate-50/70 space-y-3 shadow-2xs">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                        <Percent className="w-3.5 h-3.5 text-[#095c7b]" />
-                        Fuel Surcharge Rate
-                      </h4>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        Current Profile Rate: <strong>{account.serviceFuelSurchargeValue ? `${account.serviceFuelSurchargeValue}%` : 'Standard Rate (Active)'}</strong>
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <Button
+                          type="button"
+                          variant={adminFeeWaivedDraft ? 'default' : 'outline'}
+                          size="sm"
+                          onClick={() => setAdminFeeWaivedDraft(!adminFeeWaivedDraft)}
+                          className={`text-xs rounded-xl cursor-pointer ${
+                            adminFeeWaivedDraft
+                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white font-bold'
+                              : 'bg-white text-slate-700'
+                          }`}
+                        >
+                          {adminFeeWaivedDraft ? '✓ Admin Fee is Waived' : 'Click to Waive Admin Fee'}
+                        </Button>
+                        <span className="text-[11px] text-slate-500">
+                          {adminFeeWaivedDraft
+                            ? 'Customer will not be billed future account admin fees.'
+                            : 'Customer is currently billed standard admin fees.'}
+                        </span>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="space-y-2">
-                    <Label className="text-xs font-semibold text-slate-700">
-                      Target Fuel Surcharge Rate (%)
-                    </Label>
-                    <div className="flex flex-wrap items-center gap-2">
+                    {/* Audit Rationale */}
+                    <div>
+                      <Label className="text-xs font-semibold text-slate-700 mb-1.5 block">
+                        Concession Reason / Audit Notes
+                      </Label>
                       <Input
-                        type="number"
-                        step="0.1"
-                        placeholder="e.g. 5.0"
-                        value={fuelRateDraft}
-                        onChange={(e) => setFuelRateDraft(e.target.value)}
-                        className="bg-white text-xs border-slate-200 font-mono w-28 rounded-xl"
+                        type="text"
+                        value={pricingReason}
+                        onChange={(e) => setPricingReason(e.target.value)}
+                        placeholder="e.g. Concession offered to resolve dispute; customer committed to pay overdue balance."
+                        className="bg-white text-xs border-slate-200 rounded-xl"
                       />
+                    </div>
+
+                    <div className="flex justify-end pt-2">
                       <Button
                         type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setFuelRateDraft('5.0')}
-                        className="text-xs bg-white hover:bg-slate-50 rounded-xl"
+                        onClick={handleSavePricing}
+                        disabled={isSavingPricing}
+                        className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl px-5 py-2 h-9 gap-2 shadow-sm shadow-[#095c7b]/25 active:scale-[0.98] transition-all cursor-pointer"
                       >
-                        Set 5%
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setFuelRateDraft('0')}
-                        className="text-xs bg-white text-rose-600 border-rose-200 hover:bg-rose-50 rounded-xl"
-                      >
-                        Waive (0%)
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setFuelRateDraft('')}
-                        className="text-xs bg-white text-slate-500 hover:bg-slate-50 rounded-xl"
-                      >
-                        Reset to Default
+                        {isSavingPricing ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            Saving Concessions...
+                          </>
+                        ) : (
+                          <>
+                            <Save className="w-3.5 h-3.5" />
+                            Save Concessions to Customer Profile
+                          </>
+                        )}
                       </Button>
                     </div>
-                  </div>
-                </div>
+                  </TabsContent>
+                </Tabs>
+              </div>
 
-                {/* Admin Fee Card */}
-                <div className="p-4.5 rounded-2xl border border-slate-200/90 bg-slate-50/70 space-y-3 shadow-2xs">
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                      <DollarSign className="w-3.5 h-3.5 text-[#095c7b]" />
-                      Account Admin Fee
-                    </h4>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
-                      Current Setting: <strong>{adminFeeWaivedDraft ? 'Waived (Not Applicable)' : 'Active / Charged'}</strong>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
-                    <Button
-                      type="button"
-                      variant={adminFeeWaivedDraft ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => setAdminFeeWaivedDraft(!adminFeeWaivedDraft)}
-                      className={`text-xs rounded-xl ${
-                        adminFeeWaivedDraft
-                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white font-bold'
-                          : 'bg-white text-slate-700'
-                      }`}
-                    >
-                      {adminFeeWaivedDraft ? '✓ Admin Fee is Waived' : 'Click to Waive Admin Fee'}
-                    </Button>
-                    <span className="text-[11px] text-slate-500">
-                      {adminFeeWaivedDraft
-                        ? 'Customer will not be billed future account admin fees.'
-                        : 'Customer is currently billed standard admin fees.'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Audit Rationale */}
-                <div>
-                  <Label className="text-xs font-semibold text-slate-700 mb-1.5 block">
-                    Concession Reason / Audit Notes
-                  </Label>
-                  <Input
-                    type="text"
-                    value={pricingReason}
-                    onChange={(e) => setPricingReason(e.target.value)}
-                    placeholder="e.g. Concession offered to resolve dispute; customer committed to pay overdue balance."
-                    className="bg-white text-xs border-slate-200 rounded-xl"
-                  />
-                </div>
-
-                <div className="flex justify-end pt-2">
-                  <Button
-                    type="button"
-                    onClick={handleSavePricing}
-                    disabled={isSavingPricing}
-                    className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl px-5 py-2 h-9 gap-2 shadow-sm shadow-[#095c7b]/25 active:scale-[0.98] transition-all"
-                  >
-                    {isSavingPricing ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        Saving Concessions...
-                      </>
-                    ) : (
-                      <>
-                        <Save className="w-3.5 h-3.5" />
-                        Save Concessions to Customer Profile
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </TabsContent>
-            </Tabs>
+            </div>
           </div>
         </SheetContent>
       </Sheet>
@@ -1460,6 +2385,41 @@ export function DebtActionDrawer({
           fetchNotes(account.companyId);
         }}
       />
+
+      {/* View Call Transcript Dialog */}
+      <Dialog open={isTranscriptViewerOpen} onOpenChange={setIsTranscriptViewerOpen}>
+        <DialogContent className="max-w-2xl bg-white text-slate-900">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Phone className="w-4 h-4 text-[#095c7b]" />
+              <span>Call Transcript — {account?.companyName}</span>
+            </DialogTitle>
+          </DialogHeader>
+          {selectedTranscript && (
+            <div className="space-y-4">
+              <TranscriptViewer
+                transcript={selectedTranscript}
+                leadId={account?.companyId || ''}
+                leadName={account?.companyName || 'Customer'}
+                onAnalysisComplete={() => {}}
+              />
+              <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setIsTranscriptViewerOpen(false);
+                    handleAnalyzeWithAI('transcript', selectedTranscript.content);
+                  }}
+                  className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl h-8 gap-1.5 cursor-pointer shadow-2xs"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#eaf143]" />
+                  <span>⚡ Analyze &amp; Auto-Fill Debt Note</span>
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

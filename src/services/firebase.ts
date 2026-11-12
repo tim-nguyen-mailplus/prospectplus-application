@@ -2676,6 +2676,7 @@ async function updateLeadDetails(leadId: string, oldLead: Lead | MapLead, newLea
         { key: 'customerEmail', label: 'Accounts Email' },
         { key: 'customerServiceEmail', label: 'Service Email' },
         { key: 'customerPhone', label: 'Phone' },
+        { key: 'accountsPhone', label: 'Accounts Phone' },
         { key: 'websiteUrl', label: 'Website' },
         { key: 'industryCategory', label: 'Industry' },
         { key: 'abn', label: 'ABN' },
@@ -2717,7 +2718,9 @@ async function updateTranscriptAnalysis(leadId: string, transcriptId: string, an
 async function findLeadByPhoneNumber(phoneNumber: string): Promise<{ id: string } | null> {
     const variations = [phoneNumber, phoneNumber.replace(/\D/g, '')];
     for (const num of variations) {
-        const snap = await getDocs(query(collection(firestore, 'leads'), where('customerPhone', '==', num), limit(1)));
+        let snap = await getDocs(query(collection(firestore, 'leads'), where('customerPhone', '==', num), limit(1)));
+        if (!snap.empty) return { id: snap.docs[0].id };
+        snap = await getDocs(query(collection(firestore, 'leads'), where('accountsPhone', '==', num), limit(1)));
         if (!snap.empty) return { id: snap.docs[0].id };
     }
     return null;

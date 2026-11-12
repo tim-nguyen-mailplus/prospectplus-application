@@ -587,8 +587,16 @@ export async function GET(req: NextRequest) {
       tokenFranchiseeName || matchedLinked?.franchiseeName || userProfile.franchisee || ''
     ).trim();
 
-    const effectiveFranId = requestedFranchiseeId || (isInternal ? 'ALL' : defaultFranId);
-    const effectiveFranName = requestedFranchiseeName || (isInternal ? '' : defaultFranName);
+    const effectiveFranId = isInternal
+      ? (requestedFranchiseeId || 'ALL')
+      : (requestedFranchiseeId && canUserAccessFranchiseeLeave(userProfile, isSuperAdmin, requestedFranchiseeId, requestedFranchiseeName)
+          ? requestedFranchiseeId
+          : defaultFranId);
+    const effectiveFranName = isInternal
+      ? (requestedFranchiseeName || '')
+      : (requestedFranchiseeId && canUserAccessFranchiseeLeave(userProfile, isSuperAdmin, requestedFranchiseeId, requestedFranchiseeName)
+          ? (requestedFranchiseeName || defaultFranName)
+          : defaultFranName);
 
     // Fetch leave register documents
     const snap = await db.collection(COLLECTION_NAME).get();
@@ -731,15 +739,22 @@ export async function GET(req: NextRequest) {
           if (effectiveFranName && rec.franchiseeName && rec.franchiseeName.toLowerCase() === effectiveFranName.toLowerCase()) return true;
           return false;
         }
+        // Franchisee user role: strictly restrict to their linked franchisee territories
+        const canAccess = canUserAccessFranchiseeLeave(
+          userProfile,
+          isSuperAdmin,
+          rec.franchiseeId,
+          rec.franchiseeName
+        );
+        if (!canAccess) return false;
+
         if (effectiveFranId && effectiveFranId !== 'ALL') {
           const matchesId = String(rec.franchiseeId) === String(effectiveFranId);
           const matchesName =
             effectiveFranName &&
             rec.franchiseeName &&
             rec.franchiseeName.toLowerCase() === effectiveFranName.toLowerCase();
-          if (matchesId || matchesName) return true;
-          if (linked.length <= 1) return true;
-          return false;
+          return Boolean(matchesId || matchesName);
         }
         return true;
       });

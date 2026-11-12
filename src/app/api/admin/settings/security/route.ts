@@ -103,6 +103,32 @@ export async function POST(request: Request) {
 
     await db.doc(SECURITY_SETTINGS_DOC).set(payload, { merge: true });
 
+    // Synchronize requires2FA flag across active franchisee accounts in Firestore
+    try {
+      const usersSnap = await db.collection('users').get();
+      const batch = db.batch();
+      let batchCount = 0;
+      usersSnap.forEach((d) => {
+        const u = d.data() || {};
+        const roleStr = (u.role || u.activeRole || u.defaultRole || '').toString().toLowerCase();
+        const assigned = Array.isArray(u.assignedRoles)
+          ? u.assignedRoles.map((r: any) => String(r).toLowerCase())
+          : [];
+        const isFran = roleStr === 'franchisee' || assigned.includes('franchisee');
+        if (isFran && !u.disabled) {
+          if (franchisee2FAEnabled && u.requires2FA !== true) {
+            batch.update(d.ref, { requires2FA: true, updatedAt: new Date().toISOString() });
+            batchCount++;
+          }
+        }
+      });
+      if (batchCount > 0) {
+        await batch.commit();
+      }
+    } catch (syncErr) {
+      console.warn('[Security Settings POST] Failed to sync requires2FA across franchisees:', syncErr);
+    }
+
     return NextResponse.json({
       success: true,
       message: `Franchisee 2FA requirement successfully ${franchisee2FAEnabled ? 'ACTIVATED' : 'DEACTIVATED'}.`,

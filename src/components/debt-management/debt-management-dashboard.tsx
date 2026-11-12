@@ -10,6 +10,9 @@ import {
   DebtStatus,
   formatCurrency,
   formatCurrencyRounded,
+  isAccountAssignedToUser,
+  resolveNextAssignedAccount,
+  resolvePrevAssignedAccount,
 } from '@/lib/debt-management-types';
 import {
   DollarSign,
@@ -58,6 +61,7 @@ import {
 } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { DebtActionDrawer } from './debt-action-drawer';
+import { DebtActionWorkbench } from './debt-action-workbench';
 import { SplitWorkloadDialog } from './split-workload-dialog';
 import { canManageDebtAllocations } from '@/lib/lead-permissions';
 import { useToast } from '@/hooks/use-toast';
@@ -90,9 +94,10 @@ export default function DebtManagementDashboard() {
   // Multi-selection
   const [selectedCompanyIds, setSelectedCompanyIds] = useState<string[]>([]);
 
-  // Modals & Drawer
+  // Modals & Drawer & Workbench View
   const [activeAccount, setActiveAccount] = useState<DebtAccount | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'queue' | 'workbench'>('queue');
   const [isSplitDialogOpen, setIsSplitDialogOpen] = useState(false);
 
   // Copied indicator
@@ -126,6 +131,16 @@ export default function DebtManagementDashboard() {
       setAccounts(data.accounts || []);
       setSummary(data.summary || null);
       setTeamMembers(data.teamMembers || []);
+
+      // If currently working an account in the workbench, sync its latest data
+      if (activeAccount) {
+        const refreshed = (data.accounts || []).find(
+          (a: DebtAccount) => a.companyId === activeAccount.companyId
+        );
+        if (refreshed) {
+          setActiveAccount(refreshed);
+        }
+      }
     } catch (err: any) {
       toast({
         title: 'Error loading debt collection data',
@@ -352,8 +367,76 @@ export default function DebtManagementDashboard() {
 
   const openActionDrawer = (account: DebtAccount) => {
     setActiveAccount(account);
-    setIsDrawerOpen(true);
+    setViewMode('workbench');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Queue Index & Quick Switcher for Workbench View (Prioritizes assigned accounts)
+  const userAssignedAccounts = useMemo(() => {
+    const uid = user?.uid;
+    const email = userProfile?.email || user?.email;
+    return processedAccounts.filter((a) => isAccountAssignedToUser(a, uid, email));
+  }, [processedAccounts, user?.uid, user?.email, userProfile?.email]);
+
+  const nextAssignedAccount = useMemo(() => {
+    return resolveNextAssignedAccount(
+      processedAccounts,
+      activeAccount,
+      user?.uid,
+      userProfile?.email || user?.email
+    );
+  }, [processedAccounts, activeAccount, user?.uid, user?.email, userProfile?.email]);
+
+  const prevAssignedAccount = useMemo(() => {
+    return resolvePrevAssignedAccount(
+      processedAccounts,
+      activeAccount,
+      user?.uid,
+      userProfile?.email || user?.email
+    );
+  }, [processedAccounts, activeAccount, user?.uid, user?.email, userProfile?.email]);
+
+  const hasNextAccount = Boolean(nextAssignedAccount);
+  const hasPrevAccount = Boolean(prevAssignedAccount);
+
+  const handleNextAccount = () => {
+    if (nextAssignedAccount) {
+      setActiveAccount(nextAssignedAccount);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handlePrevAccount = () => {
+    if (prevAssignedAccount) {
+      setActiveAccount(prevAssignedAccount);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const queueLabel = useMemo(() => {
+    if (!activeAccount) return undefined;
+    const uid = user?.uid;
+    const email = userProfile?.email || user?.email;
+    const isAssigned = isAccountAssignedToUser(activeAccount, uid, email);
+
+    if (userAssignedAccounts.length > 0 && isAssigned) {
+      const idx = userAssignedAccounts.findIndex((a) => a.companyId === activeAccount.companyId);
+      if (idx >= 0) {
+        return `Account ${idx + 1} of ${userAssignedAccounts.length} assigned to you`;
+      }
+    }
+
+    if (userAssignedAccounts.length > 0 && !isAssigned) {
+      return `General Queue · ${userAssignedAccounts.length} assigned to you`;
+    }
+
+    const generalIdx = processedAccounts.findIndex((a) => a.companyId === activeAccount.companyId);
+    if (generalIdx >= 0) {
+      return `Account ${generalIdx + 1} of ${processedAccounts.length} in queue`;
+    }
+
+    return undefined;
+  }, [activeAccount, userAssignedAccounts, processedAccounts, user?.uid, user?.email, userProfile?.email]);
 
   const handleInlineReassign = async (companyId: string, newUid: string) => {
     try {
@@ -647,6 +730,32 @@ export default function DebtManagementDashboard() {
         );
     }
   };
+
+  if (viewMode === 'workbench' && activeAccount) {
+    return (
+      <div className="min-h-screen bg-[#d0dfcd] p-4 sm:p-6 lg:p-8">
+        <DebtActionWorkbench
+          account={activeAccount}
+          onClose={() => {
+            setViewMode('queue');
+            setActiveAccount(null);
+          }}
+          onUpdated={() => fetchAccounts(false)}
+          currentUser={{
+            name: userProfile?.displayName || user?.displayName || userProfile?.firstName || 'Staff',
+            email: userProfile?.email || user?.email || '',
+            uid: user?.uid,
+          }}
+          teamMembers={teamMembers}
+          canManageAllocations={canDistribute}
+          onToggleWatch={handleToggleWatch}
+          onNavigatePrev={hasPrevAccount ? handlePrevAccount : undefined}
+          onNavigateNext={hasNextAccount ? handleNextAccount : undefined}
+          queueLabel={queueLabel}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#d0dfcd] p-6 lg:p-8 space-y-6">
@@ -1350,17 +1459,17 @@ export default function DebtManagementDashboard() {
                               >
                                 {acc.franchiseeName || 'MailPlus'}
                               </span>
-                              {acc.phone && (
+                              {(acc.phone || acc.customerPhone) && (
                                 <>
                                   <span className="text-slate-300">•</span>
                                   <a
-                                    href={`tel:${acc.phone.replace(/\s+/g, '')}`}
+                                    href={`tel:${(acc.phone || acc.customerPhone || '').replace(/\s+/g, '')}`}
                                     onClick={(e) => e.stopPropagation()}
                                     className="font-semibold text-slate-700 hover:text-[#095c7b] inline-flex items-center gap-1 hover:underline transition-colors"
-                                    title={`Call ${acc.phone}`}
+                                    title={`Call ${acc.phone || acc.customerPhone}`}
                                   >
                                     <Phone className="w-2.5 h-2.5 text-slate-400" />
-                                    <span>{acc.phone}</span>
+                                    <span>{acc.phone || acc.customerPhone}</span>
                                   </a>
                                 </>
                               )}

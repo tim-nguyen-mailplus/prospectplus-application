@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneCall, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu, Barcode } from "lucide-react"
+import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneCall, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ShieldCheck, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu, Barcode } from "lucide-react"
 import { useAuth } from "@/hooks/use-auth"
 import { useToast } from "@/hooks/use-toast"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -249,9 +249,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (path.startsWith('/sales-snapshot') || path.startsWith('/reports') || path.startsWith('/revenue-analysis') || path.startsWith('/appointment-reporting') || path.startsWith('/outbound-dialer-performance') || path.startsWith('/inbound-reporting') || path.startsWith('/multisite-reporting') || path.startsWith('/admin/lifecycle-dashboard') || path.startsWith('/admin/franchisee-invoicing') || path.startsWith('/account-manager/reports') || path.startsWith('/customer-success/reporting') || path.startsWith('/customer-success/cancellation-reporting') || path.startsWith('/field-activity-report') || path.startsWith('/admin/deployments')) {
       return 'analytics-reports';
     }
-    if (path.startsWith('/franchisee/leave-register')) {
-      const isFran = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee';
-      return isFran ? 'my-franchise-group' : 'network-group';
+    if (path.startsWith('/franchisee/leave-register') || path.startsWith('/franchisee/leave-coverage')) {
+      return 'network-group';
     }
     if (path.startsWith('/my-franchise') || path.startsWith('/franchisee-home') || path.startsWith('/franchisee/update-details') || path.startsWith('/franchisee/operators')) {
       return 'my-franchise-group';
@@ -526,6 +525,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/my-franchise': { label: 'My Franchise Profile', category: 'My Franchise', icon: Store, href: '/my-franchise' },
     '/franchisee/operators': { label: 'Operators Directory', category: 'My Franchise', icon: Users, href: '/franchisee/operators' },
     '/franchisee/leave-register': { label: 'Franchisee Leave Register', category: 'Network', icon: CalendarOff, href: '/franchisee/leave-register' },
+    '/franchisee/leave-coverage': { label: 'Leave & Coverage Tracker', category: 'Network', icon: ShieldCheck, href: '/franchisee/leave-coverage' },
     '/operations/run-schedules': { label: 'Customer Run Schedules', category: 'Operations & History', icon: Clock, href: '/operations/run-schedules' },
     '/franchisee/update-details': { label: 'Contact & 2FA Settings', category: 'My Franchise', icon: KeyRound, href: '/franchisee/update-details' },
     '/admin/marketing/import-leads': { label: 'Import Leads', category: 'Sales & CRM', icon: PlusCircle, href: '/admin/marketing/import-leads' },
@@ -1368,16 +1368,21 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         return items;
       }
       case 'network-group': {
-        if ((!canViewFranchisees && !canViewTerritoryMap && !canViewFranchiseeLeaveRegister) || isFranchiseeRole) return [];
+        if (!canViewFranchisees && !canViewTerritoryMap && !canViewFranchiseeLeaveRegister) return [];
         const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
-        if (isSuperAdmin) items.push({ href: '/admin/partner-locations', label: 'Partner Locations', icon: MapPin });
-        items.push({ href: '/admin/franchisees/directory', label: 'Franchisees Directory', icon: Building });
-        items.push({ href: '/admin/franchisees/presales', label: 'Territory Presales', icon: Tag });
-        if (canViewFranchiseProspects) items.push({ href: '/operations/franchise-prospects', label: 'Franchise Prospects', icon: UserCheck });
-        items.push({ href: '/admin/franchisees/operators', label: 'Operators Directory', icon: Users });
+        if (!isFranchiseeRole) {
+          if (isSuperAdmin) items.push({ href: '/admin/partner-locations', label: 'Partner Locations', icon: MapPin });
+          items.push({ href: '/admin/franchisees/directory', label: 'Franchisees Directory', icon: Building });
+          items.push({ href: '/admin/franchisees/presales', label: 'Territory Presales', icon: Tag });
+          if (canViewFranchiseProspects) items.push({ href: '/operations/franchise-prospects', label: 'Franchise Prospects', icon: UserCheck });
+          items.push({ href: '/admin/franchisees/operators', label: 'Operators Directory', icon: Users });
+        }
         if (canViewFranchiseeLeaveRegister) items.push({ href: '/franchisee/leave-register', label: 'Franchisee Leave Register', icon: CalendarOff });
-        if (canViewTerritoryMap) items.push({ href: '/admin/franchisees/territory-map', label: 'Franchisee Territory Map', icon: Map });
-        items.push({ href: '/admin/franchisees/suburb-mapping', label: 'Suburb & Lodgement Mapping', icon: MapPin });
+        if (canViewFranchiseeLeaveRegister) items.push({ href: '/franchisee/leave-coverage', label: 'Leave & Coverage Tracker', icon: ShieldCheck });
+        if (!isFranchiseeRole) {
+          if (canViewTerritoryMap) items.push({ href: '/admin/franchisees/territory-map', label: 'Franchisee Territory Map', icon: Map });
+          items.push({ href: '/admin/franchisees/suburb-mapping', label: 'Suburb & Lodgement Mapping', icon: MapPin });
+        }
         return items;
       }
       default:
@@ -1855,7 +1860,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 renderCollapsedFlyoutItem('analytics-reports', 'Analytics & Reports', BarChart2)}
 
               {/* Group 12: NETWORK */}
-              {(canViewFranchisees || canViewTerritoryMap || canViewFranchiseeLeaveRegister) && !isFranchiseeRole &&
+              {(canViewFranchisees || canViewTerritoryMap || canViewFranchiseeLeaveRegister) &&
                 renderCollapsedFlyoutItem('network-group', 'Network', Globe)}
             </SidebarMenu>
           ) : (
@@ -3048,13 +3053,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               )}
 
               {/* Group 10: NETWORK */}
-              {(canViewFranchisees || canViewTerritoryMap || canViewFranchiseeLeaveRegister) && !isFranchiseeRole && (
+              {(canViewFranchisees || canViewTerritoryMap || canViewFranchiseeLeaveRegister) && (
                 <SidebarGroup>
                   {renderGroupHeader('network-group', 'Network', Globe)}
                   {!isGroupCollapsed('network-group') && (
                     <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
-                        {isSuperAdmin && (
+                        {!isFranchiseeRole && isSuperAdmin && (
                           <SidebarMenuItem>
                             <SidebarMenuButton asChild isActive={isActive("/admin/partner-locations")} tooltip="Partner Locations">
                               <Link href="/admin/partner-locations">
@@ -3064,23 +3069,27 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuButton>
                           </SidebarMenuItem>
                         )}
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/directory")} tooltip="Franchisees Directory">
-                            <Link href="/admin/franchisees/directory">
-                              <Building />
-                              <span>Franchisees Directory</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/presales")} tooltip="Territory Presales">
-                            <Link href="/admin/franchisees/presales">
-                              <Tag />
-                              <span>Territory Presales</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        {canViewFranchiseProspects && (
+                        {!isFranchiseeRole && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/directory")} tooltip="Franchisees Directory">
+                              <Link href="/admin/franchisees/directory">
+                                <Building />
+                                <span>Franchisees Directory</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
+                        {!isFranchiseeRole && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/presales")} tooltip="Territory Presales">
+                              <Link href="/admin/franchisees/presales">
+                                <Tag />
+                                <span>Territory Presales</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
+                        {!isFranchiseeRole && canViewFranchiseProspects && (
                           <SidebarMenuItem>
                             <SidebarMenuButton asChild isActive={isActive("/operations/franchise-prospects")} tooltip="Franchise Prospects">
                               <Link href="/operations/franchise-prospects">
@@ -3090,14 +3099,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuButton>
                           </SidebarMenuItem>
                         )}
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/operators")} tooltip="Operators Directory">
-                            <Link href="/admin/franchisees/operators">
-                              <Users />
-                              <span>Operators Directory</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
+                        {!isFranchiseeRole && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/operators")} tooltip="Operators Directory">
+                              <Link href="/admin/franchisees/operators">
+                                <Users />
+                                <span>Operators Directory</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
                         {canViewFranchiseeLeaveRegister && (
                           <SidebarMenuItem>
                             <SidebarMenuButton asChild isActive={isActive("/franchisee/leave-register")} tooltip="Franchisee Leave Register">
@@ -3108,7 +3119,17 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuButton>
                           </SidebarMenuItem>
                         )}
-                        {canViewTerritoryMap && (
+                        {canViewFranchiseeLeaveRegister && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton asChild isActive={isActive("/franchisee/leave-coverage")} tooltip="Leave & Coverage Tracker">
+                              <Link href="/franchisee/leave-coverage">
+                                <ShieldCheck />
+                                <span>Leave & Coverage Tracker</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
+                        {!isFranchiseeRole && canViewTerritoryMap && (
                           <SidebarMenuItem>
                             <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/territory-map")} tooltip="Franchisee Territory Map">
                               <Link href="/admin/franchisees/territory-map">
@@ -3118,14 +3139,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuButton>
                           </SidebarMenuItem>
                         )}
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/suburb-mapping")} tooltip="Suburb & Lodgement Mapping">
-                            <Link href="/admin/franchisees/suburb-mapping">
-                              <MapPin />
-                              <span>Suburb & Lodgement Mapping</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
+                        {!isFranchiseeRole && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/suburb-mapping")} tooltip="Suburb & Lodgement Mapping">
+                              <Link href="/admin/franchisees/suburb-mapping">
+                                <MapPin />
+                                <span>Suburb & Lodgement Mapping</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
                       </SidebarMenu>
                     </SidebarGroupContent>
                   )}
@@ -3501,6 +3524,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                    <Link href="/franchisee/leave-coverage" className="flex items-center gap-2.5">
+                      <ShieldCheck className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                      <span>Leave & Coverage Tracker</span>
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
                     <Link href="/franchisee/update-details" className="flex items-center gap-2.5">
                       <KeyRound className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
                       <span>Contact &amp; 2FA Settings</span>
@@ -3509,12 +3538,20 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 </>
               ) : (
                 canViewFranchiseeLeaveRegister && (
-                  <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
-                    <Link href="/franchisee/leave-register" className="flex items-center gap-2.5">
-                      <CalendarOff className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                      <span>Franchisee Leave Register</span>
-                    </Link>
-                  </DropdownMenuItem>
+                  <>
+                    <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                      <Link href="/franchisee/leave-register" className="flex items-center gap-2.5">
+                        <CalendarOff className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                        <span>Franchisee Leave Register</span>
+                      </Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                      <Link href="/franchisee/leave-coverage" className="flex items-center gap-2.5">
+                        <ShieldCheck className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                        <span>Leave & Coverage Tracker</span>
+                      </Link>
+                    </DropdownMenuItem>
+                  </>
                 )
               )}
 
@@ -3822,7 +3859,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </p>
             <div className="flex-1 overflow-y-auto space-y-4 pr-1">
               {Array.from(new Set(Object.values(PINNABLE_ITEMS).map(i => i.category)))
-                .filter(category => !isFranchiseeRole || (category !== 'Network' && category !== 'Field & Logistics'))
+                .filter(category => !isFranchiseeRole || category !== 'Field & Logistics')
                 .map(category => (
                 <div key={category} className="space-y-2">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b pb-1">

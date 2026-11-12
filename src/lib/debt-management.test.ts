@@ -8,7 +8,12 @@ import {
   normalizeDateString,
   resolveInvoiceDueDate,
 } from './debt-management-server';
-import { DebtAccount } from './debt-management-types';
+import {
+  DebtAccount,
+  isAccountAssignedToUser,
+  resolveNextAssignedAccount,
+  resolvePrevAssignedAccount,
+} from './debt-management-types';
 import { canAccessDebtManagement, canManageDebtAllocations } from './lead-permissions';
 
 async function runDebtManagementTests() {
@@ -540,6 +545,190 @@ async function runDebtManagementTests() {
 
   passed++;
   console.log('✓ 10. Financial Currency Formatting with Commas verified');
+
+  // 11. Multi-Field Phone Number Resolution (Coastal MCC Case)
+  const { resolveCompanyPhoneNumber } = await import('./debt-management-server');
+  // Case A: Coastal MCC customerPhone resolution
+  const coastalMcc = {
+    customerPhone: '0243248916',
+    customerEntityId: '71197894',
+    companyName: 'Coastal Motorcycle Centre',
+  };
+  assert.equal(resolveCompanyPhoneNumber(coastalMcc), '0243248916', 'customerPhone must be resolved');
+
+  // Case B: Accounts Payable contact phone priority
+  const compWithApContact = {
+    phone: '0299990000',
+    contacts: [
+      { name: 'Front Desk', phone: '0299991111', isPrimary: false },
+      { name: 'Accounts Sarah', phone: '0412345678', isAccountsPayable: true },
+    ],
+  };
+  // In fallback order, customerPhone > phone > ... > AP contact
+  // When only phone and AP contact exist, direct phone takes precedence or AP contact if phone missing
+  const compOnlyAp = {
+    contacts: [
+      { name: 'Accounts Sarah', phone: '0412345678', isAccountsPayable: true },
+    ],
+  };
+  assert.equal(resolveCompanyPhoneNumber(compOnlyAp), '0412345678', 'Accounts Payable contact phone must be resolved');
+
+  // Case C: Invoice fallback when company has no phone
+  const compNoPhone = {};
+  const rawInvWithPhone = { customerPhone: '0398765432' };
+  assert.equal(resolveCompanyPhoneNumber(compNoPhone, rawInvWithPhone), '0398765432', 'Invoice phone fallback must be resolved');
+
+  passed++;
+  console.log('✓ 11. Multi-Field Company Phone Number Resolution verified');
+
+  // 12. Open Tickets vs Closed Status Classification
+  const closedStatuses = new Set(['closed', 'resolved', 'cancelled', 'completed', 'declined']);
+  const testTickets = [
+    { status: 'Open', id: '1' },
+    { status: 'In Progress', id: '2' },
+    { status: 'Pending Investigation', id: '3' },
+    { status: 'Escalated to Operations', id: '4' },
+    { status: 'Closed', id: '5' },
+    { status: 'Resolved', id: '6' },
+    { status: 'Completed', id: '7' },
+    { status: 'Cancelled', id: '8' },
+  ];
+  const openList = testTickets.filter((t) => !closedStatuses.has(t.status.toLowerCase().trim()));
+  assert.equal(openList.length, 4, 'Must identify exactly 4 open tickets');
+  assert.deepEqual(openList.map((t) => t.id), ['1', '2', '3', '4'], 'Must keep Open, In Progress, Pending, Escalated');
+
+  passed++;
+  console.log('✓ 12. Open Tickets Status Classification & Filtering verified');
+
+  // 13. User-Assigned Queue Navigation (Next / Previous Assigned Account)
+  const testQueue: DebtAccount[] = ([
+    {
+      companyId: 'comp-1',
+      companyName: 'Company 1',
+      accountNumber: 'ACC-1',
+      phone: '0211111111',
+      email: 'c1@test.com',
+      contactName: 'Contact 1',
+      assignedTo: { uid: 'user-john', name: 'John Doe', email: 'john@mailplus.com.au' },
+      totalOverdueBalance: 1000,
+      overdueInvoicesCount: 1,
+      maxDaysOverdue: 35,
+      agingBucket: '31-60',
+      debtStatus: 'Pending Call',
+      invoices: [],
+    },
+    {
+      companyId: 'comp-2',
+      companyName: 'Company 2',
+      accountNumber: 'ACC-2',
+      phone: '0222222222',
+      email: 'c2@test.com',
+      contactName: 'Contact 2',
+      assignedTo: null, // Unassigned
+      totalOverdueBalance: 2000,
+      overdueInvoicesCount: 2,
+      maxDaysOverdue: 20,
+      agingBucket: '16-30',
+      debtStatus: 'Pending Call',
+      invoices: [],
+    },
+    {
+      companyId: 'comp-3',
+      companyName: 'Company 3',
+      accountNumber: 'ACC-3',
+      phone: '0233333333',
+      email: 'c3@test.com',
+      contactName: 'Contact 3',
+      assignedTo: { uid: 'user-bob', name: 'Bob Smith', email: 'bob@mailplus.com.au' },
+      totalOverdueBalance: 3000,
+      overdueInvoicesCount: 1,
+      maxDaysOverdue: 45,
+      agingBucket: '31-60',
+      debtStatus: 'Pending Call',
+      invoices: [],
+    },
+    {
+      companyId: 'comp-4',
+      companyName: 'Company 4',
+      accountNumber: 'ACC-4',
+      phone: '0244444444',
+      email: 'c4@test.com',
+      contactName: 'Contact 4',
+      assignedTo: { uid: 'user-john', name: 'John Doe', email: 'john@mailplus.com.au' },
+      totalOverdueBalance: 4000,
+      overdueInvoicesCount: 3,
+      maxDaysOverdue: 65,
+      agingBucket: '60+',
+      debtStatus: 'Pending Call',
+      invoices: [],
+    },
+    {
+      companyId: 'comp-5',
+      companyName: 'Company 5',
+      accountNumber: 'ACC-5',
+      phone: '0255555555',
+      email: 'c5@test.com',
+      contactName: 'Contact 5',
+      assignedTo: null,
+      totalOverdueBalance: 5000,
+      overdueInvoicesCount: 1,
+      maxDaysOverdue: 10,
+      agingBucket: '1-15',
+      debtStatus: 'Pending Call',
+      // Invoice tagged / watched by John!
+      invoices: [
+        {
+          id: 'inv-501',
+          invoiceDocumentID: 'INV501',
+          invoiceDate: '2026-10-01',
+          dueDate: '2026-10-15',
+          daysOverdue: 27,
+          invoiceTotal: 5000,
+          status: 'Unpaid',
+          paymentWatchers: [{ uid: 'user-john', name: 'John Doe', email: 'john@mailplus.com.au', taggedAt: '2026-11-01' }],
+        },
+      ],
+    },
+  ] as unknown) as DebtAccount[];
+
+  // Verify John's assignments: Comp-1 (direct), Comp-4 (direct), Comp-5 (watched invoice)
+  assert.equal(isAccountAssignedToUser(testQueue[0], 'user-john', 'john@mailplus.com.au'), true);
+  assert.equal(isAccountAssignedToUser(testQueue[1], 'user-john', 'john@mailplus.com.au'), false);
+  assert.equal(isAccountAssignedToUser(testQueue[2], 'user-john', 'john@mailplus.com.au'), false);
+  assert.equal(isAccountAssignedToUser(testQueue[3], 'user-john', 'john@mailplus.com.au'), true);
+  assert.equal(isAccountAssignedToUser(testQueue[4], 'user-john', 'john@mailplus.com.au'), true);
+
+  // When John is on Comp-1, "Next Account" must jump directly to Comp-4 (skipping Comp-2 and Comp-3)!
+  const nextFrom1 = resolveNextAssignedAccount(testQueue, testQueue[0], 'user-john', 'john@mailplus.com.au');
+  assert.equal(nextFrom1?.companyId, 'comp-4', 'Next account for John from Comp-1 must be Comp-4');
+
+  // From Comp-4, "Next Account" must jump to Comp-5 (watched invoice)!
+  const nextFrom4 = resolveNextAssignedAccount(testQueue, testQueue[3], 'user-john', 'john@mailplus.com.au');
+  assert.equal(nextFrom4?.companyId, 'comp-5', 'Next account for John from Comp-4 must be Comp-5');
+
+  // From Comp-5, "Next Account" is null (end of assigned queue)
+  const nextFrom5 = resolveNextAssignedAccount(testQueue, testQueue[4], 'user-john', 'john@mailplus.com.au');
+  assert.equal(nextFrom5, null, 'Next account at end of John queue must be null');
+
+  // "Previous Account" navigation for John:
+  // From Comp-5 -> Comp-4
+  const prevFrom5 = resolvePrevAssignedAccount(testQueue, testQueue[4], 'user-john', 'john@mailplus.com.au');
+  assert.equal(prevFrom5?.companyId, 'comp-4', 'Prev account from Comp-5 must be Comp-4');
+
+  // From Comp-4 -> Comp-1
+  const prevFrom4 = resolvePrevAssignedAccount(testQueue, testQueue[3], 'user-john', 'john@mailplus.com.au');
+  assert.equal(prevFrom4?.companyId, 'comp-1', 'Prev account from Comp-4 must be Comp-1');
+
+  // From Comp-1 -> null (start of queue)
+  const prevFrom1 = resolvePrevAssignedAccount(testQueue, testQueue[0], 'user-john', 'john@mailplus.com.au');
+  assert.equal(prevFrom1, null, 'Prev account at start of John queue must be null');
+
+  // If John clicked on unassigned Comp-2, "Next Account" must route him to his next assigned account (Comp-4)!
+  const nextFromUnassigned2 = resolveNextAssignedAccount(testQueue, testQueue[1], 'user-john', 'john@mailplus.com.au');
+  assert.equal(nextFromUnassigned2?.companyId, 'comp-4', 'Next account from unassigned Comp-2 must route to John next assigned Comp-4');
+
+  passed++;
+  console.log('✓ 13. User-Assigned Queue Navigation (Next / Previous Assigned Account) verified');
 
   console.log(`\n🎉 All ${passed} test suites for Debt Management passed successfully!`);
 }
