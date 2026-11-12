@@ -157,13 +157,36 @@ function SixDigitOtpInput({
 }
 
 function SignInContent() {
-  const [email, setEmail] = useState('');
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const isVerifiedFromQuery = searchParams.get('verified') === 'true';
+
+  const rawRedirect = (
+    searchParams?.get('redirect') ||
+    searchParams?.get('callbackUrl') ||
+    searchParams?.get('returnUrl') ||
+    ''
+  ).trim();
+  const targetRedirect =
+    rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')
+      ? rawRedirect
+      : '/';
+
+  const [email, setEmail] = useState(() => (searchParams?.get('email') || '').trim());
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
   const [isSendingReset, setIsSendingReset] = useState(false);
   const [isExploreOpen, setIsExploreOpen] = useState(false);
+
+  // Sync email if searchParams updates
+  useEffect(() => {
+    const qEmail = (searchParams?.get('email') || '').trim();
+    if (qEmail && !email) {
+      setEmail(qEmail);
+    }
+  }, [searchParams, email]);
 
   // Seamless Flow & Error State
   const [isSubmittingSignIn, setIsSubmittingSignIn] = useState(false);
@@ -192,10 +215,6 @@ function SignInContent() {
   const [hasSavedMfaMethod, setHasSavedMfaMethod] = useState(false);
   const [mfaHasMobile, setMfaHasMobile] = useState(true);
 
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const isVerifiedFromQuery = searchParams.get('verified') === 'true';
-
   const { 
     signIn, 
     signOut,
@@ -214,9 +233,9 @@ function SignInContent() {
   useEffect(() => {
     if (!authLoading && !isSigningIn && !isSubmittingSignIn && user && user.emailVerified && is2FAVerified) {
       setIsRedirecting(true);
-      router.replace('/');
+      router.replace(targetRedirect);
     }
-  }, [user, is2FAVerified, authLoading, isSigningIn, isSubmittingSignIn, router]);
+  }, [user, is2FAVerified, authLoading, isSigningIn, isSubmittingSignIn, router, targetRedirect]);
 
   // If user is already authenticated in Firebase Auth session (e.g. page refresh) but requires 2FA and not yet verified
   useEffect(() => {
@@ -268,7 +287,7 @@ function SignInContent() {
           } else if (data.success && !data.requires2FA) {
             set2FAVerifiedStorage(user.uid);
             setIsRedirecting(true);
-            router.replace('/');
+            router.replace(targetRedirect);
           } else {
             setAutoInit2FAFailed(true);
             setIsAutoInit2FA(false);
@@ -360,7 +379,7 @@ function SignInContent() {
 
       // Standard sign-in without 2FA challenge -> keep loader active while navigating to workspace
       setIsRedirecting(true);
-      router.replace('/');
+      router.replace(targetRedirect);
     } catch (error: any) {
       console.error("Sign in failed:", error);
       let errorMessage = "An unexpected error occurred. Please check your credentials.";
@@ -499,7 +518,7 @@ function SignInContent() {
 
       // Keep 2FA view & redirect loader active until navigation completes so the Sign In form never flashes
       setIsRedirecting(true);
-      router.replace('/');
+      router.replace(targetRedirect);
     } catch (error: any) {
       console.error("2FA verification failed:", error);
       const msg = error.message || "The code you entered is invalid or has expired. Please try again.";
@@ -512,7 +531,7 @@ function SignInContent() {
       setMfaOtpCode('');
       setIsVerifying2FA(false);
     }
-  }, [mfaUid, isVerifying2FA, mfaStage, mfaSecret, verify2FACode, toast, router]);
+  }, [mfaUid, isVerifying2FA, mfaStage, mfaSecret, verify2FACode, toast, router, targetRedirect]);
 
   // Handler: Submit 6-digit OTP code (for either SMS or TOTP)
   const handleVerify2FASubmit = async (e: React.FormEvent) => {

@@ -382,6 +382,7 @@ export async function executeCampaignSend(
         franchiseeId?: string;
         franchiseeName?: string;
         franchiseeMobile?: string;
+        franchiseeEmail?: string;
         contactUpdateLink?: string;
         leaveRegisterLink?: string;
         noLeaveLink?: string;
@@ -458,9 +459,15 @@ export async function executeCampaignSend(
             franchiseeId: fInternalId ? String(fInternalId) : undefined,
           });
 
-          const updateLink = `${baseUrl}/franchisee/update-details?token=${encodeURIComponent(token)}`;
-          const leaveRegisterLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}`;
-          const noLeaveLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}&action=no_leave`;
+          const tokenParam = encodeURIComponent(token);
+          const emailParam = recipientEmail ? `&email=${encodeURIComponent(recipientEmail)}` : '';
+          const updatePath = `/franchisee/update-details?token=${tokenParam}`;
+          const leavePath = `/franchisee/leave-register?token=${tokenParam}`;
+          const noLeavePath = `/franchisee/leave-register?token=${tokenParam}&action=no_leave`;
+
+          const updateLink = `${baseUrl}/signin?redirect=${encodeURIComponent(updatePath)}${emailParam}`;
+          const leaveRegisterLink = `${baseUrl}/signin?redirect=${encodeURIComponent(leavePath)}${emailParam}`;
+          const noLeaveLink = `${baseUrl}/signin?redirect=${encodeURIComponent(noLeavePath)}${emailParam}`;
 
           recipients.push({ 
             email: recipientEmail, 
@@ -469,12 +476,14 @@ export async function executeCampaignSend(
             franchiseeId: String(fInternalId),
             franchiseeName: fName || 'MailPlus Franchise',
             franchiseeMobile: recipientMobile,
+            franchiseeEmail: fEmail || recipientEmail,
             contactUpdateLink: updateLink,
             leaveRegisterLink,
             noLeaveLink
           });
         }
       } else {
+        const leadFranEmail = String(docData.franchiseeEmail || docData.franchisee_email || '').trim();
         const contactsSnap = await docSnap.ref.collection('contacts').get();
 
         if (!contactsSnap.empty) {
@@ -484,7 +493,14 @@ export async function executeCampaignSend(
             const name = cData.name || companyName || 'Valued Customer';
             
             if (email && cData.sendEmail !== 'no' && !cData.optedOut) {
-              recipients.push({ email, name, contactId: contactDoc.id, localMilePlusAuthLink: cData.localMilePlusAuthLink || '', securityCode: cData.securityCode || '' });
+              recipients.push({
+                email,
+                name,
+                contactId: contactDoc.id,
+                localMilePlusAuthLink: cData.localMilePlusAuthLink || '',
+                securityCode: cData.securityCode || '',
+                franchiseeEmail: leadFranEmail || undefined,
+              });
             }
           });
         }
@@ -492,7 +508,11 @@ export async function executeCampaignSend(
         if (recipients.length === 0) {
           const fallbackEmail = docData.customerServiceEmail || docData.email || docData.contactEmail || docData.primaryEmail;
           if (fallbackEmail) {
-            recipients.push({ email: String(fallbackEmail).trim(), name: docData.mainContact || docData.contactName || companyName || 'Valued Customer' });
+            recipients.push({
+              email: String(fallbackEmail).trim(),
+              name: docData.mainContact || docData.contactName || companyName || 'Valued Customer',
+              franchiseeEmail: leadFranEmail || undefined,
+            });
           }
         }
       }
@@ -584,10 +604,10 @@ export async function executeCampaignSend(
             sofLink: sofPublicLink,
             franchiseeContactUpdateLink: rec.contactUpdateLink || '',
             contactUpdateLink: rec.contactUpdateLink || '',
-            franchiseeLeaveRegisterLink: rec.leaveRegisterLink || `${baseUrl}/franchisee/leave-register`,
-            leaveRegisterLink: rec.leaveRegisterLink || `${baseUrl}/franchisee/leave-register`,
-            franchiseeNoLeaveLink: rec.noLeaveLink || `${baseUrl}/franchisee/leave-register?action=no_leave`,
-            noLeaveLink: rec.noLeaveLink || `${baseUrl}/franchisee/leave-register?action=no_leave`
+            franchiseeLeaveRegisterLink: rec.leaveRegisterLink || `${baseUrl}/signin?redirect=${encodeURIComponent('/franchisee/leave-register')}`,
+            leaveRegisterLink: rec.leaveRegisterLink || `${baseUrl}/signin?redirect=${encodeURIComponent('/franchisee/leave-register')}`,
+            franchiseeNoLeaveLink: rec.noLeaveLink || `${baseUrl}/signin?redirect=${encodeURIComponent('/franchisee/leave-register?action=no_leave')}`,
+            noLeaveLink: rec.noLeaveLink || `${baseUrl}/signin?redirect=${encodeURIComponent('/franchisee/leave-register?action=no_leave')}`
           }
         };
 
@@ -597,8 +617,8 @@ export async function executeCampaignSend(
         if (targetAudience === 'franchisees' && (rec.contactUpdateLink || rec.leaveRegisterLink || rec.noLeaveLink)) {
           compiledBody = compiledBody
             .replace(/\{\{\s*(?:franchisee_contact_update_link|Franchisee\.ContactUpdateLink|contact_update_link|contact_update_url|update_link)\s*\}\}/gi, rec.contactUpdateLink || '')
-            .replace(/\{\{\s*(?:franchisee_leave_register_link|Franchisee\.LeaveRegisterLink|leave_register_link|leave_register_url)\s*\}\}/gi, rec.leaveRegisterLink || `${baseUrl}/franchisee/leave-register`)
-            .replace(/\{\{\s*(?:franchisee_no_leave_link|Franchisee\.NoLeaveLink|no_leave_link|no_leave_url)\s*\}\}/gi, rec.noLeaveLink || `${baseUrl}/franchisee/leave-register?action=no_leave`)
+            .replace(/\{\{\s*(?:franchisee_leave_register_link|Franchisee\.LeaveRegisterLink|leave_register_link|leave_register_url)\s*\}\}/gi, rec.leaveRegisterLink || `${baseUrl}/signin?redirect=${encodeURIComponent('/franchisee/leave-register')}`)
+            .replace(/\{\{\s*(?:franchisee_no_leave_link|Franchisee\.NoLeaveLink|no_leave_link|no_leave_url)\s*\}\}/gi, rec.noLeaveLink || `${baseUrl}/signin?redirect=${encodeURIComponent('/franchisee/leave-register?action=no_leave')}`)
             .replace(/\{\{\s*(?:Franchisee\.Name|franchisee_name|franchise_name)\s*\}\}/gi, rec.franchiseeName || 'MailPlus Franchise')
             .replace(/\{\{\s*(?:Franchisee\.MainContact|Contact\.Name|first_name|name)\s*\}\}/gi, rec.name)
             .replace(/\{\{\s*(?:Franchisee\.Email|email)\s*\}\}/gi, rec.email)
@@ -699,12 +719,27 @@ export async function executeCampaignSend(
           if (isBouncedSimulated) {
             status = 'bounced';
           } else {
+            const isLeaveRegister =
+              task.finalHtml.includes('leave_register') ||
+              task.finalHtml.includes('leave-register') ||
+              task.finalHtml.includes('no_leave');
+
+            const customFrom = isLeaveRegister
+              ? 'MailPlus Customer Service <customerservice@mailplus.com.au>'
+              : (campaignData.senderName ? `${campaignData.senderName} <${task.leadSenderEmail}>` : task.leadSenderEmail);
+
+            let campaignCc: string | undefined = undefined;
+            if (isLeaveRegister && task.rec.franchiseeEmail && task.rec.franchiseeEmail.toLowerCase() !== emailLower) {
+              campaignCc = task.rec.franchiseeEmail;
+            }
+
             const sendResult = await sendPhysicalEmail({
               deliveryId: task.deliveryId,
               to: task.rec.email,
               subject: task.compiledSubject,
               html: task.finalHtml,
-              customFrom: campaignData.senderName ? `${campaignData.senderName} <${task.leadSenderEmail}>` : task.leadSenderEmail,
+              customFrom,
+              cc: campaignCc,
               campaignId,
               campaignName: campaignData.name,
               skipTracking: true,

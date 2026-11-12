@@ -72,6 +72,16 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import {
   CalendarOff,
   CalendarRange,
   CalendarCheck,
@@ -350,6 +360,16 @@ export default function FranchiseeLeaveRegisterClient() {
   );
   const [additionalLeaveNotesInput, setAdditionalLeaveNotesInput] = useState<string>('');
 
+  // Duplicate / Overlapping Leave Warning states
+  const [isDuplicateWarningModalOpen, setIsDuplicateWarningModalOpen] =
+    useState<boolean>(false);
+  const [dismissedOverlapWarning, setDismissedOverlapWarning] = useState<boolean>(false);
+  const [serverConflictData, setServerConflictData] = useState<{
+    existingEntry: FranchiseeLeaveEntry;
+    message: string;
+    conflictingOperators?: string[];
+  } | null>(null);
+
   // Validation & accessibility refs
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [showErrorSummary, setShowErrorSummary] = useState(false);
@@ -361,6 +381,8 @@ export default function FranchiseeLeaveRegisterClient() {
     useState<FranchiseeLeaveEntry | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [markingInformedId, setMarkingInformedId] = useState<string | null>(null);
+  const [deletingEntry, setDeletingEntry] = useState<FranchiseeLeaveEntry | null>(null);
+  const [isDeletingEntry, setIsDeletingEntry] = useState<boolean>(false);
 
   // Active franchisee resolution from token or userProfile
   const currentFranId = useMemo(() => {
@@ -722,6 +744,99 @@ export default function FranchiseeLeaveRegisterClient() {
     return evaluateLeavePublicHolidays(startDate, endDate, formFranchiseeState);
   }, [startDate, endDate, formFranchiseeState]);
 
+  // Active / upcoming leaves already on record for this franchisee territory
+  const territoryActiveLeaves = useMemo(() => {
+    const targetFran = formFranchiseeId || currentFranId;
+    return entries.filter((e) => {
+      if (e.status === 'Cancelled') return false;
+      const matchesFran =
+        !targetFran ||
+        String(e.franchiseeId) === String(targetFran) ||
+        (formFranchiseeName &&
+          e.franchiseeName &&
+          e.franchiseeName.toLowerCase() === formFranchiseeName.toLowerCase());
+      return matchesFran;
+    });
+  }, [entries, formFranchiseeId, currentFranId, formFranchiseeName]);
+
+  // Real-time evaluation of duplicate / overlapping leave submissions
+  const overlappingLeaveEval = useMemo(() => {
+    const targetFran = formFranchiseeId || currentFranId;
+    if (!startDate || !endDate || !targetFran) {
+      return {
+        hasOverlap: false,
+        conflicts: [] as FranchiseeLeaveEntry[],
+        primaryConflict: null as FranchiseeLeaveEntry | null,
+        matchingOperatorNames: [] as string[],
+        isSameDates: false,
+      };
+    }
+
+    const conflicts = entries.filter((entry) => {
+      if (entry.id === editingEntryId) return false;
+      if (entry.status === 'Cancelled') return false;
+
+      const matchesFran =
+        String(entry.franchiseeId) === String(targetFran) ||
+        (formFranchiseeName &&
+          entry.franchiseeName &&
+          entry.franchiseeName.toLowerCase() === formFranchiseeName.toLowerCase());
+      if (!matchesFran) return false;
+
+      // Date overlap check: entry.startDate <= endDate && entry.endDate >= startDate
+      return entry.startDate <= endDate && entry.endDate >= startDate;
+    });
+
+    if (conflicts.length === 0) {
+      return {
+        hasOverlap: false,
+        conflicts: [] as FranchiseeLeaveEntry[],
+        primaryConflict: null as FranchiseeLeaveEntry | null,
+        matchingOperatorNames: [] as string[],
+        isSameDates: false,
+      };
+    }
+
+    const primaryConflict = conflicts[0];
+    const existingOps = primaryConflict.operatorsOnLeave || [];
+    const matchedOps = operatorsOnLeave.filter((newOp) => {
+      if (newOp.isOwner && existingOps.some((e) => e.isOwner)) return true;
+      if (
+        newOp.operatorName &&
+        existingOps.some(
+          (e) =>
+            e.operatorName.trim().toLowerCase() === newOp.operatorName.trim().toLowerCase()
+        )
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    const matchingOperatorNames =
+      matchedOps.length > 0
+        ? matchedOps.map((o) => o.operatorName)
+        : existingOps.map((o) => o.operatorName);
+
+    return {
+      hasOverlap: true,
+      conflicts,
+      primaryConflict,
+      matchingOperatorNames,
+      isSameDates:
+        primaryConflict.startDate === startDate && primaryConflict.endDate === endDate,
+    };
+  }, [
+    formFranchiseeId,
+    currentFranId,
+    formFranchiseeName,
+    startDate,
+    endDate,
+    editingEntryId,
+    entries,
+    operatorsOnLeave,
+  ]);
+
   // Reset form to default state
   const resetForm = useCallback(() => {
     setEditingEntryId(null);
@@ -752,6 +867,9 @@ export default function FranchiseeLeaveRegisterClient() {
     setIsPublicHolidayWarningModalOpen(false);
     setAdditionalLeaveChoice(null);
     setAdditionalLeaveNotesInput('');
+    setIsDuplicateWarningModalOpen(false);
+    setDismissedOverlapWarning(false);
+    setServerConflictData(null);
     setErrors({});
     setShowErrorSummary(false);
     if (isFranchiseeUser) {
@@ -780,6 +898,9 @@ export default function FranchiseeLeaveRegisterClient() {
   const handleStartEdit = (entry: FranchiseeLeaveEntry) => {
     setEditingEntryId(entry.id);
     setWizardStep(1);
+    setIsDuplicateWarningModalOpen(false);
+    setDismissedOverlapWarning(false);
+    setServerConflictData(null);
     const matched = allFranchisees.find(
       (f) =>
         String(f.internalId || f.id) === String(entry.franchiseeId) ||
@@ -1386,6 +1507,13 @@ export default function FranchiseeLeaveRegisterClient() {
 
     setShowErrorSummary(false);
 
+    // If an active leave registration already exists for these dates and has not been acknowledged,
+    // prompt user with confirmation dialog: "Leave Already Submitted for These Dates"
+    if (overlappingLeaveEval.hasOverlap && !dismissedOverlapWarning && !editingEntryId) {
+      setIsDuplicateWarningModalOpen(true);
+      return;
+    }
+
     // If dates only include public holidays in the franchisee's state,
     // prompt user with warning dialog: "These dates are public holidays. Are you taking additional leave?"
     if (publicHolidayEval.isOnlyPublicHolidays) {
@@ -1396,11 +1524,14 @@ export default function FranchiseeLeaveRegisterClient() {
     await executeSubmitLeave();
   };
 
-  const executeSubmitLeave = async (publicHolidayData?: {
-    isTakingAdditionalLeave: boolean;
-    additionalLeaveNotes?: string;
-    publicHolidayWarningAnswer: 'Yes' | 'No';
-  }) => {
+  const executeSubmitLeave = async (
+    publicHolidayData?: {
+      isTakingAdditionalLeave: boolean;
+      additionalLeaveNotes?: string;
+      publicHolidayWarningAnswer: 'Yes' | 'No';
+    },
+    options?: { allowOverlap?: boolean }
+  ) => {
     setSubmitting(true);
 
     try {
@@ -1415,6 +1546,7 @@ export default function FranchiseeLeaveRegisterClient() {
       const payload = {
         id: editingEntryId || undefined,
         token: urlToken || undefined,
+        allowOverlap: options?.allowOverlap ?? dismissedOverlapWarning,
         franchiseeId: formFranchiseeId || currentFranId,
         franchiseeName: formFranchiseeName || activeFranName,
         franchiseeState: formFranchiseeState,
@@ -1462,6 +1594,16 @@ export default function FranchiseeLeaveRegisterClient() {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
+        if (res.status === 409 && data.duplicateConflict) {
+          setServerConflictData({
+            existingEntry: data.existingEntry,
+            message: data.message,
+            conflictingOperators: data.conflictingOperators,
+          });
+          setIsDuplicateWarningModalOpen(true);
+          setSubmitting(false);
+          return;
+        }
         throw new Error(data.message || 'Failed to save leave entry.');
       }
 
@@ -1523,6 +1665,40 @@ export default function FranchiseeLeaveRegisterClient() {
       });
     } finally {
       setCancellingId(null);
+    }
+  };
+
+  const handleDeleteLeaveEntry = async (entry: FranchiseeLeaveEntry) => {
+    setIsDeletingEntry(true);
+    try {
+      const headers = await buildHeaders();
+      const res = await fetch(`/api/franchisee-leave?id=${encodeURIComponent(entry.id)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to delete leave entry.');
+      }
+      toast({
+        title: 'Leave Entry Deleted',
+        description: `Leave registration for ${entry.franchiseeName} (${formatAusDateDisplay(
+          entry.startDate
+        )} – ${formatAusDateDisplay(entry.endDate)}) has been permanently deleted.`,
+      });
+      setDeletingEntry(null);
+      if (selectedDetailEntry?.id === entry.id) {
+        setSelectedDetailEntry(null);
+      }
+      await loadLeaveData(true);
+    } catch (err: any) {
+      toast({
+        title: 'Delete Failed',
+        description: err?.message || 'Could not delete leave registration.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsDeletingEntry(false);
     }
   };
 
@@ -2218,7 +2394,7 @@ export default function FranchiseeLeaveRegisterClient() {
             <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
               <span>Already have a ProspectPlus login?</span>
               <Link
-                href="/signin"
+                href={`/signin?redirect=${encodeURIComponent('/franchisee/leave-register')}${requestLinkEmail ? `&email=${encodeURIComponent(requestLinkEmail)}` : ''}`}
                 className="font-bold text-[#095c7b] hover:underline"
               >
                 Sign In to Portal &rarr;
@@ -2510,6 +2686,51 @@ export default function FranchiseeLeaveRegisterClient() {
                   your franchise record and notifies Operations, Dispatch &amp; Customer
                   Service.
                 </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Existing Registered Leave on Record Notice */}
+        {territoryActiveLeaves.length > 0 && !editingEntryId && (
+          <div className="bg-white rounded-xl border border-sky-200 bg-sky-50/70 p-4 shadow-2xs animate-in fade-in duration-200">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="p-2 rounded-lg bg-[#095c7b] text-white shrink-0 mt-0.5 shadow-2xs">
+                  <CalendarCheck className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Active Leave on Record for {activeFranName || formFranchiseeName}
+                    </h3>
+                    <Badge className="bg-[#095c7b] text-white text-[11px] font-bold">
+                      {territoryActiveLeaves.length} Registered Booking{territoryActiveLeaves.length === 1 ? '' : 's'}
+                    </Badge>
+                  </div>
+                  <div className="text-xs text-slate-600 mt-1 space-y-1">
+                    {territoryActiveLeaves.slice(0, 3).map((l) => (
+                      <p key={l.id}>
+                        &bull; <strong>{formatAusDateDisplay(l.startDate)} &ndash; {formatAusDateDisplay(l.endDate)}</strong>
+                        {' '}&mdash; {(l.operatorsOnLeave || []).map((o) => o.operatorName).join(', ') || 'Franchisee'}
+                        {' '}<span className={l.hasOperatorCovering ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
+                          ({l.hasOperatorCovering ? 'Relief Driver Covered' : 'No Coverage Plan'})
+                        </span>
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => handleStartEdit(territoryActiveLeaves[0])}
+                  className="h-8 bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold cursor-pointer shadow-2xs"
+                >
+                  <Edit3 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                  View / Edit Existing Leave
+                </Button>
               </div>
             </div>
           </div>
@@ -3396,6 +3617,61 @@ export default function FranchiseeLeaveRegisterClient() {
                       </div>
                     </div>
                   )}
+
+                  {/* Duplicate / Overlapping Leave Detection Banner */}
+                  {overlappingLeaveEval.hasOverlap && !dismissedOverlapWarning && !editingEntryId && (
+                    <div className="rounded-xl border-2 border-amber-400 bg-amber-50/95 p-4 shadow-sm animate-in fade-in slide-in-from-top-1 duration-200">
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500 text-white shadow-xs">
+                          <CalendarClock className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                        <div className="flex-1 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge className="bg-amber-600 hover:bg-amber-600 text-white text-[11px] font-bold uppercase tracking-wider">
+                              Leave Already Submitted For These Dates
+                            </Badge>
+                            <span className="text-xs font-bold text-amber-950">
+                              {formatAusDateDisplay(overlappingLeaveEval.primaryConflict?.startDate || '')} &ndash;{' '}
+                              {formatAusDateDisplay(overlappingLeaveEval.primaryConflict?.endDate || '')}
+                            </span>
+                          </div>
+                          <p className="text-xs font-medium text-amber-950 leading-relaxed">
+                            A leave registration is already on record for{' '}
+                            <strong>{activeFranName || formFranchiseeName}</strong> covering this period
+                            {overlappingLeaveEval.matchingOperatorNames.length > 0 && (
+                              <>
+                                {' '}(
+                                <strong>{overlappingLeaveEval.matchingOperatorNames.join(', ')}</strong>)
+                              </>
+                            )}
+                            .
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                            {overlappingLeaveEval.primaryConflict && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => handleStartEdit(overlappingLeaveEval.primaryConflict!)}
+                                className="h-8 bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold px-3 cursor-pointer shadow-2xs"
+                              >
+                                <Edit3 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                                Edit Existing Leave Instead (Recommended)
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setDismissedOverlapWarning(true)}
+                              className="h-8 bg-white hover:bg-amber-100/70 border-amber-300 text-amber-900 text-xs font-semibold px-3 cursor-pointer shadow-2xs"
+                            >
+                              Continue as Additional Leave
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Step 1 Navigation Footer */}
@@ -3575,6 +3851,12 @@ export default function FranchiseeLeaveRegisterClient() {
                         const isOwnerSelected = operatorsOnLeave.some(
                           (o) => o.isOwner || o.operatorId === 'franchisee_owner'
                         );
+                        const isOwnerAlreadyBooked = Boolean(
+                          overlappingLeaveEval.hasOverlap &&
+                            overlappingLeaveEval.primaryConflict?.operatorsOnLeave?.some(
+                              (o) => o.isOwner || o.operatorId === 'franchisee_owner'
+                            )
+                        );
                         const ownerName =
                           formFranchiseeName || activeFranName || 'Franchisee Owner';
                         return (
@@ -3614,6 +3896,12 @@ export default function FranchiseeLeaveRegisterClient() {
                                 <Badge className="bg-[#095c7b] text-white text-[10px] px-1.5 py-0 h-4">
                                   Franchisee Owner
                                 </Badge>
+                                {isOwnerAlreadyBooked && (
+                                  <Badge className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] px-1.5 py-0 h-4 font-bold flex items-center gap-1">
+                                    <AlertTriangle className="h-2.5 w-2.5 text-amber-600" />
+                                    Leave Already Registered
+                                  </Badge>
+                                )}
                               </div>
                               <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
                                 <Phone className="h-3 w-3 text-slate-400" />
@@ -3631,6 +3919,16 @@ export default function FranchiseeLeaveRegisterClient() {
                         }`.trim() || op.internalId;
                         const isSelected = operatorsOnLeave.some(
                           (item) => item.operatorId === op.internalId
+                        );
+                        const isOpAlreadyBooked = Boolean(
+                          overlappingLeaveEval.hasOverlap &&
+                            overlappingLeaveEval.primaryConflict?.operatorsOnLeave?.some(
+                              (o) =>
+                                o.operatorId === op.internalId ||
+                                (o.operatorName &&
+                                  o.operatorName.trim().toLowerCase() ===
+                                    fullName.trim().toLowerCase())
+                            )
                         );
 
                         return (
@@ -3673,6 +3971,12 @@ export default function FranchiseeLeaveRegisterClient() {
                                 >
                                   {op.employment || 'Registered Driver'}
                                 </Badge>
+                                {isOpAlreadyBooked && (
+                                  <Badge className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] px-1.5 py-0 h-4 font-bold flex items-center gap-1">
+                                    <AlertTriangle className="h-2.5 w-2.5 text-amber-600" />
+                                    Leave Already Registered
+                                  </Badge>
+                                )}
                               </div>
                               <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
                                 <Phone className="h-3 w-3 text-slate-400" />
@@ -5244,6 +5548,21 @@ export default function FranchiseeLeaveRegisterClient() {
                                       : 'Cancel'}
                                   </Button>
                                 )}
+
+                                {isAdminOrSuperAdmin && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={isDeletingEntry && deletingEntry?.id === entry.id}
+                                    onClick={() => setDeletingEntry(entry)}
+                                    title="Permanently delete leave register (Admin only)"
+                                    className="h-8 px-2 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                                    Delete
+                                  </Button>
+                                )}
                               </div>
                             </TableCell>
                           </TableRow>
@@ -5796,27 +6115,45 @@ export default function FranchiseeLeaveRegisterClient() {
                 )}
               </div>
 
-              <DialogFooter className="gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    const target = selectedDetailEntry;
-                    setSelectedDetailEntry(null);
-                    handleStartEdit(target);
-                  }}
-                  className="text-xs font-semibold cursor-pointer"
-                >
-                  <Edit3 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                  Edit This Leave Record
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => setSelectedDetailEntry(null)}
-                  className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold cursor-pointer"
-                >
-                  Close
-                </Button>
+              <DialogFooter className="flex flex-col sm:flex-row items-center justify-between gap-2">
+                {isAdminOrSuperAdmin && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={isDeletingEntry}
+                    onClick={() => {
+                      const target = selectedDetailEntry;
+                      setDeletingEntry(target);
+                    }}
+                    className="text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 cursor-pointer w-full sm:w-auto"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                    Delete Record
+                  </Button>
+                )}
+                <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      const target = selectedDetailEntry;
+                      setSelectedDetailEntry(null);
+                      handleStartEdit(target);
+                    }}
+                    className="text-xs font-semibold cursor-pointer"
+                  >
+                    <Edit3 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                    Edit This Leave Record
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => setSelectedDetailEntry(null)}
+                    className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold cursor-pointer"
+                  >
+                    Close
+                  </Button>
+                </div>
               </DialogFooter>
             </>
           )}
@@ -6681,6 +7018,218 @@ export default function FranchiseeLeaveRegisterClient() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* MODAL: DUPLICATE / OVERLAPPING LEAVE SUBMISSION WARNING */}
+      <Dialog
+        open={isDuplicateWarningModalOpen}
+        onOpenChange={(open) => {
+          if (!submitting) setIsDuplicateWarningModalOpen(open);
+        }}
+      >
+        <DialogContent className="max-w-lg bg-white p-6 rounded-2xl shadow-xl">
+          <DialogHeader className="space-y-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
+                <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-bold text-slate-900">
+                  Leave Already Submitted for These Dates
+                </DialogTitle>
+                <DialogDescription className="text-xs text-slate-600">
+                  {formFranchiseeName || activeFranName || 'Franchise'} • Overlapping Leave Detected
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-sm">
+            <div className="rounded-xl border-2 border-amber-300 bg-amber-50/90 p-4 space-y-2.5">
+              <h4 className="font-bold text-amber-950 text-sm leading-snug">
+                {serverConflictData?.message ||
+                  `An active leave registration is already on record for ${activeFranName || formFranchiseeName} during this period.`}
+              </h4>
+              <div className="rounded-lg border border-amber-200 bg-white/90 p-3 space-y-2 text-xs">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <span className="font-bold block text-slate-500 text-[11px] uppercase tracking-wider">
+                      Dates on Record
+                    </span>
+                    <span className="font-semibold text-slate-900">
+                      {formatAusDateDisplay(
+                        serverConflictData?.existingEntry?.startDate ||
+                          overlappingLeaveEval.primaryConflict?.startDate ||
+                          ''
+                      )}{' '}
+                      &ndash;{' '}
+                      {formatAusDateDisplay(
+                        serverConflictData?.existingEntry?.endDate ||
+                          overlappingLeaveEval.primaryConflict?.endDate ||
+                          ''
+                      )}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="font-bold block text-slate-500 text-[11px] uppercase tracking-wider">
+                      Operator(s) on Leave
+                    </span>
+                    <span className="font-semibold text-slate-900">
+                      {(
+                        serverConflictData?.existingEntry?.operatorsOnLeave ||
+                        overlappingLeaveEval.primaryConflict?.operatorsOnLeave ||
+                        []
+                      )
+                        .map((o) => o.operatorName)
+                        .join(', ') || 'Franchisee Owner / Driver'}
+                    </span>
+                  </div>
+                </div>
+                <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                  <span className="text-slate-500">
+                    Relief Coverage:
+                  </span>
+                  <span className="font-semibold text-slate-800">
+                    {(serverConflictData?.existingEntry || overlappingLeaveEval.primaryConflict)?.hasOperatorCovering
+                      ? 'Relief Driver Covered'
+                      : 'No Coverage Plan'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              To avoid creating duplicate registrations for the same dates, you can{' '}
+              <strong>edit your existing leave registration</strong> to update dates or operators. Or, if this is a separate shift or operator, you may confirm and submit as an additional leave record.
+            </p>
+          </div>
+
+          <DialogFooter className="flex-col sm:flex-row gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setIsDuplicateWarningModalOpen(false);
+                setWizardStep(1);
+              }}
+              disabled={submitting}
+              className="w-full sm:w-auto text-xs"
+            >
+              Cancel &amp; Change Dates
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                const conflict =
+                  serverConflictData?.existingEntry || overlappingLeaveEval.primaryConflict;
+                setIsDuplicateWarningModalOpen(false);
+                if (conflict) {
+                  handleStartEdit(conflict);
+                }
+              }}
+              disabled={submitting}
+              className="w-full sm:w-auto bg-[#095c7b] hover:bg-[#074760] text-white font-bold text-xs"
+            >
+              <Edit3 className="h-3.5 w-3.5 mr-1.5" />
+              Edit Existing Leave Instead
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={submitting}
+              onClick={async () => {
+                setIsDuplicateWarningModalOpen(false);
+                setDismissedOverlapWarning(true);
+                await executeSubmitLeave(undefined, { allowOverlap: true });
+              }}
+              className="w-full sm:w-auto bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold text-xs"
+            >
+              Submit as Additional Leave
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Permanent Delete Confirmation Dialog (Admins Only) */}
+      <AlertDialog
+        open={Boolean(deletingEntry)}
+        onOpenChange={(open) => {
+          if (!open && !isDeletingEntry) {
+            setDeletingEntry(null);
+          }
+        }}
+      >
+        <AlertDialogContent className="bg-white max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-rose-700 text-base font-bold">
+              <AlertTriangle className="h-5 w-5 text-rose-600 flex-shrink-0" aria-hidden="true" />
+              Permanently Delete Leave Registration?
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="text-xs text-slate-600 space-y-3 pt-2">
+                <p>
+                  Are you sure you want to permanently delete the leave registration for{' '}
+                  <strong className="text-slate-900 font-semibold">{deletingEntry?.franchiseeName}</strong>?
+                </p>
+                {deletingEntry && (
+                  <div className="p-3 rounded-lg bg-rose-50/70 border border-rose-200 text-slate-800 space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-rose-900">Period:</span>
+                      <span className="font-bold text-slate-900">
+                        {formatAusDateDisplay(deletingEntry.startDate)} &ndash;{' '}
+                        {formatAusDateDisplay(deletingEntry.endDate)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-rose-900">Status:</span>
+                      <Badge className="text-[10px] bg-slate-800 text-white">
+                        {deletingEntry.status}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-rose-900">Submitted By:</span>
+                      <span>{deletingEntry.submittedByName}</span>
+                    </div>
+                  </div>
+                )}
+                <p className="text-slate-500 font-medium">
+                  This record will be completely removed from the database and will no longer appear on rosters, reports, or the leave calendar. This action cannot be undone.
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-col sm:flex-row gap-2 pt-2">
+            <AlertDialogCancel
+              disabled={isDeletingEntry}
+              onClick={() => setDeletingEntry(null)}
+              className="w-full sm:w-auto text-xs font-semibold cursor-pointer"
+            >
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isDeletingEntry}
+              onClick={(e) => {
+                e.preventDefault();
+                if (deletingEntry) {
+                  handleDeleteLeaveEntry(deletingEntry);
+                }
+              }}
+              className="w-full sm:w-auto bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs gap-1.5 cursor-pointer"
+            >
+              {isDeletingEntry ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden="true" />
+                  Deleting Record...
+                </>
+              ) : (
+                <>
+                  <Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                  Confirm Permanent Delete
+                </>
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   </div>
 );

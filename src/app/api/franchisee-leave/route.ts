@@ -876,8 +876,12 @@ export async function POST(req: NextRequest) {
         email: targetEmail,
         franchiseeId: targetFranId || undefined,
       });
-      const uniqueLeaveLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}`;
-      const uniqueNoLeaveLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}&action=no_leave`;
+      const tokenParam = encodeURIComponent(token);
+      const emailParam = targetEmail ? `&email=${encodeURIComponent(targetEmail)}` : '';
+      const leavePath = `/franchisee/leave-register?token=${tokenParam}`;
+      const noLeavePath = `/franchisee/leave-register?token=${tokenParam}&action=no_leave`;
+      const uniqueLeaveLink = `${baseUrl}/signin?redirect=${encodeURIComponent(leavePath)}${emailParam}`;
+      const uniqueNoLeaveLink = `${baseUrl}/signin?redirect=${encodeURIComponent(noLeavePath)}${emailParam}`;
 
       const emailRes = await sendFranchiseeLeaveInviteEmail({
         recipientEmail: targetEmail,
@@ -885,6 +889,7 @@ export async function POST(req: NextRequest) {
         franchiseeName: targetFranName,
         uniqueLeaveLink,
         uniqueNoLeaveLink,
+        franchiseeEmail: targetEmail,
       });
 
       if (!emailRes.success) {
@@ -985,8 +990,12 @@ export async function POST(req: NextRequest) {
         email: recipientEmail,
         franchiseeId: effectiveFranId,
       });
-      const uniqueLeaveLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}`;
-      const uniqueNoLeaveLink = `${baseUrl}/franchisee/leave-register?token=${encodeURIComponent(token)}&action=no_leave&period=${encodeURIComponent(periodKey)}`;
+      const tokenParam = encodeURIComponent(token);
+      const emailParam = recipientEmail ? `&email=${encodeURIComponent(recipientEmail)}` : '';
+      const leavePath = `/franchisee/leave-register?token=${tokenParam}`;
+      const noLeavePath = `/franchisee/leave-register?token=${tokenParam}&action=no_leave&period=${encodeURIComponent(periodKey)}`;
+      const uniqueLeaveLink = `${baseUrl}/signin?redirect=${encodeURIComponent(leavePath)}${emailParam}`;
+      const uniqueNoLeaveLink = `${baseUrl}/signin?redirect=${encodeURIComponent(noLeavePath)}${emailParam}`;
 
       let emailSent = false;
       if (body.sendEmail) {
@@ -1010,6 +1019,7 @@ export async function POST(req: NextRequest) {
           uniqueNoLeaveLink,
           periodKey,
           periodName,
+          franchiseeEmail: recipientEmail,
         });
         emailSent = Boolean(sendRes.success);
       }
@@ -1142,6 +1152,7 @@ export async function POST(req: NextRequest) {
           validUntil,
           notes,
           baseUrl,
+          franchiseeEmail: String(franData?.email || franData?.franchiseeEmail || userProfile.email || '').trim(),
         });
       } catch (emailErr) {
         console.error(
@@ -1462,6 +1473,63 @@ export async function POST(req: NextRequest) {
       createdAt: nowIso,
       updatedAt: nowIso,
     };
+
+    // Duplicate / Overlapping Leave Check:
+    // Inform user if an active leave is already submitted for these dates for the territory/operator
+    const allowOverlap = Boolean(body.allowOverlap || body.confirmedDuplicateOverlap);
+    if (!allowOverlap && franchiseeId) {
+      try {
+        const existingSnaps = await db
+          .collection(COLLECTION_NAME)
+          .where('franchiseeId', '==', franchiseeId)
+          .get();
+
+        const overlaps = existingSnaps.docs
+          .map((d) => normalizeLeaveDoc(d.id, d.data()))
+          .filter((d) => {
+            if (d.status === 'Cancelled') return false;
+            return d.startDate <= endDate && d.endDate >= startDate;
+          });
+
+        if (overlaps.length > 0) {
+          const firstOverlap = overlaps[0];
+          const existingOps = firstOverlap.operatorsOnLeave || [];
+          const matchedOps = operatorsOnLeave.filter((newOp) => {
+            if (newOp.isOwner && existingOps.some((e) => e.isOwner)) return true;
+            if (
+              newOp.operatorName &&
+              existingOps.some(
+                (e) =>
+                  e.operatorName.trim().toLowerCase() ===
+                  newOp.operatorName.trim().toLowerCase()
+              )
+            ) {
+              return true;
+            }
+            return false;
+          });
+
+          const opNames = matchedOps.map((o) => o.operatorName);
+          const conflictNames =
+            opNames.length > 0
+              ? opNames.join(', ')
+              : existingOps.map((o) => o.operatorName).join(', ') || 'Franchise Territory';
+
+          return NextResponse.json(
+            {
+              success: false,
+              duplicateConflict: true,
+              existingEntry: firstOverlap,
+              conflictingOperators: opNames,
+              message: `A leave registration is already on record for ${conflictNames} from ${firstOverlap.startDate} to ${firstOverlap.endDate}.`,
+            },
+            { status: 409 }
+          );
+        }
+      } catch (overlapErr) {
+        console.warn('[API /franchisee-leave POST] Overlap check error:', overlapErr);
+      }
+    }
 
     await docRef.set(payload);
 
@@ -1836,13 +1904,9 @@ export async function DELETE(req: NextRequest) {
 
     const data = snap.data() || {};
     const isInternal = isInternalStaffOrAdmin(userProfile, isSuperAdmin);
-    if (
-      !isInternal &&
-      data.submittedByUid !== userProfile.uid &&
-      !canUserAccessFranchiseeLeave(userProfile, isSuperAdmin, data.franchiseeId, data.franchiseeName)
-    ) {
+    if (!isInternal) {
       return NextResponse.json(
-        { success: false, message: 'Forbidden: You cannot delete this leave entry.' },
+        { success: false, message: 'Forbidden: Only administrators and operations staff can delete leave registrations.' },
         { status: 403 }
       );
     }

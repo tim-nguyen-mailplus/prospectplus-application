@@ -4,6 +4,10 @@ import {
   FranchiseeLeaveEntry,
   normalizeOperatorsOnLeave,
 } from '@/lib/franchisee-leave-types';
+import { resolveFranchiseeIdentity } from '@/lib/franchisee-leave-links';
+
+export const LEAVE_REGISTER_SENDER = 'MailPlus Customer Service <customerservice@mailplus.com.au>';
+export const LEAVE_REGISTER_SENDER_EMAIL = 'customerservice@mailplus.com.au';
 
 export const FRANCHISEE_LEAVE_NOTIFICATION_RECIPIENTS = [
   'operations@mailplus.com.au',
@@ -25,8 +29,9 @@ export async function sendFranchiseeLeaveNotificationEmail(params: {
   entry: FranchiseeLeaveEntry;
   eventType: 'created' | 'updated' | 'cancelled';
   baseUrl?: string;
+  franchiseeEmail?: string;
 }): Promise<{ success: boolean; error?: string }> {
-  const { entry, eventType } = params;
+  const { entry, eventType, franchiseeEmail: paramFranchiseeEmail } = params;
   const baseUrl = (
     params.baseUrl ||
     process.env.NEXT_PUBLIC_APP_URL ||
@@ -473,8 +478,31 @@ export async function sendFranchiseeLeaveNotificationEmail(params: {
 </body>
 </html>`;
 
+  // Resolve franchisee email address to CC
+  const ccEmails = new Set<string>();
+  if (paramFranchiseeEmail) ccEmails.add(paramFranchiseeEmail.trim().toLowerCase());
+  if (entry.franchiseeId) {
+    try {
+      const identity = await resolveFranchiseeIdentity({ franchiseeId: entry.franchiseeId });
+      if (identity?.email) {
+        ccEmails.add(identity.email.trim().toLowerCase());
+      }
+    } catch (err) {
+      console.warn('[sendFranchiseeLeaveNotificationEmail] Could not resolve franchisee email for CC:', err);
+    }
+  }
+  if (entry.submittedByEmail) {
+    ccEmails.add(entry.submittedByEmail.trim().toLowerCase());
+  }
+
+  const notifRecipientsLower = FRANCHISEE_LEAVE_NOTIFICATION_RECIPIENTS.toLowerCase();
+  const validCcs = Array.from(ccEmails).filter((e) => e && !notifRecipientsLower.includes(e));
+  const franchiseeCc = validCcs.join(', ');
+
   return sendPhysicalEmail({
     to: FRANCHISEE_LEAVE_NOTIFICATION_RECIPIENTS,
+    customFrom: LEAVE_REGISTER_SENDER,
+    cc: franchiseeCc || undefined,
     subject,
     html,
     trackingCategory: 'system',
@@ -490,6 +518,7 @@ export async function sendFranchiseeLeaveInviteEmail(params: {
   uniqueNoLeaveLink?: string;
   periodKey?: string;
   periodName?: string;
+  franchiseeEmail?: string;
 }): Promise<{ success: boolean; error?: string }> {
   const {
     recipientEmail,
@@ -631,8 +660,23 @@ export async function sendFranchiseeLeaveInviteEmail(params: {
 </body>
 </html>`;
 
+  const cleanRecipient = (recipientEmail || '').trim().toLowerCase();
+  let franchiseeCc = (params.franchiseeEmail || '').trim().toLowerCase();
+  if (!franchiseeCc) {
+    try {
+      const identity = await resolveFranchiseeIdentity({ email: cleanRecipient });
+      if (identity?.email && identity.email.toLowerCase() !== cleanRecipient) {
+        franchiseeCc = identity.email.toLowerCase();
+      }
+    } catch (err) {
+      console.warn('[sendFranchiseeLeaveInviteEmail] Could not resolve franchisee email for CC:', err);
+    }
+  }
+
   return sendPhysicalEmail({
     to: recipientEmail,
+    customFrom: LEAVE_REGISTER_SENDER,
+    cc: (franchiseeCc && franchiseeCc !== cleanRecipient) ? franchiseeCc : undefined,
     subject,
     html,
     trackingCategory: 'system',
@@ -650,6 +694,7 @@ export async function sendFranchiseeNoLeaveNotificationEmail(params: {
   validUntil?: string;
   notes?: string;
   baseUrl?: string;
+  franchiseeEmail?: string;
 }): Promise<{ success: boolean; error?: string }> {
   const {
     franchiseeId,
@@ -660,6 +705,7 @@ export async function sendFranchiseeNoLeaveNotificationEmail(params: {
     periodName,
     validUntil,
     notes,
+    franchiseeEmail,
   } = params;
   const baseUrl = (
     params.baseUrl ||
@@ -815,8 +861,31 @@ export async function sendFranchiseeNoLeaveNotificationEmail(params: {
 </body>
 </html>`;
 
+  // Resolve franchisee email address to CC
+  const ccEmails = new Set<string>();
+  if (franchiseeEmail) ccEmails.add(franchiseeEmail.trim().toLowerCase());
+  if (franchiseeId) {
+    try {
+      const identity = await resolveFranchiseeIdentity({ franchiseeId });
+      if (identity?.email) {
+        ccEmails.add(identity.email.trim().toLowerCase());
+      }
+    } catch (err) {
+      console.warn('[sendFranchiseeNoLeaveNotificationEmail] Could not resolve franchisee email for CC:', err);
+    }
+  }
+  if (confirmedByEmail) {
+    ccEmails.add(confirmedByEmail.trim().toLowerCase());
+  }
+
+  const notifRecipientsLower = FRANCHISEE_LEAVE_NOTIFICATION_RECIPIENTS.toLowerCase();
+  const validCcs = Array.from(ccEmails).filter((e) => e && !notifRecipientsLower.includes(e));
+  const franchiseeCc = validCcs.join(', ');
+
   return sendPhysicalEmail({
     to: FRANCHISEE_LEAVE_NOTIFICATION_RECIPIENTS,
+    customFrom: LEAVE_REGISTER_SENDER,
+    cc: franchiseeCc || undefined,
     subject,
     html,
     trackingCategory: 'system',

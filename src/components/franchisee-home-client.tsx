@@ -1512,6 +1512,17 @@ export default function FranchiseeHomeClient() {
 
                 <Button
                   asChild
+                  variant="outline"
+                  className="bg-white/10 hover:bg-white/20 text-white font-bold border-white/25 h-12 px-4 rounded-xl shrink-0 cursor-pointer transition-all"
+                >
+                  <Link href="/franchisee/operators">
+                    <Users className="h-4 w-4 mr-2 text-[#eaf143]" aria-hidden="true" />
+                    <span>Operators Directory</span>
+                  </Link>
+                </Button>
+
+                <Button
+                  asChild
                   className="bg-[#eaf143] hover:bg-[#dce336] text-[#095c7b] font-extrabold shadow-md hover:shadow-lg transition-all duration-200 flex items-center gap-2 h-12 px-5 rounded-xl border border-[#eaf143] shrink-0 cursor-pointer"
                 >
                   <Link href="/leads/new">

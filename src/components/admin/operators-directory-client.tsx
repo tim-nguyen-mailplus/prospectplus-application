@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import { Operator, Franchisee } from '@/lib/types';
 import { getAllFranchisees } from '@/services/firebase';
 import { collection, getDocs, doc, updateDoc } from 'firebase/firestore';
@@ -71,6 +72,7 @@ export default function OperatorsDirectoryClient() {
 
   const [emailDialogTarget, setEmailDialogTarget] = useState<{ email: string, name: string } | null>(null);
   const [smsDialogTarget, setSmsDialogTarget] = useState<{ phone: string, name: string } | null>(null);
+  const router = useRouter();
   const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
 
@@ -80,6 +82,12 @@ export default function OperatorsDirectoryClient() {
     userProfile?.role === 'user';
 
   const activeRoleLower = (userProfile?.activeRole || userProfile?.role || '').toLowerCase();
+
+  useEffect(() => {
+    if (activeRoleLower === 'franchisee') {
+      router.replace('/franchisee/operators');
+    }
+  }, [activeRoleLower, router]);
   const isAdmin = Boolean(
     isSuperAdmin ||
     activeRoleLower === 'admin' ||

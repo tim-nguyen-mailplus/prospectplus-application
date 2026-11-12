@@ -253,7 +253,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       const isFran = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee';
       return isFran ? 'my-franchise-group' : 'network-group';
     }
-    if (path.startsWith('/my-franchise') || path.startsWith('/franchisee-home') || path.startsWith('/franchisee/update-details')) {
+    if (path.startsWith('/my-franchise') || path.startsWith('/franchisee-home') || path.startsWith('/franchisee/update-details') || path.startsWith('/franchisee/operators')) {
       return 'my-franchise-group';
     }
     if (path.startsWith('/admin/franchisees') || path.startsWith('/operations/franchise-prospects') || path.startsWith('/admin/partner-locations')) {
@@ -524,6 +524,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/franchisee-leads': { label: 'All Leads', category: 'Sales & CRM', icon: Briefcase, href: '/franchisee-leads' },
     '/franchisee-home': { label: 'Franchisee Home', category: 'My Franchise', icon: Home, href: '/franchisee-home' },
     '/my-franchise': { label: 'My Franchise Profile', category: 'My Franchise', icon: Store, href: '/my-franchise' },
+    '/franchisee/operators': { label: 'Operators Directory', category: 'My Franchise', icon: Users, href: '/franchisee/operators' },
     '/franchisee/leave-register': { label: 'Franchisee Leave Register', category: 'Network', icon: CalendarOff, href: '/franchisee/leave-register' },
     '/operations/run-schedules': { label: 'Customer Run Schedules', category: 'Operations & History', icon: Clock, href: '/operations/run-schedules' },
     '/franchisee/update-details': { label: 'Contact & 2FA Settings', category: 'My Franchise', icon: KeyRound, href: '/franchisee/update-details' },
@@ -1174,7 +1175,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         return isFranchiseeRole ? [
           { href: '/franchisee-home', label: 'Franchisee Home', icon: Home },
           { href: '/my-franchise', label: 'My Franchise Profile', icon: Store },
-          { href: '/operations/run-schedules', label: 'Customer Run Schedules', icon: Clock },
+          { href: '/franchisee/operators', label: 'Operators Directory', icon: Users },
           { href: '/franchisee/leave-register', label: 'Leave Register', icon: CalendarOff },
           { href: '/franchisee/update-details', label: 'Contact & 2FA', icon: KeyRound },
         ] : [];
@@ -1883,10 +1884,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           </SidebarMenuButton>
                         </SidebarMenuItem>
                         <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/operations/run-schedules")} tooltip="Customer Run Schedules" className="font-semibold text-white">
-                            <Link href="/operations/run-schedules">
-                              <Clock className="text-[#eaf143]" />
-                              <span className="font-bold">Customer Run Schedules</span>
+                          <SidebarMenuButton asChild isActive={isActive("/franchisee/operators")} tooltip="Operators Directory" className="font-semibold text-white">
+                            <Link href="/franchisee/operators">
+                              <Users className="text-[#eaf143]" />
+                              <span className="font-bold">Operators Directory</span>
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>

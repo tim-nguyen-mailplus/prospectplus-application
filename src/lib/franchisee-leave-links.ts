@@ -230,13 +230,22 @@ export async function getFranchiseeLeaveLinks(params: {
     params.baseUrl || process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
   const baseUrl = rawBase.replace(/\/+$/, '');
   const tokenParam = encodeURIComponent(token);
+  const emailParam = identity.email ? `&email=${encodeURIComponent(identity.email)}` : '';
+
+  const directLeavePath = `/franchisee/leave-register?token=${tokenParam}`;
+  const directNoLeavePath = `/franchisee/leave-register?token=${tokenParam}&action=no_leave`;
+  const directUpdatePath = `/franchisee/update-details?token=${tokenParam}`;
+
+  const leaveRegisterLink = `${baseUrl}/signin?redirect=${encodeURIComponent(directLeavePath)}${emailParam}`;
+  const noLeaveLink = `${baseUrl}/signin?redirect=${encodeURIComponent(directNoLeavePath)}${emailParam}`;
+  const contactUpdateLink = `${baseUrl}/signin?redirect=${encodeURIComponent(directUpdatePath)}${emailParam}`;
 
   return {
     ...identity,
     token,
-    leaveRegisterLink: `${baseUrl}/franchisee/leave-register?token=${tokenParam}`,
-    noLeaveLink: `${baseUrl}/franchisee/leave-register?token=${tokenParam}&action=no_leave`,
-    contactUpdateLink: `${baseUrl}/franchisee/update-details?token=${tokenParam}`,
+    leaveRegisterLink,
+    noLeaveLink,
+    contactUpdateLink,
   };
 }
 
@@ -275,11 +284,11 @@ export function tokenizeLeaveRegisterLinksInHtml(
     .replace(/\{\{\s*Franchisee\.Email\s*\}\}/gi, links.email)
     .replace(/\{\{\s*Franchisee\.Mobile\s*\}\}/gi, links.contactMobile);
 
-  // 2. Upgrade any naked /franchisee/leave-register URLs (without token) in href attributes
+  // 2. Upgrade any /franchisee/leave-register URLs in href attributes so they route via /signin
   content = content.replace(
     /href=(["'])([^"']*(?:\/franchisee\/leave-register)[^"']*)\1/gi,
     (match, quote, url) => {
-      if (url.includes('token=')) {
+      if (url.includes('/signin?redirect=')) {
         return match;
       }
       if (url.includes('action=no_leave') || url.includes('action=not_taking_leave')) {
@@ -289,11 +298,11 @@ export function tokenizeLeaveRegisterLinksInHtml(
     }
   );
 
-  // 3. Upgrade any naked /franchisee/update-details URLs (without token) in href attributes
+  // 3. Upgrade any /franchisee/update-details URLs in href attributes so they route via /signin
   content = content.replace(
     /href=(["'])([^"']*(?:\/franchisee\/update-details)[^"']*)\1/gi,
     (match, quote, url) => {
-      if (url.includes('token=')) {
+      if (url.includes('/signin?redirect=')) {
         return match;
       }
       return `href=${quote}${links.contactUpdateLink}${quote}`;

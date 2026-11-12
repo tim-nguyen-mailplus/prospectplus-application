@@ -562,12 +562,28 @@ export async function POST(request: Request) {
       if (isBouncedSimulated) {
         status = 'bounced';
       } else {
+        const isLeaveRegister =
+          finalHtml.includes('leave_register') ||
+          finalHtml.includes('leave-register') ||
+          finalHtml.includes('no_leave');
+
+        const customFrom = isLeaveRegister
+          ? 'MailPlus Customer Service <customerservice@mailplus.com.au>'
+          : leadSenderEmail;
+
+        let resendCc: string | undefined = undefined;
+        const targetFranEmail = String(targetDocData.franchiseeEmail || targetDocData.franchisee_email || '').trim().toLowerCase();
+        if (isLeaveRegister && targetFranEmail && targetFranEmail !== emailLower) {
+          resendCc = targetFranEmail;
+        }
+
         const sendResult = await sendPhysicalEmail({
           deliveryId: newDeliveryId,
           to: parentDel.leadEmail,
           subject: compiledSubject,
           html: finalHtml,
-          customFrom: leadSenderEmail,
+          customFrom,
+          cc: resendCc,
           campaignId,
           campaignName: campaignData.name,
           skipTracking: true,

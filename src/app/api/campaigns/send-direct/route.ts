@@ -498,20 +498,35 @@ export async function POST(request: Request) {
         if (isBouncedSimulated) {
           status = 'bounced';
         } else {
+          // If sending leave register email, ensure customFrom is Customer Service and CC franchisee email
+          let directSender = customSenderEmail;
+          let directCc = cc;
+          if (hasLeaveTokens) {
+            if (!directSender) {
+              directSender = 'MailPlus Customer Service <customerservice@mailplus.com.au>';
+            }
+            if (franchiseeEmail && franchiseeEmail.toLowerCase() !== emailLower) {
+              const existingCcs = directCc ? directCc.split(',').map((s: string) => s.trim().toLowerCase()) : [];
+              if (!existingCcs.includes(franchiseeEmail.toLowerCase())) {
+                directCc = directCc ? `${directCc}, ${franchiseeEmail}` : franchiseeEmail;
+              }
+            }
+          }
+
           // Attempt real sending via physical transmission module
           const sendResult = await sendPhysicalEmail({
             deliveryId,
             to: rec.email,
             subject: compiledSubject,
             html: finalHtmlFormatted,
-            customFrom: customSenderEmail,
-            cc: cc || undefined,
+            customFrom: directSender,
+            cc: directCc || undefined,
             bcc: bcc || undefined,
             attachments,
             leadId: leadId,
             notifyOnOpen: notifyOnOpen !== false,
             notifyUserId,
-            notifyUserEmail: notifyUserEmail || customSenderEmail,
+            notifyUserEmail: notifyUserEmail || directSender,
             trackingCategory: trackingCategory || 'marketing',
             skipTracking: true
           });

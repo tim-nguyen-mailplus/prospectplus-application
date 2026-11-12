@@ -199,13 +199,22 @@ export async function POST(request: Request) {
 
     // If email contains franchisee portal / leave register links or placeholders, tokenize uniquely for recipient email
     const recipientClean = String(to).trim().toLowerCase();
-    const hasFranchiseeTokens =
+    const isLeaveRegister =
       formattedHtml.includes('leave_register') ||
       formattedHtml.includes('leave-register') ||
-      formattedHtml.includes('no_leave') ||
+      formattedHtml.includes('no_leave');
+    const hasFranchiseeTokens =
+      isLeaveRegister ||
       formattedHtml.includes('update-details') ||
       formattedHtml.includes('contact_update') ||
       /\{\{\s*Franchisee\./i.test(formattedHtml);
+
+    let finalCustomFrom = customFrom;
+    let finalCc = cc;
+
+    if (isLeaveRegister && !finalCustomFrom) {
+      finalCustomFrom = 'MailPlus Customer Service <customerservice@mailplus.com.au>';
+    }
 
     if (hasFranchiseeTokens && recipientClean) {
       try {
@@ -214,6 +223,13 @@ export async function POST(request: Request) {
           baseUrl,
         });
         formattedHtml = tokenizeLeaveRegisterLinksInHtml(formattedHtml, leaveLinks);
+
+        if (isLeaveRegister && leaveLinks.email && leaveLinks.email !== recipientClean) {
+          const existingCcs = finalCc ? finalCc.split(',').map((s: string) => s.trim().toLowerCase()) : [];
+          if (!existingCcs.includes(leaveLinks.email)) {
+            finalCc = finalCc ? `${finalCc}, ${leaveLinks.email}` : leaveLinks.email;
+          }
+        }
       } catch (tokenErr) {
         console.warn('[send-custom-email] Failed to tokenize franchisee links:', tokenErr);
       }
@@ -223,8 +239,8 @@ export async function POST(request: Request) {
       to,
       subject,
       html: formattedHtml,
-      customFrom,
-      cc,
+      customFrom: finalCustomFrom,
+      cc: finalCc,
       bcc,
       attachments,
       ticketId,
