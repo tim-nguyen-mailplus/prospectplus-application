@@ -4269,6 +4269,31 @@ async function createChildSiteLead(
 async function createScfRecord(leadId: string, data: any): Promise<string> {
     const colName = await getLeadOrCompanyCollection(leadId);
     const now = new Date().toISOString();
+
+    // 1. Auto-cancel all existing active/pending/accepted SCFs for this lead or company so only the new SCF is active
+    try {
+        const existingScfs = await getScfRecords(leadId, false);
+        const nonCancelled = (existingScfs || []).filter((s: any) => s.status !== 'Cancelled');
+        for (const oldScf of nonCancelled) {
+            try {
+                const oldDocRef = doc(firestore, colName, leadId, 'scfs', oldScf.id);
+                const oldSnap = await getDoc(oldDocRef);
+                const oldTargetRef = oldSnap.exists() ? oldDocRef : doc(firestore, colName === 'companies' ? 'leads' : 'companies', leadId, 'scfs', oldScf.id);
+                await updateDoc(oldTargetRef, {
+                    status: 'Cancelled',
+                    cancelledAt: now,
+                    cancelledReason: 'Superseded by newly created SCF',
+                    updatedAt: now
+                });
+            } catch (err) {
+                console.warn(`[createScfRecord] Failed to cancel older SCF ${oldScf.id}:`, err);
+            }
+        }
+    } catch (queryErr) {
+        console.warn(`[createScfRecord] Error querying prior SCFs to cancel for lead ${leadId}:`, queryErr);
+    }
+
+    // 2. Create the new SCF document
     const docRef = await addDoc(collection(firestore, colName, leadId, 'scfs'), prepareForFirestore({
         ...data,
         createdAt: data.createdAt || now,
@@ -4276,13 +4301,29 @@ async function createScfRecord(leadId: string, data: any): Promise<string> {
         createdBy: data.createdBy || data.createdByName || data.createdByEmail || 'Unknown User'
     }));
     await updateDoc(docRef, { id: docRef.id });
+
+    // 3. Link supersededByScfId on the cancelled records for complete auditability
+    try {
+        const existingScfs = await getScfRecords(leadId, false);
+        const justCancelled = (existingScfs || []).filter((s: any) => s.id !== docRef.id && s.status === 'Cancelled' && !s.supersededByScfId);
+        for (const oldScf of justCancelled) {
+            const oldDocRef = doc(firestore, colName, leadId, 'scfs', oldScf.id);
+            const oldSnap = await getDoc(oldDocRef);
+            const oldTargetRef = oldSnap.exists() ? oldDocRef : doc(firestore, colName === 'companies' ? 'leads' : 'companies', leadId, 'scfs', oldScf.id);
+            await updateDoc(oldTargetRef, { supersededByScfId: docRef.id }).catch(() => {});
+        }
+    } catch {
+        // Non-blocking audit link update
+    }
+
     return docRef.id;
 }
 
 export function isScfSignedOrAccepted(scfData: any): boolean {
     if (!scfData) return false;
     const status = scfData.status || '';
-    return status === 'Accepted' || status === 'Signed' || status === 'Quote Accepted' || !!scfData.acceptedAt || !!scfData.signedAt;
+    if (status === 'Cancelled' || status === 'Superseded') return false;
+    return status === 'Accepted' || status === 'Signed' || status === 'Quote Accepted';
 }
 
 async function getScfRecord(leadId: string, scfId: string): Promise<any> {
@@ -4295,31 +4336,100 @@ async function getScfRecord(leadId: string, scfId: string): Promise<any> {
     return null;
 }
 
-async function getScfRecords(leadId: string): Promise<any[]> {
+async function reconcileLeadScfStatuses(leadId: string): Promise<any[]> {
     const colName = await getLeadOrCompanyCollection(leadId);
     const snap = await getDocs(collection(firestore, colName, leadId, 'scfs'));
-    const records = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    let records = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     if (records.length === 0) {
         const altCol = colName === 'companies' ? 'leads' : 'companies';
         const altSnap = await getDocs(collection(firestore, altCol, leadId, 'scfs'));
-        return altSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        records = altSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     }
+    if (!records || records.length <= 1) return records;
+
+    // Identify all accepted records
+    const acceptedRecords = records.filter(
+        (s: any) => s.status === 'Accepted' || s.status === 'Signed' || (s.status !== 'Cancelled' && (s.acceptedAt || s.signedAt))
+    );
+
+    if (acceptedRecords.length > 1) {
+        // Sort descending: newest accepted first
+        acceptedRecords.sort((a: any, b: any) => {
+            const dateA = new Date(a.acceptedAt || a.createdAt || 0).getTime();
+            const dateB = new Date(b.acceptedAt || b.createdAt || 0).getTime();
+            return dateB - dateA;
+        });
+
+        const latestAccepted = acceptedRecords[0];
+        const olderAccepted = acceptedRecords.slice(1);
+        const now = new Date().toISOString();
+
+        for (const oldScf of olderAccepted) {
+            try {
+                const oldDocRef = doc(firestore, colName, leadId, 'scfs', oldScf.id);
+                const oldSnap = await getDoc(oldDocRef);
+                const oldTargetRef = oldSnap.exists() ? oldDocRef : doc(firestore, colName === 'companies' ? 'leads' : 'companies', leadId, 'scfs', oldScf.id);
+                await updateDoc(oldTargetRef, {
+                    status: 'Cancelled',
+                    cancelledAt: now,
+                    cancelledReason: `Auto-reconciled: duplicate accepted SCF superseded by latest agreement (${latestAccepted.id})`,
+                    supersededByScfId: latestAccepted.id,
+                    updatedAt: now
+                });
+                (oldScf as any).status = 'Cancelled';
+                (oldScf as any).cancelledAt = now;
+                (oldScf as any).cancelledReason = `Auto-reconciled: duplicate accepted SCF superseded by latest agreement (${latestAccepted.id})`;
+                (oldScf as any).supersededByScfId = latestAccepted.id;
+            } catch (err) {
+                console.warn(`[reconcileLeadScfStatuses] Failed to reconcile duplicate accepted SCF ${oldScf.id}:`, err);
+            }
+        }
+    }
+
     return records;
 }
 
-async function updateScfStatus(leadId: string, scfId: string, status: 'Pending' | 'Accepted' | 'Cancelled'): Promise<void> {
+async function getScfRecords(leadId: string, autoReconcile = true): Promise<any[]> {
+    const colName = await getLeadOrCompanyCollection(leadId);
+    const snap = await getDocs(collection(firestore, colName, leadId, 'scfs'));
+    let records = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    if (records.length === 0) {
+        const altCol = colName === 'companies' ? 'leads' : 'companies';
+        const altSnap = await getDocs(collection(firestore, altCol, leadId, 'scfs'));
+        records = altSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    }
+
+    if (autoReconcile && records.length > 1) {
+        const acceptedCount = records.filter(
+            (s: any) => s.status === 'Accepted' || s.status === 'Signed' || (s.status !== 'Cancelled' && (s.acceptedAt || s.signedAt))
+        ).length;
+        if (acceptedCount > 1) {
+            records = await reconcileLeadScfStatuses(leadId);
+        }
+    }
+
+    return records;
+}
+
+async function updateScfStatus(leadId: string, scfId: string, status: 'Pending' | 'Accepted' | 'Cancelled', reason?: string): Promise<void> {
     const existing = await getScfRecord(leadId, scfId);
-    if (existing && isScfSignedOrAccepted(existing) && status !== existing.status) {
-        throw new Error('Signed or accepted Service Commencement Forms cannot be modified or cancelled.');
+    if (existing && isScfSignedOrAccepted(existing) && status !== existing.status && status !== 'Cancelled') {
+        throw new Error('Signed or accepted Service Commencement Forms cannot be modified or set to pending.');
     }
     const colName = await getLeadOrCompanyCollection(leadId);
     const docRef = doc(firestore, colName, leadId, 'scfs', scfId);
     const docSnap = await getDoc(docRef);
     const targetRef = docSnap.exists() ? docRef : doc(firestore, colName === 'companies' ? 'leads' : 'companies', leadId, 'scfs', scfId);
-    await updateDoc(targetRef, {
+    const now = new Date().toISOString();
+    const updatePayload: any = {
         status,
-        updatedAt: new Date().toISOString()
-    });
+        updatedAt: now
+    };
+    if (status === 'Cancelled') {
+        updatePayload.cancelledAt = now;
+        if (reason) updatePayload.cancelledReason = reason;
+    }
+    await updateDoc(targetRef, updatePayload);
 }
 
 async function updateScfRecord(leadId: string, scfId: string, data: any): Promise<void> {
@@ -5281,6 +5391,7 @@ export {
     createScfRecord,
     getScfRecord,
     getScfRecords,
+    reconcileLeadScfStatuses,
     updateScfStatus,
     updateScfRecord,
     updateScfPdfUrl,

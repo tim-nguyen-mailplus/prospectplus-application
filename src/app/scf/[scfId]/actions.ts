@@ -59,6 +59,32 @@ export async function acceptScfAction(leadId: string, scfId: string) {
       termsAcceptedAt: nowStr,
       updatedAt: nowStr
     });
+
+    // Auto-cancel all other existing SCFs for this lead or company so only this accepted SCF is active
+    try {
+      const allScfsSnap = await adminDb.collection(collectionName).doc(leadId).collection('scfs').get();
+      const altCol = collectionName === 'companies' ? 'leads' : 'companies';
+      const altScfsSnap = await adminDb.collection(altCol).doc(leadId).collection('scfs').get();
+      const allDocs = [...allScfsSnap.docs, ...altScfsSnap.docs];
+      const seenIds = new Set<string>();
+
+      for (const d of allDocs) {
+        if (d.id === scfId || seenIds.has(d.id)) continue;
+        seenIds.add(d.id);
+        const dData = d.data();
+        if (dData.status !== 'Cancelled') {
+          await d.ref.update({
+            status: 'Cancelled',
+            cancelledAt: nowStr,
+            cancelledReason: `Superseded by accepted SCF (${scfId})`,
+            supersededByScfId: scfId,
+            updatedAt: nowStr
+          }).catch(err => console.warn(`Failed to cancel other SCF ${d.id}:`, err));
+        }
+      }
+    } catch (cancelErr) {
+      console.warn(`[acceptScfAction] Error auto-cancelling other SCFs for ${leadId}:`, cancelErr);
+    }
     
     if (leadSnap.exists) {
       const leadData = leadSnap.data();
@@ -570,7 +596,7 @@ export async function updateScfDetailsAction(
       if (scfSnap.exists) {
         const scfData = scfSnap.data();
         const status = scfData?.status || '';
-        if (status === 'Accepted' || status === 'Signed' || status === 'Quote Accepted' || !!scfData?.acceptedAt || !!scfData?.signedAt) {
+        if (status !== 'Cancelled' && (status === 'Accepted' || status === 'Signed' || status === 'Quote Accepted' || !!scfData?.acceptedAt || !!scfData?.signedAt)) {
           return { success: false, message: 'This Service Commencement Form has been signed or accepted and cannot be edited.' };
         }
       }
@@ -582,6 +608,7 @@ export async function updateScfDetailsAction(
       }
       const hasAcceptedScf = scfsSnap.docs.some(doc => {
         const d = doc.data();
+        if (d.status === 'Cancelled') return false;
         return d.status === 'Accepted' || d.status === 'Signed' || d.status === 'Quote Accepted' || !!d.acceptedAt || !!d.signedAt;
       });
       if (hasAcceptedScf) {
@@ -769,6 +796,32 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
       await targetScfDocRef.set(scfRecordData);
     } else {
       await targetScfDocRef.update(scfRecordData);
+    }
+
+    // Auto-cancel all other existing SCFs for this lead or company so only this manual SCF is active
+    try {
+      const allScfsSnap = await adminDb.collection(collectionName).doc(leadId).collection('scfs').get();
+      const altCol = collectionName === 'companies' ? 'leads' : 'companies';
+      const altScfsSnap = await adminDb.collection(altCol).doc(leadId).collection('scfs').get();
+      const allDocs = [...allScfsSnap.docs, ...altScfsSnap.docs];
+      const seenIds = new Set<string>();
+
+      for (const d of allDocs) {
+        if (d.id === targetScfDocRef.id || seenIds.has(d.id)) continue;
+        seenIds.add(d.id);
+        const dData = d.data();
+        if (dData.status !== 'Cancelled') {
+          await d.ref.update({
+            status: 'Cancelled',
+            cancelledAt: nowStr,
+            cancelledReason: `Superseded by manual SCF upload (${targetScfDocRef.id})`,
+            supersededByScfId: targetScfDocRef.id,
+            updatedAt: nowStr
+          }).catch(err => console.warn(`Failed to cancel other SCF ${d.id}:`, err));
+        }
+      }
+    } catch (cancelErr) {
+      console.warn(`[uploadAndAcceptManualScfAction] Error auto-cancelling other SCFs for ${leadId}:`, cancelErr);
     }
 
     // Update Lead / Company Document

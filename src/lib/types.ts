@@ -831,7 +831,7 @@ export interface Lead {
   createShipMateAccount?: boolean;
   createLocalMileAccount?: boolean;
   runSchedule?: import('./run-schedule-types').CustomerRunScheduleSummary;
-  scfLinks?: { id: string; url: string; createdAt: string; status: 'Pending' | 'Accepted'; acceptedAt?: string }[];
+  scfLinks?: { id: string; url: string; createdAt: string; status: 'Pending' | 'Accepted' | 'Cancelled'; acceptedAt?: string; cancelledAt?: string; cancelledReason?: string; supersededByScfId?: string }[];
   lastSelectionType?: 'services' | 'products' | 'both' | null;
   checkinQuestions?: CheckinQuestion[];
   discoveryData?: DiscoveryData;

@@ -44,7 +44,7 @@ import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { useToast } from '@/hooks/use-toast';
 import { Loader } from './ui/loader';
-import { updateLeadServices, updateLeadStatus, updateContactSendEmail, updateContactInLead, logActivity, getServices, createScfRecord, getFranchiseeByName, updateLeadCommReg, updateLeadDetails, getScfRecords, updateScfRecord, getLeadOrCompanyCollection } from '@/services/firebase';
+import { updateLeadServices, updateLeadStatus, updateContactSendEmail, updateContactInLead, logActivity, getServices, createScfRecord, getFranchiseeByName, updateLeadCommReg, updateLeadDetails, getScfRecords, updateScfRecord, updateScfStatus, getLeadOrCompanyCollection } from '@/services/firebase';
 import { initiateServicesTrial, submitServiceQuote } from '@/services/netsuite-services-proxy';
 import { initiateSignup } from '@/services/netsuite-signup-proxy';
 import { useAuth } from '@/hooks/use-auth';
@@ -377,6 +377,11 @@ export function ServiceSelectionDialog({
             if (pendingChildScf) {
               childScfId = pendingChildScf.id;
               await updateScfRecord(childId, childScfId, childScfPayload);
+              for (const oldScf of activeChildScfs) {
+                if (oldScf.id !== childScfId) {
+                  await updateScfStatus(childId, oldScf.id, 'Cancelled', `Superseded by updated child quote SCF (${childScfId})`).catch(() => {});
+                }
+              }
             } else {
               childScfId = await createScfRecord(childId, childScfPayload);
             }
@@ -2318,10 +2323,20 @@ export function ServiceSelectionDialog({
             if (targetPendingScf) {
                 activeOrNewScfId = targetPendingScf.id;
                 await updateScfRecord(lead.id, activeOrNewScfId, scfData);
+                for (const oldScf of activeScfs) {
+                    if (oldScf.id !== activeOrNewScfId) {
+                        await updateScfStatus(lead.id, oldScf.id, 'Cancelled', `Superseded by updated quote SCF (${activeOrNewScfId})`).catch(() => {});
+                    }
+                }
             } else if (latestPendingScf) {
                 // If a pending SCF already exists, reuse and update it to PREVENT duplicate pending SCFs
                 activeOrNewScfId = latestPendingScf.id;
                 await updateScfRecord(lead.id, activeOrNewScfId, scfData);
+                for (const oldScf of activeScfs) {
+                    if (oldScf.id !== activeOrNewScfId) {
+                        await updateScfStatus(lead.id, oldScf.id, 'Cancelled', `Superseded by updated quote SCF (${activeOrNewScfId})`).catch(() => {});
+                    }
+                }
             } else if (latestAcceptedScf) {
                 // An accepted agreement exists and user explicitly confirmed a revision
                 const revisionScfData = {
@@ -2332,11 +2347,18 @@ export function ServiceSelectionDialog({
                 activeOrNewScfId = await createScfRecord(lead.id, revisionScfData);
                 await logActivity(lead.id, {
                     type: 'Update',
-                    notes: `Created revised quote SCF (${activeOrNewScfId}) superseding previously accepted SCF (${latestAcceptedScf.id}).`,
+                    notes: `Created revised quote SCF (${activeOrNewScfId}) superseding previously accepted SCF (${latestAcceptedScf.id}). Prior SCF(s) marked as Cancelled.`,
                     author: user?.displayName || currentUserName || 'System'
                 });
             } else {
                 activeOrNewScfId = await createScfRecord(lead.id, scfData);
+                if (activeScfs.length > 0) {
+                    await logActivity(lead.id, {
+                        type: 'Update',
+                        notes: `Created new quote SCF (${activeOrNewScfId}). Prior SCF(s) marked as Cancelled.`,
+                        author: user?.displayName || currentUserName || 'System'
+                    });
+                }
             }
             
             const scfUrl = `${window.location.origin}/scf/${activeOrNewScfId}`;

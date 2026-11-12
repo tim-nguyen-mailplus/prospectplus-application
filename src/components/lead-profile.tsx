@@ -9564,9 +9564,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           </Badge>
                         </div>
                         {(() => {
-                          const acceptedScf = scfLinks.find(s => s.status === 'Accepted' || s.status === 'Signed' || !!s.acceptedAt || !!s.signedAt);
-                          const scfAcceptedDate = lead.scfAcceptedAt || acceptedScf?.acceptedAt || acceptedScf?.signedAt;
-                          const isScfAccepted = Boolean(scfAcceptedDate || scfLinks.some(s => s.status === 'Accepted' || s.status === 'Signed') || isScfAcceptedForLead(lead));
+                          const acceptedScf = scfLinks.find(s => s.status !== 'Cancelled' && (s.status === 'Accepted' || s.status === 'Signed' || !!s.acceptedAt || !!s.signedAt));
+                          const scfAcceptedDate = acceptedScf?.acceptedAt || acceptedScf?.signedAt || lead.scfAcceptedAt;
+                          const isScfAccepted = Boolean(scfAcceptedDate || scfLinks.some(s => s.status !== 'Cancelled' && (s.status === 'Accepted' || s.status === 'Signed')) || isScfAcceptedForLead(lead));
                           const tncAcceptedDate = lead.tncAcceptedAt || lead.termsAcceptedAt || lead.emailTermsAcceptedAt || scfAcceptedDate;
                           const isTncAccepted = Boolean(tncAcceptedDate || isScfAccepted);
 
@@ -9682,6 +9682,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                       <span className="flex items-center gap-1">
                                         <Clock className="h-3 w-3 shrink-0" />
                                         <span>Updated: {formatDate(scf.updatedAt)}</span>
+                                      </span>
+                                    )}
+                                    {scf.status === 'Cancelled' && scf.cancelledAt && (
+                                      <span className="flex items-center gap-1 text-red-600 font-medium">
+                                        <span>Cancelled: {formatDate(scf.cancelledAt)}</span>
                                       </span>
                                     )}
                                     {(scf.createdBy || scf.createdByName || scf.createdByEmail) && (
@@ -9974,6 +9979,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     const hasScheduledServices = scheduledChange && Array.isArray(scheduledChange.services) && scheduledChange.services.length > 0;
 
                     const acceptedScf = (scfLinks || []).find(s =>
+                      s.status !== 'Cancelled' &&
                       (s.status === 'Accepted' || s.status === 'Signed' || !!s.acceptedAt) &&
                       Array.isArray(s.services) && s.services.length > 0
                     );
