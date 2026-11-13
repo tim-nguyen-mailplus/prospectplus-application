@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   DollarSign,
   TrendingUp,
@@ -85,17 +85,52 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Loader2 } from 'lucide-react';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/hooks/use-auth';
 import type { FinancialReportPayload } from '@/lib/financial-reporting-helper';
 import { formatMonthLabel } from '@/lib/financial-reporting-helper';
 import { resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import { CompactMultiSelect, type MultiSelectOption } from '@/components/ui/compact-multi-select';
 
+const FIN_REPORT_CACHE_PREFIX = 'prospectplus_fin_report_v1:';
+const FIN_REPORT_CACHE_MAX_AGE_MS = 10 * 60 * 1000; // 10 minutes
+
+function readCachedFinancialReport(cacheKey: string): FinancialReportPayload | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(`${FIN_REPORT_CACHE_PREFIX}${cacheKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { ts: number; data: FinancialReportPayload };
+    if (!parsed?.data || !parsed?.ts) return null;
+    if (Date.now() - parsed.ts > FIN_REPORT_CACHE_MAX_AGE_MS) return null;
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedFinancialReport(cacheKey: string, payload: FinancialReportPayload): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(
+      `${FIN_REPORT_CACHE_PREFIX}${cacheKey}`,
+      JSON.stringify({ ts: Date.now(), data: payload })
+    );
+  } catch {
+    // Ignore quota / private browsing errors
+  }
+}
+
 export default function FinancialReportingClient() {
   const { toast } = useToast();
+  const { user } = useAuth();
 
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [data, setData] = useState<FinancialReportPayload | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const hasAttemptedInitialHydrationRef = useRef(false);
 
   // Active analytical tab (defaults to Financial Overview)
   const [activeTab, setActiveTab] = useState<string>('executive');
@@ -186,32 +221,63 @@ export default function FinancialReportingClient() {
       overrideCustomer?: string,
       overrideStates?: string[],
       overrideFranchisees?: string[],
-      overrideFuelMode?: 'with_fuel' | 'without_fuel'
+      overrideFuelMode?: 'with_fuel' | 'without_fuel',
+      options?: { silent?: boolean; forceRefresh?: boolean }
     ) => {
-      setLoading(true);
+      const m = overrideMonth !== undefined ? overrideMonth : selectedMonth;
+      const c = overrideCustomer !== undefined ? overrideCustomer : selectedCustomer;
+      const states = overrideStates !== undefined ? overrideStates : selectedStates;
+      const frans = overrideFranchisees !== undefined ? overrideFranchisees : selectedFranchisees;
+      const fuel = overrideFuelMode !== undefined ? overrideFuelMode : fuelSurchargeMode;
+
+      const queryParams = new URLSearchParams();
+      if (m && m !== 'all') queryParams.set('month', m);
+      if (c && c !== 'all') queryParams.set('customerId', c);
+      if (states.length > 0) queryParams.set('state', states.join(','));
+      if (frans.length > 0) queryParams.set('franchiseeId', frans.join(','));
+      if (selectedInvoiceType && selectedInvoiceType !== 'all') queryParams.set('invoiceType', selectedInvoiceType);
+      if (selectedStatus && selectedStatus !== 'all') queryParams.set('status', selectedStatus);
+      if (selectedPartnerChannel && selectedPartnerChannel !== 'all') queryParams.set('partnerChannel', selectedPartnerChannel);
+      if (comparisonMode) queryParams.set('compare', comparisonMode);
+      if (user?.uid) queryParams.set('uid', user.uid);
+      queryParams.set('fuel', fuel);
+
+      const cacheKey = queryParams.toString();
+
+      // Instant SWR hydration from sessionStorage if not forcing refresh
+      if (!options?.forceRefresh && !options?.silent) {
+        const cached = readCachedFinancialReport(cacheKey);
+        if (cached) {
+          setData(cached);
+          setLoading(false);
+        }
+      }
+
+      if (!options?.silent && !readCachedFinancialReport(cacheKey)) {
+        setLoading(true);
+      }
+      setIsRefreshing(true);
+
+      // Cancel any superseded in-flight request
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      if (options?.forceRefresh) {
+        queryParams.set('refresh', '1');
+      }
+
       try {
-        const queryParams = new URLSearchParams();
-        const m = overrideMonth !== undefined ? overrideMonth : selectedMonth;
-        const c = overrideCustomer !== undefined ? overrideCustomer : selectedCustomer;
-        const states = overrideStates !== undefined ? overrideStates : selectedStates;
-        const frans = overrideFranchisees !== undefined ? overrideFranchisees : selectedFranchisees;
-        const fuel = overrideFuelMode !== undefined ? overrideFuelMode : fuelSurchargeMode;
-
-        if (m && m !== 'all') queryParams.set('month', m);
-        if (c && c !== 'all') queryParams.set('customerId', c);
-        if (states.length > 0) queryParams.set('state', states.join(','));
-        if (frans.length > 0) queryParams.set('franchiseeId', frans.join(','));
-        if (selectedInvoiceType && selectedInvoiceType !== 'all') queryParams.set('invoiceType', selectedInvoiceType);
-        if (selectedStatus && selectedStatus !== 'all') queryParams.set('status', selectedStatus);
-        if (selectedPartnerChannel && selectedPartnerChannel !== 'all') queryParams.set('partnerChannel', selectedPartnerChannel);
-        if (comparisonMode) queryParams.set('compare', comparisonMode);
-        queryParams.set('fuel', fuel);
-
-        const res = await fetch(`/api/financial-reporting?${queryParams.toString()}`);
+        const res = await fetch(`/api/financial-reporting?${queryParams.toString()}`, {
+          signal: controller.signal,
+        });
         const json = await res.json();
 
         if (json.success && json.data) {
           setData(json.data);
+          writeCachedFinancialReport(cacheKey, json.data);
           if (overrideMonth !== undefined) {
             setSelectedMonth(overrideMonth);
           }
@@ -229,13 +295,17 @@ export default function FinancialReportingClient() {
           });
         }
       } catch (err: any) {
+        if (err?.name === 'AbortError') return;
         toast({
           title: 'Network Error',
           description: err?.message || 'Failed to fetch financial report',
           variant: 'destructive',
         });
       } finally {
-        setLoading(false);
+        if (abortControllerRef.current === controller) {
+          setLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
     [
@@ -248,11 +318,27 @@ export default function FinancialReportingClient() {
       selectedPartnerChannel,
       comparisonMode,
       fuelSurchargeMode,
+      user?.uid,
       toast,
     ]
   );
 
   useEffect(() => {
+    if (!hasAttemptedInitialHydrationRef.current) {
+      hasAttemptedInitialHydrationRef.current = true;
+      const initialParams = new URLSearchParams();
+      if (selectedMonth && selectedMonth !== 'all') initialParams.set('month', selectedMonth);
+      if (comparisonMode) initialParams.set('compare', comparisonMode);
+      if (user?.uid) initialParams.set('uid', user.uid);
+      initialParams.set('fuel', fuelSurchargeMode);
+      const cached = readCachedFinancialReport(initialParams.toString());
+      if (cached) {
+        setData(cached);
+        setLoading(false);
+        fetchReport(undefined, undefined, undefined, undefined, undefined, { silent: true });
+        return;
+      }
+    }
     fetchReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCustomer, selectedStates, selectedFranchisees, selectedInvoiceType, selectedStatus, selectedPartnerChannel, comparisonMode, fuelSurchargeMode]);
@@ -702,6 +788,19 @@ export default function FinancialReportingClient() {
     return null;
   };
 
+  if (loading && !data) {
+    return (
+      <FullScreenLoader
+        message="Compiling financial performance data..."
+        steps={[
+          'Verifying security & permissions',
+          'Connecting to Cloud Firestore',
+          'Compiling financial performance data',
+        ]}
+      />
+    );
+  }
+
   return (
     <div className="w-full min-h-screen bg-[#d0dfcd] p-4 md:p-6 lg:p-8 space-y-6">
       {/* Print Stylesheet Overrides */}
@@ -834,12 +933,16 @@ export default function FinancialReportingClient() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => fetchReport()}
-            disabled={loading}
+            onClick={() =>
+              fetchReport(undefined, undefined, undefined, undefined, undefined, {
+                forceRefresh: true,
+              })
+            }
+            disabled={loading || isRefreshing}
             className="text-slate-600 hover:text-slate-900"
             title="Refresh Data"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${loading || isRefreshing ? 'animate-spin' : ''}`} />
           </Button>
         </div>
       </div>

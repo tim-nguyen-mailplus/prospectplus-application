@@ -16,7 +16,7 @@ export function isLeadActionableForUser(
 
   const role = userProfile.activeRole || userProfile.role || '';
   const roleLower = role.toLowerCase().trim();
-  
+
   // Admins, Super Admins, Sales Managers, Lead Gen Admins, Outbound Admins, and Marketing Managers can action any lead
   if (
     isSuperAdmin ||
@@ -32,15 +32,15 @@ export function isLeadActionableForUser(
 
   // Operations users can action leads in the LPO Network bucket
   const assignedRoles = (userProfile.assignedRoles || []).map(r => String(r).toLowerCase().trim());
-  const isOperationsRole = 
-    roleLower === 'operations' || 
-    roleLower === 'operations manager' || 
+  const isOperationsRole =
+    roleLower === 'operations' ||
+    roleLower === 'operations manager' ||
     roleLower.includes('operations') ||
     assignedRoles.some(r => r === 'operations' || r === 'operations manager' || r.includes('operations'));
 
-  const isLpoNetworkBucket = 
-    lead.bucket === 'lpo_network' || 
-    (lead.bucket as string)?.toLowerCase() === 'lpo_network' || 
+  const isLpoNetworkBucket =
+    lead.bucket === 'lpo_network' ||
+    (lead.bucket as string)?.toLowerCase() === 'lpo_network' ||
     lead.bucket === 'LPO Network';
 
   if (isLpoNetworkBucket && isOperationsRole) {
@@ -150,11 +150,11 @@ export function canReassignLead(
   const roleLower = (userProfile.activeRole || userProfile.role || '').toLowerCase().trim();
   const assignedRoles = (userProfile.assignedRoles || []).map(r => r.toLowerCase().trim());
   const allowedRoles = [
-    'admin', 
+    'admin',
     'superadmin',
-    'sales manager', 
-    'outbound admin', 
-    'lead gen admin', 
+    'sales manager',
+    'outbound admin',
+    'lead gen admin',
     'marketing manager',
     'account manager',
     'account managers'
@@ -325,7 +325,7 @@ export function canFranchiseeAccessLead(
         const nameNorm = (item.franchiseeName || item.name || '').toString().trim().toLowerCase();
         const idNorm = (item.franchiseeId || item.franchiseeInternalId || item.id || '').toString().trim().toLowerCase();
         return (nameNorm && (userFranchiseeNames.has(nameNorm) || userFranchiseeIds.has(nameNorm))) ||
-               (idNorm && (userFranchiseeIds.has(idNorm) || userFranchiseeNames.has(idNorm)));
+          (idNorm && (userFranchiseeIds.has(idNorm) || userFranchiseeNames.has(idNorm)));
       }
       return false;
     });
@@ -773,16 +773,16 @@ export function getActiveFranchiseeForUser(
 
   const linkedList = Array.isArray(userProfile.linkedFranchisees)
     ? userProfile.linkedFranchisees.filter(
-        (f: any) => f && (f.franchiseeName || f.name || f.franchiseeId)
-      )
+      (f: any) => f && (f.franchiseeName || f.name || f.franchiseeId)
+    )
     : [];
 
   if (linkedList.length > 0) {
     const targetId = String(
       (userProfile as any).activeFranchiseeId ||
-        userProfile.franchiseeId ||
-        userProfile.franchiseeInternalId ||
-        ''
+      userProfile.franchiseeId ||
+      userProfile.franchiseeInternalId ||
+      ''
     ).trim();
     const targetName = String(userProfile.franchisee || '').trim().toLowerCase();
     const matched =
@@ -791,11 +791,11 @@ export function getActiveFranchiseeForUser(
         : undefined) ||
       (targetName
         ? linkedList.find(
-            (f: any) =>
-              String(f.franchiseeName || f.name || '')
-                .trim()
-                .toLowerCase() === targetName
-          )
+          (f: any) =>
+            String(f.franchiseeName || f.name || '')
+              .trim()
+              .toLowerCase() === targetName
+        )
         : undefined) ||
       linkedList.find((f: any) => f.isDefault) ||
       linkedList[0];
@@ -805,9 +805,9 @@ export function getActiveFranchiseeForUser(
         id: String((matched as any).franchiseeId || targetId || '').trim(),
         name: String(
           (matched as any).franchiseeName ||
-            (matched as any).name ||
-            userProfile.franchisee ||
-            ''
+          (matched as any).name ||
+          userProfile.franchisee ||
+          ''
         ).trim(),
       };
     }
@@ -816,9 +816,9 @@ export function getActiveFranchiseeForUser(
   return {
     id: String(
       (userProfile as any).activeFranchiseeId ||
-        userProfile.franchiseeId ||
-        userProfile.franchiseeInternalId ||
-        ''
+      userProfile.franchiseeId ||
+      userProfile.franchiseeInternalId ||
+      ''
     ).trim(),
     name: String(userProfile.franchisee || '').trim(),
   };
@@ -833,14 +833,14 @@ export function isCustomerLinkedToLoggedInFranchisee(
   customer:
     | Partial<Lead>
     | {
-        franchisee?: string | null;
-        franchiseeName?: string | null;
-        franchisee_name?: string | null;
-        franchisee_id?: string | number | null;
-        franchiseeId?: string | number | null;
-        franchiseeInternalId?: string | number | null;
-        linkedFranchisees?: any[];
-      }
+      franchisee?: string | null;
+      franchiseeName?: string | null;
+      franchisee_name?: string | null;
+      franchisee_id?: string | number | null;
+      franchiseeId?: string | number | null;
+      franchiseeInternalId?: string | number | null;
+      linkedFranchisees?: any[];
+    }
     | null
     | undefined,
   userProfile: Partial<UserProfile> | null | undefined
@@ -851,16 +851,16 @@ export function isCustomerLinkedToLoggedInFranchisee(
 
   const rawFranName = String(
     (customer as any).franchisee ||
-      (customer as any).franchiseeName ||
-      (customer as any).franchisee_name ||
-      ''
+    (customer as any).franchiseeName ||
+    (customer as any).franchisee_name ||
+    ''
   ).trim();
   const normFranName = rawFranName.toLowerCase();
   const rawFranId = String(
     (customer as any).franchisee_id ||
-      (customer as any).franchiseeId ||
-      (customer as any).franchiseeInternalId ||
-      ''
+    (customer as any).franchiseeId ||
+    (customer as any).franchiseeInternalId ||
+    ''
   ).trim();
   const normFranId = rawFranId.toLowerCase();
 
@@ -890,12 +890,12 @@ export function isCustomerLinkedToLoggedInFranchisee(
       franchiseeInternalId: activeFran.id || userProfile.franchiseeInternalId,
       linkedFranchisees: activeFran.name
         ? [
-            {
-              franchiseeId: activeFran.id,
-              franchiseeName: activeFran.name,
-              relationship: 'owner',
-            },
-          ]
+          {
+            franchiseeId: activeFran.id,
+            franchiseeName: activeFran.name,
+            relationship: 'owner',
+          },
+        ]
         : undefined,
       linkedFranchiseeIds: activeFran.id ? [activeFran.id] : undefined,
     };
@@ -1040,15 +1040,30 @@ export function canAccessFranchiseeCommission(
     .toLowerCase()
     .trim();
 
-  if (activeRoleLower === 'franchisee' || isFranchiseeRole(userProfile)) {
-    return true;
-  }
-
-  if (userProfile?.franchiseeId || (userProfile as any)?.franchiseeInternalId) {
-    return true;
+  if (
+    activeRoleLower === 'franchisee' ||
+    isFranchiseeRole(userProfile) ||
+    Boolean(userProfile?.franchiseeId || (userProfile as any)?.franchiseeInternalId)
+  ) {
+    return hasFranchiseeCustomerInvoicingAccess(userProfile);
   }
 
   return false;
+}
+
+/**
+ * Checks whether a user is authorized to access the Financial Management Reporting page.
+ * Authorized for Finance Managers, Admins, SuperAdmins, and Franchisees with Customer Invoicing enabled.
+ */
+export function canAccessFinancialReporting(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  return (
+    canAccessAccountingAndFinance(userProfile, isSuperAdmin, fallbackUid) ||
+    canAccessFranchiseeCommission(userProfile, isSuperAdmin, fallbackUid)
+  );
 }
 
 /**

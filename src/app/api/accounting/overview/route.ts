@@ -6,7 +6,10 @@ import {
   compareFranchiseeBillsByInvoiceDateDesc,
   parseAccountingDateMs,
 } from '@/lib/accounting-types';
-import { getCachedOrFreshAccountingOverview } from '@/lib/accounting-server';
+import {
+  getCachedOrFreshAccountingOverview,
+  getChartOfAccountsOverview,
+} from '@/lib/accounting-server';
 import {
   buildHistoricalMoMSeries,
   buildFranchiseeLeagueRows,
@@ -30,6 +33,22 @@ export async function GET(req: NextRequest) {
     const includeJournals = searchParams.get('includeJournals') !== 'false';
     const forceRefresh =
       searchParams.get('refresh') === '1' || searchParams.get('refresh') === 'true';
+
+    // Fast-path for Chart of Accounts & General Ledger (mode=coa):
+    // Streams/reads only Chart of Accounts, summaries, and scoped GL entries without loading all franchisee_bills.
+    if (mode === 'coa') {
+      const coaOverview = await getChartOfAccountsOverview(db, {
+        monthFilter,
+        franchiseeFilter,
+        includeJournals,
+        forceRefresh,
+      });
+
+      return NextResponse.json({
+        success: true,
+        ...coaOverview,
+      });
+    }
 
     // 1. Fetch Chart of Accounts, Franchisee Bills, and GL Journal Entries via in-memory cached helper
     const { coaList, allBills, allJournalEntries, availableMonths: helperMonths } =

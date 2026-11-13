@@ -52,8 +52,8 @@ export default function FranchiseeCommissionPage() {
     String(userProfile?.activeRole || userProfile?.role || '').toLowerCase() === 'franchisee' ||
     Boolean(userProfile?.franchiseeId);
 
-  // Live Commission Dashboard is now active for Franchisees and Finance Managers
-  const shouldShowComingSoon = adminPreviewComingSoon;
+  // Franchisee users see the Coming Soon view and must not see live commission data
+  const shouldShowComingSoon = (isFranchisee && !isFinance) || adminPreviewComingSoon;
 
   if (shouldShowComingSoon) {
     return (

@@ -58,7 +58,7 @@ import { AskChatbot } from "@/components/ask/ask-chatbot"
 import { useDialingSession } from "@/hooks/use-dialing-session"
 import { usePerformance } from "@/hooks/use-performance"
 import { cn } from "@/lib/utils"
-import { canAccessCustomerInvoicing, canManageRunSchedules, canAccessAccountingAndFinance, canAccessFranchiseeCommission, canAccessAskProspectPlus, canAccessDebtManagement } from "@/lib/lead-permissions"
+import { canAccessCustomerInvoicing, canManageRunSchedules, canAccessAccountingAndFinance, canAccessFranchiseeCommission, canAccessFinancialReporting, canAccessAskProspectPlus, canAccessDebtManagement } from "@/lib/lead-permissions"
 
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
@@ -103,7 +103,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
     const checkLoadingState = () => {
       if (completed) return;
-      
+
       const container = containerRef.current;
       if (!container) return;
 
@@ -171,7 +171,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       secs.toString().padStart(2, '0')
     ].join(':');
   };
-  
+
   const [showAreaLog, setShowAreaLog] = useState(false);
   const [hasMissingDeployment, setHasMissingDeployment] = useState(false);
   const [expandedStates, setExpandedStates] = useState<Record<string, boolean>>({});
@@ -204,16 +204,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     }
     return source.slice(0, 2).toUpperCase();
   };
-  
+
   const getActiveGroupForPath = (path: string): string | null => {
     if (path.startsWith('/admin/debt-management')) {
       return 'debt-management';
     }
     if (path.startsWith('/admin/franchisee-commission')) {
-      const activeRoleLower = String(userProfile?.activeRole || userProfile?.role || '').toLowerCase();
-      if (activeRoleLower === 'franchisee' || userProfile?.franchiseeId) {
-        return 'my-franchise-group';
-      }
       return 'finance-accounting';
     }
     if (path.startsWith('/admin/chart-of-accounts') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/admin/products') || path.startsWith('/financial-reporting')) {
@@ -341,7 +337,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           setCollapsedGroups(parsed);
         }
       }
-    } catch {}
+    } catch { }
   }, []);
 
   // When navigating to a new page, ensure its parent group opens (and if in Single-Group mode, auto-close other groups)
@@ -364,7 +360,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       }
       try {
         localStorage.setItem('prospectplus_collapsed_groups', JSON.stringify(nextState));
-      } catch {}
+      } catch { }
       return nextState;
     });
   }, [pathname, singleExpandMode]);
@@ -390,7 +386,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
       try {
         localStorage.setItem('prospectplus_collapsed_groups', JSON.stringify(newState));
-      } catch {}
+      } catch { }
       return newState;
     });
   };
@@ -415,13 +411,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       setSingleExpandMode(false);
       try {
         localStorage.setItem('prospectplus_sidebar_single_expand', 'false');
-      } catch {}
+      } catch { }
     }
 
     setCollapsedGroups(newState);
     try {
       localStorage.setItem('prospectplus_collapsed_groups', JSON.stringify(newState));
-    } catch {}
+    } catch { }
   };
 
   const toggleSingleExpandMode = () => {
@@ -429,7 +425,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     setSingleExpandMode(next);
     try {
       localStorage.setItem('prospectplus_sidebar_single_expand', String(next));
-    } catch {}
+    } catch { }
 
     if (next) {
       const activeGroup = getActiveGroupForPath(pathname);
@@ -444,7 +440,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         });
         try {
           localStorage.setItem('prospectplus_collapsed_groups', JSON.stringify(newState));
-        } catch {}
+        } catch { }
         return newState;
       });
     }
@@ -467,7 +463,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       setPinnedPaths(userPins);
       try {
         localStorage.setItem(`prospectplus_pinned_nav_${userId}`, JSON.stringify(userPins));
-      } catch {}
+      } catch { }
       return;
     }
 
@@ -499,7 +495,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (userId) {
         try {
           localStorage.setItem(`prospectplus_pinned_nav_${userId}`, JSON.stringify(updated));
-        } catch {}
+        } catch { }
       }
 
       if (user && userProfile && updateUserProfile) {
@@ -689,7 +685,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   const isActive = (path: string) => {
     if (path === '/leads') {
-        return pathname === '/leads';
+      return pathname === '/leads';
     }
     return pathname === path || pathname.startsWith(`${path}/`);
   }
@@ -743,83 +739,83 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   // DAILY SESSION & DEPLOYMENT CHECK
   useEffect(() => {
     if (loading || isAuthPage || !user || !userProfile) {
-        return;
+      return;
     }
 
     const checkDeploymentAndSession = async () => {
-        if (userProfile.disabled) {
-            console.log("[Auth] User is disabled. Signing out...");
+      if (userProfile.disabled) {
+        console.log("[Auth] User is disabled. Signing out...");
+        localStorage.removeItem('session_init_time');
+        await signOut();
+        return;
+      }
+
+      // 1. Session Revocation (Force Logout) Logic
+      const sessionInitTime = localStorage.getItem('session_init_time');
+      if (!sessionInitTime) {
+        localStorage.setItem('session_init_time', new Date().toISOString());
+      } else {
+        // @ts-ignore - forceLogoutAt is added to UserProfile
+        if (userProfile.forceLogoutAt) {
+          // @ts-ignore
+          const forceLogoutDate = new Date(userProfile.forceLogoutAt).getTime();
+          const sessionDate = new Date(sessionInitTime).getTime();
+
+          if (forceLogoutDate > sessionDate) {
+            console.log("[Auth] Session revoked by admin. Signing out...");
             localStorage.removeItem('session_init_time');
             await signOut();
             return;
+          }
         }
+      }
 
-        // 1. Session Revocation (Force Logout) Logic
-        const sessionInitTime = localStorage.getItem('session_init_time');
-        if (!sessionInitTime) {
-            localStorage.setItem('session_init_time', new Date().toISOString());
+      // 2. Universal Daily Reset (Sydney Time Midnight Logout)
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+      const lastSessionDay = localStorage.getItem('last_session_day');
+
+      if (lastSessionDay && lastSessionDay !== today) {
+        localStorage.removeItem('last_session_day');
+        localStorage.removeItem('session_init_time');
+        localStorage.removeItem('deployment_skipped_date'); // Reset skip on new day
+        console.log("[Auth] Day transition detected. Signing out...");
+        await signOut();
+        return;
+      }
+
+      localStorage.setItem('last_session_day', today);
+
+      // 3. Field Sales Specific Logic (Deployment prompt)
+      const isFieldSales = userProfile.activeRole === 'Field Sales';
+      if (isFieldSales) {
+        const deployment = await getTodayDeploymentForUser(userProfile.uid);
+        if (!deployment) {
+          setHasMissingDeployment(true);
+          // Check if they've already skipped today
+          const skippedDate = localStorage.getItem('deployment_skipped_date');
+          if (skippedDate !== today) {
+            setShowAreaLog(true);
+          }
         } else {
-            // @ts-ignore - forceLogoutAt is added to UserProfile
-            if (userProfile.forceLogoutAt) {
-                // @ts-ignore
-                const forceLogoutDate = new Date(userProfile.forceLogoutAt).getTime();
-                const sessionDate = new Date(sessionInitTime).getTime();
-                
-                if (forceLogoutDate > sessionDate) {
-                    console.log("[Auth] Session revoked by admin. Signing out...");
-                    localStorage.removeItem('session_init_time');
-                    await signOut();
-                    return;
-                }
-            }
+          setHasMissingDeployment(false);
         }
-
-        // 2. Universal Daily Reset (Sydney Time Midnight Logout)
-        const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
-        const lastSessionDay = localStorage.getItem('last_session_day');
-
-        if (lastSessionDay && lastSessionDay !== today) {
-            localStorage.removeItem('last_session_day');
-            localStorage.removeItem('session_init_time');
-            localStorage.removeItem('deployment_skipped_date'); // Reset skip on new day
-            console.log("[Auth] Day transition detected. Signing out...");
-            await signOut();
-            return;
-        }
-
-        localStorage.setItem('last_session_day', today);
-
-        // 3. Field Sales Specific Logic (Deployment prompt)
-        const isFieldSales = userProfile.activeRole === 'Field Sales';
-        if (isFieldSales) {
-            const deployment = await getTodayDeploymentForUser(userProfile.uid);
-            if (!deployment) {
-                setHasMissingDeployment(true);
-                // Check if they've already skipped today
-                const skippedDate = localStorage.getItem('deployment_skipped_date');
-                if (skippedDate !== today) {
-                    setShowAreaLog(true);
-                }
-            } else {
-                setHasMissingDeployment(false);
-            }
-        }
+      }
     };
 
     checkDeploymentAndSession();
 
     // Listen to focus and visibility changes to check immediately on tab reactivations
     const handleVisibilityChange = () => {
-        if (document.visibilityState === 'visible') {
-            checkDeploymentAndSession();
-        }
+      if (document.visibilityState === 'visible') {
+        checkDeploymentAndSession();
+      }
     };
     window.addEventListener('focus', checkDeploymentAndSession);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
-        window.removeEventListener('focus', checkDeploymentAndSession);
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', checkDeploymentAndSession);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [user, userProfile, isAuthPage, signOut, loading, pathname]);
 
@@ -832,28 +828,28 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     let lastUpdate = 0;
 
     const getLastActivity = () => {
-        const stored = localStorage.getItem('last_activity_time');
-        return stored ? parseInt(stored, 10) : Date.now();
+      const stored = localStorage.getItem('last_activity_time');
+      return stored ? parseInt(stored, 10) : Date.now();
     };
 
     const updateActivity = () => {
-        const now = Date.now();
-        // Throttle updates to local storage (once every 10 seconds)
-        if (now - lastUpdate > 10000) {
-            localStorage.setItem('last_activity_time', now.toString());
-            lastUpdate = now;
-        }
+      const now = Date.now();
+      // Throttle updates to local storage (once every 10 seconds)
+      if (now - lastUpdate > 10000) {
+        localStorage.setItem('last_activity_time', now.toString());
+        lastUpdate = now;
+      }
     };
 
     const checkInactivity = async () => {
-        const lastActivity = getLastActivity();
-        const now = Date.now();
-        if (now - lastActivity > INACTIVITY_TIMEOUT) {
-            console.log("[Auth] User inactive for more than 2 hours. Logging out...");
-            localStorage.removeItem('last_activity_time');
-            clearInterval(checkInterval);
-            await signOut();
-        }
+      const lastActivity = getLastActivity();
+      const now = Date.now();
+      if (now - lastActivity > INACTIVITY_TIMEOUT) {
+        console.log("[Auth] User inactive for more than 2 hours. Logging out...");
+        localStorage.removeItem('last_activity_time');
+        clearInterval(checkInterval);
+        await signOut();
+      }
     };
 
     // Run initial check
@@ -862,7 +858,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     // Event listeners for user activity
     const activityEvents = ['mousemove', 'mousedown', 'keypress', 'scroll', 'touchstart', 'click'];
     activityEvents.forEach(event => {
-        window.addEventListener(event, updateActivity);
+      window.addEventListener(event, updateActivity);
     });
 
     // Check every 10 seconds
@@ -870,18 +866,18 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
     // Also check when tab becomes visible/active again
     const handleVisibilityChange = () => {
-        if (document.visibilityState === 'visible') {
-            checkInactivity();
-        }
+      if (document.visibilityState === 'visible') {
+        checkInactivity();
+      }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
-        activityEvents.forEach(event => {
-            window.removeEventListener(event, updateActivity);
-        });
-        clearInterval(checkInterval);
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      activityEvents.forEach(event => {
+        window.removeEventListener(event, updateActivity);
+      });
+      clearInterval(checkInterval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [user, loading, isAuthPage, signOut]);
 
@@ -920,26 +916,26 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (!isMounted || !data) return;
         setHasPendingMonthlyInvoicing(!data.completed);
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       isMounted = false;
     };
   }, [userProfile, isSuperAdmin, isAuthPage, pathname]);
-  
+
   const formatAustralianPhoneNumber = (phoneNumber: string) => {
     if (!phoneNumber) return '';
     const digits = phoneNumber.replace(/\D/g, '');
     if (digits.startsWith('61')) {
-        const localPart = digits.substring(2);
-        if (localPart.length === 9) return `+61 ${localPart.substring(0, 3)} ${localPart.substring(3, 6)} ${localPart.substring(6, 9)}`;
-        if (localPart.length === 10) return `+61 ${localPart.substring(0, 2)} ${localPart.substring(2, 6)} ${localPart.substring(6, 10)}`;
-        return `+${digits}`;
+      const localPart = digits.substring(2);
+      if (localPart.length === 9) return `+61 ${localPart.substring(0, 3)} ${localPart.substring(3, 6)} ${localPart.substring(6, 9)}`;
+      if (localPart.length === 10) return `+61 ${localPart.substring(0, 2)} ${localPart.substring(2, 6)} ${localPart.substring(6, 10)}`;
+      return `+${digits}`;
     }
     if (digits.startsWith('0')) {
-        const localPart = digits.substring(1);
-        if (localPart.length === 9) return `+61 ${localPart.substring(0, 3)} ${localPart.substring(3, 6)} ${localPart.substring(6, 9)}`;
-         if (localPart.length === 10) return `+61 ${localPart.substring(0, 2)} ${localPart.substring(2, 6)} ${localPart.substring(6, 10)}`;
+      const localPart = digits.substring(1);
+      if (localPart.length === 9) return `+61 ${localPart.substring(0, 3)} ${localPart.substring(3, 6)} ${localPart.substring(6, 9)}`;
+      if (localPart.length === 10) return `+61 ${localPart.substring(0, 2)} ${localPart.substring(2, 6)} ${localPart.substring(6, 10)}`;
     }
     return phoneNumber;
   };
@@ -956,18 +952,18 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
 
   if (
-    isAuthPage || 
+    isAuthPage ||
     pathname.startsWith('/verify-email') ||
     pathname.startsWith('/reset-password') ||
     pathname.startsWith('/__/auth/action') ||
     pathname.startsWith('/auth/action') ||
-    pathname.startsWith('/customer-request') || 
-    pathname.startsWith('/scf') || 
-    pathname.startsWith('/sof') || 
-    pathname.startsWith('/lpo-opportunity') || 
-    pathname.startsWith('/hotel-leads') || 
-    pathname.startsWith('/book') || 
-    pathname.startsWith('/localmile-registration') || 
+    pathname.startsWith('/customer-request') ||
+    pathname.startsWith('/scf') ||
+    pathname.startsWith('/sof') ||
+    pathname.startsWith('/lpo-opportunity') ||
+    pathname.startsWith('/hotel-leads') ||
+    pathname.startsWith('/book') ||
+    pathname.startsWith('/localmile-registration') ||
     pathname.startsWith('/deed-of-variation') ||
     pathname.startsWith('/confidentiality-deed') ||
     pathname.startsWith('/fact-sheet') ||
@@ -989,12 +985,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (loading || isMobile === null) {
     return (
-        <div className="flex h-screen items-center justify-center">
-            <FullScreenLoader message="Loading application..." />
-        </div>
+      <div className="flex h-screen items-center justify-center">
+        <FullScreenLoader message="Loading application..." />
+      </div>
     )
   }
-  
+
   const canViewD2D = canView('fieldSalesD2D');
   const canViewReporting = canView('reporting');
   const canViewHistory = canView('historyAppointments') || canView('historyCallsTranscripts') || canView('checkIns');
@@ -1024,8 +1020,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewHistoryCallsTranscripts = canView('historyCallsTranscripts');
   const activeRoleLower = (userProfile?.activeRole as string)?.toLowerCase() || '';
   const isOperationsRole = activeRoleLower === 'operations' || activeRoleLower.includes('operations') || activeRoleLower === 'operations manager';
-  const canViewTerritoryMap = !isFranchiseeRole && (isSuperAdmin || 
-    canView('territoryMap') || 
+  const canViewTerritoryMap = !isFranchiseeRole && (isSuperAdmin ||
+    canView('territoryMap') ||
     ['executive', 'outbound admin', 'customer service', 'customer_service', 'customer success', 'customer_success', 'operations', 'operations manager'].includes(activeRoleLower) ||
     isOperationsRole);
   const canViewFranchisees = !isFranchiseeRole && (canView('franchisees') || isOperationsRole);
@@ -1064,7 +1060,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewInReviewLeads = Boolean(isSuperAdmin);
   const canViewMasterLeadsDirectory = Boolean(isSuperAdmin || activeRoleStr === 'admin' || activeRoleStr === 'super user' || activeRoleStr?.toLowerCase() === 'admin' || activeRoleStr?.toLowerCase() === 'superadmin');
   const canViewLeadManagementGroup = canCreateLead || isFranchiseeRole || canViewLeadManagementOutbound || canViewInbound || canViewLeadManagementArchive || canImportLeads || canViewFranchiseeVerification || canViewInReviewLeads || canViewMasterLeadsDirectory;
-  
+
   const allowedMailboxRoles = [
     'admin',
     'super user',
@@ -1074,9 +1070,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     'Account Manager',
     'account managers'
   ];
-  const canAccessMailbox = (isSuperAdmin || 
-                           userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' || 
-                           (userProfile?.activeRole && allowedMailboxRoles.includes(userProfile.activeRole))) && userProfile?.activeRole !== 'user';
+  const canAccessMailbox = (isSuperAdmin ||
+    userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' ||
+    (userProfile?.activeRole && allowedMailboxRoles.includes(userProfile.activeRole))) && userProfile?.activeRole !== 'user';
   const allowedAppointmentReportingRoles = [
     'admin',
     'superadmin',
@@ -1125,6 +1121,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewCustomerInvoicing = canAccessCustomerInvoicing(userProfile, isSuperAdmin) || canView('customerInvoicing');
   const canAccessAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
   const canAccessCommission = canAccessFranchiseeCommission(userProfile, isSuperAdmin, user?.uid);
+  const canAccessFinReporting = canAccessFinancialReporting(userProfile, isSuperAdmin, user?.uid);
   const canDebt = canAccessDebtManagement(userProfile, isSuperAdmin, user?.uid);
   const canViewRunSchedules = canManageRunSchedules(userProfile, isSuperAdmin) || canView('runSchedules');
   const canViewFranchiseeLeaveRegister =
@@ -1166,17 +1163,17 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         'customer success',
       ].includes(String(r).trim().toLowerCase())
     );
-  const canViewAnalyticsReportsGroup = canViewReporting || 
-                                        isFranchiseeRole || 
-                                        canViewAppointmentReporting ||
-                                        canViewRevenueAnalysis ||
-                                        canViewInboundReporting || 
-                                        canViewMultiSiteReporting || 
-                                        canViewCustomerSuccessPipeline || 
-                                        canViewCancellationReporting || 
-                                        canViewTickets || 
-                                        canViewScans || 
-                                        canViewAccountManagerPipeline;
+  const canViewAnalyticsReportsGroup = canViewReporting ||
+    isFranchiseeRole ||
+    canViewAppointmentReporting ||
+    canViewRevenueAnalysis ||
+    canViewInboundReporting ||
+    canViewMultiSiteReporting ||
+    canViewCustomerSuccessPipeline ||
+    canViewCancellationReporting ||
+    canViewTickets ||
+    canViewScans ||
+    canViewAccountManagerPipeline;
 
   const activeNavGroupId = getActiveGroupForPath(pathname);
 
@@ -1185,7 +1182,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       case 'my-franchise-group':
         return isFranchiseeRole ? [
           { href: '/franchisee-home', label: 'Franchisee Home', icon: Home },
-          { href: '/admin/franchisee-commission', label: 'Franchisee Commission', icon: Receipt },
           { href: '/my-franchise', label: 'My Franchise Profile', icon: Store },
           { href: '/franchisee/operators', label: 'Operators Directory', icon: Users },
           { href: '/franchisee/leave-register', label: 'Leave Register', icon: CalendarOff },
@@ -1210,8 +1206,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         const financeItems: Array<{ href: string; label: string; icon: React.ElementType }> = [];
         if (canAccessAccounting) {
           financeItems.push({ href: '/admin/chart-of-accounts', label: 'Chart of Accounts & GL', icon: BookOpen });
+        }
+        if (canAccessAccounting || canAccessCommission) {
           financeItems.push({ href: '/admin/franchisee-commission', label: 'Franchisee Commission', icon: Receipt });
+        }
+        if (canAccessAccounting || canAccessFinReporting) {
           financeItems.push({ href: '/financial-reporting', label: 'Financial Management Report', icon: TrendingUp });
+        }
+        if (canAccessAccounting) {
           financeItems.push({ href: '/admin/services', label: 'Invoicing Services', icon: Package });
           financeItems.push({ href: '/admin/products', label: 'Invoicing Products', icon: Box });
           financeItems.push({ href: '/admin/customer-invoicing', label: 'Customer Invoicing', icon: FileText });
@@ -1533,8 +1535,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             hasActivePage
               ? "bg-[#eaf143]/20 text-[#eaf143]"
               : !collapsed
-              ? "bg-white/12 text-white"
-              : "bg-white/[0.06] text-white/75 group-hover/glabel:bg-white/12 group-hover/glabel:text-white"
+                ? "bg-white/12 text-white"
+                : "bg-white/[0.06] text-white/75 group-hover/glabel:bg-white/12 group-hover/glabel:text-white"
           )}>
             <IconComp className={cn("h-3.5 w-3.5", hasActivePage ? "text-[#eaf143]" : "text-current")} />
           </span>
@@ -1836,7 +1838,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 renderCollapsedFlyoutItem('dashboards', 'Dashboards', LayoutDashboard)}
 
               {/* Group 1B: FINANCE & ACCOUNTING */}
-              {canAccessAccounting &&
+              {(canAccessAccounting || canAccessCommission || canAccessFinReporting) &&
                 renderCollapsedFlyoutItem('finance-accounting', 'Finance & Accounting', DollarSign)}
 
               {/* Group 1C: DEBT MANAGEMENT */}
@@ -1900,14 +1902,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             <Link href="/franchisee-home">
                               <Home />
                               <span className="font-bold">Franchisee Home</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/franchisee-commission")} tooltip="Franchisee Commission & Statement" className="font-semibold text-white">
-                            <Link href="/admin/franchisee-commission">
-                              <Receipt />
-                              <span className="font-bold">Franchisee Commission</span>
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -2005,9 +1999,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       {pinnedPaths.length === 0 ? (
                         <div className="px-3 py-2 text-xs text-white/60 italic flex items-center justify-between bg-black/10 rounded-lg mx-1">
                           <span>No pinned items</span>
-                          <button 
+                          <button
                             type="button"
-                            onClick={() => setShowPinModal(true)} 
+                            onClick={() => setShowPinModal(true)}
                             className="text-[11px] font-semibold text-[#eaf143] underline not-italic hover:text-white"
                           >
                             Add pins
@@ -2017,32 +2011,32 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         pinnedPaths
                           .filter(href => (!isFranchiseeRole || href !== '/scans/top-users/contact-report') && !isBlockedForUserRole(href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid))
                           .map(href => {
-                          const item = PINNABLE_ITEMS[href];
-                          if (!item) return null;
-                          const ItemIcon = item.icon;
-                          return (
-                            <SidebarMenuItem key={href} className="group/pinitem relative flex items-center">
-                              <SidebarMenuButton asChild isActive={isActive(href)} tooltip={item.label} className="w-full pr-7">
-                                <Link href={href}>
-                                  <ItemIcon />
-                                  <span>{item.label}</span>
-                                </Link>
-                              </SidebarMenuButton>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  togglePinItem(href);
-                                }}
-                                className="absolute right-2.5 text-white/50 hover:text-red-300 opacity-0 group-hover/pinitem:opacity-100 max-md:opacity-80 transition-opacity p-1"
-                                title={`Unpin ${item.label}`}
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            </SidebarMenuItem>
-                          );
-                        })
+                            const item = PINNABLE_ITEMS[href];
+                            if (!item) return null;
+                            const ItemIcon = item.icon;
+                            return (
+                              <SidebarMenuItem key={href} className="group/pinitem relative flex items-center">
+                                <SidebarMenuButton asChild isActive={isActive(href)} tooltip={item.label} className="w-full pr-7">
+                                  <Link href={href}>
+                                    <ItemIcon />
+                                    <span>{item.label}</span>
+                                  </Link>
+                                </SidebarMenuButton>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    togglePinItem(href);
+                                  }}
+                                  className="absolute right-2.5 text-white/50 hover:text-red-300 opacity-0 group-hover/pinitem:opacity-100 max-md:opacity-80 transition-opacity p-1"
+                                  title={`Unpin ${item.label}`}
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </SidebarMenuItem>
+                            );
+                          })
                       )}
                     </SidebarMenu>
                   </SidebarGroupContent>
@@ -2055,119 +2049,129 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   {renderGroupHeader('dashboards', 'Dashboards', LayoutDashboard)}
                   {!isGroupCollapsed('dashboards') && (
                     <SidebarGroupContent className="pt-1">
-                    <SidebarMenu>
-                      {/* Executive Dashboard */}
-                      {canView('executiveDashboard') && (
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/dashboard")} tooltip="Executive Dashboard">
-                            <Link href="/admin/dashboard">
-                              <LayoutDashboard />
-                              <span>Executive Dashboard</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      )}
+                      <SidebarMenu>
+                        {/* Executive Dashboard */}
+                        {canView('executiveDashboard') && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton asChild isActive={isActive("/admin/dashboard")} tooltip="Executive Dashboard">
+                              <Link href="/admin/dashboard">
+                                <LayoutDashboard />
+                                <span>Executive Dashboard</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
 
-                      {/* AI Mailbox */}
-                      {canAccessMailbox && (
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/mailbox")} tooltip="AI Mailbox">
-                            <Link href="/admin/mailbox">
-                              <Sparkles />
-                              <span>AI Mailbox</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      )}
-                    </SidebarMenu>
-                  </SidebarGroupContent>
+                        {/* AI Mailbox */}
+                        {canAccessMailbox && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton asChild isActive={isActive("/admin/mailbox")} tooltip="AI Mailbox">
+                              <Link href="/admin/mailbox">
+                                <Sparkles />
+                                <span>AI Mailbox</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
+                      </SidebarMenu>
+                    </SidebarGroupContent>
                   )}
                 </SidebarGroup>
               )}
 
-              {/* Group 1B: FINANCE & ACCOUNTING (Only Admins, SuperAdmins, Finance Managers) */}
-              {canAccessAccounting && (
+              {/* Group 1B: FINANCE & ACCOUNTING (Accounting items for Admins/Finance; Franchisee Commission & Financial Reporting for authorized roles) */}
+              {(canAccessAccounting || canAccessCommission || canAccessFinReporting) && (
                 <SidebarGroup>
                   {renderGroupHeader('finance-accounting', 'Finance & Accounting', DollarSign)}
                   {!isGroupCollapsed('finance-accounting') && (
                     <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton
-                            asChild
-                            isActive={
-                              isActive('/admin/chart-of-accounts') ||
-                              isActive('/admin/financial-dashboard') ||
-                              isActive('/admin/accounting')
-                            }
-                            tooltip="Chart of Accounts & General Ledger"
-                          >
-                            <Link href="/admin/chart-of-accounts">
-                              <BookOpen />
-                              <span>Chart of Accounts &amp; GL</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton
-                            asChild
-                            isActive={isActive("/admin/franchisee-commission")}
-                            tooltip="Franchisee Commission & MoM Reporting"
-                          >
-                            <Link href="/admin/franchisee-commission">
-                              <Receipt />
-                              <span>Franchisee Commission</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton
-                            asChild
-                            isActive={isActive("/financial-reporting")}
-                            tooltip="Financial Management Report"
-                          >
-                            <Link href="/financial-reporting">
-                              <TrendingUp />
-                              <span>Financial Reporting</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton
-                            asChild
-                            isActive={isActive("/admin/services")}
-                            tooltip="Customer Invoicing Services Catalog"
-                          >
-                            <Link href="/admin/services">
-                              <Package />
-                              <span>Invoicing Services</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton
-                            asChild
-                            isActive={isActive("/admin/products")}
-                            tooltip="Customer Invoicing Products Catalog"
-                          >
-                            <Link href="/admin/products">
-                              <Box />
-                              <span>Invoicing Products</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton
-                            asChild
-                            isActive={isActive("/admin/customer-invoicing")}
-                            tooltip="Customer Invoicing & Templates"
-                          >
-                            <Link href="/admin/customer-invoicing">
-                              <FileText />
-                              <span>Customer Invoicing</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
+                        {canAccessAccounting && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton
+                              asChild
+                              isActive={
+                                isActive('/admin/chart-of-accounts') ||
+                                isActive('/admin/financial-dashboard') ||
+                                isActive('/admin/accounting')
+                              }
+                              tooltip="Chart of Accounts & General Ledger"
+                            >
+                              <Link href="/admin/chart-of-accounts">
+                                <BookOpen />
+                                <span>Chart of Accounts &amp; GL</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
+                        {(canAccessAccounting || canAccessCommission) && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton
+                              asChild
+                              isActive={isActive("/admin/franchisee-commission")}
+                              tooltip="Franchisee Commission & MoM Reporting"
+                            >
+                              <Link href="/admin/franchisee-commission">
+                                <Receipt />
+                                <span>Franchisee Commission</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
+                        {(canAccessAccounting || canAccessFinReporting) && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton
+                              asChild
+                              isActive={isActive("/financial-reporting")}
+                              tooltip="Financial Management Report"
+                            >
+                              <Link href="/financial-reporting">
+                                <TrendingUp />
+                                <span>Financial Reporting</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
+                        {canAccessAccounting && (
+                          <>
+                            <SidebarMenuItem>
+                              <SidebarMenuButton
+                                asChild
+                                isActive={isActive("/admin/services")}
+                                tooltip="Customer Invoicing Services Catalog"
+                              >
+                                <Link href="/admin/services">
+                                  <Package />
+                                  <span>Invoicing Services</span>
+                                </Link>
+                              </SidebarMenuButton>
+                            </SidebarMenuItem>
+                            <SidebarMenuItem>
+                              <SidebarMenuButton
+                                asChild
+                                isActive={isActive("/admin/products")}
+                                tooltip="Customer Invoicing Products Catalog"
+                              >
+                                <Link href="/admin/products">
+                                  <Box />
+                                  <span>Invoicing Products</span>
+                                </Link>
+                              </SidebarMenuButton>
+                            </SidebarMenuItem>
+                            <SidebarMenuItem>
+                              <SidebarMenuButton
+                                asChild
+                                isActive={isActive("/admin/customer-invoicing")}
+                                tooltip="Customer Invoicing & Templates"
+                              >
+                                <Link href="/admin/customer-invoicing">
+                                  <FileText />
+                                  <span>Customer Invoicing</span>
+                                </Link>
+                              </SidebarMenuButton>
+                            </SidebarMenuItem>
+                          </>
+                        )}
                       </SidebarMenu>
                     </SidebarGroupContent>
                   )}
@@ -3418,45 +3422,45 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         <SidebarRail />
       </Sidebar>
       <SidebarInset>
-          {isImpersonating && userProfile && (
-            <div className="bg-amber-400 text-slate-950 px-3 sm:px-5 py-2 border-b border-amber-500/60 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-40 shadow-xs">
-              <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm min-w-0">
-                <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-[11px] bg-slate-950 text-amber-300 px-2 py-0.5 rounded-md shrink-0">
-                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                  Franchisee Session
+        {isImpersonating && userProfile && (
+          <div className="bg-amber-400 text-slate-950 px-3 sm:px-5 py-2 border-b border-amber-500/60 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-40 shadow-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm min-w-0">
+              <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-[11px] bg-slate-950 text-amber-300 px-2 py-0.5 rounded-md shrink-0">
+                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                Franchisee Session
+              </span>
+              <span className="font-semibold truncate">
+                Logged in as <strong className="underline decoration-slate-950/40">{userProfile.displayName || userProfile.email}</strong>
+                {userProfile.email ? ` (${userProfile.email})` : ''}
+              </span>
+              {userProfile.franchisee && (
+                <span className="hidden md:inline-flex items-center gap-1 text-xs font-semibold bg-amber-500/40 border border-slate-950/15 px-2 py-0.5 rounded-md">
+                  <Store className="h-3 w-3" aria-hidden="true" />
+                  Territory: {userProfile.franchisee}
                 </span>
-                <span className="font-semibold truncate">
-                  Logged in as <strong className="underline decoration-slate-950/40">{userProfile.displayName || userProfile.email}</strong>
-                  {userProfile.email ? ` (${userProfile.email})` : ''}
-                </span>
-                {userProfile.franchisee && (
-                  <span className="hidden md:inline-flex items-center gap-1 text-xs font-semibold bg-amber-500/40 border border-slate-950/15 px-2 py-0.5 rounded-md">
-                    <Store className="h-3 w-3" aria-hidden="true" />
-                    Territory: {userProfile.franchisee}
-                  </span>
-                )}
-                <span className="hidden lg:inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-950/10 text-slate-900 px-2 py-0.5 rounded-md">
-                  Full Edit &amp; Debug Access
-                </span>
-              </div>
-              <Button
-                size="sm"
-                variant="default"
-                onClick={() => stopImpersonating()}
-                className="h-7 px-3 text-xs font-bold bg-slate-950 hover:bg-slate-800 text-white rounded-lg shrink-0 gap-1.5 shadow-2xs"
-              >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                Exit Franchisee View
-              </Button>
+              )}
+              <span className="hidden lg:inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-950/10 text-slate-900 px-2 py-0.5 rounded-md">
+                Full Edit &amp; Debug Access
+              </span>
             </div>
-          )}
-          <header className={cn(
-            "flex h-14 items-center justify-between gap-2 sm:gap-4 border-b bg-sidebar/95 backdrop-blur-md text-sidebar-foreground px-2.5 sm:px-5 sticky z-30 transition-[box-shadow,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
-            isHeaderScrolled
-              ? "border-white/20 shadow-[0_6px_24px_-4px_rgba(0,0,0,0.28)] bg-sidebar/98"
-              : "border-white/10 shadow-xs",
-            isImpersonating ? "top-[41px]" : "top-0"
-          )}>
+            <Button
+              size="sm"
+              variant="default"
+              onClick={() => stopImpersonating()}
+              className="h-7 px-3 text-xs font-bold bg-slate-950 hover:bg-slate-800 text-white rounded-lg shrink-0 gap-1.5 shadow-2xs"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              Exit Franchisee View
+            </Button>
+          </div>
+        )}
+        <header className={cn(
+          "flex h-14 items-center justify-between gap-2 sm:gap-4 border-b bg-sidebar/95 backdrop-blur-md text-sidebar-foreground px-2.5 sm:px-5 sticky z-30 transition-[box-shadow,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+          isHeaderScrolled
+            ? "border-white/20 shadow-[0_6px_24px_-4px_rgba(0,0,0,0.28)] bg-sidebar/98"
+            : "border-white/10 shadow-xs",
+          isImpersonating ? "top-[41px]" : "top-0"
+        )}>
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <SidebarTrigger />
             <div className="h-4 w-px bg-white/15 hidden md:block shrink-0" aria-hidden="true" />
@@ -3546,101 +3550,79 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   <ChevronsUpDown className="h-3.5 w-3.5 text-white/70 hidden md:block shrink-0" aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              sideOffset={8}
-              className="w-72 rounded-2xl border border-slate-200/90 bg-white p-1.5 text-slate-900 shadow-xl"
-            >
-              {/* User Identity Card Header */}
-              <div className="rounded-xl bg-slate-50/90 border border-slate-200/70 p-3 mb-1">
-                <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-full bg-[#095c7b] text-[#eaf143] font-bold text-sm flex items-center justify-center shrink-0 shadow-xs ring-2 ring-[#095c7b]/15">
-                    {getUserInitials(userProfile?.displayName || user?.displayName, userProfile?.email || user?.email)}
-                  </div>
-                  <div className="flex flex-col min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-bold text-sm text-slate-900 truncate">
-                        {userProfile?.displayName || user?.displayName || 'Account'}
+              <DropdownMenuContent
+                align="end"
+                sideOffset={8}
+                className="w-72 rounded-2xl border border-slate-200/90 bg-white p-1.5 text-slate-900 shadow-xl"
+              >
+                {/* User Identity Card Header */}
+                <div className="rounded-xl bg-slate-50/90 border border-slate-200/70 p-3 mb-1">
+                  <div className="flex items-center gap-3">
+                    <div className="h-10 w-10 rounded-full bg-[#095c7b] text-[#eaf143] font-bold text-sm flex items-center justify-center shrink-0 shadow-xs ring-2 ring-[#095c7b]/15">
+                      {getUserInitials(userProfile?.displayName || user?.displayName, userProfile?.email || user?.email)}
+                    </div>
+                    <div className="flex flex-col min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-sm text-slate-900 truncate">
+                          {userProfile?.displayName || user?.displayName || 'Account'}
+                        </span>
+                        {isImpersonating && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+                            Impersonating
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs text-slate-600 truncate">
+                        {userProfile?.email || user?.email}
                       </span>
-                      {isImpersonating && (
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
-                          Impersonating
+                      {(userProfile?.aircallPhoneNumber || userProfile?.phoneNumber) && (
+                        <span className="text-[11px] font-medium text-slate-500 mt-0.5 flex items-center gap-1">
+                          <Phone className="h-3 w-3 text-[#095c7b]" aria-hidden="true" />
+                          {formatAustralianPhoneNumber(userProfile.aircallPhoneNumber || userProfile.phoneNumber || '')}
                         </span>
                       )}
                     </div>
-                    <span className="text-xs text-slate-600 truncate">
-                      {userProfile?.email || user?.email}
+                  </div>
+                  <div className="mt-2.5 pt-2 border-t border-slate-200/80 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      Active Role
                     </span>
-                    {(userProfile?.aircallPhoneNumber || userProfile?.phoneNumber) && (
-                      <span className="text-[11px] font-medium text-slate-500 mt-0.5 flex items-center gap-1">
-                        <Phone className="h-3 w-3 text-[#095c7b]" aria-hidden="true" />
-                        {formatAustralianPhoneNumber(userProfile.aircallPhoneNumber || userProfile.phoneNumber || '')}
-                      </span>
-                    )}
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#095c7b] bg-[#095c7b]/10 border border-[#095c7b]/20 px-2.5 py-0.5 rounded-full capitalize">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#095c7b]" aria-hidden="true" />
+                      {userProfile?.activeRole || userProfile?.role || 'User'}
+                    </span>
                   </div>
                 </div>
-                <div className="mt-2.5 pt-2 border-t border-slate-200/80 flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    Active Role
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#095c7b] bg-[#095c7b]/10 border border-[#095c7b]/20 px-2.5 py-0.5 rounded-full capitalize">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#095c7b]" aria-hidden="true" />
-                    {userProfile?.activeRole || userProfile?.role || 'User'}
-                  </span>
+
+                {isImpersonating && (
+                  <div className="mb-1">
+                    <DropdownMenuItem
+                      onClick={() => stopImpersonating()}
+                      className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 focus:bg-amber-100 focus:text-amber-950 border border-amber-200/80 mb-1"
+                    >
+                      <LogOut className="mr-2 h-4 w-4 text-amber-700" aria-hidden="true" />
+                      <span>Exit Franchisee View</span>
+                    </DropdownMenuItem>
+                  </div>
+                )}
+
+                {/* Section: Workspace & Preferences */}
+                <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 select-none">
+                  Workspace &amp; Preferences
                 </div>
-              </div>
 
-              {isImpersonating && (
-                <div className="mb-1">
-                  <DropdownMenuItem
-                    onClick={() => stopImpersonating()}
-                    className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 focus:bg-amber-100 focus:text-amber-950 border border-amber-200/80 mb-1"
-                  >
-                    <LogOut className="mr-2 h-4 w-4 text-amber-700" aria-hidden="true" />
-                    <span>Exit Franchisee View</span>
-                  </DropdownMenuItem>
-                </div>
-              )}
-
-              {/* Section: Workspace & Preferences */}
-              <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 select-none">
-                Workspace &amp; Preferences
-              </div>
-
-              {isFranchiseeRole ? (
-                <>
-                  <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
-                    <Link href="/my-franchise" className="flex items-center gap-2.5">
-                      <Store className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                      <span>My Franchise &amp; Territory</span>
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
-                    <Link href="/franchisee/leave-register" className="flex items-center gap-2.5">
-                      <CalendarOff className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                      <span>Leave Register</span>
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
-                    <Link href="/franchisee/leave-coverage" className="flex items-center gap-2.5">
-                      <ShieldCheck className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                      <span>Leave & Coverage Tracker</span>
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
-                    <Link href="/franchisee/update-details" className="flex items-center gap-2.5">
-                      <KeyRound className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                      <span>Contact &amp; 2FA Settings</span>
-                    </Link>
-                  </DropdownMenuItem>
-                </>
-              ) : (
-                canViewFranchiseeLeaveRegister && (
+                {isFranchiseeRole ? (
                   <>
+                    <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                      <Link href="/my-franchise" className="flex items-center gap-2.5">
+                        <Store className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                        <span>My Franchise &amp; Territory</span>
+                      </Link>
+                    </DropdownMenuItem>
                     <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
                       <Link href="/franchisee/leave-register" className="flex items-center gap-2.5">
                         <CalendarOff className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                        <span>Franchisee Leave Register</span>
+                        <span>Leave Register</span>
                       </Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
@@ -3649,139 +3631,161 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         <span>Leave & Coverage Tracker</span>
                       </Link>
                     </DropdownMenuItem>
+                    <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                      <Link href="/franchisee/update-details" className="flex items-center gap-2.5">
+                        <KeyRound className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                        <span>Contact &amp; 2FA Settings</span>
+                      </Link>
+                    </DropdownMenuItem>
                   </>
-                )
-              )}
+                ) : (
+                  canViewFranchiseeLeaveRegister && (
+                    <>
+                      <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                        <Link href="/franchisee/leave-register" className="flex items-center gap-2.5">
+                          <CalendarOff className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                          <span>Franchisee Leave Register</span>
+                        </Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                        <Link href="/franchisee/leave-coverage" className="flex items-center gap-2.5">
+                          <ShieldCheck className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                          <span>Leave & Coverage Tracker</span>
+                        </Link>
+                      </DropdownMenuItem>
+                    </>
+                  )
+                )}
 
-              {userProfile?.assignedRoles && userProfile.assignedRoles.length > 1 && (
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900 data-[state=open]:bg-slate-100 data-[state=open]:text-slate-900">
-                    <ChevronsUpDown className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                    <span>Switch Role</span>
-                    <span className="ml-auto mr-1 text-[10px] font-semibold text-slate-400">
-                      {userProfile.assignedRoles.length} available
-                    </span>
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent
-                    alignOffset={-4}
-                    sideOffset={6}
-                    className="w-52 rounded-xl border border-slate-200/90 bg-white p-1.5 shadow-xl"
-                  >
-                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 select-none">
-                      Assigned Roles
-                    </div>
-                    <DropdownMenuSeparator className="bg-slate-100 my-1" />
-                    {userProfile.assignedRoles.map((r) => {
-                      const isCurrentRole = r === userProfile.activeRole;
-                      return (
-                        <DropdownMenuItem
-                          key={r}
-                          onClick={() => switchRole(r)}
-                          className={cn(
-                            "cursor-pointer rounded-lg px-2.5 py-2 text-xs flex items-center justify-between focus:bg-slate-100 focus:text-slate-900",
-                            isCurrentRole ? "bg-[#095c7b]/8 font-bold text-[#095c7b]" : "font-medium text-slate-700"
-                          )}
-                        >
-                          <span className="capitalize">{r}</span>
-                          {isCurrentRole && <CheckCircle2 className="h-4 w-4 text-[#095c7b] ml-2 shrink-0" aria-hidden="true" />}
-                        </DropdownMenuItem>
-                      );
-                    })}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-              )}
+                {userProfile?.assignedRoles && userProfile.assignedRoles.length > 1 && (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900 data-[state=open]:bg-slate-100 data-[state=open]:text-slate-900">
+                      <ChevronsUpDown className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                      <span>Switch Role</span>
+                      <span className="ml-auto mr-1 text-[10px] font-semibold text-slate-400">
+                        {userProfile.assignedRoles.length} available
+                      </span>
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent
+                      alignOffset={-4}
+                      sideOffset={6}
+                      className="w-52 rounded-xl border border-slate-200/90 bg-white p-1.5 shadow-xl"
+                    >
+                      <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 select-none">
+                        Assigned Roles
+                      </div>
+                      <DropdownMenuSeparator className="bg-slate-100 my-1" />
+                      {userProfile.assignedRoles.map((r) => {
+                        const isCurrentRole = r === userProfile.activeRole;
+                        return (
+                          <DropdownMenuItem
+                            key={r}
+                            onClick={() => switchRole(r)}
+                            className={cn(
+                              "cursor-pointer rounded-lg px-2.5 py-2 text-xs flex items-center justify-between focus:bg-slate-100 focus:text-slate-900",
+                              isCurrentRole ? "bg-[#095c7b]/8 font-bold text-[#095c7b]" : "font-medium text-slate-700"
+                            )}
+                          >
+                            <span className="capitalize">{r}</span>
+                            {isCurrentRole && <CheckCircle2 className="h-4 w-4 text-[#095c7b] ml-2 shrink-0" aria-hidden="true" />}
+                          </DropdownMenuItem>
+                        );
+                      })}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                )}
 
-              <DropdownMenuItem
-                onSelect={(e) => e.preventDefault()}
-                role="menuitemcheckbox"
-                aria-checked={Boolean(userProfile?.sidebarAlwaysOpen)}
-                className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900 flex items-center justify-between gap-3"
-                onClick={async () => {
-                  if (updateUserProfile) {
-                    await updateUserProfile({
-                      sidebarAlwaysOpen: !userProfile?.sidebarAlwaysOpen
-                    });
-                  }
-                }}
-              >
-                <div className="flex items-center gap-2.5">
-                  <PanelLeft className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                  <span>Keep Sidebar Open</span>
-                </div>
-                <div
-                  className={cn(
-                    "w-9 h-5 rounded-full transition-colors p-0.5 flex items-center shrink-0",
-                    userProfile?.sidebarAlwaysOpen ? "bg-[#095c7b] justify-end" : "bg-slate-300 justify-start"
-                  )}
+                <DropdownMenuItem
+                  onSelect={(e) => e.preventDefault()}
+                  role="menuitemcheckbox"
+                  aria-checked={Boolean(userProfile?.sidebarAlwaysOpen)}
+                  className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900 flex items-center justify-between gap-3"
+                  onClick={async () => {
+                    if (updateUserProfile) {
+                      await updateUserProfile({
+                        sidebarAlwaysOpen: !userProfile?.sidebarAlwaysOpen
+                      });
+                    }
+                  }}
                 >
-                  <div className="w-4 h-4 rounded-full bg-white shadow-2xs transition-transform" />
-                </div>
-              </DropdownMenuItem>
+                  <div className="flex items-center gap-2.5">
+                    <PanelLeft className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                    <span>Keep Sidebar Open</span>
+                  </div>
+                  <div
+                    className={cn(
+                      "w-9 h-5 rounded-full transition-colors p-0.5 flex items-center shrink-0",
+                      userProfile?.sidebarAlwaysOpen ? "bg-[#095c7b] justify-end" : "bg-slate-300 justify-start"
+                    )}
+                  >
+                    <div className="w-4 h-4 rounded-full bg-white shadow-2xs transition-transform" />
+                  </div>
+                </DropdownMenuItem>
 
-              {canViewAccountManagerPipeline && (
+                {canViewAccountManagerPipeline && (
+                  <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                    <Link href="/account-manager/settings" className="w-full flex items-center gap-2.5">
+                      <Calendar className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                      <span>AM Calendar &amp; Availability</span>
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+
+                <DropdownMenuSeparator className="bg-slate-200/75 my-1.5" />
+
+                {/* Section: Support & Security */}
+                <div className="px-2.5 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 select-none">
+                  Support &amp; Security
+                </div>
+
                 <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
-                  <Link href="/account-manager/settings" className="w-full flex items-center gap-2.5">
-                    <Calendar className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                    <span>AM Calendar &amp; Availability</span>
+                  <Link href="/app-tickets/create" className="w-full flex items-center gap-2.5">
+                    <PlusCircle className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                    <span>Submit Feedback or Bug</span>
                   </Link>
                 </DropdownMenuItem>
-              )}
-
-              <DropdownMenuSeparator className="bg-slate-200/75 my-1.5" />
-
-              {/* Section: Support & Security */}
-              <div className="px-2.5 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 select-none">
-                Support &amp; Security
-              </div>
-
-              <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
-                <Link href="/app-tickets/create" className="w-full flex items-center gap-2.5">
-                  <PlusCircle className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                  <span>Submit Feedback or Bug</span>
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
-                <Link href="/app-tickets" className="w-full flex items-center gap-2.5">
-                  <Ticket className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                  <span>View Feedback &amp; Ideas</span>
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={handlePasswordReset}
-                disabled={isResettingPassword}
-                className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900 flex items-center gap-2.5"
-              >
-                <KeyRound className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                <span>{isResettingPassword ? "Sending Reset Email..." : "Reset Password"}</span>
-              </DropdownMenuItem>
-
-              <DropdownMenuSeparator className="bg-slate-200/75 my-1.5" />
-
-              {/* Compact Footer: Legal Links + Destructive Sign Out */}
-              <div className="flex items-center justify-between px-2.5 py-1 text-[11px] text-slate-500">
-                <div className="flex items-center gap-2">
-                  <Link href="/privacy-policy" className="hover:text-[#095c7b] hover:underline transition-colors">
-                    Privacy Policy
+                <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900">
+                  <Link href="/app-tickets" className="w-full flex items-center gap-2.5">
+                    <Ticket className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                    <span>View Feedback &amp; Ideas</span>
                   </Link>
-                  <span className="text-slate-300" aria-hidden="true">&bull;</span>
-                  <Link href="/terms" className="hover:text-[#095c7b] hover:underline transition-colors">
-                    Terms
-                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={handlePasswordReset}
+                  disabled={isResettingPassword}
+                  className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900 flex items-center gap-2.5"
+                >
+                  <KeyRound className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                  <span>{isResettingPassword ? "Sending Reset Email..." : "Reset Password"}</span>
+                </DropdownMenuItem>
+
+                <DropdownMenuSeparator className="bg-slate-200/75 my-1.5" />
+
+                {/* Compact Footer: Legal Links + Destructive Sign Out */}
+                <div className="flex items-center justify-between px-2.5 py-1 text-[11px] text-slate-500">
+                  <div className="flex items-center gap-2">
+                    <Link href="/privacy-policy" className="hover:text-[#095c7b] hover:underline transition-colors">
+                      Privacy Policy
+                    </Link>
+                    <span className="text-slate-300" aria-hidden="true">&bull;</span>
+                    <Link href="/terms" className="hover:text-[#095c7b] hover:underline transition-colors">
+                      Terms
+                    </Link>
+                  </div>
                 </div>
-              </div>
 
-              <DropdownMenuItem
-                onClick={handleSignOut}
-                className="cursor-pointer rounded-lg px-2.5 py-2 mt-0.5 text-xs font-semibold text-red-600 hover:bg-red-50 focus:bg-red-50 focus:text-red-700 flex items-center gap-2.5 transition-colors"
-              >
-                <LogOut className="h-4 w-4 text-red-600" aria-hidden="true" />
-                <span>Sign Out</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                <DropdownMenuItem
+                  onClick={handleSignOut}
+                  className="cursor-pointer rounded-lg px-2.5 py-2 mt-0.5 text-xs font-semibold text-red-600 hover:bg-red-50 focus:bg-red-50 focus:text-red-700 flex items-center gap-2.5 transition-colors"
+                >
+                  <LogOut className="h-4 w-4 text-red-600" aria-hidden="true" />
+                  <span>Sign Out</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </header>
-        
+
         {isSessionActive && (
           <div className="bg-red-50 border-b border-red-200 px-4 py-2.5 flex items-center justify-between text-sm text-red-800 sticky top-14 z-20 shadow-sm animate-in slide-in-from-top duration-200">
             <div className="flex flex-wrap items-center gap-3">
@@ -3813,25 +3817,25 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         )}
-        
+
         {hasMissingDeployment && userProfile?.activeRole === 'Field Sales' && (
-            <div className="bg-amber-100 border-b border-amber-200 px-4 py-3 flex items-center justify-between text-amber-800 text-sm font-medium animate-in slide-in-from-top duration-300">
-                <div className="flex items-center gap-3">
-                    <AlertCircle className="h-5 w-5 text-amber-600 shrink-0" />
-                    <span>You haven't logged your area deployment for today yet. Logging your area helps with global reporting.</span>
-                </div>
-                <Button variant="outline" size="sm" id="step-trigger-daily-area-log" className="bg-amber-600 text-white hover:bg-amber-700 border-none shrink-0" onClick={() => setShowAreaLog(true)}>
-                    Log Deployment Now
-                </Button>
+          <div className="bg-amber-100 border-b border-amber-200 px-4 py-3 flex items-center justify-between text-amber-800 text-sm font-medium animate-in slide-in-from-top duration-300">
+            <div className="flex items-center gap-3">
+              <AlertCircle className="h-5 w-5 text-amber-600 shrink-0" />
+              <span>You haven't logged your area deployment for today yet. Logging your area helps with global reporting.</span>
             </div>
+            <Button variant="outline" size="sm" id="step-trigger-daily-area-log" className="bg-amber-600 text-white hover:bg-amber-700 border-none shrink-0" onClick={() => setShowAreaLog(true)}>
+              Log Deployment Now
+            </Button>
+          </div>
         )}
 
         <div ref={containerRef} className="p-3 sm:p-6 lg:p-8 pb-20 md:pb-8 flex-grow max-w-full overflow-x-hidden animate-enter-fade-up">
-            {isBlockedForUserRole(pathname, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid) ? (
-              <AccessDenied />
-            ) : (
-              children
-            )}
+          {isBlockedForUserRole(pathname, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid) ? (
+            <AccessDenied />
+          ) : (
+            children
+          )}
         </div>
 
         {/* Enterprise Smooth Scroll-to-Top Floating Button */}
@@ -3959,37 +3963,36 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {Array.from(new Set(Object.values(PINNABLE_ITEMS).map(i => i.category)))
                 .filter(category => !isFranchiseeRole || category !== 'Field & Logistics')
                 .map(category => (
-                <div key={category} className="space-y-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b pb-1">
-                    {category}
-                  </h4>
-                  <div className="grid grid-cols-1 gap-1.5 pl-1">
-                    {Object.values(PINNABLE_ITEMS)
-                      .filter(i => i.category === category && (!isFranchiseeRole || (!i.href.startsWith('/admin/franchisees') && i.href !== '/scans/top-users/contact-report')) && !isBlockedForUserRole(i.href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid))
-                      .map(item => {
-                        const isPinned = pinnedPaths.includes(item.href);
-                        const ItemIcon = item.icon;
-                        return (
-                          <label
-                            key={item.href}
-                            className={`flex items-center justify-between p-2 rounded-md border text-sm cursor-pointer transition-colors ${
-                              isPinned ? 'bg-primary/10 border-primary/30 font-medium' : 'bg-card border-border hover:bg-slate-50'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5">
-                              <ItemIcon className="h-4 w-4 text-primary" />
-                              <span>{item.label}</span>
-                            </div>
-                            <Checkbox
-                              checked={isPinned}
-                              onCheckedChange={() => togglePinItem(item.href)}
-                            />
-                          </label>
-                        );
-                      })}
+                  <div key={category} className="space-y-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b pb-1">
+                      {category}
+                    </h4>
+                    <div className="grid grid-cols-1 gap-1.5 pl-1">
+                      {Object.values(PINNABLE_ITEMS)
+                        .filter(i => i.category === category && (!isFranchiseeRole || (!i.href.startsWith('/admin/franchisees') && i.href !== '/scans/top-users/contact-report')) && !isBlockedForUserRole(i.href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid))
+                        .map(item => {
+                          const isPinned = pinnedPaths.includes(item.href);
+                          const ItemIcon = item.icon;
+                          return (
+                            <label
+                              key={item.href}
+                              className={`flex items-center justify-between p-2 rounded-md border text-sm cursor-pointer transition-colors ${isPinned ? 'bg-primary/10 border-primary/30 font-medium' : 'bg-card border-border hover:bg-slate-50'
+                                }`}
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <ItemIcon className="h-4 w-4 text-primary" />
+                                <span>{item.label}</span>
+                              </div>
+                              <Checkbox
+                                checked={isPinned}
+                                onCheckedChange={() => togglePinItem(item.href)}
+                              />
+                            </label>
+                          );
+                        })}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
             </div>
             <div className="pt-4 border-t flex justify-end">
               <Button onClick={() => setShowPinModal(false)} className="bg-[#095c7b] text-white hover:bg-[#074760]">
@@ -4020,16 +4023,23 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     path === '/admin/services' ||
     path.startsWith('/admin/services/') ||
     path === '/admin/products' ||
-    path.startsWith('/admin/products/') ||
-    path === '/financial-reporting' ||
-    path.startsWith('/financial-reporting/')
+    path.startsWith('/admin/products/')
   ) {
     return !canAccessAccountingAndFinance(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
 
-  // Strictly lock Franchisee Commission to authorized Franchisees, Finance Managers, and Admins
-  if (path === '/admin/franchisee-commission' || path.startsWith('/admin/franchisee-commission/')) {
+  // Strictly lock Franchisee Commission & Financial Reporting to authorized Franchisees (with invoicing enabled), Finance Managers, and Admins
+  if (
+    path === '/admin/franchisee-commission' ||
+    path.startsWith('/admin/franchisee-commission/')
+  ) {
     return !canAccessFranchiseeCommission(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+  if (
+    path === '/financial-reporting' ||
+    path.startsWith('/financial-reporting/')
+  ) {
+    return !canAccessFinancialReporting(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
 
   // Strictly lock Debt Management to authorized debt specialists, Finance Managers, and Admins
@@ -4044,7 +4054,6 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
   if (isFranchisee) {
     const blockedFranchiseePaths = [
       '/ask',
-      '/financial-reporting',
       '/admin/debt-management',
       '/reports',
       '/revenue-analysis',
@@ -4068,12 +4077,12 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
 
   if (role !== 'user' && role !== 'Outbound Admin') return false;
   if (path === '/admin/marketing/import-leads') return false;
-  return path.startsWith('/admin/marketing') || 
-         path.startsWith('/admin/mailbox') || 
-         path.startsWith('/admin/financial-dashboard') || 
-         path.startsWith('/admin/lifecycle-dashboard') || 
-         path.startsWith('/revenue-analysis') || 
-         path === '/leads/suppressions';
+  return path.startsWith('/admin/marketing') ||
+    path.startsWith('/admin/mailbox') ||
+    path.startsWith('/admin/financial-dashboard') ||
+    path.startsWith('/admin/lifecycle-dashboard') ||
+    path.startsWith('/revenue-analysis') ||
+    path === '/leads/suppressions';
 };
 
 const CUSTOM_TIMER_PATHS = [

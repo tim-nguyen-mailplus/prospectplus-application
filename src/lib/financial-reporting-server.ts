@@ -1,0 +1,503 @@
+import type { Firestore, QueryDocumentSnapshot, QuerySnapshot } from 'firebase-admin/firestore';
+import {
+  normalizeState,
+  resolveCustomerPartnerChannel,
+  type RawInvoiceData,
+  type RawFranchiseeBillData,
+} from '@/lib/financial-reporting-helper';
+
+const MASTER_CACHE_TTL_MS = 600_000; // 10 minutes
+const DATA_CACHE_TTL_MS = 300_000;   // 5 minutes
+
+export interface MasterLookups {
+  companiesMap: Map<string, any>;
+  franchiseesMap: Map<string, any>;
+  franchiseeStateMap: Map<string, string>;
+}
+
+interface CacheEntry<T> {
+  value: T;
+  timestamp: number;
+}
+
+let cachedMasterLookups: CacheEntry<MasterLookups> | null = null;
+let inFlightMasterLookups: Promise<MasterLookups> | null = null;
+
+let cachedBills: CacheEntry<RawFranchiseeBillData[]> | null = null;
+let inFlightBills: Promise<RawFranchiseeBillData[]> | null = null;
+
+const monthInvoicesCache = new Map<string, CacheEntry<RawInvoiceData[]>>();
+const inFlightMonthInvoices = new Map<string, Promise<RawInvoiceData[]>>();
+
+const COMPANY_FIELDS = [
+  'companyName',
+  'name',
+  'company',
+  'status',
+  'stage',
+  'franchiseeId',
+  'franchisee_id',
+  'franchiseeInternalId',
+  'franchiseeName',
+  'franchisee',
+  'assignedFranchisee',
+  'state',
+  'partnerProgram',
+  'partnerChannel',
+  'customerChannel',
+  'isCustomer',
+  'billingAddress',
+  'address',
+  'commissionRate',
+  'internalid',
+  'internalId',
+  'customerEntityId',
+  'entityId',
+] as const;
+
+const FRANCHISEE_FIELDS = [
+  'name',
+  'internalId',
+  'id',
+  'prospectPlusId',
+  'state',
+  'territoryJson',
+  'territoryRaw',
+  'commissionRate',
+] as const;
+
+const BILL_FIELDS = [
+  'billNumber',
+  'linkedInvoiceId',
+  'linkedCompanyId',
+  'customerId',
+  'customerName',
+  'franchiseeId',
+  'franchiseeName',
+  'franchiseeDefaultCommissionRate',
+  'billingMonth',
+  'billDate',
+  'customerInvoiceSubtotalExGst',
+  'customerInvoiceGstTotal',
+  'customerInvoiceTotalIncGst',
+  'billSubtotalExGst',
+  'billGstTotal',
+  'billTotalIncGst',
+  'franchisorRetainedExGst',
+  'franchisorEffectiveMarginPercent',
+  'status',
+  'customerInvoiceStatus',
+  'lines',
+] as const;
+
+const INVOICE_FIELDS = [
+  'invoiceDate',
+  'rawInvoiceDate',
+  'invoiceTotal',
+  'subtotalExGst',
+  'subtotal',
+  'totalIncGst',
+  'gst',
+  'gstTotal',
+  'status',
+  'invoiceStatus',
+  'invoiceType',
+  'type',
+  'customerId',
+  'companyId',
+  'customerName',
+  'companyName',
+  'franchiseeId',
+  'franchiseeName',
+  'state',
+  'billingAddress',
+  'companyAddress',
+  'linkedBillId',
+  'linkedBillSubtotalExGst',
+  'linkedBillTotalIncGst',
+  'franchisorRetainedExGst',
+  'partnerChannel',
+  'customerChannel',
+  'channel',
+  'items',
+  'createdAt',
+  'documentId',
+  'invoiceDocumentID',
+] as const;
+
+export function invalidateFinancialReportingCache(): void {
+  cachedMasterLookups = null;
+  inFlightMasterLookups = null;
+  cachedBills = null;
+  inFlightBills = null;
+  monthInvoicesCache.clear();
+  inFlightMonthInvoices.clear();
+}
+
+export function getOffsetMonth(m: string, offsetMonths: number): string {
+  const [yearStr, monthStr] = m.split('-');
+  const d = new Date(parseInt(yearStr, 10), parseInt(monthStr, 10) - 1 + offsetMonths, 1);
+  const y = d.getFullYear();
+  const mon = String(d.getMonth() + 1).padStart(2, '0');
+  return `${y}-${mon}`;
+}
+
+export async function getCachedMasterLookups(
+  db: Firestore,
+  forceRefresh = false
+): Promise<MasterLookups> {
+  if (
+    !forceRefresh &&
+    cachedMasterLookups &&
+    Date.now() - cachedMasterLookups.timestamp < MASTER_CACHE_TTL_MS
+  ) {
+    return cachedMasterLookups.value;
+  }
+
+  if (!forceRefresh && inFlightMasterLookups) {
+    return inFlightMasterLookups;
+  }
+
+  const promise = (async (): Promise<MasterLookups> => {
+    const [compSnap, franSnap] = await Promise.all([
+      db.collection('companies').select(...COMPANY_FIELDS).get().catch(() => null),
+      db.collection('franchisees').select(...FRANCHISEE_FIELDS).get().catch(() => null),
+    ]);
+
+    const franchiseesMap = new Map<string, any>();
+    const franchiseeStateMap = new Map<string, string>();
+
+    if (franSnap) {
+      for (const doc of franSnap.docs) {
+        const fData = doc.data() || {};
+        let territoryState = '';
+        if (Array.isArray(fData.territoryJson) && fData.territoryJson.length > 0) {
+          territoryState = normalizeState(fData.territoryJson[0].state);
+        } else if (typeof fData.territoryRaw === 'string') {
+          territoryState = normalizeState(fData.territoryRaw);
+        } else if (fData.state) {
+          territoryState = normalizeState(fData.state);
+        }
+
+        const rawRate = Number(fData.commissionRate || 70);
+        const commissionRate = rawRate > 1 ? rawRate : rawRate * 100;
+
+        const fObj = {
+          id: doc.id,
+          ...fData,
+          docId: doc.id,
+          name: fData.name || doc.id,
+          state: territoryState || 'NSW',
+          commissionRate,
+        };
+
+        franchiseesMap.set(doc.id.toLowerCase(), fObj);
+        if (fData.internalId) franchiseesMap.set(String(fData.internalId).trim().toLowerCase(), fObj);
+        if (fData.id) franchiseesMap.set(String(fData.id).trim().toLowerCase(), fObj);
+        if (fData.prospectPlusId) franchiseesMap.set(String(fData.prospectPlusId).trim().toLowerCase(), fObj);
+        if (fData.name) {
+          franchiseesMap.set(String(fData.name).trim().toLowerCase(), fObj);
+          const clean = String(fData.name).replace(/^mailplus\s+/i, '').trim().toLowerCase();
+          if (clean) franchiseesMap.set(clean, fObj);
+        }
+
+        if (fObj.state) {
+          franchiseeStateMap.set(doc.id, fObj.state);
+          if (fData.name) franchiseeStateMap.set(String(fData.name).trim().toLowerCase(), fObj.state);
+        }
+      }
+    }
+
+    const companiesMap = new Map<string, any>();
+    if (compSnap) {
+      for (const cDoc of compSnap.docs) {
+        const cData = cDoc.data() || {};
+        const cObj = { id: cDoc.id, ...cData };
+        companiesMap.set(cDoc.id, cObj);
+        if (cData.internalid) companiesMap.set(String(cData.internalid).trim(), cObj);
+        if (cData.internalId) companiesMap.set(String(cData.internalId).trim(), cObj);
+        if (cData.customerEntityId) companiesMap.set(String(cData.customerEntityId).trim(), cObj);
+        if (cData.entityId) companiesMap.set(String(cData.entityId).trim(), cObj);
+        if (cData.companyName) companiesMap.set(String(cData.companyName).trim().toLowerCase(), cObj);
+      }
+    }
+
+    const result: MasterLookups = {
+      companiesMap,
+      franchiseesMap,
+      franchiseeStateMap,
+    };
+    cachedMasterLookups = { value: result, timestamp: Date.now() };
+    return result;
+  })();
+
+  inFlightMasterLookups = promise;
+  try {
+    return await promise;
+  } finally {
+    inFlightMasterLookups = null;
+  }
+}
+
+export async function getCachedFranchiseeBills(
+  db: Firestore,
+  forceRefresh = false
+): Promise<RawFranchiseeBillData[]> {
+  if (
+    !forceRefresh &&
+    cachedBills &&
+    Date.now() - cachedBills.timestamp < DATA_CACHE_TTL_MS
+  ) {
+    return cachedBills.value;
+  }
+
+  if (!forceRefresh && inFlightBills) {
+    return inFlightBills;
+  }
+
+  const promise = (async (): Promise<RawFranchiseeBillData[]> => {
+    const billsSnap = await db
+      .collection('franchisee_bills')
+      .select(...BILL_FIELDS)
+      .get()
+      .catch(() => null);
+
+    const rawBills: RawFranchiseeBillData[] = [];
+    if (billsSnap) {
+      for (const doc of billsSnap.docs) {
+        const data = doc.data() as any;
+        if (data && data.status !== 'Voided') {
+          rawBills.push({
+            id: doc.id,
+            ...data,
+          });
+        }
+      }
+    }
+
+    cachedBills = { value: rawBills, timestamp: Date.now() };
+    return rawBills;
+  })();
+
+  inFlightBills = promise;
+  try {
+    return await promise;
+  } finally {
+    inFlightBills = null;
+  }
+}
+
+function mapInvoiceDoc(
+  doc: QueryDocumentSnapshot,
+  lookups: MasterLookups
+): RawInvoiceData | null {
+  if (doc.ref.path.startsWith('leads/')) return null;
+  const data = doc.data() as any;
+  if (!data) return null;
+
+  const { companiesMap, franchiseesMap } = lookups;
+
+  const pathParts = doc.ref.path.split('/');
+  let parentCompanyId = '';
+  const compIdx = pathParts.indexOf('companies');
+  if (compIdx !== -1 && pathParts.length > compIdx + 1) {
+    parentCompanyId = pathParts[compIdx + 1];
+  }
+  if (!parentCompanyId) {
+    parentCompanyId = String(
+      data.companyId || data.customerId || doc.ref.parent?.parent?.id || ''
+    ).trim();
+  }
+
+  const comp =
+    companiesMap.get(parentCompanyId) ||
+    companiesMap.get(String(data.customerId || '').trim()) ||
+    companiesMap.get(String(data.companyId || '').trim()) ||
+    (data.companyName ? companiesMap.get(String(data.companyName).trim().toLowerCase()) : null) ||
+    {};
+
+  const rawFranId = String(
+    comp.franchiseeId ||
+      comp.franchisee_id ||
+      comp.franchiseeInternalId ||
+      comp.franchisee ||
+      data.franchiseeId ||
+      ''
+  ).trim();
+
+  const rawFranName = String(
+    comp.franchiseeName ||
+      (typeof comp.franchisee === 'string' && isNaN(Number(comp.franchisee)) ? comp.franchisee : '') ||
+      comp.assignedFranchisee ||
+      data.franchiseeName ||
+      ''
+  ).trim();
+
+  let matchedFran: any = null;
+  if (rawFranId) {
+    matchedFran = franchiseesMap.get(rawFranId.toLowerCase()) || null;
+    if (!matchedFran) {
+      const clean = rawFranId.replace(/^mailplus\s+/i, '').trim().toLowerCase();
+      matchedFran = franchiseesMap.get(clean) || null;
+    }
+  }
+  if (!matchedFran && rawFranName) {
+    matchedFran = franchiseesMap.get(rawFranName.toLowerCase()) || null;
+    if (!matchedFran) {
+      const clean = rawFranName.replace(/^mailplus\s+/i, '').trim().toLowerCase();
+      matchedFran = franchiseesMap.get(clean) || null;
+    }
+  }
+
+  let finalFranName = 'MailPlus National';
+  if (matchedFran?.name) {
+    finalFranName = matchedFran.name;
+  } else if (rawFranName && !rawFranName.toUpperCase().includes('UNASSIGNED')) {
+    finalFranName = rawFranName.startsWith('MailPlus') ? rawFranName : `MailPlus ${rawFranName}`;
+  } else if (rawFranId) {
+    finalFranName = `Franchisee #${rawFranId}`;
+  }
+
+  const finalFranId = matchedFran?.id || matchedFran?.internalId || rawFranId || 'unassigned';
+
+  let resolvedState = '';
+  if (matchedFran?.state) {
+    resolvedState = matchedFran.state;
+  } else if (
+    matchedFran?.territoryJson &&
+    Array.isArray(matchedFran.territoryJson) &&
+    matchedFran.territoryJson.length > 0
+  ) {
+    resolvedState = matchedFran.territoryJson[0].state;
+  } else if (matchedFran?.territoryRaw) {
+    resolvedState = matchedFran.territoryRaw;
+  }
+  if (!resolvedState) {
+    resolvedState =
+      comp.state ||
+      comp.billingAddress?.state ||
+      comp.address?.state ||
+      data.billingAddress?.state ||
+      data.companyAddress?.state ||
+      data.state ||
+      '';
+  }
+  const finalState = normalizeState(resolvedState);
+
+  const finalCustomerName =
+    comp.companyName ||
+    comp.name ||
+    comp.company ||
+    data.companyName ||
+    data.customerName ||
+    data.billingAddress?.companyName ||
+    (parentCompanyId ? `Customer #${parentCompanyId}` : 'Valued Customer');
+
+  const commRate = matchedFran?.commissionRate || comp.commissionRate || 70;
+  const partnerChannel = resolveCustomerPartnerChannel(comp, data);
+
+  return {
+    id: doc.id,
+    documentId: data.documentId || data.invoiceDocumentID || doc.id,
+    invoiceDate: data.invoiceDate || data.rawInvoiceDate || data.createdAt || '',
+    invoiceTotal: data.invoiceTotal,
+    invoiceType: data.invoiceType || data.type,
+    invoiceStatus: data.invoiceStatus || data.status,
+    status: data.status,
+    customerId: parentCompanyId || data.customerId || '',
+    companyId: parentCompanyId || data.companyId || '',
+    customerName: finalCustomerName,
+    companyName: finalCustomerName,
+    franchiseeId: finalFranId,
+    franchiseeName: finalFranName,
+    billingAddress: data.billingAddress,
+    companyAddress: data.companyAddress,
+    state: finalState,
+    linkedBillId: data.linkedBillId,
+    linkedBillSubtotalExGst: data.linkedBillSubtotalExGst,
+    linkedBillTotalIncGst: data.linkedBillTotalIncGst,
+    franchisorRetainedExGst: data.franchisorRetainedExGst,
+    commissionRate: commRate,
+    partnerChannel,
+    items: data.items,
+  };
+}
+
+async function getCachedInvoicesForSingleMonth(
+  db: Firestore,
+  month: string,
+  lookups: MasterLookups,
+  forceRefresh = false
+): Promise<RawInvoiceData[]> {
+  const existing = monthInvoicesCache.get(month);
+  if (!forceRefresh && existing && Date.now() - existing.timestamp < DATA_CACHE_TTL_MS) {
+    return existing.value;
+  }
+
+  const inFlight = inFlightMonthInvoices.get(month);
+  if (!forceRefresh && inFlight) {
+    return inFlight;
+  }
+
+  const promise = (async (): Promise<RawInvoiceData[]> => {
+    const snap: QuerySnapshot | null = await db
+      .collectionGroup('invoices')
+      .where('invoiceDate', '>=', `${month}-01`)
+      .where('invoiceDate', '<=', `${month}-31`)
+      .select(...INVOICE_FIELDS)
+      .get()
+      .catch((err) => {
+        console.warn(`Month query for ${month} failed:`, err);
+        return null;
+      });
+
+    const invoices: RawInvoiceData[] = [];
+    if (snap && !snap.empty) {
+      const seenPaths = new Set<string>();
+      for (const doc of snap.docs) {
+        if (seenPaths.has(doc.ref.path)) continue;
+        seenPaths.add(doc.ref.path);
+        const mapped = mapInvoiceDoc(doc, lookups);
+        if (mapped) invoices.push(mapped);
+      }
+    }
+
+    monthInvoicesCache.set(month, { value: invoices, timestamp: Date.now() });
+    return invoices;
+  })();
+
+  inFlightMonthInvoices.set(month, promise);
+  try {
+    return await promise;
+  } finally {
+    inFlightMonthInvoices.delete(month);
+  }
+}
+
+export async function getCachedInvoicesForMonths(
+  db: Firestore,
+  months: string[],
+  lookups: MasterLookups,
+  forceRefresh = false
+): Promise<RawInvoiceData[]> {
+  const uniqueMonths = Array.from(new Set(months.filter(Boolean)));
+  const perMonthLists = await Promise.all(
+    uniqueMonths.map((m) => getCachedInvoicesForSingleMonth(db, m, lookups, forceRefresh))
+  );
+
+  if (perMonthLists.length === 1) {
+    return perMonthLists[0];
+  }
+
+  const merged: RawInvoiceData[] = [];
+  const seenIds = new Set<string>();
+  for (const list of perMonthLists) {
+    for (const inv of list) {
+      const dedupeKey = `${inv.companyId || ''}:${inv.id}`;
+      if (seenIds.has(dedupeKey)) continue;
+      seenIds.add(dedupeKey);
+      merged.push(inv);
+    }
+  }
+  return merged;
+}

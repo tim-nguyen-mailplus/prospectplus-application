@@ -53,7 +53,7 @@ export function CommissionKpiCards({
 
     return (
       <div
-        className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 relative transition-all duration-200 ${
+        className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 relative transition-all duration-200 ${
           isFiltering ? 'opacity-60 scale-[0.995]' : 'opacity-100 scale-100'
         }`}
         aria-busy={isFiltering}
@@ -163,34 +163,6 @@ export function CommissionKpiCards({
             <span className="text-[11px] text-slate-500">Pending Invoices:</span>
             <span className="font-mono font-bold text-amber-700">
               {summary.awaitingBillsCount} bills ({100 - realizedPayoutPct}%)
-            </span>
-          </div>
-        </div>
-
-        {/* KPI 4: Contract Split & Gross Sales */}
-        <div className="rounded-2xl p-5 bg-white border border-slate-200/80 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-700">
-              Contract Split &amp; Territory Sales
-            </span>
-            <div className="h-9 w-9 rounded-xl bg-[#095c7b]/10 border border-[#095c7b]/20 flex items-center justify-center">
-              <Percent className="h-4 w-4 text-[#095c7b]" />
-            </div>
-          </div>
-
-          <div className="mt-3">
-            <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums tracking-tight text-[#095c7b]">
-              {summary.averageCommissionRate}%
-            </div>
-            <div className="text-xs text-slate-500 mt-1">
-              Contracted franchise commission rate
-            </div>
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-[11px] text-slate-500">Gross Territory Sales:</span>
-            <span className="font-mono font-bold text-slate-800">
-              {formatCurrency(summary.customerInvoicedExGst)} ex GST
             </span>
           </div>
         </div>

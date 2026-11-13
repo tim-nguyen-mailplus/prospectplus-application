@@ -40,6 +40,20 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
+
+async function parseJsonResponse(res: Response, fallbackError: string): Promise<any> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    const snippet = text.trim().slice(0, 160);
+    throw new Error(
+      snippet
+        ? `Server returned ${res.status || 'error'}: ${snippet}`
+        : `${fallbackError} (HTTP ${res.status})`
+    );
+  }
+}
 import {
   type GLJournalEntry,
   type ChartOfAccountDoc,
@@ -167,7 +181,7 @@ export default function ChartOfAccountsClient() {
         const res = await fetch(`/api/accounting/overview?${params.toString()}`, {
           cache: 'no-store',
         });
-        const data = await res.json();
+        const data = await parseJsonResponse(res, 'Failed to load accounting data');
         if (!res.ok || !data.success) {
           throw new Error(data.error || 'Failed to load accounting data');
         }
@@ -333,7 +347,7 @@ export default function ChartOfAccountsClient() {
       const res = await fetch('/api/accounting/backfill', {
         method: 'POST',
       });
-      const data = await res.json();
+      const data = await parseJsonResponse(res, 'Sync failed');
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Sync failed');
       }
@@ -369,7 +383,7 @@ export default function ChartOfAccountsClient() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newAccountForm),
       });
-      const data = await res.json();
+      const data = await parseJsonResponse(res, 'Failed to save account');
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Failed to save account');
       }

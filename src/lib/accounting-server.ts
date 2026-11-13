@@ -734,8 +734,486 @@ let cachedAccountingOverview: {
 
 const OVERVIEW_CACHE_TTL_MS = 600_000; // 10-minute in-memory cache for fast filter/tab navigation and instant warm loads
 
+interface CachedCoaOverviewEntry {
+  availableMonths: string[];
+  glSummary: {
+    totalDebits: number;
+    totalCredits: number;
+    trialBalanceVariance: number;
+    isBalanced: boolean;
+    totalAssets: number;
+    totalLiabilities: number;
+    totalRevenue: number;
+    totalExpenses: number;
+    netOperatingIncome: number;
+    totalJournalEntriesCount: number;
+    activeAccountsCount: number;
+  };
+  accountBalances: Array<
+    ChartOfAccountDoc & {
+      totalDebit: number;
+      totalCredit: number;
+      netBalance: number;
+      transactionCount: number;
+    }
+  >;
+  journalEntries: GLJournalEntry[];
+  hasJournals: boolean;
+  timestamp: number;
+}
+
+const cachedCoaOverviewMap = new Map<string, CachedCoaOverviewEntry>();
+
 export function invalidateAccountingOverviewCache(): void {
   cachedAccountingOverview = null;
+  cachedCoaOverviewMap.clear();
+}
+
+function synthesizeJournalEntriesFromSummaries(
+  summaryDocs: FirebaseFirestore.QueryDocumentSnapshot[],
+  coveredMonths?: Set<string>,
+  monthFilter?: string
+): GLJournalEntry[] {
+  const generatedEntries: GLJournalEntry[] = [];
+
+  for (const doc of summaryDocs) {
+    const s = doc.data() || {};
+    const m = /^\d{4}-\d{2}$/.test(doc.id) ? doc.id : String(s.month || doc.id).slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(m)) continue;
+    if (monthFilter && monthFilter !== 'all' && m !== monthFilter) continue;
+    if (coveredMonths && coveredMonths.has(m)) continue;
+
+    const custEx = Number(s.customerInvoicedExGst || 0);
+    const custGst = Number((custEx * 0.1).toFixed(2));
+    const custInc = Number((custEx + custGst).toFixed(2));
+
+    const commEx = Number(s.totalCommissionExGst || 0);
+    const commGst = Number((commEx * 0.1).toFixed(2));
+    const commInc = Number(s.totalCommissionIncGst || (commEx + commGst).toFixed(2));
+
+    const paidCommInc = Number(s.paidCommissionIncGst || 0);
+    const paidRatio = commInc > 0 ? Math.min(1, paidCommInc / commInc) : 0;
+    const paidCustInc = Number((custInc * paidRatio).toFixed(2));
+
+    if (custEx > 0) {
+      generatedEntries.push({
+        id: `JE-REV-${m}`,
+        entryNumber: `JE-REV-${m}`,
+        eventType: 'INVOICE_AND_BILL_RAISED',
+        entryDate: `${m}-15`,
+        billingMonth: m,
+        linkedInvoiceId: `SUMMARY-${m}`,
+        linkedBillId: `SUMMARY-BILL-${m}`,
+        companyId: '',
+        customerId: '',
+        customerName: 'Network Customer Accounts',
+        franchiseeId: 'NETWORK',
+        franchiseeName: 'National Network',
+        description: `Monthly Customer Invoicing Accrual (${m})`,
+        status: 'Posted',
+        totalDebit: custInc,
+        totalCredit: custInc,
+        lines: [
+          {
+            lineNumber: 1,
+            accountCode: '1200',
+            accountName: 'Accounts Receivable (Trade Debtors)',
+            accountType: 'Asset',
+            debit: custInc,
+            credit: 0,
+            memo: `Total customer billing receivables accrued for ${m}`,
+          },
+          {
+            lineNumber: 2,
+            accountCode: '4100',
+            accountName: 'Postal Services Revenue',
+            accountType: 'Revenue',
+            debit: 0,
+            credit: custEx,
+            memo: `Logistics and postal services revenue recognized for ${m}`,
+          },
+          {
+            lineNumber: 3,
+            accountCode: '2200',
+            accountName: 'GST Collected (Output Tax)',
+            accountType: 'Liability',
+            debit: 0,
+            credit: custGst,
+            memo: `10% Goods & Services Tax collected for ${m}`,
+          },
+        ],
+        createdAt: `${m}-15T00:00:00Z`,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    if (commEx > 0) {
+      generatedEntries.push({
+        id: `JE-COM-${m}`,
+        entryNumber: `JE-COM-${m}`,
+        eventType: 'INVOICE_AND_BILL_RAISED',
+        entryDate: `${m}-20`,
+        billingMonth: m,
+        linkedInvoiceId: `SUMMARY-${m}`,
+        linkedBillId: `SUMMARY-BILL-${m}`,
+        companyId: '',
+        customerId: '',
+        customerName: 'Network Customer Accounts',
+        franchiseeId: 'NETWORK',
+        franchiseeName: 'National Network',
+        description: `Monthly Franchisee Commissions Accrual (${m})`,
+        status: 'Posted',
+        totalDebit: commInc,
+        totalCredit: commInc,
+        lines: [
+          {
+            lineNumber: 1,
+            accountCode: '5100',
+            accountName: 'Franchisee Service Commissions',
+            accountType: 'Expense',
+            debit: commEx,
+            credit: 0,
+            memo: `Franchisee commission expenses recognized for ${m}`,
+          },
+          {
+            lineNumber: 2,
+            accountCode: '2210',
+            accountName: 'GST Paid / Input Tax Credit (ITC)',
+            accountType: 'Liability',
+            debit: commGst,
+            credit: 0,
+            memo: `10% GST Input Tax Credits on franchisee commissions (${m})`,
+          },
+          {
+            lineNumber: 3,
+            accountCode: '2100',
+            accountName: 'Accounts Payable – Franchisee Bills',
+            accountType: 'Liability',
+            debit: 0,
+            credit: commInc,
+            memo: `Accounts Payable owed to national franchisees (${m})`,
+          },
+        ],
+        createdAt: `${m}-20T00:00:00Z`,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    if (paidCommInc > 0 && paidCustInc > 0) {
+      const setTotal = Number((paidCustInc + paidCommInc).toFixed(2));
+      generatedEntries.push({
+        id: `JE-SET-${m}`,
+        entryNumber: `JE-SET-${m}`,
+        eventType: 'CUSTOMER_PAYMENT_AND_BILL_SETTLED',
+        entryDate: `${m}-28`,
+        billingMonth: m,
+        linkedInvoiceId: `SUMMARY-${m}`,
+        linkedBillId: `SUMMARY-BILL-${m}`,
+        companyId: '',
+        customerId: '',
+        customerName: 'Network Customer Accounts',
+        franchiseeId: 'NETWORK',
+        franchiseeName: 'National Network',
+        description: `Customer Cash Collections & Franchisee Settlements (${m})`,
+        status: 'Posted',
+        totalDebit: setTotal,
+        totalCredit: setTotal,
+        lines: [
+          {
+            lineNumber: 1,
+            accountCode: '1100',
+            accountName: 'Operating Bank / MAAP Clearing',
+            accountType: 'Asset',
+            debit: paidCustInc,
+            credit: 0,
+            memo: `Customer payments received via MAAP & Direct EFT for ${m}`,
+          },
+          {
+            lineNumber: 2,
+            accountCode: '1200',
+            accountName: 'Accounts Receivable (Trade Debtors)',
+            accountType: 'Asset',
+            debit: 0,
+            credit: paidCustInc,
+            memo: `Discharging Trade Debtors on collected customer payments (${m})`,
+          },
+          {
+            lineNumber: 3,
+            accountCode: '2100',
+            accountName: 'Accounts Payable – Franchisee Bills',
+            accountType: 'Liability',
+            debit: paidCommInc,
+            credit: 0,
+            memo: `Discharging Accounts Payable on settled franchisee payouts (${m})`,
+          },
+          {
+            lineNumber: 4,
+            accountCode: '1110',
+            accountName: 'Franchisee Payout Clearing',
+            accountType: 'Asset',
+            debit: 0,
+            credit: paidCommInc,
+            memo: `Commission funds disbursed to franchisee bank accounts (${m})`,
+          },
+        ],
+        createdAt: `${m}-28T00:00:00Z`,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  return generatedEntries;
+}
+
+function accumulateJournalEntryIntoBalances(
+  je: Pick<GLJournalEntry, 'lines'>,
+  accountBalancesMap: Map<
+    string,
+    ChartOfAccountDoc & {
+      totalDebit: number;
+      totalCredit: number;
+      netBalance: number;
+      transactionCount: number;
+    }
+  >
+): void {
+  for (const line of je.lines || []) {
+    const code = String(line.accountCode || '').trim();
+    if (!code) continue;
+    let entry = accountBalancesMap.get(code);
+    if (!entry) {
+      entry = {
+        code,
+        name: line.accountName || `Account ${code}`,
+        type: line.accountType || 'Revenue',
+        normalBalance:
+          line.accountType === 'Asset' || line.accountType === 'Expense' ? 'Debit' : 'Credit',
+        category: 'Custom Account',
+        description: '',
+        isActive: true,
+        totalDebit: 0,
+        totalCredit: 0,
+        netBalance: 0,
+        transactionCount: 0,
+      };
+      accountBalancesMap.set(code, entry);
+    }
+
+    const d = Number(line.debit || 0);
+    const c = Number(line.credit || 0);
+    entry.totalDebit = Number((entry.totalDebit + d).toFixed(2));
+    entry.totalCredit = Number((entry.totalCredit + c).toFixed(2));
+    entry.transactionCount += 1;
+    entry.netBalance =
+      entry.normalBalance === 'Debit'
+        ? Number((entry.totalDebit - entry.totalCredit).toFixed(2))
+        : Number((entry.totalCredit - entry.totalDebit).toFixed(2));
+  }
+}
+
+/**
+ * Lightweight, streaming-safe Chart of Accounts & General Ledger overview loader.
+ * Avoids loading all `franchisee_bills` into memory, preventing OOM/timeout on Cloud Run.
+ */
+export async function getChartOfAccountsOverview(
+  db: Firestore,
+  options?: {
+    monthFilter?: string;
+    franchiseeFilter?: string;
+    includeJournals?: boolean;
+    forceRefresh?: boolean;
+  }
+): Promise<Omit<CachedCoaOverviewEntry, 'hasJournals' | 'timestamp'>> {
+  const monthFilter = (options?.monthFilter || 'all').trim();
+  const franchiseeFilter = (options?.franchiseeFilter || 'all').trim();
+  const includeJournals = options?.includeJournals ?? false;
+  const forceRefresh = options?.forceRefresh ?? false;
+
+  const cacheKey = `${monthFilter}::${franchiseeFilter}`;
+  const cached = cachedCoaOverviewMap.get(cacheKey);
+  if (
+    !forceRefresh &&
+    cached &&
+    Date.now() - cached.timestamp < OVERVIEW_CACHE_TTL_MS &&
+    (!includeJournals || cached.hasJournals)
+  ) {
+    return {
+      availableMonths: cached.availableMonths,
+      glSummary: cached.glSummary,
+      accountBalances: cached.accountBalances,
+      journalEntries: includeJournals ? cached.journalEntries : [],
+    };
+  }
+
+  const [coaList, summariesSnap, jeCheck] = await Promise.all([
+    getMergedChartOfAccounts(db),
+    db.collection('franchisee_commission_summaries').get().catch(() => null),
+    db.collection('gl_journal_entries').limit(1).get().catch(() => null),
+  ]);
+
+  const availableMonthsSet = new Set<string>();
+  if (summariesSnap) {
+    summariesSnap.docs.forEach((doc) => {
+      const s = doc.data() || {};
+      const m = /^\d{4}-\d{2}$/.test(doc.id) ? doc.id : String(s.month || doc.id).slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(m)) {
+        availableMonthsSet.add(m);
+      }
+    });
+  }
+
+  const accountBalancesMap = new Map<
+    string,
+    ChartOfAccountDoc & {
+      totalDebit: number;
+      totalCredit: number;
+      netBalance: number;
+      transactionCount: number;
+    }
+  >();
+
+  for (const acc of coaList) {
+    accountBalancesMap.set(acc.code, {
+      ...acc,
+      totalDebit: 0,
+      totalCredit: 0,
+      netBalance: 0,
+      transactionCount: 0,
+    });
+  }
+
+  let totalJournalEntriesCount = 0;
+  let topJournalEntries: GLJournalEntry[] = [];
+  const hasPersistedJEs = Boolean(jeCheck && !jeCheck.empty);
+
+  if (hasPersistedJEs) {
+    let query: FirebaseFirestore.Query = db.collection('gl_journal_entries');
+    if (monthFilter !== 'all') {
+      query = query.where('billingMonth', '==', monthFilter);
+    }
+    if (!includeJournals) {
+      query = query.select('status', 'billingMonth', 'franchiseeId', 'franchiseeName', 'lines');
+    }
+
+    const collectedForDisplay: GLJournalEntry[] = [];
+
+    await new Promise<void>((resolve, reject) => {
+      const stream = query.stream() as NodeJS.ReadableStream;
+      stream.on('data', (docSnap: FirebaseFirestore.QueryDocumentSnapshot) => {
+        const je = { id: docSnap.id, ...(docSnap.data() as any) } as GLJournalEntry;
+        if (je.status === 'Voided') return;
+        if (je.billingMonth && /^\d{4}-\d{2}$/.test(je.billingMonth)) {
+          availableMonthsSet.add(je.billingMonth);
+        }
+        if (
+          franchiseeFilter !== 'all' &&
+          String(je.franchiseeId) !== franchiseeFilter &&
+          String(je.franchiseeName || '').toLowerCase() !== franchiseeFilter.toLowerCase()
+        ) {
+          return;
+        }
+
+        totalJournalEntriesCount += 1;
+        accumulateJournalEntryIntoBalances(je, accountBalancesMap);
+
+        if (includeJournals) {
+          collectedForDisplay.push(je);
+          if (collectedForDisplay.length > 200) {
+            collectedForDisplay.sort((a, b) =>
+              String(b.entryDate || b.billingMonth || '').localeCompare(
+                String(a.entryDate || a.billingMonth || '')
+              )
+            );
+            collectedForDisplay.length = 50;
+          }
+        }
+      });
+      stream.on('end', resolve);
+      stream.on('error', reject);
+    });
+
+    if (includeJournals && collectedForDisplay.length > 0) {
+      collectedForDisplay.sort((a, b) =>
+        String(b.entryDate || b.billingMonth || '').localeCompare(
+          String(a.entryDate || a.billingMonth || '')
+        )
+      );
+      topJournalEntries = collectedForDisplay.slice(0, 50);
+    }
+  }
+
+  // Fallback to pre-aggregated monthly commission summaries if gl_journal_entries is empty
+  if (!hasPersistedJEs && summariesSnap && !summariesSnap.empty) {
+    const synthesized = synthesizeJournalEntriesFromSummaries(
+      summariesSnap.docs,
+      undefined,
+      monthFilter
+    );
+    totalJournalEntriesCount = synthesized.length;
+    for (const je of synthesized) {
+      accumulateJournalEntryIntoBalances(je, accountBalancesMap);
+    }
+    if (includeJournals) {
+      topJournalEntries = synthesized
+        .sort((a, b) =>
+          String(b.entryDate || b.billingMonth || '').localeCompare(
+            String(a.entryDate || a.billingMonth || '')
+          )
+        )
+        .slice(0, 50);
+    }
+  }
+
+  const availableMonths = Array.from(availableMonthsSet).sort((a, b) => b.localeCompare(a));
+  const balancesList = Array.from(accountBalancesMap.values()).sort((a, b) =>
+    a.code.localeCompare(b.code)
+  );
+
+  const sumTotalDebits = balancesList.reduce((sum, a) => sum + (a.totalDebit || 0), 0);
+  const sumTotalCredits = balancesList.reduce((sum, a) => sum + (a.totalCredit || 0), 0);
+  const trialBalanceVariance = Math.abs(sumTotalDebits - sumTotalCredits);
+
+  let totalAssets = 0;
+  let totalLiabilities = 0;
+  let totalRevenue = 0;
+  let totalExpenses = 0;
+
+  for (const a of balancesList) {
+    if (a.type === 'Asset') totalAssets += a.netBalance;
+    else if (a.type === 'Liability') totalLiabilities += a.netBalance;
+    else if (a.type === 'Revenue') totalRevenue += a.netBalance;
+    else if (a.type === 'Expense') totalExpenses += a.netBalance;
+  }
+
+  const glSummary = {
+    totalDebits: Number(sumTotalDebits.toFixed(2)),
+    totalCredits: Number(sumTotalCredits.toFixed(2)),
+    trialBalanceVariance: Number(trialBalanceVariance.toFixed(2)),
+    isBalanced: trialBalanceVariance < 0.05,
+    totalAssets: Number(totalAssets.toFixed(2)),
+    totalLiabilities: Number(totalLiabilities.toFixed(2)),
+    totalRevenue: Number(totalRevenue.toFixed(2)),
+    totalExpenses: Number(totalExpenses.toFixed(2)),
+    netOperatingIncome: Number((totalRevenue - totalExpenses).toFixed(2)),
+    totalJournalEntriesCount,
+    activeAccountsCount: balancesList.filter((a) => a.transactionCount > 0).length,
+  };
+
+  cachedCoaOverviewMap.set(cacheKey, {
+    availableMonths,
+    glSummary,
+    accountBalances: balancesList,
+    journalEntries: topJournalEntries,
+    hasJournals: includeJournals,
+    timestamp: Date.now(),
+  });
+
+  return {
+    availableMonths,
+    glSummary,
+    accountBalances: balancesList,
+    journalEntries: includeJournals ? topJournalEntries : [],
+  };
 }
 
 export async function getCachedOrFreshAccountingOverview(
@@ -1091,195 +1569,9 @@ export async function getCachedOrFreshAccountingOverview(
       // B. For all months in summariesSnap (or any month not covered by individual bills),
       // synthesize double-entry GL journal vouchers from franchisee_commission_summaries:
       if (summariesSnap && !summariesSnap.empty) {
-        summariesSnap.docs.forEach((doc) => {
-          const s = doc.data() || {};
-          const m = /^\d{4}-\d{2}$/.test(doc.id) ? doc.id : String(s.month || doc.id).slice(0, 7);
-          if (!/^\d{4}-\d{2}$/.test(m)) return;
-
-          // If individual bills were already processed for this month, skip to avoid double counting
-          if (coveredMonths.has(m)) return;
-
-          const custEx = Number(s.customerInvoicedExGst || 0);
-          const custGst = Number((custEx * 0.1).toFixed(2));
-          const custInc = Number((custEx + custGst).toFixed(2));
-
-          const commEx = Number(s.totalCommissionExGst || 0);
-          const commGst = Number((commEx * 0.1).toFixed(2));
-          const commInc = Number(s.totalCommissionIncGst || (commEx + commGst).toFixed(2));
-
-          const paidCommInc = Number(s.paidCommissionIncGst || 0);
-          const paidRatio = commInc > 0 ? Math.min(1, paidCommInc / commInc) : 0;
-          const paidCustInc = Number((custInc * paidRatio).toFixed(2));
-
-          if (custEx > 0) {
-            // Monthly Customer Billings Accrual Voucher (DR 1200 AR, CR 4100 Revenue, CR 2200 GST)
-            generatedEntries.push({
-              id: `JE-REV-${m}`,
-              entryNumber: `JE-REV-${m}`,
-              eventType: 'INVOICE_AND_BILL_RAISED',
-              entryDate: `${m}-15`,
-              billingMonth: m,
-              linkedInvoiceId: `SUMMARY-${m}`,
-              linkedBillId: `SUMMARY-BILL-${m}`,
-              companyId: '',
-              customerId: '',
-              customerName: 'Network Customer Accounts',
-              franchiseeId: 'NETWORK',
-              franchiseeName: 'National Network',
-              description: `Monthly Customer Invoicing Accrual (${m})`,
-              status: 'Posted',
-              totalDebit: custInc,
-              totalCredit: custInc,
-              lines: [
-                {
-                  lineNumber: 1,
-                  accountCode: '1200',
-                  accountName: 'Accounts Receivable (Trade Debtors)',
-                  accountType: 'Asset',
-                  debit: custInc,
-                  credit: 0,
-                  memo: `Total customer billing receivables accrued for ${m}`,
-                },
-                {
-                  lineNumber: 2,
-                  accountCode: '4100',
-                  accountName: 'Postal Services Revenue',
-                  accountType: 'Revenue',
-                  debit: 0,
-                  credit: custEx,
-                  memo: `Logistics and postal services revenue recognized for ${m}`,
-                },
-                {
-                  lineNumber: 3,
-                  accountCode: '2200',
-                  accountName: 'GST Collected (Output Tax)',
-                  accountType: 'Liability',
-                  debit: 0,
-                  credit: custGst,
-                  memo: `10% Goods & Services Tax collected for ${m}`,
-                },
-              ],
-              createdAt: `${m}-15T00:00:00Z`,
-              updatedAt: new Date().toISOString(),
-            });
-          }
-
-          if (commEx > 0) {
-            // Monthly Franchisee Commissions Accrual Voucher (DR 5100 Expense, DR 2210 ITC, CR 2100 AP)
-            generatedEntries.push({
-              id: `JE-COM-${m}`,
-              entryNumber: `JE-COM-${m}`,
-              eventType: 'INVOICE_AND_BILL_RAISED',
-              entryDate: `${m}-20`,
-              billingMonth: m,
-              linkedInvoiceId: `SUMMARY-${m}`,
-              linkedBillId: `SUMMARY-BILL-${m}`,
-              companyId: '',
-              customerId: '',
-              customerName: 'Network Customer Accounts',
-              franchiseeId: 'NETWORK',
-              franchiseeName: 'National Network',
-              description: `Monthly Franchisee Commissions Accrual (${m})`,
-              status: 'Posted',
-              totalDebit: commInc,
-              totalCredit: commInc,
-              lines: [
-                {
-                  lineNumber: 1,
-                  accountCode: '5100',
-                  accountName: 'Franchisee Service Commissions',
-                  accountType: 'Expense',
-                  debit: commEx,
-                  credit: 0,
-                  memo: `Franchisee commission expenses recognized for ${m}`,
-                },
-                {
-                  lineNumber: 2,
-                  accountCode: '2210',
-                  accountName: 'GST Paid / Input Tax Credit (ITC)',
-                  accountType: 'Liability',
-                  debit: commGst,
-                  credit: 0,
-                  memo: `10% GST Input Tax Credits on franchisee commissions (${m})`,
-                },
-                {
-                  lineNumber: 3,
-                  accountCode: '2100',
-                  accountName: 'Accounts Payable – Franchisee Bills',
-                  accountType: 'Liability',
-                  debit: 0,
-                  credit: commInc,
-                  memo: `Accounts Payable owed to national franchisees (${m})`,
-                },
-              ],
-              createdAt: `${m}-20T00:00:00Z`,
-              updatedAt: new Date().toISOString(),
-            });
-          }
-
-          if (paidCommInc > 0 && paidCustInc > 0) {
-            // Monthly Settlements & Cash Realization Voucher (DR 1100 Bank, CR 1200 AR, DR 2100 AP, CR 1110 Payout)
-            const setTotal = Number((paidCustInc + paidCommInc).toFixed(2));
-            generatedEntries.push({
-              id: `JE-SET-${m}`,
-              entryNumber: `JE-SET-${m}`,
-              eventType: 'CUSTOMER_PAYMENT_AND_BILL_SETTLED',
-              entryDate: `${m}-28`,
-              billingMonth: m,
-              linkedInvoiceId: `SUMMARY-${m}`,
-              linkedBillId: `SUMMARY-BILL-${m}`,
-              companyId: '',
-              customerId: '',
-              customerName: 'Network Customer Accounts',
-              franchiseeId: 'NETWORK',
-              franchiseeName: 'National Network',
-              description: `Customer Cash Collections & Franchisee Settlements (${m})`,
-              status: 'Posted',
-              totalDebit: setTotal,
-              totalCredit: setTotal,
-              lines: [
-                {
-                  lineNumber: 1,
-                  accountCode: '1100',
-                  accountName: 'Operating Bank / MAAP Clearing',
-                  accountType: 'Asset',
-                  debit: paidCustInc,
-                  credit: 0,
-                  memo: `Customer payments received via MAAP & Direct EFT for ${m}`,
-                },
-                {
-                  lineNumber: 2,
-                  accountCode: '1200',
-                  accountName: 'Accounts Receivable (Trade Debtors)',
-                  accountType: 'Asset',
-                  debit: 0,
-                  credit: paidCustInc,
-                  memo: `Discharging Trade Debtors on collected customer payments (${m})`,
-                },
-                {
-                  lineNumber: 3,
-                  accountCode: '2100',
-                  accountName: 'Accounts Payable – Franchisee Bills',
-                  accountType: 'Liability',
-                  debit: paidCommInc,
-                  credit: 0,
-                  memo: `Discharging Accounts Payable on settled franchisee payouts (${m})`,
-                },
-                {
-                  lineNumber: 4,
-                  accountCode: '1110',
-                  accountName: 'Franchisee Payout Clearing',
-                  accountType: 'Asset',
-                  debit: 0,
-                  credit: paidCommInc,
-                  memo: `Commission funds disbursed to franchisee bank accounts (${m})`,
-                },
-              ],
-              createdAt: `${m}-28T00:00:00Z`,
-              updatedAt: new Date().toISOString(),
-            });
-          }
-        });
+        generatedEntries.push(
+          ...synthesizeJournalEntriesFromSummaries(summariesSnap.docs, coveredMonths)
+        );
       }
 
       allJournalEntries = generatedEntries;
