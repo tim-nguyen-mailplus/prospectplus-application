@@ -635,16 +635,16 @@ export async function POST(req: NextRequest) {
         // Synchronize linked franchisee bill if exists
         try {
           const billRef = db.collection('franchisee_bills').doc(`BILL-${cleanId}`);
-          await billRef.set(
-            {
+          const billSnap = await billRef.get();
+          if (billSnap.exists) {
+            await billRef.update({
               status: 'Paid',
               customerInvoiceStatus: 'Paid',
               paidAt: effectivePaidAt,
               paymentReference: effectivePaymentRef,
               updatedAt: nowIso,
-            },
-            { merge: true }
-          );
+            });
+          }
         } catch {}
 
         // Notify tagged collectors via email & in-app!

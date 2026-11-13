@@ -1376,13 +1376,20 @@ export function ServiceLineItemsManager() {
                   </div>
                 )}
 
-                {/* Description */}
+                {/* Description / Details */}
                 <div className="space-y-1.5 sm:col-span-2">
-                  <Label className="text-xs font-semibold text-slate-700">Internal Notes / Description</Label>
+                  <Label className="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                    <span>Description / Details</span>
+                    <span className="text-[11px] font-normal text-slate-400">Optional</span>
+                  </Label>
                   <Textarea
-                    placeholder="Optional description of service workflows or operational notes..."
-                    value={selectedService.description || ''}
-                    onChange={(e) => setSelectedService(prev => ({ ...prev, description: e.target.value }))}
+                    placeholder="Optional description of service workflows, operational details, or notes..."
+                    value={selectedService.description || (selectedService as any).details || ''}
+                    onChange={(e) => setSelectedService(prev => ({
+                      ...prev,
+                      description: e.target.value,
+                      details: e.target.value
+                    } as any))}
                     className="text-xs resize-none h-20 bg-white"
                   />
                 </div>

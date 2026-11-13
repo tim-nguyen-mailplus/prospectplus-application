@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
-import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
+import {
+  syncFranchiseeBillAndLedgerForInvoice,
+  invalidateAccountingOverviewCache,
+} from '@/lib/accounting-server';
 import { notifyInvoicePaymentWatchers } from '@/lib/debt-management-server';
 
 export const dynamic = 'force-dynamic';
@@ -469,6 +472,8 @@ export async function POST(req: NextRequest) {
       invoiceData: mergedInvoiceData,
       companyDocRef,
     });
+
+    invalidateAccountingOverviewCache();
 
     // 3. Log activity entry on the company
     if (companyDocRef) {

@@ -405,8 +405,21 @@ export function ActiveServiceChangeDialog({
 
                         return (
                           <TableRow key={idx}>
-                            <TableCell className="font-semibold text-xs text-slate-800">
-                              {svc.name}
+                            <TableCell className="font-semibold text-xs text-slate-800 space-y-1">
+                              <div>{svc.name}</div>
+                              <Input
+                                placeholder="Details (optional)"
+                                value={svc.description || svc.details || ''}
+                                onChange={e => {
+                                  const val = e.target.value;
+                                  setEditServices(prev => {
+                                    const updated = [...prev];
+                                    updated[idx] = { ...updated[idx], description: val, details: val };
+                                    return updated;
+                                  });
+                                }}
+                                className="h-6 text-[10px] w-full bg-slate-50/70"
+                              />
                             </TableCell>
                             <TableCell>
                               <div className="flex flex-wrap items-center gap-1">

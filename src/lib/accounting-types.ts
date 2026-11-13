@@ -166,6 +166,13 @@ export type FranchiseeBillStatus =
   | 'Paid'
   | 'Voided';
 
+export type FranchiseeBillSource =
+  | 'csv_bulk_import'
+  | 'csv_import'
+  | 'csv'
+  | 'prospectplus_app'
+  | 'legacy_cascade';
+
 export interface FranchiseeBillLineItem {
   lineNumber: number;
   itemId: string;
@@ -206,6 +213,9 @@ export interface FranchiseeBill {
   franchiseeId: string;
   franchiseeName: string;
   franchiseeDefaultCommissionRate: number; // e.g. 0.70 (70%)
+  commissionRatePercent?: number; // e.g. 70
+  billDocumentNumber?: string;
+  invoiceDate?: string;
   billingMonth: string; // "YYYY-MM"
   billDate: string;
   dueDate: string | null;
@@ -229,12 +239,16 @@ export interface FranchiseeBill {
   amountPaidIncGst: number;
   amountOutstandingIncGst: number;
   paidAt?: string | null;
+  paymentDate?: string | null;
   paymentReference?: string | null;
   paymentNotes?: string | null;
   // Accounting Codes
   arAccountCode: string; // '1200'
   apAccountCode: string; // '2100'
   lines: FranchiseeBillLineItem[];
+  lineItems?: any[];
+  source?: FranchiseeBillSource;
+  importedFromCsv?: boolean;
   createdFromApp?: boolean;
   billSchemaVersion?: number;
   createdAt: string;
@@ -491,40 +505,86 @@ export function isValidApplicationInvoiceForBill(
 
   if (lines.length === 0) return false;
 
-  const hasAppMetadata = Boolean(
+  const isCreatedFromProspectPlusApp = Boolean(
     invData.createdByUser ||
-      invData.updatedByUser ||
-      invData.lpoInvoiceId ||
-      invData.periodStartDate ||
-      invData.periodEndDate ||
-      invData.billingMonth ||
-      invData.subtotalExGst !== undefined ||
-      invData.totalIncGst !== undefined
+      invData.createdBy ||
+      invData.source === 'prospectplus_app' ||
+      invData.appCreated === true
   );
 
-  return hasAppMetadata;
+  return isCreatedFromProspectPlusApp;
 }
 
 /**
  * Checks whether a FranchiseeBill record is a genuine linked bill created from an application invoice
- * with real service line items and > $0 commission.
+ * with real service line items and > $0 commission, or a valid CSV-imported vendor bill.
  */
 export function hasValidLinkedFranchiseeBill(
   bill?: Partial<FranchiseeBill> | null
 ): boolean {
   if (!bill || typeof bill !== 'object') return false;
-  if (bill.billSchemaVersion !== 5 || bill.createdFromApp !== true) return false;
-  if (!Array.isArray(bill.lines) || bill.lines.length === 0) return false;
-  const hasFakeLine = bill.lines.some((l: any) => {
+
+  const isCsvBill =
+    bill.source === 'csv_bulk_import' ||
+    bill.source === 'csv_import' ||
+    bill.source === 'csv' ||
+    (bill as any).importedFromCsv === true ||
+    Boolean((bill as any).importedFromCsv);
+
+  const isAppBill =
+    bill.source === 'prospectplus_app' ||
+    (bill as any).appCreated === true;
+
+  // Strictly exclude any legacy auto-cascade bills
+  if (bill.source === 'legacy_cascade') return false;
+
+  // Only CSV-imported bills or ProspectPlus app-generated bills are valid!
+  if (!isCsvBill && !isAppBill) return false;
+
+  // Franchisee check: must have a designated franchisee (not empty or UNASSIGNED)
+  if (!bill.franchiseeId || String(bill.franchiseeId).toUpperCase() === 'UNASSIGNED') {
+    return false;
+  }
+
+  // Must have a positive commission subtotal or positive total
+  const subtotal = Number(bill.billSubtotalExGst || 0);
+  const totalInc = Number(bill.billTotalIncGst || 0);
+  if (subtotal <= 0 && totalInc <= 0) return false;
+
+  const lines =
+    Array.isArray(bill.lines) && bill.lines.length > 0
+      ? bill.lines
+      : Array.isArray((bill as any).lineItems) && (bill as any).lineItems.length > 0
+      ? (bill as any).lineItems
+      : [];
+
+  // CSV-imported bills:
+  // Many CSV imports provide high-level vendor bill summaries (Invoice #, Franchisee, Subtotal, GST, Total)
+  // without detailed line item breakdowns. As long as the CSV bill has a positive subtotal and assigned franchisee,
+  // it is valid. If lines ARE provided, we still ensure they are not placeholder lines.
+  if (isCsvBill) {
+    if (lines.length > 0) {
+      const hasFakeLine = lines.some((l: any) => {
+        const code = String(l?.itemCode || '').trim().toUpperCase();
+        const name = String(l?.itemName || '').trim().toLowerCase();
+        return code === 'MP-SERVICE' || EXCLUDED_PLACEHOLDER_LINE_NAMES.has(name);
+      });
+      if (hasFakeLine) return false;
+    }
+    return true;
+  }
+
+  // App-created bills:
+  // Must have at least 1 real service line item with genuine commission
+  if (lines.length === 0) return false;
+  const hasFakeLine = lines.some((l: any) => {
     const code = String(l?.itemCode || '').trim().toUpperCase();
     const name = String(l?.itemName || '').trim().toLowerCase();
     return code === 'MP-SERVICE' || EXCLUDED_PLACEHOLDER_LINE_NAMES.has(name);
   });
   if (hasFakeLine) return false;
-  if (Number(bill.billSubtotalExGst || 0) <= 0) return false;
-  if (!bill.franchiseeId || String(bill.franchiseeId).toUpperCase() === 'UNASSIGNED') {
-    return false;
-  }
+  if (subtotal <= 0) return false;
+
   return true;
 }
 
@@ -1060,7 +1120,11 @@ export function calculateFranchiseeBillFromInvoice(params: {
     arAccountCode: '1200',
     apAccountCode: '2100',
     lines: billLines,
-    createdFromApp: isValidApplicationInvoiceForBill(invoiceData, franchiseeName),
+    source:
+      (invoiceData.source as FranchiseeBillSource) ||
+      (existingBill?.source as FranchiseeBillSource) ||
+      (invoiceData.createdByUser || invoiceData.createdBy ? 'prospectplus_app' : 'legacy_cascade'),
+    createdFromApp: Boolean(invoiceData.createdByUser || invoiceData.createdBy || invoiceData.source === 'prospectplus_app'),
     billSchemaVersion: 5,
     createdAt: existingBill?.createdAt || invoiceData.createdAt || nowIso,
     updatedAt: nowIso,

@@ -445,6 +445,13 @@ export interface InvoiceItem {
     rate: number;
     qty: number;
     totalAmount: number;
+    itemDetails?: string;
+    itemName?: string;
+    item?: string;
+    itemRate?: number;
+    quantity?: number;
+    amount?: number;
+    gstApplicable?: string;
 }
 
 export interface InvoiceBillingAddress {
@@ -576,6 +583,8 @@ export interface ServiceSelection {
     trialStartDate?: string;
     trialEndDate?: string;
     startDate?: string;
+    description?: string;
+    details?: string;
 }
 
 export interface ScfRecord {

@@ -135,6 +135,12 @@ export async function PUT(
       payload.franchiseeCommissions = updates.franchiseeCommissions;
     }
 
+    if (updates.description !== undefined || updates.details !== undefined) {
+      const desc = updates.description !== undefined ? updates.description : updates.details;
+      payload.description = desc || '';
+      payload.details = desc || '';
+    }
+
     await docRef.set(payload, { merge: true });
 
     return NextResponse.json({

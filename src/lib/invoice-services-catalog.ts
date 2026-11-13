@@ -853,9 +853,11 @@ export function deduplicateCompanyServices<T extends Record<string, any>>(
     const existingIdx = result.findIndex(existing => areSameServiceItem(existing, svc, catalog));
 
     if (existingIdx === -1) {
+      const desc = (svc.description || svc.details || '').trim();
       result.push({
         ...svc,
         name: canonicalName,
+        ...(desc ? { description: desc, details: desc } : {}),
       });
     } else {
       const existing = result[existingIdx];
@@ -881,6 +883,9 @@ export function deduplicateCompanyServices<T extends Record<string, any>>(
         }
       }
 
+      const mergedDescription = (svc.description || svc.details || existing.description || existing.details || '').trim();
+      const mergedDetails = (svc.details || svc.description || existing.details || existing.description || '').trim();
+
       result[existingIdx] = {
         ...existing,
         ...svc,
@@ -888,6 +893,7 @@ export function deduplicateCompanyServices<T extends Record<string, any>>(
         frequency: mergedFrequency,
         rate: mergedRate,
         ...(mergedStartDate ? { startDate: mergedStartDate } : {}),
+        ...(mergedDescription ? { description: mergedDescription, details: mergedDetails } : {}),
       };
     }
   }

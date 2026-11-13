@@ -4,6 +4,7 @@ import {
   ChartOfAccountDoc,
   DEFAULT_CHART_OF_ACCOUNTS,
   FranchiseeBill,
+  FranchiseeBillSource,
   GLJournalEntry,
   hasValidLinkedFranchiseeBill,
   isValidApplicationInvoiceForBill,
@@ -106,6 +107,7 @@ export async function syncFranchiseeBillAndLedgerForInvoice(
     companyDocRef?: FirebaseFirestore.DocumentReference | null;
     firestoreServices?: any[];
     cachedFranchisees?: any[];
+    source?: FranchiseeBillSource;
   }
 ): Promise<{
   bill: FranchiseeBill;
@@ -118,6 +120,7 @@ export async function syncFranchiseeBillAndLedgerForInvoice(
     companyDocRef,
     firestoreServices,
     cachedFranchisees,
+    source,
   } = params;
 
   const cleanInvoiceId = String(
@@ -141,7 +144,13 @@ export async function syncFranchiseeBillAndLedgerForInvoice(
   }
 
   // 1b. If customerName or franchisee is missing on invoiceData, read parent companyDocRef
-  let enrichedInvoiceData: Record<string, any> = { ...invoiceData };
+  let enrichedInvoiceData: Record<string, any> = {
+    ...invoiceData,
+    source:
+      source ||
+      invoiceData.source ||
+      (invoiceData.createdByUser || invoiceData.createdBy ? 'prospectplus_app' : undefined),
+  };
   const hasValidCustomer =
     enrichedInvoiceData.companyName &&
     String(enrichedInvoiceData.companyName).trim().toLowerCase() !== 'customer';
@@ -217,6 +226,27 @@ export async function syncFranchiseeBillAndLedgerForInvoice(
       existingBill = existingSnap.data() as Partial<FranchiseeBill>;
     }
   } catch {}
+
+  // 3b. Strictly prevent automated-cascade bill creation for historical NetSuite invoices
+  const isExistingCsvBill =
+    existingBill?.source === 'csv_bulk_import' ||
+    existingBill?.source === 'csv_import' ||
+    (existingBill as any)?.importedFromCsv === true;
+
+  const isAllowedAppInvoice = isValidApplicationInvoiceForBill(
+    enrichedInvoiceData,
+    franchiseeData?.franchiseeName || enrichedInvoiceData.franchiseeName
+  );
+
+  if (!isExistingCsvBill && !isAllowedAppInvoice) {
+    // This invoice is a historical NetSuite invoice without a genuine CSV-imported bill.
+    // Do NOT generate a synthetic automated-cascade franchisee bill or GL entries!
+    return {
+      bill: null as any,
+      accrualJournalEntry: null as any,
+      paymentJournalEntry: null,
+    };
+  }
 
   // 4. Calculate the Franchisee Bill & GL Journal Entries
   const { bill, accrualJournalEntry, paymentJournalEntry } =
@@ -699,5 +729,88 @@ export async function rebuildAllFranchiseeBillsFromInvoices(
     paidBillsCount,
     awaitingBillsCount,
   };
+}
+
+let cachedAccountingOverview: {
+  coaList: ChartOfAccountDoc[];
+  allBills: FranchiseeBill[];
+  allJournalEntries: GLJournalEntry[];
+  timestamp: number;
+} | null = null;
+
+const OVERVIEW_CACHE_TTL_MS = 60_000; // 60-second in-memory cache for fast filter/tab navigation
+
+export function invalidateAccountingOverviewCache(): void {
+  cachedAccountingOverview = null;
+}
+
+export async function getCachedOrFreshAccountingOverview(
+  db: Firestore,
+  options?: { forceRefresh?: boolean }
+): Promise<{
+  coaList: ChartOfAccountDoc[];
+  allBills: FranchiseeBill[];
+  allJournalEntries: GLJournalEntry[];
+}> {
+  const forceRefresh = options?.forceRefresh ?? false;
+
+  if (
+    !cachedAccountingOverview ||
+    forceRefresh ||
+    Date.now() - cachedAccountingOverview.timestamp > OVERVIEW_CACHE_TTL_MS
+  ) {
+    const [coaList, billsSnap, jeSnap] = await Promise.all([
+      getMergedChartOfAccounts(db),
+      db.collection('franchisee_bills').get().catch(() => null),
+      db.collection('gl_journal_entries').get().catch(() => null),
+    ]);
+
+    let allBills: FranchiseeBill[] = billsSnap
+      ? billsSnap.docs.map((d) => {
+          const data = d.data() as any;
+          if ((!Array.isArray(data.lines) || data.lines.length === 0) && Array.isArray(data.lineItems)) {
+            data.lines = data.lineItems;
+          }
+          const isCsv =
+            data.source === 'csv_bulk_import' ||
+            data.source === 'csv_import' ||
+            data.source === 'csv' ||
+            data.importedFromCsv === true;
+          if ((!Array.isArray(data.lines) || data.lines.length === 0) && isCsv) {
+            data.lines = [
+              {
+                lineNumber: 1,
+                itemCode: 'FRANCHISEE-COMMISSION',
+                itemName: data.memo || 'Franchisee Commission (CSV)',
+                qty: 1,
+                billLineTotalExGst: Number(data.billSubtotalExGst || 0),
+                billLineGstAmount: Number(data.billGstTotal || 0),
+                billLineTotalIncGst: Number(data.billTotalIncGst || 0),
+                ruleExplanation: 'Imported via CSV Bill Import',
+              },
+            ];
+          }
+          return { id: d.id, ...data };
+        })
+      : [];
+    let allJournalEntries: GLJournalEntry[] = jeSnap
+      ? jeSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))
+      : [];
+
+    allBills = allBills.filter((b) => hasValidLinkedFranchiseeBill(b));
+    const validLinkedBillIds = new Set(allBills.map((b) => b.id));
+    allJournalEntries = allJournalEntries.filter((je) =>
+      validLinkedBillIds.has(je.linkedBillId)
+    );
+
+    cachedAccountingOverview = {
+      coaList,
+      allBills,
+      allJournalEntries,
+      timestamp: Date.now(),
+    };
+  }
+
+  return cachedAccountingOverview;
 }
 

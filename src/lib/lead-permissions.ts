@@ -1009,6 +1009,49 @@ export function canAccessAccountingAndFinance(
 }
 
 /**
+ * Checks whether a user is authorized to access the Franchisee Commission Reporting page.
+ * Authorized for Finance Managers, Admins, SuperAdmins, AND Franchisees (who view their own commission).
+ */
+export function canAccessFranchiseeCommission(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  if (!userProfile && !isSuperAdmin) return false;
+
+  const uid = String(userProfile?.uid || fallbackUid || '').trim();
+  const emailLower = String(userProfile?.email || '').trim().toLowerCase();
+  if (
+    (uid && EXCLUDED_ACCOUNTING_UIDS.includes(uid)) ||
+    emailLower === 'aleyna.harnett@mailplus.com.au'
+  ) {
+    return false;
+  }
+
+  // Check if authorized under Finance & Accounting
+  if (canAccessAccountingAndFinance(userProfile, isSuperAdmin, fallbackUid)) {
+    return true;
+  }
+
+  // Check if Franchisee role or linked to a franchise territory
+  const activeRoleLower = String(
+    userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  if (activeRoleLower === 'franchisee' || isFranchiseeRole(userProfile)) {
+    return true;
+  }
+
+  if (userProfile?.franchiseeId || (userProfile as any)?.franchiseeInternalId) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Strictly checks whether a user is authorized to bulk import Customer Invoicing Templates via CSV.
  * Restricted strictly to Admins, SuperAdmins, and Finance Managers.
  * Franchisees and other roles are never permitted.

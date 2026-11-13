@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import {
+  computeMoMDelta,
+  getPreviousMonth,
+  formatCurrency,
+  formatBillingMonth,
+  computeMonthlyCommissionSummary,
+  buildHistoricalMoMSeries,
+  buildFranchiseeLeagueRows,
+  sortFranchiseesAlphabetically,
+} from './commission-utils';
+import { FranchiseeBill } from '@/lib/accounting-types';
+
+async function runTests() {
+  let passed = 0;
+
+  // 1. computeMoMDelta
+  const pos = computeMoMDelta(1200, 1000);
+  assert.equal(pos.delta, 200);
+  assert.equal(pos.percentChange, 20);
+  assert.equal(pos.isPositive, true);
+  assert.equal(pos.formattedPercent, '+20.0%');
+  passed++;
+
+  const neg = computeMoMDelta(800, 1000);
+  assert.equal(neg.delta, -200);
+  assert.equal(neg.percentChange, -20);
+  assert.equal(neg.isPositive, false);
+  assert.equal(neg.formattedPercent, '-20.0%');
+  passed++;
+
+  const zeroPrior = computeMoMDelta(500, 0);
+  assert.equal(zeroPrior.delta, 500);
+  assert.equal(zeroPrior.percentChange, 100);
+  assert.equal(zeroPrior.isPositive, true);
+  assert.equal(zeroPrior.formattedPercent, '+100.0%');
+  passed++;
+
+  const equalVal = computeMoMDelta(1000, 1000);
+  assert.equal(equalVal.delta, 0);
+  assert.equal(equalVal.percentChange, 0);
+  assert.equal(equalVal.isPositive, true);
+  assert.equal(equalVal.formattedPercent, '0.0%');
+  passed++;
+
+  // 2. getPreviousMonth
+  assert.equal(getPreviousMonth('2026-10'), '2026-09');
+  assert.equal(getPreviousMonth('2026-02'), '2026-01');
+  assert.equal(getPreviousMonth('2026-01'), '2025-12');
+  assert.equal(getPreviousMonth('invalid'), '');
+  passed++;
+
+  // 3. Formatting
+  assert.equal(formatCurrency(1234.5), '$1,234.50');
+  assert.equal(formatCurrency(0), '$0.00');
+  assert.equal(formatBillingMonth('2026-10'), 'Oct 2026');
+  assert.equal(formatBillingMonth('all'), 'All Billing Months');
+  passed++;
+
+  // 4. computeMonthlyCommissionSummary
+  const mockBills: Partial<FranchiseeBill>[] = [
+    {
+      id: 'BILL-1',
+      billingMonth: '2026-10',
+      franchiseeId: 'FRAN-01',
+      franchiseeName: 'MailPlus Sydney Central',
+      customerInvoiceSubtotalExGst: 1000,
+      billSubtotalExGst: 700,
+      billTotalIncGst: 770,
+      franchisorRetainedExGst: 300,
+      commissionRatePercent: 70,
+      status: 'Paid',
+    },
+    {
+      id: 'BILL-2',
+      billingMonth: '2026-10',
+      franchiseeId: 'FRAN-01',
+      franchiseeName: 'MailPlus Sydney Central',
+      customerInvoiceSubtotalExGst: 500,
+      billSubtotalExGst: 350,
+      billTotalIncGst: 385,
+      franchisorRetainedExGst: 150,
+      commissionRatePercent: 70,
+      status: 'Awaiting Customer Payment',
+    },
+    {
+      id: 'BILL-3',
+      billingMonth: '2026-09',
+      franchiseeId: 'FRAN-01',
+      franchiseeName: 'MailPlus Sydney Central',
+      customerInvoiceSubtotalExGst: 1200,
+      billSubtotalExGst: 840,
+      billTotalIncGst: 924,
+      franchisorRetainedExGst: 360,
+      commissionRatePercent: 70,
+      status: 'Paid',
+    },
+  ];
+
+  const summary = computeMonthlyCommissionSummary(mockBills as FranchiseeBill[], '2026-10');
+  assert.equal(summary.customerInvoicedExGst, 1500);
+  assert.equal(summary.totalCommissionExGst, 1050);
+  assert.equal(summary.totalCommissionIncGst, 1155);
+  assert.equal(summary.paidCommissionIncGst, 770);
+  assert.equal(summary.awaitingCommissionIncGst, 385);
+  assert.equal(summary.franchisorRetainedExGst, 450);
+  assert.equal(summary.billsCount, 2);
+  assert.equal(summary.paidBillsCount, 1);
+  assert.equal(summary.awaitingBillsCount, 1);
+  assert.equal(summary.momDeltaCommissionExGst?.delta, 210);
+  assert.equal(summary.momDeltaCommissionExGst?.percentChange, 25);
+  assert.equal(summary.momDeltaCommissionExGst?.isPositive, true);
+  passed++;
+
+  // 5. buildHistoricalMoMSeries
+  const series = buildHistoricalMoMSeries(mockBills as FranchiseeBill[]);
+  assert.equal(series.length, 2);
+  assert.equal(series[0].month, '2026-09');
+  assert.equal(series[1].month, '2026-10');
+  assert.equal(series[1].momDeltaCommissionExGst?.delta, 210);
+  passed++;
+
+  // 6. buildFranchiseeLeagueRows
+  const mockLeagueBills: Partial<FranchiseeBill>[] = [
+    {
+      id: 'BILL-A1',
+      billingMonth: '2026-10',
+      franchiseeId: 'FRAN-SYD',
+      franchiseeName: 'Sydney East',
+      customerInvoiceSubtotalExGst: 2000,
+      billSubtotalExGst: 1400,
+      billTotalIncGst: 1540,
+      commissionRatePercent: 70,
+      status: 'Paid',
+    },
+    {
+      id: 'BILL-B1',
+      billingMonth: '2026-10',
+      franchiseeId: 'FRAN-MELB',
+      franchiseeName: 'Melbourne CBD',
+      customerInvoiceSubtotalExGst: 5000,
+      billSubtotalExGst: 3500,
+      billTotalIncGst: 3850,
+      commissionRatePercent: 70,
+      status: 'Paid',
+    },
+  ];
+
+  const league = buildFranchiseeLeagueRows(mockLeagueBills as FranchiseeBill[], '2026-10');
+  assert.equal(league.length, 2);
+  assert.equal(league[0].franchiseeName, 'Melbourne CBD');
+  assert.equal(league[0].totalCommissionExGst, 3500);
+  assert.equal(league[1].franchiseeName, 'Sydney East');
+  assert.equal(league[1].totalCommissionExGst, 1400);
+  passed++;
+
+  // 7. sortFranchiseesAlphabetically
+  const list = [
+    { name: 'MailPlus Brisbane 2' },
+    { name: 'MailPlus Adelaide' },
+    { name: 'MailPlus Brisbane 10' },
+    { name: 'MailPlus Brisbane 1' },
+  ];
+  const sorted = sortFranchiseesAlphabetically(list);
+  assert.deepEqual(
+    sorted.map((s) => s.name),
+    ['MailPlus Adelaide', 'MailPlus Brisbane 1', 'MailPlus Brisbane 2', 'MailPlus Brisbane 10']
+  );
+  passed++;
+
+  console.log(`[PASS] All ${passed} Commission Utils unit tests passed successfully.`);
+}
+
+runTests().catch((err) => {
+  console.error('[FAIL] Commission Utils test failure:', err);
+  process.exit(1);
+});

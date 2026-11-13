@@ -104,7 +104,7 @@ import { rekeyLeadToNetSuite } from '@/services/rekey-lead'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
 import { encryptLeadId } from '@/lib/localmile-security'
-import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement } from '@/lib/lead-permissions'
+import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance } from '@/lib/lead-permissions'
 import { AccessDenied } from '@/components/access-denied'
 import { checkHasAmpo, checkHasAmStreet, checkHasSofAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order'
 import { Pencil } from 'lucide-react'
@@ -2472,6 +2472,39 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [isMissingScfAlertOpen, setIsMissingScfAlertOpen] = useState(false);
   const [serviceCatalog, setServiceCatalog] = useState<any[]>([]);
   const [isAcceptedQuoteWarningOpen, setIsAcceptedQuoteWarningOpen] = useState(false);
+  const [editingServiceDescIdx, setEditingServiceDescIdx] = useState<number | null>(null);
+  const [editingServiceDescValue, setEditingServiceDescValue] = useState<string>('');
+  const [savingServiceDesc, setSavingServiceDesc] = useState<boolean>(false);
+
+  const handleSaveServiceDescription = async (index: number) => {
+    if (!lead?.id || !Array.isArray(lead.services) || !lead.services[index]) return;
+    setSavingServiceDesc(true);
+    try {
+      const updated = [...lead.services];
+      const trimmed = editingServiceDescValue.trim();
+      updated[index] = {
+        ...updated[index],
+        description: trimmed,
+        details: trimmed,
+      };
+      await updateLeadServices(lead.id, updated);
+      setLead(prev => ({ ...prev, services: updated }));
+      toast({
+        title: 'Service details updated',
+        description: `Saved details for ${updated[index].name}.`,
+      });
+      setEditingServiceDescIdx(null);
+    } catch (err: any) {
+      console.error('Failed to update service description:', err);
+      toast({
+        variant: 'destructive',
+        title: 'Update failed',
+        description: err.message || 'Could not save service description.',
+      });
+    } finally {
+      setSavingServiceDesc(false);
+    }
+  };
 
   useEffect(() => {
     getServices().then(setServiceCatalog).catch(err => console.error("Error fetching services for email template:", err));
@@ -10399,7 +10432,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                 </a>
                               </Button>
                             )}
-                            {(userProfile?.activeRole === 'admin' || userProfile?.activeRole?.toLowerCase() === 'admin') && (
+                            {(userProfile?.activeRole === 'admin' || userProfile?.activeRole?.toLowerCase() === 'admin' || isSuperAdmin || canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid)) && (
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -10484,7 +10517,77 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                         : (effectiveDate ? safeFormatDate(effectiveDate, 'MMM d, yyyy') : '-'));
                                     return (
                                       <TableRow key={idx} className={idx % 2 === 0 ? "bg-slate-50/80" : "bg-white"}>
-                                        <TableCell className="font-medium">{name}</TableCell>
+                                        <TableCell className="font-medium min-w-[200px]">
+                                          <div className="flex items-center justify-between gap-1.5">
+                                            <span className="font-semibold text-slate-800">{name}</span>
+                                            {displayType === 'live' && (
+                                              <Popover
+                                                open={editingServiceDescIdx === idx}
+                                                onOpenChange={(open) => {
+                                                  if (open) {
+                                                    setEditingServiceDescIdx(idx);
+                                                    setEditingServiceDescValue(svc.description || svc.details || '');
+                                                  } else {
+                                                    setEditingServiceDescIdx(null);
+                                                  }
+                                                }}
+                                              >
+                                                <PopoverTrigger asChild>
+                                                  <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="h-6 w-6 p-0 text-slate-400 hover:text-[#095c7b] hover:bg-slate-100 rounded-md"
+                                                    title="Edit service description / details"
+                                                  >
+                                                    <Pencil className="h-3 w-3" />
+                                                  </Button>
+                                                </PopoverTrigger>
+                                                <PopoverContent className="w-80 p-3 space-y-2.5 bg-white rounded-xl shadow-lg border border-slate-200" align="start">
+                                                  <div className="space-y-1">
+                                                    <h4 className="text-xs font-bold text-slate-800">Service Description / Details</h4>
+                                                    <p className="text-[11px] text-slate-500">
+                                                      Optional details or operational notes for <strong>{name}</strong> on this {isCompanyProfile ? 'company' : 'lead'}.
+                                                    </p>
+                                                  </div>
+                                                  <Textarea
+                                                    value={editingServiceDescValue}
+                                                    onChange={(e) => setEditingServiceDescValue(e.target.value)}
+                                                    placeholder="e.g. Pickup from Level 2 reception, dock access code..."
+                                                    className="text-xs min-h-[70px] resize-none"
+                                                  />
+                                                  <div className="flex items-center justify-end gap-1.5 pt-1">
+                                                    <Button
+                                                      type="button"
+                                                      variant="ghost"
+                                                      size="sm"
+                                                      onClick={() => setEditingServiceDescIdx(null)}
+                                                      className="h-7 text-xs text-slate-500"
+                                                    >
+                                                      Cancel
+                                                    </Button>
+                                                    <Button
+                                                      type="button"
+                                                      size="sm"
+                                                      disabled={savingServiceDesc}
+                                                      onClick={() => handleSaveServiceDescription(idx)}
+                                                      className="h-7 text-xs bg-[#095c7b] hover:bg-[#074760] text-white font-semibold"
+                                                    >
+                                                      {savingServiceDesc ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : null}
+                                                      Save Details
+                                                    </Button>
+                                                  </div>
+                                                </PopoverContent>
+                                              </Popover>
+                                            )}
+                                          </div>
+                                          {(svc.description || svc.details) ? (
+                                            <div className="text-[11px] text-slate-500 font-normal mt-0.5 line-clamp-2">
+                                              {svc.description || svc.details}
+                                            </div>
+                                          ) : (
+                                            <div className="text-[10px] text-slate-400 italic mt-0.5">No description set</div>
+                                          )}
+                                        </TableCell>
                                         <TableCell>{freq}</TableCell>
                                         <TableCell className="font-semibold text-slate-900 dark:text-slate-100">{rate}</TableCell>
                                         <TableCell className="text-muted-foreground">{startDateStr}</TableCell>
@@ -10699,7 +10802,14 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               <TableBody>
                                 {pendingScf.services.map((svc: any, idx: number) => (
                                   <TableRow key={idx}>
-                                    <TableCell className="font-medium">{svc.name || svc.service}</TableCell>
+                                    <TableCell className="font-medium">
+                                      <div>{svc.name || svc.service}</div>
+                                      {(svc.description || svc.details) && (
+                                        <div className="text-[11px] text-slate-500 font-normal mt-0.5 line-clamp-2">
+                                          {svc.description || svc.details}
+                                        </div>
+                                      )}
+                                    </TableCell>
                                     <TableCell>
                                       {Array.isArray(svc.frequency)
                                         ? (svc.frequency.length === 5 ? 'Daily' : svc.frequency.join(', '))

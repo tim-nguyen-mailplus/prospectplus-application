@@ -6,29 +6,25 @@ import {
   RefreshCw,
   DollarSign,
   CheckCircle2,
-  Clock,
   Store,
-  Building2,
   FileText,
   Download,
   Search,
-  ArrowRight,
   ArrowUpRight,
   Hash,
   Layers,
   TrendingUp,
   Plus,
   Loader2,
-  Eye,
-  RotateCcw,
   BookOpen,
   Package,
   BarChart3,
-  Calendar,
-  ArrowUp,
-  ArrowDown,
   X,
+  Trash2,
+  AlertTriangle,
+  Receipt,
 } from 'lucide-react';
+import { useAuth } from '@/hooks/use-auth';
 import {
   AreaChart,
   Area,
@@ -64,16 +60,10 @@ import {
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import {
-  type FranchiseeBill,
   type GLJournalEntry,
   type ChartOfAccountDoc,
   type GLAccountType,
-  compareFranchiseeBillsByInvoiceDateDesc,
 } from '@/lib/accounting-types';
-import type { Invoice } from '@/lib/types';
-import { safeFormatDate } from '@/lib/utils';
-import { FranchiseeBillDialog } from '@/components/admin/franchisee-bill-dialog';
-import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
 
 interface AccountBalanceRow extends ChartOfAccountDoc {
   totalDebit: number;
@@ -123,16 +113,32 @@ function formatCurrency(val: number | undefined | null): string {
 }
 
 export default function FinancialDashboardClient({
-  defaultTab = 'cascade',
+  defaultTab = 'coa',
 }: {
-  defaultTab?: 'cascade' | 'coa' | 'franchisees' | 'analytics';
+  defaultTab?: 'coa' | 'franchisees' | 'analytics';
 } = {}) {
   const { toast } = useToast();
+  const { user, isSuperAdmin, userProfile } = useAuth();
+  const canPurge =
+    Boolean(isSuperAdmin) ||
+    ['admin', 'superadmin', 'super_admin', 'finance', 'finance manager'].includes(
+      String(userProfile?.role || '').toLowerCase()
+    );
+
+  // Purge Auto-Cascade Modal
+  const [isPurgeModalOpen, setIsPurgeModalOpen] = useState<boolean>(false);
+  const [isPurging, setIsPurging] = useState<boolean>(false);
+  const [purgePreview, setPurgePreview] = useState<{
+    totalExamined: number;
+    totalKeptCsv: number;
+    totalKeptApp: number;
+    totalPurged: number;
+    samplePurged?: string[];
+  } | null>(null);
 
   const [loading, setLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isSyncingBackfill, setIsSyncingBackfill] = useState<boolean>(false);
-  const [processingBillId, setProcessingBillId] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string>('');
 
   // Filters
@@ -140,9 +146,8 @@ export default function FinancialDashboardClient({
   const [selectedFranchisee, setSelectedFranchisee] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [invoiceDateSortDir, setInvoiceDateSortDir] = useState<'desc' | 'asc'>('desc');
   const [activeTab, setActiveTab] = useState<
-    'cascade' | 'coa' | 'franchisees' | 'analytics'
+    'coa' | 'franchisees' | 'analytics'
   >(defaultTab);
 
   useEffect(() => {
@@ -150,7 +155,6 @@ export default function FinancialDashboardClient({
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get('tab');
       if (
-        tabParam === 'cascade' ||
         tabParam === 'coa' ||
         tabParam === 'franchisees' ||
         tabParam === 'analytics'
@@ -185,25 +189,7 @@ export default function FinancialDashboardClient({
   const [accountBalances, setAccountBalances] = useState<AccountBalanceRow[]>([]);
   const [monthlyTrend, setMonthlyTrend] = useState<MonthlyTrendRow[]>([]);
   const [franchiseeSummaries, setFranchiseeSummaries] = useState<FranchiseeSummaryRow[]>([]);
-  const [bills, setBills] = useState<FranchiseeBill[]>([]);
   const [journalEntries, setJournalEntries] = useState<GLJournalEntry[]>([]);
-
-  // Selected Bill Dialog
-  const [selectedBill, setSelectedBill] = useState<FranchiseeBill | null>(null);
-  const [isBillDialogOpen, setIsBillDialogOpen] = useState<boolean>(false);
-
-  // Selected Customer Invoice Dialog
-  const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
-  const [selectedInvoiceMeta, setSelectedInvoiceMeta] = useState<{
-    companyId?: string;
-    companyName?: string;
-    companyAbn?: string;
-    maapBankAcctNo?: string;
-    companyAddress?: Record<string, any>;
-    franchiseeName?: string;
-  }>({});
-  const [isInvoiceDialogOpen, setIsInvoiceDialogOpen] = useState<boolean>(false);
-  const [loadingInvoiceId, setLoadingInvoiceId] = useState<string | null>(null);
 
   // Add/Edit Chart of Account Modal
   const [isAccountModalOpen, setIsAccountModalOpen] = useState<boolean>(false);
@@ -232,7 +218,11 @@ export default function FinancialDashboardClient({
           month: selectedMonth,
           franchiseeId: selectedFranchisee,
           status: selectedStatus,
+          includeBills: 'false',
         });
+        if (silent) {
+          params.set('refresh', '1');
+        }
         const res = await fetch(`/api/accounting/overview?${params.toString()}`, {
           cache: 'no-store',
         });
@@ -246,7 +236,6 @@ export default function FinancialDashboardClient({
         setAccountBalances(data.accountBalances || []);
         setMonthlyTrend(data.monthlyTrend || []);
         setFranchiseeSummaries(data.franchiseeSummaries || []);
-        setBills(data.bills || []);
         setJournalEntries(data.journalEntries || []);
 
         const now = new Date();
@@ -286,44 +275,33 @@ export default function FinancialDashboardClient({
         map.set(f.franchiseeId, resolved);
       }
     });
-    bills.forEach((b) => {
-      if (b.franchiseeId) {
-        const resolved = resolveFranchiseeDisplayName(b.franchiseeName || b.franchiseeId) || b.franchiseeName || b.franchiseeId;
-        map.set(b.franchiseeId, resolved);
-      }
-    });
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1], undefined, { sensitivity: 'base' }));
-  }, [franchiseeSummaries, bills]);
+  }, [franchiseeSummaries]);
 
-  // Search-filtered and Invoice-Date-sorted bills (latest invoice date on top by default)
-  const filteredBills = useMemo(() => {
+  // Search-filtered Account Balances
+  const filteredAccountBalances = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const matching = !q
-      ? [...bills]
-      : bills.filter((b) => {
-          const formattedDate = safeFormatDate(b.billDate, 'dd MMM yyyy').toLowerCase();
-          return (
-            b.billNumber?.toLowerCase().includes(q) ||
-            b.linkedInvoiceId?.toLowerCase().includes(q) ||
-            b.customerName?.toLowerCase().includes(q) ||
-            b.franchiseeName?.toLowerCase().includes(q) ||
-            b.billingMonth?.toLowerCase().includes(q) ||
-            b.billDate?.toLowerCase().includes(q) ||
-            formattedDate.includes(q) ||
-            (b.lines || []).some(
-              (l) =>
-                l.itemName?.toLowerCase().includes(q) ||
-                l.revenueAccountCode?.toLowerCase().includes(q) ||
-                l.commissionAccountCode?.toLowerCase().includes(q)
-            )
-          );
-        });
+    if (!q) return accountBalances;
+    return accountBalances.filter(
+      (a) =>
+        a.code.toLowerCase().includes(q) ||
+        a.name.toLowerCase().includes(q) ||
+        a.category.toLowerCase().includes(q) ||
+        a.type.toLowerCase().includes(q) ||
+        (a.description && a.description.toLowerCase().includes(q))
+    );
+  }, [accountBalances, searchQuery]);
 
-    return matching.sort((a, b) => {
-      const cmp = compareFranchiseeBillsByInvoiceDateDesc(a, b);
-      return invoiceDateSortDir === 'desc' ? cmp : -cmp;
-    });
-  }, [bills, searchQuery, invoiceDateSortDir]);
+  // Search-filtered Franchisee Summaries
+  const filteredFranchiseeSummaries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return franchiseeSummaries;
+    return franchiseeSummaries.filter(
+      (f) =>
+        f.franchiseeName?.toLowerCase().includes(q) ||
+        f.franchiseeId?.toLowerCase().includes(q)
+    );
+  }, [franchiseeSummaries, searchQuery]);
 
   // Filtered Journal Entries for COA tab
   const filteredJournalEntries = useMemo(() => {
@@ -373,126 +351,70 @@ export default function FinancialDashboardClient({
     }
   };
 
-  const handleOpenCustomerInvoice = async (bill: FranchiseeBill) => {
-    setLoadingInvoiceId(bill.linkedInvoiceId);
+  const handleOpenPurgeModal = async () => {
+    setIsPurgeModalOpen(true);
+    setIsPurging(true);
     try {
-      const res = await fetch(
-        `/api/accounting/payments?invoiceId=${encodeURIComponent(
-          bill.linkedInvoiceId
-        )}&companyId=${encodeURIComponent(
-          bill.linkedCompanyId || bill.customerId || ''
-        )}&includeInvoice=true`,
-        { cache: 'no-store' }
-      );
-      const data = await res.json().catch(() => null);
-
-      if (res.ok && data?.success && data?.invoice) {
-        setSelectedInvoice(data.invoice as Invoice);
-        setSelectedInvoiceMeta({
-          companyId: data.company?.companyId || bill.linkedCompanyId || bill.customerId,
-          companyName: data.company?.companyName || bill.customerName,
-          companyAbn: data.company?.companyAbn || '',
-          maapBankAcctNo: data.company?.maapBankAcctNo || '',
-          companyAddress: data.company?.companyAddress || {},
-          franchiseeName: data.company?.franchiseeName || bill.franchiseeName,
-        });
-        setIsInvoiceDialogOpen(true);
-
-        if (data.bill && data.bill.billSubtotalExGst !== bill.billSubtotalExGst) {
-          setBills((prev) =>
-            prev.map((b) => (b.id === data.bill.id ? data.bill : b))
-          );
-        }
-        return;
-      }
-
-      // Client-side fallback: construct the Invoice view directly from the linked FranchiseeBill
-      const fallbackInvoice = {
-        id: bill.linkedInvoiceId,
-        invoiceDocumentID: bill.linkedInvoiceDocumentId || bill.linkedInvoiceId,
-        invoiceDate: bill.billDate,
-        dueDate: bill.dueDate || undefined,
-        periodStartDate: bill.periodStartDate || undefined,
-        periodEndDate: bill.periodEndDate || undefined,
-        invoiceStatus: bill.status === 'Paid' ? 'Paid' : 'Open',
-        invoiceType: 'Service',
-        subtotalExGst: bill.customerInvoiceSubtotalExGst,
-        gstTotal: bill.customerInvoiceGstTotal,
-        totalIncGst: bill.customerInvoiceTotalIncGst,
-        invoiceTotal: String(bill.customerInvoiceTotalIncGst || 0),
-        companyId: bill.linkedCompanyId || bill.customerId,
-        companyName: bill.customerName,
-        franchiseeName: bill.franchiseeName,
-        items: (bill.lines || []).map((l) => ({
-          itemId: l.itemId || '',
-          itemCode: l.itemCode || '',
-          itemName: l.itemName || 'Service',
-          service: l.itemName || 'Service',
-          qty: l.qty || 1,
-          rate: l.customerUnitRate || l.customerLineTotalExGst || 0,
-          totalAmount: l.customerLineTotalExGst || 0,
-          gstApplicable: l.gstApplicable || 'Yes',
-          itemDetails: l.itemDetails || '',
-        })),
-      } as unknown as Invoice;
-
-      setSelectedInvoice(fallbackInvoice);
-      setSelectedInvoiceMeta({
-        companyId: bill.linkedCompanyId || bill.customerId,
-        companyName: bill.customerName,
-        companyAbn: '',
-        maapBankAcctNo: '',
-        companyAddress: {},
-        franchiseeName: bill.franchiseeName,
-      });
-      setIsInvoiceDialogOpen(true);
-    } catch (err: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Could Not Open Invoice',
-        description: err?.message || 'Failed to fetch customer invoice details.',
-      });
-    } finally {
-      setLoadingInvoiceId(null);
-    }
-  };
-
-  const handlePaymentCascade = async (
-    bill: FranchiseeBill,
-    action: 'mark_paid' | 'mark_unpaid'
-  ) => {
-    setProcessingBillId(bill.id);
-    try {
-      const res = await fetch('/api/accounting/payments', {
+      const res = await fetch('/api/admin/bills/purge-auto-cascade', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          invoiceId: bill.linkedInvoiceId,
-          billId: bill.id,
-          companyId: bill.linkedCompanyId,
-          action,
+          requestorUid: user?.uid,
+          dryRun: true,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to update payment status');
+        throw new Error(data.error || 'Failed to preview purge');
+      }
+      setPurgePreview({
+        totalExamined: data.totalExamined,
+        totalKeptCsv: data.totalKeptCsv,
+        totalKeptApp: data.totalKeptApp,
+        totalPurged: data.totalPurged,
+        samplePurged: data.samplePurged,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Preview Failed',
+        description: err?.message || 'Could not fetch purge preview.',
+      });
+    } finally {
+      setIsPurging(false);
+    }
+  };
+
+  const handleExecutePurge = async () => {
+    setIsPurging(true);
+    try {
+      const res = await fetch('/api/admin/bills/purge-auto-cascade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestorUid: user?.uid,
+          dryRun: false,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to execute purge');
       }
       toast({
-        title:
-          action === 'mark_paid'
-            ? 'Customer Invoice & Franchisee Bill Paid'
-            : 'Reverted to Awaiting Payment',
-        description: data.message,
+        title: 'Purge Complete',
+        description: `Purged ${data.totalPurged} automated-cascade bills. Retained ${data.totalKeptCsv} CSV bills and ${data.totalKeptApp} ProspectPlus App bills.`,
       });
+      setIsPurgeModalOpen(false);
+      setPurgePreview(null);
       await loadAccountingData(true);
     } catch (err: any) {
       toast({
         variant: 'destructive',
-        title: 'Payment Update Failed',
-        description: err?.message || 'Could not update payment status.',
+        title: 'Purge Failed',
+        description: err?.message || 'Could not purge automated-cascade bills.',
       });
     } finally {
-      setProcessingBillId(null);
+      setIsPurging(false);
     }
   };
 
@@ -576,61 +498,39 @@ export default function FinancialDashboardClient({
     }
 
     const headers = [
-      'Customer Invoice #',
-      'Invoice Date',
-      'Linked Franchisee Bill #',
-      'Billing Month',
-      'Customer Name',
       'Franchisee Name',
-      'Franchisee Default Rate (%)',
-      'Customer Invoice Ex GST ($)',
-      'Customer Invoice Inc GST ($)',
-      'Franchisee Bill Ex GST ($)',
-      'Franchisee Bill GST ($)',
-      'Franchisee Bill Inc GST ($)',
+      'Franchisee ID',
+      'Default Commission Rate (%)',
+      'Total Bills',
+      'Paid Bills',
+      'Awaiting Customer Payment Bills',
+      'Customer Sales Ex GST ($)',
+      'Total Commission Ex GST ($)',
+      'Total Commission Inc GST ($)',
+      'Paid Commission Inc GST ($)',
+      'Awaiting Commission Inc GST ($)',
       'MailPlus Retained Ex GST ($)',
-      'Customer Invoice Status',
-      'Franchisee Bill Status',
-      'AR Account Code',
-      'AP Account Code',
-      'Revenue Account Codes',
-      'Commission Account Codes',
     ];
-    const rows = filteredBills.map((b) => {
-      const revCodes = Array.from(
-        new Set((b.lines || []).map((l) => l.revenueAccountCode))
-      ).join(';');
-      const commCodes = Array.from(
-        new Set((b.lines || []).map((l) => l.commissionAccountCode))
-      ).join(';');
-      return [
-        `"${b.linkedInvoiceId}"`,
-        `"${safeFormatDate(b.billDate, 'dd MMM yyyy')}"`,
-        `"${b.billNumber}"`,
-        `"${b.billingMonth}"`,
-        `"${(b.customerName || '').replace(/"/g, '""')}"`,
-        `"${(b.franchiseeName || '').replace(/"/g, '""')}"`,
-        Math.round((b.franchiseeDefaultCommissionRate || 0.7) * 100),
-        Number(b.customerInvoiceSubtotalExGst || 0).toFixed(2),
-        Number(b.customerInvoiceTotalIncGst || 0).toFixed(2),
-        Number(b.billSubtotalExGst || 0).toFixed(2),
-        Number(b.billGstTotal || 0).toFixed(2),
-        Number(b.billTotalIncGst || 0).toFixed(2),
-        Number(b.franchisorRetainedExGst || 0).toFixed(2),
-        `"${b.customerInvoiceStatus}"`,
-        `"${b.status}"`,
-        `"${b.arAccountCode || '1200'}"`,
-        `"${b.apAccountCode || '2100'}"`,
-        `"${revCodes}"`,
-        `"${commCodes}"`,
-      ];
-    });
+    const rows = filteredFranchiseeSummaries.map((f) => [
+      `"${(f.franchiseeName || '').replace(/"/g, '""')}"`,
+      `"${f.franchiseeId}"`,
+      f.defaultCommissionRatePercent,
+      f.billsCount,
+      f.paidBillsCount,
+      f.awaitingBillsCount,
+      f.customerInvoicedExGst.toFixed(2),
+      f.totalCommissionExGst.toFixed(2),
+      f.totalCommissionIncGst.toFixed(2),
+      f.paidCommissionIncGst.toFixed(2),
+      f.awaitingCommissionIncGst.toFixed(2),
+      f.franchisorRetainedExGst.toFixed(2),
+    ]);
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `mailplus-invoices-and-franchisee-bills-${selectedMonth}.csv`;
+    a.download = `mailplus-franchisee-statements-${selectedMonth}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -652,83 +552,83 @@ export default function FinancialDashboardClient({
     <div className="flex flex-col gap-6 w-full max-w-7xl mx-auto pb-16 bg-background">
       {/* Top Hero Card with 2-Page Module Switcher */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-4">
-        {/* Clean 2-Page Module Switcher */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-          <div className="inline-flex items-center rounded-xl bg-slate-100/90 p-1 gap-1">
+        {/* Finance Module Navigation Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
+          <div className="inline-flex flex-wrap items-center rounded-xl bg-slate-100/90 p-1 gap-1">
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-[#095c7b] shadow-xs">
               <DollarSign className="h-3.5 w-3.5" />
-              Accounting &amp; Bills
+              Accounting &amp; GL
             </span>
+            <Link
+              href="/admin/franchisee-commission"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-all"
+            >
+              <Receipt className="h-3.5 w-3.5 text-[#095c7b]" />
+              Franchisee Commission
+            </Link>
             <Link
               href="/admin/services"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-all"
             >
               <Package className="h-3.5 w-3.5 text-[#095c7b]" />
-              Service Commissions
+              Service Catalog
+            </Link>
+            <Link
+              href="/financial-reporting"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-all"
+            >
+              <BarChart3 className="h-3.5 w-3.5 text-emerald-600" />
+              Financial Report
             </Link>
           </div>
 
           <div className="flex items-center gap-3">
             {lastUpdated && (
-              <span className="text-[11px] text-slate-500 hidden sm:inline">
+              <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">
                 Synced {lastUpdated}
               </span>
             )}
             <Link
               href="/admin/customer-invoicing"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#095c7b] hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#095c7b] hover:text-[#074760] transition-colors"
             >
-              Go to Customer Invoicing
+              Customer Invoicing
               <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         </div>
 
         {/* Hero Title & Primary Actions */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pt-1">
+          <div className="flex items-start gap-4 flex-1 min-w-0">
             <div className="h-12 w-12 rounded-xl bg-[#095c7b]/10 border border-[#095c7b]/20 flex items-center justify-center shrink-0 mt-0.5">
               <DollarSign className="h-6 w-6 text-[#095c7b]" />
             </div>
-            <div>
+            <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2.5 flex-wrap">
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
                   Accounting &amp; Franchisee Billing
                 </h1>
                 <Badge
                   variant="outline"
-                  className="bg-[#095c7b]/5 text-[#095c7b] border-[#095c7b]/20 text-xs font-semibold"
+                  className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20 text-xs font-semibold px-2.5 py-0.5 rounded-full"
                 >
-                  AR 1200 &rarr; AP 2100 Auto-Cascade
+                  General Ledger &amp; Chart of Accounts
                 </Badge>
               </div>
-              <p className="text-sm text-slate-600 mt-1 max-w-3xl">
-                Every customer invoice generates a linked franchisee commission bill calculated per
-                service commission structure. Paying the customer invoice automatically settles the
-                franchisee bill and posts General Ledger entries.
+              <p className="text-xs sm:text-sm text-slate-600 mt-1.5 max-w-3xl leading-relaxed">
+                Manage the Chart of Accounts, trial balances, double-entry General Ledger journal transactions, franchisee commission statements, and revenue flow analytics.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="h-9 bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50 text-xs font-semibold gap-1.5 cursor-pointer"
-            >
-              <Link href="/financial-reporting">
-                <BarChart3 className="h-3.5 w-3.5 text-emerald-600" />
-                Financial Management Report
-              </Link>
-            </Button>
-
+          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-center">
             <Button
               variant="outline"
               size="sm"
               onClick={() => loadAccountingData(true)}
               disabled={isRefreshing || loading}
-              className="h-9 bg-white border-slate-200 text-slate-700 hover:bg-slate-50 text-xs gap-1.5 cursor-pointer"
+              className="h-9 bg-white border-slate-200 text-slate-700 hover:bg-slate-50 text-xs gap-1.5 cursor-pointer font-medium"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${
@@ -750,13 +650,26 @@ export default function FinancialDashboardClient({
               ) : (
                 <Layers className="h-3.5 w-3.5" />
               )}
-              Sync Invoices &rarr; Bills &amp; GL
+              Sync Invoices &rarr; GL
             </Button>
+
+            {canPurge && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleOpenPurgeModal}
+                disabled={isPurging}
+                className="h-9 bg-white border-amber-300 text-amber-800 hover:bg-amber-50 text-xs font-semibold gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5 text-amber-600" />
+                Purge Auto-Cascade
+              </Button>
+            )}
 
             <Button
               size="sm"
               onClick={handleExportCsv}
-              className="h-9 bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
+              className="h-9 bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-semibold gap-1.5 shadow-xs cursor-pointer px-3.5"
             >
               <Download className="h-3.5 w-3.5" />
               Export CSV
@@ -884,28 +797,6 @@ export default function FinancialDashboardClient({
           <div className="flex flex-wrap items-center gap-1.5 bg-slate-100/80 p-1 rounded-xl">
             <button
               type="button"
-              onClick={() => setActiveTab('cascade')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
-                activeTab === 'cascade'
-                  ? 'bg-[#095c7b] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
-              }`}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              <span>Invoices &amp; Linked Bills</span>
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-                  activeTab === 'cascade'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-slate-200/80 text-slate-700'
-                }`}
-              >
-                {filteredBills.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => setActiveTab('coa')}
               className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
                 activeTab === 'coa'
@@ -922,7 +813,7 @@ export default function FinancialDashboardClient({
                     : 'bg-slate-200/80 text-slate-700'
                 }`}
               >
-                {accountBalances.length}
+                {filteredAccountBalances.length}
               </span>
             </button>
 
@@ -944,7 +835,7 @@ export default function FinancialDashboardClient({
                     : 'bg-slate-200/80 text-slate-700'
                 }`}
               >
-                {franchiseeSummaries.length}
+                {filteredFranchiseeSummaries.length}
               </span>
             </button>
 
@@ -980,26 +871,27 @@ export default function FinancialDashboardClient({
           <div className="relative">
             <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
             <Input
-              placeholder="Search Invoice #, Bill #, Customer, Franchisee..."
+              placeholder="Search Account #, Name, Franchisee, GL..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-9 h-9 text-xs bg-slate-50/60 border-slate-200 focus:bg-white"
             />
           </div>
 
-          <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-            <SelectTrigger className="h-9 text-xs bg-slate-50/60 border-slate-200">
-              <SelectValue placeholder="Billing Month" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Billing Months</SelectItem>
-              {availableMonths.map((m) => (
-                <SelectItem key={m} value={m}>
-                  {m}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <SearchableSelect
+            value={selectedMonth}
+            onValueChange={setSelectedMonth}
+            placeholder="All Billing Months"
+            searchPlaceholder="Search billing month..."
+            triggerClassName="h-9 text-xs bg-slate-50/60 border-slate-200"
+          >
+            <SearchableSelectItem value="all">All Billing Months</SearchableSelectItem>
+            {availableMonths.map((m) => (
+              <SearchableSelectItem key={m} value={m}>
+                {m}
+              </SearchableSelectItem>
+            ))}
+          </SearchableSelect>
 
           <SearchableSelect 
             value={selectedFranchisee} 
@@ -1017,312 +909,21 @@ export default function FinancialDashboardClient({
             ))}
           </SearchableSelect>
 
-          <Select value={selectedStatus} onValueChange={setSelectedStatus}>
-            <SelectTrigger className="h-9 text-xs bg-slate-50/60 border-slate-200">
-              <SelectValue placeholder="Payment & Bill Status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Statuses</SelectItem>
-              <SelectItem value="awaiting">Open &rarr; Bill Awaiting Payment</SelectItem>
-              <SelectItem value="paid">Paid &rarr; Invoice &amp; Bill Settled</SelectItem>
-            </SelectContent>
-          </Select>
+          <SearchableSelect
+            value={selectedStatus}
+            onValueChange={setSelectedStatus}
+            placeholder="Payment & Bill Status"
+            searchPlaceholder="Search status..."
+            triggerClassName="h-9 text-xs bg-slate-50/60 border-slate-200"
+          >
+            <SearchableSelectItem value="all">All Statuses</SearchableSelectItem>
+            <SearchableSelectItem value="awaiting">Open &rarr; Bill Awaiting Payment</SearchableSelectItem>
+            <SearchableSelectItem value="paid">Paid &rarr; Invoice &amp; Bill Settled</SearchableSelectItem>
+          </SearchableSelect>
         </div>
       </div>
 
-      {/* TAB 1: Customer Invoices & Linked Franchisee Bills Cascade */}
-      {activeTab === 'cascade' && (
-        <Card className="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden">
-          <CardHeader className="pb-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <CardTitle className="text-base font-bold text-slate-900">
-                Customer Invoices &harr; Linked Franchisee Commission Bills
-              </CardTitle>
-              <CardDescription className="text-xs text-slate-500">
-                Every customer invoice generates a linked franchisee bill calculated per service
-                commission structure (e.g. $100 service at 70% franchisee commission = $70 bill).
-                Paying the customer invoice automatically pays the franchisee bill.
-              </CardDescription>
-            </div>
-            <div className="flex items-center gap-2 text-xs text-slate-500 shrink-0">
-              <span>
-                Showing <strong className="text-slate-900">{filteredBills.length}</strong> linked
-                records
-              </span>
-            </div>
-          </CardHeader>
-          <CardContent className="p-0">
-            {loading ? (
-              <div className="py-14 flex items-center justify-center text-sm text-slate-500 gap-2">
-                <Loader2 className="h-5 w-5 animate-spin text-[#095c7b]" />
-                Loading invoices and linked franchisee commission bills...
-              </div>
-            ) : filteredBills.length === 0 ? (
-              <div className="py-14 text-center space-y-3 px-4">
-                <p className="text-sm text-slate-600">
-                  No linked franchisee commission bills found for the selected filter criteria.
-                </p>
-                <Button
-                  size="sm"
-                  onClick={handleSyncBackfill}
-                  disabled={isSyncingBackfill}
-                  className="bg-[#095c7b] hover:bg-[#074860] text-white text-xs cursor-pointer"
-                >
-                  {isSyncingBackfill ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
-                  ) : null}
-                  Generate Linked Bills from Existing Customer Invoices
-                </Button>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50/90 text-slate-600 font-semibold uppercase tracking-wider text-[10px]">
-                      <th className="py-3 px-4">Customer Invoice</th>
-                      <th className="py-3 px-3 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setInvoiceDateSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'))
-                          }
-                          title={
-                            invoiceDateSortDir === 'desc'
-                              ? 'Sorted by Invoice Date: Latest first (click to sort Oldest first)'
-                              : 'Sorted by Invoice Date: Oldest first (click to sort Latest first)'
-                          }
-                          className="inline-flex items-center gap-1 hover:text-[#095c7b] transition-colors cursor-pointer uppercase tracking-wider"
-                        >
-                          <span>Invoice Date</span>
-                          {invoiceDateSortDir === 'desc' ? (
-                            <ArrowDown className="h-3 w-3 text-[#095c7b]" />
-                          ) : (
-                            <ArrowUp className="h-3 w-3 text-[#095c7b]" />
-                          )}
-                        </button>
-                      </th>
-                      <th className="py-3 px-3">Linked Bill #</th>
-                      <th className="py-3 px-3">Customer</th>
-                      <th className="py-3 px-3">Franchisee (Rate)</th>
-                      <th className="py-3 px-3 text-right">Invoice (Ex GST)</th>
-                      <th className="py-3 px-3">Commission Structure</th>
-                      <th className="py-3 px-3 text-right text-emerald-800">
-                        Franchisee Bill (Ex GST)
-                      </th>
-                      <th className="py-3 px-3 text-right text-[#095c7b]">
-                        MailPlus Margin
-                      </th>
-                      <th className="py-3 px-3">Cascade Status</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredBills.map((bill) => {
-                      const isPaid = bill.status === 'Paid';
-                      const isProcessing = processingBillId === bill.id;
-                      const primaryModel =
-                        bill.lines?.[0]?.commissionModel ||
-                        'Percentage of Sales - Franchisee Defined';
-                      const franRatePct = Math.round(
-                        (bill.franchiseeDefaultCommissionRate || 0.7) * 100
-                      );
-                      const formattedInvoiceDate = safeFormatDate(bill.billDate, 'dd MMM yyyy');
-
-                      return (
-                        <tr
-                          key={bill.id}
-                          className="hover:bg-slate-50/80 transition-colors"
-                        >
-                          <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenCustomerInvoice(bill)}
-                              title={`View Customer Invoice #${bill.linkedInvoiceId}`}
-                              className="text-[#095c7b] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              {loadingInvoiceId === bill.linkedInvoiceId ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : (
-                                <FileText className="h-3 w-3 text-[#095c7b]/80" />
-                              )}
-                              <span>#{bill.linkedInvoiceId}</span>
-                            </button>
-                          </td>
-                          <td className="py-3.5 px-3 whitespace-nowrap">
-                            <div className="font-semibold text-slate-900 flex items-center gap-1">
-                              <Calendar className="h-3 w-3 text-slate-400 shrink-0" />
-                              <span>
-                                {formattedInvoiceDate !== '-' ? formattedInvoiceDate : bill.billDate || bill.billingMonth}
-                              </span>
-                            </div>
-                            <div className="text-[10px] font-mono text-slate-500 mt-0.5">
-                              Period: {bill.billingMonth}
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-3 font-mono font-semibold text-[#095c7b] whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedBill(bill);
-                                setIsBillDialogOpen(true);
-                              }}
-                              className="hover:underline inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              {bill.billNumber}
-                            </button>
-                          </td>
-                          <td className="py-3.5 px-3">
-                            <div
-                              className="font-semibold text-slate-900 max-w-[220px] truncate"
-                              title={bill.customerName}
-                            >
-                              {bill.customerName}
-                            </div>
-                            <div className="text-[10px] text-slate-500 font-mono mt-0.5">
-                              {bill.customerId ? `ID: ${bill.customerId} • ` : ''}AR:{' '}
-                              {bill.arAccountCode || '1200'}
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-3">
-                            <div
-                              className="font-semibold text-slate-900 max-w-[200px] truncate flex items-center gap-1.5"
-                              title={bill.franchiseeName}
-                            >
-                              <Store className="h-3 w-3 text-[#095c7b] shrink-0" />
-                              <span className="truncate">{bill.franchiseeName}</span>
-                            </div>
-                            <div className="text-[10px] text-slate-500 mt-0.5">
-                              Rate: <strong className="font-mono text-slate-700">{franRatePct}%</strong>{' '}
-                              &bull; AP: <span className="font-mono">{bill.apAccountCode || '2100'}</span>
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-3 text-right font-mono whitespace-nowrap">
-                            <div className="font-bold text-slate-900">
-                              {formatCurrency(bill.customerInvoiceSubtotalExGst)}
-                            </div>
-                            <div className="text-[10px] text-slate-500 mt-0.5">
-                              {formatCurrency(bill.customerInvoiceTotalIncGst)} inc GST
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-3">
-                            <div
-                              className="text-[11px] font-medium text-slate-800 max-w-[190px] truncate"
-                              title={primaryModel}
-                            >
-                              {primaryModel}
-                            </div>
-                            <div className="text-[10px] text-slate-500 mt-0.5">
-                              {(bill.lines || []).length} service line
-                              {(bill.lines || []).length === 1 ? '' : 's'}
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-3 text-right font-mono bg-emerald-50/40 whitespace-nowrap">
-                            <div className="font-bold text-emerald-700">
-                              {formatCurrency(bill.billSubtotalExGst)}
-                            </div>
-                            <div className="text-[10px] text-emerald-800/80 mt-0.5">
-                              {formatCurrency(bill.billTotalIncGst)} inc GST
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-3 text-right font-mono whitespace-nowrap">
-                            <div className="font-bold text-[#095c7b]">
-                              {formatCurrency(bill.franchisorRetainedExGst)}
-                            </div>
-                            <div className="text-[10px] text-slate-500 mt-0.5">
-                              {Number(bill.franchisorEffectiveMarginPercent || 0).toFixed(1)}%
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-3 whitespace-nowrap">
-                            <Badge
-                              className={
-                                isPaid
-                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-semibold px-2.5 py-0.5 shadow-none'
-                                  : 'bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold px-2.5 py-0.5 shadow-none'
-                              }
-                            >
-                              {isPaid
-                                ? 'Invoice Paid → Bill Paid'
-                                : 'Open • Bill Awaiting Payment'}
-                            </Badge>
-                          </td>
-                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={loadingInvoiceId === bill.linkedInvoiceId}
-                                onClick={() => handleOpenCustomerInvoice(bill)}
-                                title={`View Customer Invoice #${bill.linkedInvoiceId}`}
-                                className="h-7 px-2.5 text-[11px] bg-white border-slate-200 hover:bg-slate-50 cursor-pointer"
-                              >
-                                {loadingInvoiceId === bill.linkedInvoiceId ? (
-                                  <Loader2 className="h-3 w-3 mr-1 animate-spin text-[#095c7b]" />
-                                ) : (
-                                  <FileText className="h-3 w-3 mr-1 text-[#095c7b]" />
-                                )}
-                                Invoice
-                              </Button>
-
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  setSelectedBill(bill);
-                                  setIsBillDialogOpen(true);
-                                }}
-                                title={`View Franchisee Bill ${bill.billNumber}`}
-                                className="h-7 px-2.5 text-[11px] bg-white border-slate-200 hover:bg-slate-50 cursor-pointer"
-                              >
-                                <Eye className="h-3 w-3 mr-1 text-emerald-700" />
-                                Bill
-                              </Button>
-
-                              {!isPaid ? (
-                                <Button
-                                  size="sm"
-                                  disabled={isProcessing}
-                                  onClick={() => handlePaymentCascade(bill, 'mark_paid')}
-                                  className="h-7 px-2.5 text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
-                                >
-                                  {isProcessing ? (
-                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                  ) : (
-                                    <>
-                                      <CheckCircle2 className="h-3 w-3 mr-1" />
-                                      Mark Paid
-                                    </>
-                                  )}
-                                </Button>
-                              ) : (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={isProcessing}
-                                  onClick={() => handlePaymentCascade(bill, 'mark_unpaid')}
-                                  title="Revert to Open / Unpaid"
-                                  className="h-7 px-2 text-[11px] bg-white border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
-                                >
-                                  {isProcessing ? (
-                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                  ) : (
-                                    <RotateCcw className="h-3 w-3" />
-                                  )}
-                                </Button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* TAB 2: Chart of Accounts & General Ledger (Where Money Goes) */}
+      {/* Chart of Accounts & General Ledger (Where Money Goes) */}
       {activeTab === 'coa' && (
         <div className="space-y-6">
           <Card className="bg-white border border-border rounded-xl shadow-sm">
@@ -1366,7 +967,7 @@ export default function FinancialDashboardClient({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/50">
-                    {accountBalances.map((acc) => {
+                    {filteredAccountBalances.map((acc) => {
                       const isSelected = selectedGlAccountFilter === acc.code;
                       return (
                         <tr
@@ -1534,6 +1135,21 @@ export default function FinancialDashboardClient({
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-4">
+            <div className="mb-4 bg-emerald-50/80 border border-emerald-200/90 rounded-xl p-3 px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-emerald-900">
+                <Receipt className="h-4 w-4 text-[#095c7b] shrink-0" />
+                <span>
+                  <strong>Dedicated Franchisee Commission Reporting is now live:</strong> Review Month-on-Month trends, customer invoice line items, and export remittance statements.
+                </span>
+              </div>
+              <Button asChild size="sm" variant="outline" className="h-7 text-xs bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50 font-semibold shrink-0 gap-1 cursor-pointer">
+                <Link href="/admin/franchisee-commission">
+                  Open Franchisee Commission
+                  <ArrowUpRight className="h-3 w-3" />
+                </Link>
+              </Button>
+            </div>
+
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead>
@@ -1557,13 +1173,14 @@ export default function FinancialDashboardClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/50">
-                  {franchiseeSummaries.map((f) => (
+                  {filteredFranchiseeSummaries.map((f) => (
                     <tr
                       key={f.franchiseeId || f.franchiseeName}
                       onClick={() => {
                         if (f.franchiseeId) {
-                          setSelectedFranchisee(f.franchiseeId);
-                          setActiveTab('cascade');
+                          setSelectedFranchisee(
+                            selectedFranchisee === f.franchiseeId ? 'all' : f.franchiseeId
+                          );
                         }
                       }}
                       className="hover:bg-slate-50/80 cursor-pointer"
@@ -1712,41 +1329,6 @@ export default function FinancialDashboardClient({
         </div>
       )}
 
-      {/* Franchisee Commission Bill / RCTI Modal */}
-      <FranchiseeBillDialog
-        isOpen={isBillDialogOpen}
-        onOpenChange={setIsBillDialogOpen}
-        bill={selectedBill}
-        onViewCustomerInvoice={(b) => {
-          setIsBillDialogOpen(false);
-          handleOpenCustomerInvoice(b);
-        }}
-        onPaymentCascadeUpdated={(updatedBill) => {
-          setSelectedBill(updatedBill);
-          loadAccountingData(true);
-        }}
-      />
-
-      {/* Customer Invoice Detail / Print / Edit Modal */}
-      <InvoiceDetailsDialog
-        isOpen={isInvoiceDialogOpen}
-        onOpenChange={setIsInvoiceDialogOpen}
-        invoice={selectedInvoice}
-        companyId={selectedInvoiceMeta.companyId}
-        companyName={selectedInvoiceMeta.companyName}
-        companyAbn={selectedInvoiceMeta.companyAbn}
-        maapBankAcctNo={selectedInvoiceMeta.maapBankAcctNo}
-        companyAddress={selectedInvoiceMeta.companyAddress}
-        franchiseeName={selectedInvoiceMeta.franchiseeName}
-        onInvoiceUpdated={() => {
-          loadAccountingData(true);
-        }}
-        onInvoiceDeleted={() => {
-          setIsInvoiceDialogOpen(false);
-          loadAccountingData(true);
-        }}
-      />
-
       {/* Add / Edit Accounting Number Modal */}
       <Dialog open={isAccountModalOpen} onOpenChange={setIsAccountModalOpen}>
         <DialogContent className="max-w-md bg-white">
@@ -1843,6 +1425,80 @@ export default function FinancialDashboardClient({
                 <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
               ) : null}
               Save Account Code
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Purge Auto-Cascade Modal */}
+      <Dialog open={isPurgeModalOpen} onOpenChange={setIsPurgeModalOpen}>
+        <DialogContent className="max-w-md bg-white">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <Trash2 className="h-5 w-5 text-amber-600" />
+              Purge Automated-Cascade Bills
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs text-slate-600">
+            <p>
+              This will remove all synthetic bills and GL journal entries that were automatically generated across historical NetSuite invoices.
+            </p>
+            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-amber-900 space-y-1">
+              <div className="font-semibold flex items-center gap-1.5">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                <span>Retention Policy</span>
+              </div>
+              <ul className="list-disc pl-5 space-y-0.5 text-[11px] text-amber-800">
+                <li><strong>Retained:</strong> Bills imported via CSV (Vendor Bills).</li>
+                <li><strong>Retained:</strong> Bills generated from invoices created in ProspectPlus.</li>
+                <li><strong>Purged:</strong> Automated-cascade backfills on historical NetSuite invoices.</li>
+              </ul>
+            </div>
+
+            {isPurging && (
+              <div className="flex items-center justify-center py-4 text-slate-500 gap-2">
+                <Loader2 className="h-4 w-4 animate-spin text-[#095c7b]" />
+                <span>Scanning and analyzing database...</span>
+              </div>
+            )}
+
+            {purgePreview && !isPurging && (
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1.5">
+                <div className="font-semibold text-slate-800">Purge Preview:</div>
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div>Total Bills Examined:</div>
+                  <div className="font-bold text-slate-900 text-right">{purgePreview.totalExamined}</div>
+                  <div>CSV Bills Retained:</div>
+                  <div className="font-bold text-emerald-700 text-right">{purgePreview.totalKeptCsv}</div>
+                  <div>App Bills Retained:</div>
+                  <div className="font-bold text-emerald-700 text-right">{purgePreview.totalKeptApp}</div>
+                  <div className="text-amber-800 font-semibold">Bills to be Purged:</div>
+                  <div className="font-bold text-amber-700 text-right">{purgePreview.totalPurged}</div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsPurgeModalOpen(false)}
+              disabled={isPurging}
+              className="text-xs"
+            >
+              Cancel
+            </Button>
+
+            <Button
+              size="sm"
+              onClick={handleExecutePurge}
+              disabled={isPurging || !purgePreview || purgePreview.totalPurged === 0}
+              className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
+            >
+              {isPurging ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}
+              Confirm &amp; Purge {purgePreview ? purgePreview.totalPurged : ''} Bills
             </Button>
           </DialogFooter>
         </DialogContent>

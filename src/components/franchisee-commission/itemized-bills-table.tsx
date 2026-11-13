@@ -1,0 +1,330 @@
+'use client';
+
+import React, { useState, useMemo } from 'react';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import {
+  Search,
+  Download,
+  FileText,
+  CheckCircle2,
+  Clock,
+  Filter,
+} from 'lucide-react';
+import { FranchiseeBill } from '@/lib/accounting-types';
+import { formatCurrency } from './commission-utils';
+import { exportItemizedBillsCsv } from './commission-export';
+
+interface ItemizedBillsTableProps {
+  bills: FranchiseeBill[];
+  selectedMonthLabel: string;
+  franchiseeName?: string;
+  isFranchiseeView: boolean;
+}
+
+export function ItemizedBillsTable({
+  bills,
+  selectedMonthLabel,
+  franchiseeName,
+  isFranchiseeView,
+}: ItemizedBillsTableProps) {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'awaiting'>('all');
+
+  const filteredBills = useMemo(() => {
+    return bills.filter((b) => {
+      if (b.status === 'Voided') return false;
+
+      // Status filter
+      const isPaid = b.status === 'Paid' || b.customerInvoiceStatus === 'Paid';
+      if (statusFilter === 'paid' && !isPaid) return false;
+      if (statusFilter === 'awaiting' && isPaid) return false;
+
+      // Search filter
+      if (searchTerm.trim()) {
+        const term = searchTerm.toLowerCase();
+        const custName = (b.customerName || '').toLowerCase();
+        const custId = String(b.customerId || '').toLowerCase();
+        const invId = String(b.linkedInvoiceId || '').toLowerCase();
+        const billNum = String(b.billNumber || b.billDocumentNumber || b.id || '').toLowerCase();
+        const franName = (b.franchiseeName || '').toLowerCase();
+
+        return (
+          custName.includes(term) ||
+          custId.includes(term) ||
+          invId.includes(term) ||
+          billNum.includes(term) ||
+          franName.includes(term)
+        );
+      }
+
+      return true;
+    });
+  }, [bills, searchTerm, statusFilter]);
+
+  // Aggregate totals for the filtered list
+  const totals = useMemo(() => {
+    let sales = 0;
+    let commEx = 0;
+    let commGst = 0;
+    let commInc = 0;
+    let paidCount = 0;
+    let awaitingCount = 0;
+
+    for (const b of filteredBills) {
+      const custSub = Number(b.customerInvoiceSubtotalExGst || 0);
+      const sub = Number(b.billSubtotalExGst || 0);
+      const gst = Number(b.billGstTotal || 0);
+      const tot = Number(b.billTotalIncGst || 0);
+
+      sales += custSub;
+      commEx += sub;
+      commGst += gst;
+      commInc += tot;
+
+      if (b.status === 'Paid' || b.customerInvoiceStatus === 'Paid') {
+        paidCount++;
+      } else {
+        awaitingCount++;
+      }
+    }
+
+    return { sales, commEx, commGst, commInc, paidCount, awaitingCount };
+  }, [filteredBills]);
+
+  return (
+    <Card className="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden">
+      <CardHeader className="pb-3 border-b border-slate-100">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <FileText className="h-4 w-4 text-[#095c7b]" />
+              Itemized Customer Invoices &amp; Commission Bills
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              {isFranchiseeView
+                ? `Detailed line-item statement of your customer billings and earned commissions for ${selectedMonthLabel}.`
+                : `Auditable listing of all customer invoices linked to franchisee commission bills for ${selectedMonthLabel}.`}
+            </CardDescription>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Status Pills */}
+            <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setStatusFilter('all')}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+                  statusFilter === 'all'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                All ({bills.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter('paid')}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1 ${
+                  statusFilter === 'paid'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-emerald-700 hover:bg-emerald-50'
+                }`}
+              >
+                <CheckCircle2 className="h-3 w-3" />
+                Paid
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter('awaiting')}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1 ${
+                  statusFilter === 'awaiting'
+                    ? 'bg-amber-600 text-white shadow-xs'
+                    : 'text-amber-700 hover:bg-amber-50'
+                }`}
+              >
+                <Clock className="h-3 w-3" />
+                Awaiting
+              </button>
+            </div>
+
+            {/* Search Input */}
+            <div className="relative w-full sm:w-60">
+              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+              <Input
+                placeholder="Search Customer, Inv #, Bill #..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-8 h-8 text-xs bg-slate-50 border-slate-200 focus:bg-white"
+              />
+            </div>
+
+            {/* Export CSV Button */}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                exportItemizedBillsCsv(filteredBills, selectedMonthLabel, franchiseeName)
+              }
+              className="h-8 text-xs bg-white border-slate-200 text-slate-700 hover:bg-slate-50 gap-1.5 shrink-0"
+            >
+              <Download className="h-3.5 w-3.5 text-[#095c7b]" />
+              Download Statement CSV
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="p-0">
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-600 font-semibold">
+                <th className="py-3 px-4">Customer &amp; Reference</th>
+                {!isFranchiseeView && <th className="py-3 px-3">Franchisee</th>}
+                <th className="py-3 px-3 text-center">Invoice Date</th>
+                <th className="py-3 px-3 text-right">Customer Invoiced (Ex GST)</th>
+                <th className="py-3 px-3 text-center">Split %</th>
+                <th className="py-3 px-3 text-right text-[#095c7b]">
+                  Commission (Ex GST)
+                </th>
+                <th className="py-3 px-3 text-right">GST (10%)</th>
+                <th className="py-3 px-3 text-right font-bold text-slate-900">
+                  Total (Inc GST)
+                </th>
+                <th className="py-3 px-3 text-center">Commission Status</th>
+                <th className="py-3 px-4 text-center">Settlement Date</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredBills.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={isFranchiseeView ? 9 : 10}
+                    className="py-12 text-center text-slate-400"
+                  >
+                    No bills or invoices match the selected filter criteria.
+                  </td>
+                </tr>
+              ) : (
+                filteredBills.map((b) => {
+                  const isPaid = b.status === 'Paid' || b.customerInvoiceStatus === 'Paid';
+                  const billNum = b.billNumber || b.billDocumentNumber || b.id;
+                  const custSub = Number(b.customerInvoiceSubtotalExGst || 0);
+                  const commSub = Number(b.billSubtotalExGst || 0);
+                  const commGst = Number(b.billGstTotal || 0);
+                  const commTot = Number(b.billTotalIncGst || 0);
+
+                  return (
+                    <tr key={b.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900">
+                          {b.customerName || 'Direct Customer'}
+                        </div>
+                        <div className="flex items-center gap-2 mt-0.5 text-[10px] font-mono text-slate-500">
+                          <span>Inv #{b.linkedInvoiceId || 'N/A'}</span>
+                          <span>&bull;</span>
+                          <span className="text-[#095c7b] font-medium">Bill #{billNum}</span>
+                        </div>
+                      </td>
+
+                      {!isFranchiseeView && (
+                        <td className="py-3 px-3 text-slate-700">
+                          <div>{b.franchiseeName || 'Unassigned'}</div>
+                          <div className="text-[10px] font-mono text-slate-400">
+                            {b.franchiseeId}
+                          </div>
+                        </td>
+                      )}
+
+                      <td className="py-3 px-3 text-center font-mono text-slate-600">
+                        {b.invoiceDate || b.billingMonth || '—'}
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
+                        {formatCurrency(custSub)}
+                      </td>
+
+                      <td className="py-3 px-3 text-center font-mono tabular-nums font-bold text-[#095c7b]">
+                        {Number(b.commissionRatePercent || 0).toFixed(0)}%
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-[#095c7b] bg-[#095c7b]/5">
+                        {formatCurrency(commSub)}
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-500">
+                        {formatCurrency(commGst)}
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-slate-900 bg-slate-50">
+                        {formatCurrency(commTot)}
+                      </td>
+
+                      <td className="py-3 px-3 text-center">
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] font-semibold uppercase tracking-wider ${
+                            isPaid
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                              : 'bg-amber-50 text-amber-700 border-amber-300'
+                          }`}
+                        >
+                          {isPaid ? (
+                            <span className="flex items-center gap-1">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Paid
+                            </span>
+                          ) : (
+                            <span className="flex items-center gap-1">
+                              <Clock className="h-3 w-3" />
+                              Awaiting Pay
+                            </span>
+                          )}
+                        </Badge>
+                      </td>
+
+                      <td className="py-3 px-4 text-center font-mono text-slate-500 text-[11px]">
+                        {b.paidAt || b.paymentDate || (isPaid ? 'Settled' : 'Pending')}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+
+            {/* Table Footer Totals */}
+            {filteredBills.length > 0 && (
+              <tfoot>
+                <tr className="border-t-2 border-slate-200 bg-slate-100/90 text-slate-900 font-bold text-xs">
+                  <td className="py-3 px-4" colSpan={isFranchiseeView ? 2 : 3}>
+                    Total ({filteredBills.length} Bills: {totals.paidCount} Paid, {totals.awaitingCount} Awaiting)
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono tabular-nums">
+                    {formatCurrency(totals.sales)}
+                  </td>
+                  <td className="py-3 px-3 text-center font-mono">—</td>
+                  <td className="py-3 px-3 text-right font-mono tabular-nums text-[#095c7b]">
+                    {formatCurrency(totals.commEx)}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-600">
+                    {formatCurrency(totals.commGst)}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-900">
+                    {formatCurrency(totals.commInc)}
+                  </td>
+                  <td colSpan={2} className="py-3 px-4 text-center text-slate-500 font-mono text-[11px]">
+                    {Math.round((totals.paidCount / filteredBills.length) * 100)}% Cleared
+                  </td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+

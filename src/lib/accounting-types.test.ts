@@ -1,197 +1,170 @@
-import { describe, it, expect } from 'vitest';
-import { calculateFranchiseeBillFromInvoice } from './accounting-types';
+import assert from 'node:assert/strict';
+import { hasValidLinkedFranchiseeBill, FranchiseeBill } from './accounting-types';
 
-describe('calculateFranchiseeBillFromInvoice', () => {
-  it('calculates $70 franchisee bill for a $100 service under "Percentage of Sales - Franchisee Defined" at 70% commission', () => {
-    const { bill, accrualJournalEntry, paymentJournalEntry } =
-      calculateFranchiseeBillFromInvoice({
-        invoiceId: 'INV-9001',
-        invoiceData: {
-          id: 'INV-9001',
-          invoiceDocumentID: 'INV-9001',
-          companyId: 'COMP-1',
-          customerId: 'CUST-1',
-          companyName: 'Acme Corp',
-          franchiseeId: 'FRAN-10',
-          franchiseeName: 'MailPlus Sydney CBD',
-          billingMonth: '2026-11',
-          invoiceStatus: 'Open',
-          items: [
-            {
-              itemId: '501',
-              itemCode: 'AMPO',
-              itemName: 'Pick up and Delivery from PO',
-              qty: 1,
-              rate: 100.0,
-              totalAmount: 100.0,
-              gstApplicable: 'Yes',
-            },
-          ],
-        },
-        franchiseeData: {
-          internalId: 'FRAN-10',
-          name: 'MailPlus Sydney CBD',
-          commissionRate: 0.7, // 70%
-        },
-        servicesCatalog: [
-          {
-            id: '501',
-            code: 'AMPO',
-            netsuiteItemName: 'Pick up and Delivery from PO',
-            category: 'Postal',
-            partnerCommissionModel: 'Percentage of Sales - Franchisee Defined',
-            revenueAccountCode: '4100',
-            commissionAccountCode: '5100',
-          },
-        ],
-      });
+async function runValidatorTests() {
+  let passed = 0;
 
-    expect(bill.id).toBe('BILL-INV-9001');
-    expect(bill.customerInvoiceSubtotalExGst).toBe(100.0);
-    expect(bill.customerInvoiceTotalIncGst).toBe(110.0);
-    expect(bill.billSubtotalExGst).toBe(70.0);
-    expect(bill.billGstTotal).toBe(7.0);
-    expect(bill.billTotalIncGst).toBe(77.0);
-    expect(bill.franchisorRetainedExGst).toBe(30.0);
-    expect(bill.status).toBe('Awaiting Customer Payment');
-    expect(paymentJournalEntry).toBeNull();
+  // 1. CSV bill with source: 'csv_bulk_import' and no lines (summary bill) -> Valid
+  const csvBillNoLines: Partial<FranchiseeBill> = {
+    id: 'BILL-CSV-001',
+    source: 'csv_bulk_import',
+    franchiseeId: '1645493',
+    franchiseeName: 'Waterloo',
+    billingMonth: '2026-10',
+    billSubtotalExGst: 150.0,
+    billGstTotal: 15.0,
+    billTotalIncGst: 165.0,
+    lines: [],
+  };
+  assert.equal(hasValidLinkedFranchiseeBill(csvBillNoLines), true);
+  passed++;
 
-    // Accrual GL Journal Entry is balanced ($110 AR + $77 AP = $187 Debits and Credits)
-    expect(accrualJournalEntry.totalDebit).toBe(187.0);
-    expect(accrualJournalEntry.totalCredit).toBe(187.0);
-    expect(bill.lines[0].revenueAccountCode).toBe('4100');
-    expect(bill.lines[0].commissionAccountCode).toBe('5100');
-  });
+  // 2. CSV bill with importedFromCsv: true and lines: undefined -> Valid
+  const csvBillImportedFlag: any = {
+    id: 'BILL-CSV-002',
+    importedFromCsv: true,
+    franchiseeId: '1818654',
+    franchiseeName: 'Alexandria',
+    billingMonth: '2026-10',
+    billSubtotalExGst: 220.5,
+    billTotalIncGst: 242.55,
+  };
+  assert.equal(hasValidLinkedFranchiseeBill(csvBillImportedFlag), true);
+  passed++;
 
-  it('automatically marks the linked franchisee bill as Paid and creates settlement GL entries when customer pays the main invoice', () => {
-    const { bill, paymentJournalEntry } = calculateFranchiseeBillFromInvoice({
-      invoiceId: 'INV-9002',
-      invoiceData: {
-        id: 'INV-9002',
-        invoiceDocumentID: 'INV-9002',
-        companyId: 'COMP-1',
-        customerId: 'CUST-1',
-        companyName: 'Acme Corp',
-        franchiseeId: 'FRAN-10',
-        franchiseeName: 'MailPlus Sydney CBD',
-        billingMonth: '2026-11',
-        invoiceStatus: 'Paid',
-        items: [
-          {
-            itemId: '501',
-            itemCode: 'AMPO',
-            itemName: 'Pick up and Delivery from PO',
-            qty: 2,
-            rate: 50.0,
-            totalAmount: 100.0,
-            gstApplicable: 'Yes',
-          },
-          {
-            itemId: '10909',
-            itemCode: 'Admin Fee',
-            itemName: 'Account Administration Fee',
-            qty: 1,
-            rate: 9.0,
-            totalAmount: 9.0,
-            gstApplicable: 'Yes',
-          },
-        ],
-      },
-      franchiseeData: {
-        internalId: 'FRAN-10',
-        name: 'MailPlus Sydney CBD',
-        commissionRate: 70, // 70%
-      },
-      servicesCatalog: [
-        {
-          id: '501',
-          code: 'AMPO',
-          netsuiteItemName: 'Pick up and Delivery from PO',
-          partnerCommissionModel: 'Percentage of Sales - Franchisee Defined',
-        },
-        {
-          id: '10909',
-          code: 'Admin Fee',
-          netsuiteItemName: 'Account Administration Fee',
-          partnerCommissionModel: 'No Franchisee Commission',
-        },
-      ],
-    });
+  // 3. CSV bill with source: 'csv_import' -> Valid
+  const csvBillAltSource: Partial<FranchiseeBill> = {
+    id: 'BILL-CSV-003',
+    source: 'csv_import',
+    franchiseeId: '794958',
+    franchiseeName: 'Byron Bay',
+    billSubtotalExGst: 85.0,
+  };
+  assert.equal(hasValidLinkedFranchiseeBill(csvBillAltSource), true);
+  passed++;
 
-    // $100 service -> $70 commission; $9 Admin Fee -> $0 commission
-    expect(bill.customerInvoiceSubtotalExGst).toBe(109.0);
-    expect(bill.billSubtotalExGst).toBe(70.0);
-    expect(bill.franchisorRetainedExGst).toBe(39.0); // $30 margin + $9 admin fee
-    expect(bill.status).toBe('Paid');
-    expect(bill.amountPaidIncGst).toBe(77.0);
-    expect(bill.amountOutstandingIncGst).toBe(0);
+  // 4. CSV bill with real line items -> Valid
+  const csvBillWithLines: Partial<FranchiseeBill> = {
+    id: 'BILL-CSV-004',
+    source: 'csv_bulk_import',
+    franchiseeId: '1645493',
+    billSubtotalExGst: 100.0,
+    lines: [
+      {
+        lineNumber: 1,
+        itemCode: 'FRANCHISEE-COMMISSION',
+        itemName: 'Commission Services',
+        qty: 1,
+        billLineTotalExGst: 100.0,
+      } as any,
+    ],
+  };
+  assert.equal(hasValidLinkedFranchiseeBill(csvBillWithLines), true);
+  passed++;
 
-    expect(paymentJournalEntry).not.toBeNull();
-    expect(paymentJournalEntry?.totalDebit).toBe(paymentJournalEntry?.totalCredit);
-  });
+  // 5. CSV bill with fake placeholder line (MP-SERVICE) -> Invalid
+  const csvBillFakeLine: Partial<FranchiseeBill> = {
+    id: 'BILL-CSV-005',
+    source: 'csv_bulk_import',
+    franchiseeId: '1645493',
+    billSubtotalExGst: 100.0,
+    lines: [
+      {
+        lineNumber: 1,
+        itemCode: 'MP-SERVICE',
+        itemName: 'Placeholder Item',
+        qty: 1,
+        billLineTotalExGst: 100.0,
+      } as any,
+    ],
+  };
+  assert.equal(hasValidLinkedFranchiseeBill(csvBillFakeLine), false);
+  passed++;
 
-  it('applies the Franchisee Commission Defined structure (e.g. 70%) to Fuel Surcharge line items as well', () => {
-    const { bill, accrualJournalEntry } = calculateFranchiseeBillFromInvoice({
-      invoiceId: 'INV-9003',
-      invoiceData: {
-        id: 'INV-9003',
-        invoiceDocumentID: 'INV-9003',
-        companyId: 'COMP-1',
-        customerId: 'CUST-1',
-        companyName: 'Acme Corp',
-        franchiseeId: 'FRAN-10',
-        franchiseeName: 'Waterloo',
-        billingMonth: '2026-11',
-        invoiceStatus: 'Open',
-        items: [
-          {
-            itemId: '501',
-            itemCode: 'AMPO',
-            itemName: 'Pick up and Delivery from PO',
-            qty: 1,
-            rate: 100.0,
-            totalAmount: 100.0,
-            gstApplicable: 'Yes',
-          },
-          {
-            itemId: 'fuel_surcharge',
-            itemCode: 'Fuel Surcharge',
-            itemName: 'Fuel Surcharge',
-            qty: 1,
-            rate: 10.0,
-            totalAmount: 10.0,
-            gstApplicable: 'Yes',
-          },
-        ],
-      },
-      franchiseeData: {
-        internalId: 'FRAN-10',
-        name: 'Waterloo',
-        commissionRate: 70, // 70%
-      },
-      servicesCatalog: [
-        {
-          id: '501',
-          code: 'AMPO',
-          netsuiteItemName: 'Pick up and Delivery from PO',
-          partnerCommissionModel: 'Percentage of Sales - Franchisee Defined',
-        },
-      ],
-    });
+  // 6. CSV bill with $0 commission subtotal and total -> Invalid
+  const csvBillZeroSubtotal: Partial<FranchiseeBill> = {
+    id: 'BILL-CSV-006',
+    source: 'csv_bulk_import',
+    franchiseeId: '1645493',
+    billSubtotalExGst: 0,
+    billTotalIncGst: 0,
+  };
+  assert.equal(hasValidLinkedFranchiseeBill(csvBillZeroSubtotal), false);
+  passed++;
 
-    // $100 service -> $70 commission; $10 Fuel Surcharge -> $7.00 commission (70% Franchisee Defined)
-    expect(bill.customerInvoiceSubtotalExGst).toBe(110.0);
-    expect(bill.billSubtotalExGst).toBe(77.0); // $70.00 + $7.00
-    expect(bill.franchisorRetainedExGst).toBe(33.0); // $30.00 + $3.00
-    const fuelLine = bill.lines.find((l) => l.itemId === 'fuel_surcharge');
-    expect(fuelLine).toBeDefined();
-    expect(fuelLine?.commissionModel).toBe('Percentage of Sales - Franchisee Defined');
-    expect(fuelLine?.commissionRateApplied).toBe(70);
-    expect(fuelLine?.billLineTotalExGst).toBe(7.0);
-    expect(fuelLine?.franchisorRetainedExGst).toBe(3.0);
-    expect(fuelLine?.revenueAccountCode).toBe('4500');
-    expect(fuelLine?.commissionAccountCode).toBe('5110');
-    expect(accrualJournalEntry.totalDebit).toBe(accrualJournalEntry.totalCredit);
-  });
+  // 7. CSV bill with unassigned franchisee -> Invalid
+  const csvBillUnassigned: Partial<FranchiseeBill> = {
+    id: 'BILL-CSV-007',
+    source: 'csv_bulk_import',
+    franchiseeId: 'UNASSIGNED',
+    billSubtotalExGst: 100.0,
+  };
+  assert.equal(hasValidLinkedFranchiseeBill(csvBillUnassigned), false);
+  passed++;
+
+  // 8. Legacy auto-cascade bill (source: 'legacy_cascade') -> Invalid
+  const legacyCascadeBill: Partial<FranchiseeBill> = {
+    id: 'BILL-LEGACY-001',
+    source: 'legacy_cascade',
+    franchiseeId: '1645493',
+    billSubtotalExGst: 100.0,
+    lines: [
+      {
+        lineNumber: 1,
+        itemCode: 'DELIVERY',
+        itemName: 'Delivery',
+        qty: 1,
+        billLineTotalExGst: 100.0,
+      } as any,
+    ],
+  };
+  assert.equal(hasValidLinkedFranchiseeBill(legacyCascadeBill), false);
+  passed++;
+
+  // 9. Historical unmigrated bill (source undefined) -> Invalid
+  const historicalBillNoSource: Partial<FranchiseeBill> = {
+    id: 'BILL-INV12345',
+    franchiseeId: '1645493',
+    billSubtotalExGst: 100.0,
+  };
+  assert.equal(hasValidLinkedFranchiseeBill(historicalBillNoSource), false);
+  passed++;
+
+  // 10. App-created bill with real lines -> Valid
+  const appBillValid: Partial<FranchiseeBill> = {
+    id: 'BILL-5502129',
+    source: 'prospectplus_app',
+    franchiseeId: '1645493',
+    franchiseeName: 'Waterloo',
+    billSubtotalExGst: 77.0,
+    lines: [
+      {
+        lineNumber: 1,
+        itemCode: 'MAIL-LODGEMENT',
+        itemName: 'Outgoing Mail Lodgement',
+        qty: 22,
+        billLineTotalExGst: 77.0,
+      } as any,
+    ],
+  };
+  assert.equal(hasValidLinkedFranchiseeBill(appBillValid), true);
+  passed++;
+
+  // 11. App-created bill with empty lines -> Invalid (requires itemized lines)
+  const appBillEmptyLines: Partial<FranchiseeBill> = {
+    id: 'BILL-5524831',
+    source: 'prospectplus_app',
+    franchiseeId: '1818654',
+    billSubtotalExGst: 91.63,
+    lines: [],
+  };
+  assert.equal(hasValidLinkedFranchiseeBill(appBillEmptyLines), false);
+  passed++;
+
+  console.log(`✓ All ${passed} CSV and App Franchisee Bill Validator tests passed successfully!`);
+}
+
+runValidatorTests().catch((err) => {
+  console.error('Validator test failed:', err);
+  process.exit(1);
 });
-

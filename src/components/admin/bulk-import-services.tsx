@@ -26,10 +26,11 @@ export function BulkImportServices() {
       'Partner Commission Model',
       'Partner Commission Rate',
       'Base Price',
-      'GST Applicable'
+      'GST Applicable',
+      'Description'
     ];
     const sampleRows = [
-      ['2001', 'AMPO', 'Services', '24', 'Pick up and Delivery from PO', 'Franchise Commissions', 'Percentage of Sales - Franchisee Defined', '', '9.00', 'Yes']
+      ['2001', 'AMPO', 'Services', '24', 'Pick up and Delivery from PO', 'Franchise Commissions', 'Percentage of Sales - Franchisee Defined', '', '9.00', 'Yes', 'AM Mail Pickup from Post Office']
     ];
 
     const csvContent = [
@@ -72,6 +73,8 @@ export function BulkImportServices() {
             partnerCommissionRate: row['Partner Commission Rate'] || row['partnerCommissionRate'] || '',
             basePrice: row['Base Price'] || row['basePrice'] || row['Base Rate'] || row['baseRate'] || '',
             gstApplicable: row['GST Applicable'] || row['gstApplicable'] || '',
+            description: row['Description'] || row['description'] || row['Details'] || row['details'] || '',
+            details: row['Description'] || row['description'] || row['Details'] || row['details'] || '',
           }));
 
           // Basic validation

@@ -775,6 +775,8 @@ export async function POST(req: NextRequest) {
       includeFuelSurcharge: Boolean(includeFuelSurcharge),
       fuelSurchargePercent: safeFuelSurchargePercent,
       fuelSurchargeAmount: safeFuelSurchargeAmount,
+      source: 'prospectplus_app',
+      appCreated: true,
       createdByUser: {
         uid: requestorUid || null,
         name: requestorName || 'Administrator',

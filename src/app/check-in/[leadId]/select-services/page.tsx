@@ -59,6 +59,7 @@ const formSchema = z.object({
   selectedServices: z.array(z.string()).optional(),
   frequencies: z.record(z.union([z.array(z.string()), z.literal('Adhoc')])),
   rates: z.record(z.string().min(1, "Rate is required.")),
+  descriptions: z.record(z.string().optional()).optional(),
   trialDateRange: z.custom<DateRange>().optional(),
   startDate: z.date().optional(),
   serviceCommencementContactId: z.string().optional(),
@@ -128,6 +129,7 @@ function SelectServicesContent() {
       selectedServices: [],
       frequencies: {},
       rates: {},
+      descriptions: {},
       shipmateContactIds: [],
       localmileContactIds: [],
     },
@@ -298,6 +300,8 @@ function SelectServicesContent() {
         service: serviceName as any,
         frequency: values.frequencies[serviceName],
         rate: parseFloat(values.rates[serviceName]),
+        description: values.descriptions?.[serviceName] || '',
+        details: values.descriptions?.[serviceName] || '',
       }));
 
       if (mode === 'service-trial') {
@@ -394,6 +398,8 @@ function SelectServicesContent() {
           name: serviceName as any,
           frequency: values.frequencies[serviceName] as any,
           rate: parseFloat(values.rates[serviceName]),
+          description: values.descriptions?.[serviceName] || '',
+          details: values.descriptions?.[serviceName] || '',
           trialStartDate: mode === 'service-trial' ? values.trialDateRange?.from?.toISOString() : undefined,
           trialEndDate: mode === 'service-trial' ? values.trialDateRange?.to?.toISOString() : undefined,
           startDate: (mode === 'signup' && addServices) ? values.startDate?.toISOString() : undefined,
@@ -738,6 +744,22 @@ function SelectServicesContent() {
                                                         </FormItem>
                                                     )}
                                                     />
+                                                <FormField
+                                                    control={form.control}
+                                                    name={`descriptions.${serviceName}`}
+                                                    render={({ field }) => (
+                                                        <FormItem>
+                                                            <div className="flex items-center justify-between">
+                                                                <FormLabel>Description / Details</FormLabel>
+                                                                <span className="text-[11px] text-muted-foreground font-normal">Optional</span>
+                                                            </div>
+                                                            <FormControl>
+                                                                <Input placeholder="Optional service instructions or details..." {...field} value={field.value || ''} />
+                                                            </FormControl>
+                                                            <FormMessage />
+                                                        </FormItem>
+                                                    )}
+                                                />
                                                 <FormField
                                                 control={form.control}
                                                 name={`frequencies.${serviceName}`}

@@ -671,7 +671,14 @@ export default function ScfClient({
                         : service.frequency;
                       return (
                         <tr key={idx} className="hover:bg-primary/5 transition-colors group">
-                          <td className="px-6 py-4 font-semibold text-slate-800">{service.name}</td>
+                          <td className="px-6 py-4">
+                            <div className="font-semibold text-slate-800">{service.name}</div>
+                            {(service.description || (service as any).details) && (
+                              <div className="text-xs text-slate-500 mt-1 whitespace-pre-wrap font-normal">
+                                {service.description || (service as any).details}
+                              </div>
+                            )}
+                          </td>
                           <td className="px-6 py-4 text-slate-600 whitespace-nowrap">{freqStr}</td>
                           <td className="px-6 py-4 font-bold text-primary text-right whitespace-nowrap">
                             <span className="bg-primary/10 text-primary px-2.5 py-1 rounded-md font-mono">

@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneCall, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ShieldCheck, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu, Barcode } from "lucide-react"
+import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneCall, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ShieldCheck, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu, Barcode, Receipt } from "lucide-react"
 import { useAuth } from "@/hooks/use-auth"
 import { useToast } from "@/hooks/use-toast"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -58,7 +58,7 @@ import { AskChatbot } from "@/components/ask/ask-chatbot"
 import { useDialingSession } from "@/hooks/use-dialing-session"
 import { usePerformance } from "@/hooks/use-performance"
 import { cn } from "@/lib/utils"
-import { canAccessCustomerInvoicing, canManageRunSchedules, canAccessAccountingAndFinance, canAccessAskProspectPlus, canAccessDebtManagement } from "@/lib/lead-permissions"
+import { canAccessCustomerInvoicing, canManageRunSchedules, canAccessAccountingAndFinance, canAccessFranchiseeCommission, canAccessAskProspectPlus, canAccessDebtManagement } from "@/lib/lead-permissions"
 
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
@@ -208,6 +208,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const getActiveGroupForPath = (path: string): string | null => {
     if (path.startsWith('/admin/debt-management')) {
       return 'debt-management';
+    }
+    if (path.startsWith('/admin/franchisee-commission')) {
+      const activeRoleLower = String(userProfile?.activeRole || userProfile?.role || '').toLowerCase();
+      if (activeRoleLower === 'franchisee' || userProfile?.franchiseeId) {
+        return 'my-franchise-group';
+      }
+      return 'finance-accounting';
     }
     if (path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/financial-reporting')) {
       return 'finance-accounting';
@@ -512,6 +519,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/dashboard': { label: 'Executive Dashboard', category: 'Dashboards', icon: LayoutDashboard, href: '/admin/dashboard' },
     '/admin/financial-dashboard': { label: 'Financial & Accounting', category: 'Dashboards', icon: DollarSign, href: '/admin/financial-dashboard' },
     '/admin/accounting': { label: 'Accounting & Franchisee Bills', category: 'Dashboards', icon: DollarSign, href: '/admin/accounting' },
+    '/admin/franchisee-commission': { label: 'Franchisee Commission', category: 'Finance & Accounting', icon: Receipt, href: '/admin/franchisee-commission' },
     '/financial-reporting': { label: 'Financial Management Report', category: 'Finance & Accounting', icon: TrendingUp, href: '/financial-reporting' },
     '/admin/debt-management': { label: 'Debt Management & Collections', category: 'Debt Management', icon: PhoneCall, href: '/admin/debt-management' },
     '/admin/mailbox': { label: 'AI Mailbox', category: 'Dashboards', icon: Sparkles, href: '/admin/mailbox' },
@@ -1114,6 +1122,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewCustomers = canView('signedCustomers');
   const canViewCustomerInvoicing = canAccessCustomerInvoicing(userProfile, isSuperAdmin) || canView('customerInvoicing');
   const canAccessAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
+  const canAccessCommission = canAccessFranchiseeCommission(userProfile, isSuperAdmin, user?.uid);
   const canDebt = canAccessDebtManagement(userProfile, isSuperAdmin, user?.uid);
   const canViewRunSchedules = canManageRunSchedules(userProfile, isSuperAdmin) || canView('runSchedules');
   const canViewFranchiseeLeaveRegister =
@@ -1174,6 +1183,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       case 'my-franchise-group':
         return isFranchiseeRole ? [
           { href: '/franchisee-home', label: 'Franchisee Home', icon: Home },
+          { href: '/admin/franchisee-commission', label: 'Franchisee Commission', icon: Receipt },
           { href: '/my-franchise', label: 'My Franchise Profile', icon: Store },
           { href: '/franchisee/operators', label: 'Operators Directory', icon: Users },
           { href: '/franchisee/leave-register', label: 'Leave Register', icon: CalendarOff },
@@ -1198,6 +1208,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         const financeItems: Array<{ href: string; label: string; icon: React.ElementType }> = [];
         if (canAccessAccounting) {
           financeItems.push({ href: '/admin/financial-dashboard', label: 'Accounting & Bills', icon: DollarSign });
+          financeItems.push({ href: '/admin/franchisee-commission', label: 'Franchisee Commission', icon: Receipt });
           financeItems.push({ href: '/financial-reporting', label: 'Financial Management Report', icon: TrendingUp });
           financeItems.push({ href: '/admin/services', label: 'Service Commissions', icon: Package });
           financeItems.push({ href: '/admin/customer-invoicing', label: 'Customer Invoicing', icon: FileText });
@@ -1881,6 +1892,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           </SidebarMenuButton>
                         </SidebarMenuItem>
                         <SidebarMenuItem>
+                          <SidebarMenuButton asChild isActive={isActive("/admin/franchisee-commission")} tooltip="Franchisee Commission & Statement" className="font-semibold text-white">
+                            <Link href="/admin/franchisee-commission">
+                              <Receipt className="text-[#eaf143]" />
+                              <span className="font-bold">Franchisee Commission</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
                           <SidebarMenuButton asChild isActive={isActive("/my-franchise")} tooltip="My Franchise Profile" className="font-semibold text-white">
                             <Link href="/my-franchise">
                               <Store className="text-[#eaf143]" />
@@ -2070,6 +2089,18 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             <Link href="/admin/financial-dashboard">
                               <DollarSign />
                               <span>Accounting &amp; Bills</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton
+                            asChild
+                            isActive={isActive("/admin/franchisee-commission")}
+                            tooltip="Franchisee Commission & MoM Reporting"
+                          >
+                            <Link href="/admin/franchisee-commission">
+                              <Receipt />
+                              <span>Franchisee Commission</span>
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -3925,6 +3956,11 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     return !canAccessAccountingAndFinance(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
 
+  // Strictly lock Franchisee Commission to authorized Franchisees, Finance Managers, and Admins
+  if (path === '/admin/franchisee-commission' || path.startsWith('/admin/franchisee-commission/')) {
+    return !canAccessFranchiseeCommission(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+
   // Strictly lock Debt Management to authorized debt specialists, Finance Managers, and Admins
   if (path === '/admin/debt-management' || path.startsWith('/admin/debt-management/')) {
     return !canAccessDebtManagement(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
@@ -3998,6 +4034,7 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/admin/in-review-leads') return 'In Review Leads';
   if (path === '/admin/customer-invoicing') return 'Customer Invoicing';
   if (path === '/admin/financial-dashboard' || path === '/admin/accounting') return 'Financial & Accounting';
+  if (path === '/admin/franchisee-commission') return 'Franchisee Commission';
   if (path === '/financial-reporting') return 'Financial Management Report';
   if (path === '/admin/debt-management') return 'Debt Management & Collections';
   if (path === '/admin/services') return 'Service Commissions & GL';

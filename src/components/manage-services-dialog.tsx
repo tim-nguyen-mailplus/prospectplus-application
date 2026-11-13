@@ -160,6 +160,8 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
       frequency: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
       rate: defaultRate,
       startDate: new Date().toISOString().split('T')[0],
+      description: matchingActive?.description || matchingActive?.details || '',
+      details: matchingActive?.details || matchingActive?.description || '',
     };
 
     setConfiguredServices([...configuredServices, newService]);
@@ -212,6 +214,13 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
   const handleStartDateChange = (index: number, val: string) => {
     const updated = [...configuredServices];
     updated[index].startDate = val;
+    setConfiguredServices(updated);
+  };
+
+  const handleDescriptionChange = (index: number, val: string) => {
+    const updated = [...configuredServices];
+    updated[index].description = val;
+    updated[index].details = val;
     setConfiguredServices(updated);
   };
 
@@ -427,6 +436,20 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
                                 className="h-8 text-xs max-w-[160px]"
                               />
                             </div>
+                          </div>
+
+                          {/* Description / Details (Optional) */}
+                          <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                            <div className="flex items-center justify-between">
+                              <Label className="text-xs font-semibold text-slate-700">Description / Details</Label>
+                              <span className="text-[10px] text-slate-400 font-normal">Optional</span>
+                            </div>
+                            <Input
+                              placeholder="e.g. Specific pickup location, desk instructions, run details..."
+                              value={svc.description || svc.details || ''}
+                              onChange={(e) => handleDescriptionChange(idx, e.target.value)}
+                              className="h-8 text-xs bg-slate-50/50"
+                            />
                           </div>
                         </div>
                       );

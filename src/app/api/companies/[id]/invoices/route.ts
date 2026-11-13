@@ -234,11 +234,9 @@ export async function POST(
     let linkedBillData: any = null;
     const isAppCreatedInvoice = Boolean(
       existingData.createdByUser ||
-        existingData.updatedByUser ||
-        existingData.billingMonth ||
-        existingData.periodStartDate ||
-        existingData.lpoInvoiceId ||
-        existingData.subtotalExGst !== undefined
+        existingData.createdBy ||
+        existingData.source === 'prospectplus_app' ||
+        existingData.appCreated === true
     );
 
     if (isAppCreatedInvoice) {

@@ -67,6 +67,31 @@ export interface RawInvoiceRow {
   service?: string;
   itemName?: string;
 
+  'Item Details'?: string;
+  'item details'?: string;
+  'Service Details'?: string;
+  'service details'?: string;
+  'Line Item Details'?: string;
+  'line item details'?: string;
+  'Service Line Item Details'?: string;
+  'service line item details'?: string;
+  'Details'?: string;
+  details?: string;
+  'Description'?: string;
+  description?: string;
+  'Item Description'?: string;
+  'Service Description'?: string;
+  'Line Description'?: string;
+  'Memo'?: string;
+  memo?: string;
+  'Line Memo'?: string;
+  'Item Memo'?: string;
+  'Notes'?: string;
+  notes?: string;
+  itemDetails?: string;
+  serviceDetails?: string;
+  lineItemDetails?: string;
+
   'Item Rate'?: string | number;
   itemRate?: string | number;
   rate?: string | number;
@@ -95,6 +120,7 @@ export interface InvoiceImportLineItem {
   quantity: number;
   totalAmount: number;
   amount: number;
+  itemDetails?: string;
   gstApplicable?: string;
 }
 
@@ -136,6 +162,7 @@ export interface InvoiceColumnMapping {
   invoiceTypeColumn?: string;
   invoiceStatusColumn?: string;
   itemColumn?: string;
+  itemDetailsColumn?: string;
   itemRateColumn?: string;
   quantityColumn?: string;
   amountColumn?: string;
@@ -217,7 +244,38 @@ export const STANDARD_INVOICE_FIELDS: StandardFieldConfig[] = [
     label: 'Item / Service',
     required: true,
     description: 'Line item service description or product name.',
-    defaultAliases: ['item', 'service', 'description', 'line item', 'item name']
+    defaultAliases: ['item', 'service', 'item name', 'line item', 'product', 'description']
+  },
+  {
+    key: 'itemDetailsColumn',
+    label: 'Service Line Item Details',
+    required: false,
+    description: 'Service line item details, description, memo, or notes.',
+    defaultAliases: [
+      'item details',
+      'item detail',
+      'itemdetails',
+      'service details',
+      'service detail',
+      'servicedetails',
+      'line item details',
+      'line item detail',
+      'lineitemdetails',
+      'service line item details',
+      'service line details',
+      'line details',
+      'item description',
+      'service description',
+      'line description',
+      'memo',
+      'line memo',
+      'item memo',
+      'memo (line)',
+      'description',
+      'details',
+      'notes',
+      'line notes'
+    ]
   },
   {
     key: 'itemRateColumn',
@@ -236,9 +294,29 @@ export const STANDARD_INVOICE_FIELDS: StandardFieldConfig[] = [
   {
     key: 'amountColumn',
     label: 'Amount (Ex GST)',
-    required: true,
-    description: 'Line item total amount excluding GST.',
-    defaultAliases: ['amount', 'total', 'line total', 'net amount']
+    required: false,
+    description: 'Line item total amount excluding GST. Optional: if left unmapped, it is calculated automatically as (Rate × Quantity).',
+    defaultAliases: [
+      'amount',
+      'total',
+      'line total',
+      'line amount',
+      'net amount',
+      'amount (net)',
+      'amount (ex gst)',
+      'amount ex gst',
+      'amount (ex. gst)',
+      'amount exc gst',
+      'amount exc. gst',
+      'total (ex gst)',
+      'total amount',
+      'subtotal',
+      'ext amount',
+      'ext price',
+      'extended amount',
+      'extended price',
+      'amount (aud)'
+    ]
   },
   {
     key: 'invoiceStatusColumn',
@@ -303,8 +381,14 @@ export function autoDetectColumnMappings(headers: string[]): Record<string, stri
         return norm === alias;
       });
       if (idx !== -1) {
-        matchedHeader = headers[idx];
-        break;
+        const candidate = headers[idx];
+        const alreadyUsed = Object.values(mapping).includes(candidate);
+        if (!alreadyUsed) {
+          matchedHeader = candidate;
+          break;
+        } else if (!matchedHeader) {
+          matchedHeader = candidate;
+        }
       }
     }
 
@@ -490,11 +574,12 @@ export function formatInvoiceLineItem(
   mapping?: InvoiceColumnMapping
 ): InvoiceImportLineItem {
   if (Array.isArray(row)) {
-    // Array positional: 9: Item, 10: Item Rate, 11: Quantity, 12: Amount
+    // Array positional: 9: Item, 10: Item Rate, 11: Quantity, 12: Amount, 16: Item Details (optional)
     const item = parseStr(row[9] || 'Service');
     const rate = parseNum(row[10]);
     const qty = parseNum(row[11]) || 1;
     const amount = parseNum(row[12]) || Number((rate * qty).toFixed(2));
+    const itemDetails = row.length > 16 ? parseStr(row[16]) : '';
 
     return {
       service: item,
@@ -506,12 +591,41 @@ export function formatInvoiceLineItem(
       quantity: qty,
       totalAmount: amount,
       amount,
+      itemDetails: itemDetails || '',
       gstApplicable: 'Yes'
     };
   }
 
   if (mapping) {
     const item = parseStr(mapping.itemColumn ? row[mapping.itemColumn] : row.Item || row.item || row.service);
+    const itemDetails = parseStr(
+      mapping.itemDetailsColumn
+        ? row[mapping.itemDetailsColumn]
+        : row['Item Details'] ||
+            row['item details'] ||
+            row['Service Details'] ||
+            row['service details'] ||
+            row['Line Item Details'] ||
+            row['line item details'] ||
+            row['Service Line Item Details'] ||
+            row['service line item details'] ||
+            row['Details'] ||
+            row['details'] ||
+            row['Item Description'] ||
+            row['Service Description'] ||
+            row['Line Description'] ||
+            row['Memo'] ||
+            row['memo'] ||
+            row['Line Memo'] ||
+            row['Item Memo'] ||
+            row['Notes'] ||
+            row['notes'] ||
+            row['Description'] ||
+            row['description'] ||
+            row.itemDetails ||
+            row.serviceDetails ||
+            row.lineItemDetails
+    );
     const rate = parseNum(mapping.itemRateColumn ? row[mapping.itemRateColumn] : row['Item Rate'] || row.itemRate || row.rate);
     const qty = parseNum(mapping.quantityColumn ? row[mapping.quantityColumn] : row.Quantity || row.quantity || row.qty) || 1;
     const amount = parseNum(mapping.amountColumn ? row[mapping.amountColumn] : row.Amount || row.amount || row.totalAmount) || Number((rate * qty).toFixed(2));
@@ -526,11 +640,38 @@ export function formatInvoiceLineItem(
       quantity: qty,
       totalAmount: amount,
       amount,
+      itemDetails: itemDetails || '',
       gstApplicable: 'Yes'
     };
   }
 
   const item = parseStr(row.Item || row.item || row.service || row.itemName || 'Service');
+  const itemDetails = parseStr(
+    row['Item Details'] ||
+      row['item details'] ||
+      row['Service Details'] ||
+      row['service details'] ||
+      row['Line Item Details'] ||
+      row['line item details'] ||
+      row['Service Line Item Details'] ||
+      row['service line item details'] ||
+      row['Details'] ||
+      row['details'] ||
+      row['Item Description'] ||
+      row['Service Description'] ||
+      row['Line Description'] ||
+      row['Memo'] ||
+      row['memo'] ||
+      row['Line Memo'] ||
+      row['Item Memo'] ||
+      row['Notes'] ||
+      row['notes'] ||
+      row['Description'] ||
+      row['description'] ||
+      row.itemDetails ||
+      row.serviceDetails ||
+      row.lineItemDetails
+  );
   const rate = parseNum(row['Item Rate'] || row.itemRate || row.rate);
   const qty = parseNum(row.Quantity || row.quantity || row.qty) || 1;
   const amount = parseNum(row.Amount || row.amount || row.totalAmount) || Number((rate * qty).toFixed(2));
@@ -545,6 +686,7 @@ export function formatInvoiceLineItem(
     quantity: qty,
     totalAmount: amount,
     amount,
+    itemDetails: itemDetails || '',
     gstApplicable: 'Yes'
   };
 }
@@ -815,9 +957,27 @@ export function buildInvoiceDocumentPayload(
 
   // User Requirement: If the invoice already exists, all existing line items MUST be replaced (deleted),
   // and whatever is newly imported needs to be added as the new items.
-  const items = [...(inv.items || [])].sort(
-    (a, b) => getInvoiceLineItemSortPriority(a) - getInvoiceLineItemSortPriority(b)
-  );
+  const items = [...(inv.items || [])]
+    .map((it) => {
+      const trimmedDetails = String(it.itemDetails || '').trim();
+      const itemObj: Record<string, any> = {
+        service: it.service || 'Service',
+        itemName: it.itemName || it.service || 'Service',
+        item: it.item || it.service || 'Service',
+        rate: Number(it.rate || 0),
+        itemRate: Number(it.itemRate || it.rate || 0),
+        qty: Number(it.qty || 1),
+        quantity: Number(it.quantity || it.qty || 1),
+        totalAmount: Number(it.totalAmount || 0),
+        amount: Number(it.amount || it.totalAmount || 0),
+        gstApplicable: it.gstApplicable || 'Yes'
+      };
+      if (trimmedDetails) {
+        itemObj.itemDetails = trimmedDetails;
+      }
+      return itemObj;
+    })
+    .sort((a, b) => getInvoiceLineItemSortPriority(a) - getInvoiceLineItemSortPriority(b));
 
   // User Requirement: CSV amounts are exc GST, but invoiceTotal in the invoices section must be inc GST.
   const subtotalExGst = items.reduce((sum, it) => sum + (it.totalAmount || 0), 0);

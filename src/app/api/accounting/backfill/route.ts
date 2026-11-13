@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
-import { rebuildAllFranchiseeBillsFromInvoices } from '@/lib/accounting-server';
+import {
+  rebuildAllFranchiseeBillsFromInvoices,
+  invalidateAccountingOverviewCache,
+} from '@/lib/accounting-server';
 import { FranchiseeBill } from '@/lib/accounting-types';
 
 export const dynamic = 'force-dynamic';
@@ -21,6 +24,8 @@ export async function POST(req: NextRequest) {
         existingBillsMap,
         limitCount: 2500,
       });
+
+    invalidateAccountingOverviewCache();
 
     const byFranchisee: Record<
       string,

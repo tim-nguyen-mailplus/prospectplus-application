@@ -406,7 +406,7 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
             leadType: data.leadType,
             demoCompleted: data.demoCompleted,
             fieldSales: data.fieldSales,
-            services: data.services || [],
+            services: normalizeLeadServices(data.services),
             runSchedule: data.runSchedule,
             lastProspected: data.lastProspected,
             dateLeadEntered: data.dateLeadEntered,
@@ -660,7 +660,7 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
             leadType: data.leadType,
             demoCompleted: data.demoCompleted,
             fieldSales: data.fieldSales,
-            services: data.services || [],
+            services: normalizeLeadServices(data.services),
             runSchedule: data.runSchedule,
             lastProspected: data.lastProspected,
             dateLeadEntered: data.dateLeadEntered,
@@ -918,7 +918,7 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
                     leadType: data.leadType,
                     demoCompleted: data.demoCompleted,
                     fieldSales: data.fieldSales,
-                    services: data.services || [],
+                    services: normalizeLeadServices(data.services),
                     runSchedule: data.runSchedule,
                     lastProspected: data.lastProspected,
                     dateLeadEntered: data.dateLeadEntered,
@@ -1123,7 +1123,7 @@ function subscribeLeadsFromFirebase(
                     leadType: data.leadType,
                     demoCompleted: data.demoCompleted,
                     fieldSales: data.fieldSales,
-                    services: data.services || [],
+                    services: normalizeLeadServices(data.services),
                     runSchedule: data.runSchedule,
                     lastProspected: data.lastProspected,
                     dateLeadEntered: data.dateLeadEntered,
@@ -1377,7 +1377,7 @@ async function getArchivedLeads(franchisee?: string): Promise<Lead[]> {
                 abn: data.abn,
                 discoveryData: data.discoveryData,
                 fieldSales: data.fieldSales,
-                services: data.services || [],
+                services: normalizeLeadServices(data.services),
                 lastProspected: data.lastProspected,
                 dateLeadEntered: data.dateLeadEntered,
                 dateRegistrationSent: data.dateRegistrationSent,
@@ -3284,17 +3284,49 @@ async function moveUserRoute(src: string, target: string, rid: string): Promise<
     await batch.commit();
 }
 
+function normalizeLeadServices(servicesList: any): ServiceSelection[] {
+    if (!Array.isArray(servicesList)) return [];
+    return servicesList.map(s => {
+        if (!s || typeof s !== 'object') return s;
+        const desc = String(s.description || s.details || '').trim();
+        return {
+            ...s,
+            name: s.name || s.service || '',
+            ...(desc ? { description: desc, details: desc } : {})
+        };
+    });
+}
+
 async function updateLeadServices(id: string, s: ServiceSelection[]): Promise<void> {
     const colName = await getLeadOrCompanyCollection(id);
     const leadRef = doc(firestore, colName, id);
     const mrr = calculateMonthlyValue({ services: s, customerStatus: 'Won' }, true);
-    const updatePayload = {
-        services: s,
+
+    const sanitizedServices = (s || []).map(svc => {
+        const desc = String(svc.description || svc.details || '').trim();
+        const cleaned: any = {
+            ...svc,
+            name: svc.name || (svc as any).service || '',
+            frequency: svc.frequency,
+            rate: svc.rate !== undefined && svc.rate !== null && svc.rate !== ('' as any) ? Number(svc.rate) : 0,
+        };
+        if (desc) {
+            cleaned.description = desc;
+            cleaned.details = desc;
+        } else {
+            delete cleaned.description;
+            delete cleaned.details;
+        }
+        return cleaned;
+    });
+
+    const updatePayload = prepareForFirestore({
+        services: sanitizedServices,
         monthlyValue: mrr,
         mrr: mrr,
         estimatedMrr: mrr,
         updatedAt: new Date()
-    };
+    });
     await updateDoc(leadRef, updatePayload);
 
     const altCol = colName === 'companies' ? 'leads' : 'companies';
@@ -5365,6 +5397,7 @@ export {
     getAllUserRoutes,
     moveUserRoute,
     updateLeadServices,
+    updateLeadServices as updateCompanyServices,
     updateLeadCommReg,
     updateUserRoute,
     bulkMoveLeadsToBucket,

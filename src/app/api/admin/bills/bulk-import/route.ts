@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { GroupedBillImportPayload, cleanInvoiceNumber } from '@/lib/bill-import-helper';
+import { invalidateAccountingOverviewCache } from '@/lib/accounting-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -462,6 +463,29 @@ export async function POST(req: NextRequest) {
         billTotalIncGst: bill.totalIncGst,
         status: bill.billStatus || existingData.status || 'Open',
         source: 'csv_bulk_import',
+        importedFromCsv: true,
+        createdFromApp: true,
+        billSchemaVersion: 5,
+        lines:
+          Array.isArray(bill.lineItems) && bill.lineItems.length > 0
+            ? bill.lineItems
+            : Array.isArray(existingData.lines) && existingData.lines.length > 0
+            ? existingData.lines
+            : [
+                {
+                  lineNumber: 1,
+                  itemCode: 'FRANCHISEE-COMMISSION',
+                  itemName: 'Franchisee Commission (CSV Import)',
+                  itemDetails: bill.invoiceDocumentNumber ? `Linked to Invoice ${bill.invoiceDocumentNumber}` : '',
+                  qty: 1,
+                  billUnitRate: Number(bill.subtotalExGst || 0),
+                  billLineTotalExGst: Number(bill.subtotalExGst || 0),
+                  gstApplicable: Number(bill.gstTotal || 0) > 0 ? 'Yes' : 'No',
+                  billLineGstAmount: Number(bill.gstTotal || 0),
+                  billLineTotalIncGst: Number(bill.totalIncGst || 0),
+                  ruleExplanation: 'Imported via CSV Bill Import',
+                },
+              ],
         lineItems: bill.lineItems || existingData.lineItems || [],
         updatedAt: FieldValue.serverTimestamp()
       };
@@ -508,6 +532,9 @@ export async function POST(req: NextRequest) {
     if (currentBatchCount > 0) {
       await currentBatch.commit();
     }
+
+    // Invalidate accounting cache so newly imported CSV bills appear immediately
+    invalidateAccountingOverviewCache();
 
     return NextResponse.json({
       success: true,

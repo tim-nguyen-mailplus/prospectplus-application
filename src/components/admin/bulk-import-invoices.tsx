@@ -35,7 +35,9 @@ import {
   Sparkles,
   Ban,
   SlidersHorizontal,
-  TableProperties
+  TableProperties,
+  ChevronDown,
+  ChevronRight
 } from 'lucide-react';
 import {
   GroupedInvoiceImportPayload,
@@ -91,6 +93,7 @@ export function BulkImportInvoices() {
   });
 
   const [summary, setSummary] = useState<ImportSummary | null>(null);
+  const [expandedInvoiceIdxs, setExpandedInvoiceIdxs] = useState<Record<number, boolean>>({ 0: true });
   const abortControllerRef = useRef<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -131,6 +134,7 @@ export function BulkImportInvoices() {
       'Document Number',
       'Invoice Type',
       'Item',
+      'Item Details',
       'Item Rate',
       'Quantity',
       'Amount',
@@ -151,6 +155,7 @@ export function BulkImportInvoices() {
         'INV1307228',
         '- None -',
         'Account Admin Fee',
+        'Standard monthly processing',
         '9.00',
         '1',
         '9.00',
@@ -169,6 +174,7 @@ export function BulkImportInvoices() {
         'INV1307228',
         '- None -',
         'Express Banking',
+        'Mon-Thu scheduled banking collection',
         '43.50',
         '4',
         '174.00',
@@ -187,6 +193,7 @@ export function BulkImportInvoices() {
         'INV1307228',
         '- None -',
         'Fuel Surcharge',
+        '11.11% on monthly services',
         '22.88',
         '1',
         '22.88',
@@ -688,45 +695,112 @@ export function BulkImportInvoices() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {previewInvoices.map((inv, idx) => (
-                      <TableRow key={idx}>
-                        <TableCell className="font-mono font-bold text-[#095c7b] bg-[#095c7b]/5">
-                          {inv.docId || inv.invoiceInternalId}
-                        </TableCell>
-                        <TableCell className="font-mono">{inv.customerInternalId}</TableCell>
-                        <TableCell className="font-semibold">{inv.documentNumber}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-700 border-slate-200">
-                            {inv.invoiceType || 'Service'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{inv.invoiceDate || inv.rawDate}</TableCell>
-                        <TableCell className="text-slate-600">{inv.dueDate || inv.rawDueDate || '-'}</TableCell>
-                        <TableCell className="text-slate-600">{inv.paidDate || inv.rawPaidDate || '-'}</TableCell>
-                        <TableCell>
-                          <Badge
-                            variant="outline"
-                            className={`text-[10px] ${
-                              inv.isPaid
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold'
-                                : 'bg-slate-100 text-slate-600 border-slate-200'
-                            }`}
-                          >
-                            {inv.isPaid ? 'true' : 'false'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
-                            {inv.invoiceStatus || 'Paid In Full'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{inv.items.length} line items</TableCell>
-                        <TableCell className="text-right font-mono">${inv.subtotalExGst?.toFixed(2)}</TableCell>
-                        <TableCell className="text-right font-mono font-bold text-slate-900">
-                          ${Number(inv.invoiceTotal).toFixed(2)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {previewInvoices.map((inv, idx) => {
+                      const isExpanded = Boolean(expandedInvoiceIdxs[idx]);
+                      return (
+                        <React.Fragment key={idx}>
+                          <TableRow className={isExpanded ? 'bg-slate-50/50' : ''}>
+                            <TableCell className="font-mono font-bold text-[#095c7b] bg-[#095c7b]/5">
+                              {inv.docId || inv.invoiceInternalId}
+                            </TableCell>
+                            <TableCell className="font-mono">{inv.customerInternalId}</TableCell>
+                            <TableCell className="font-semibold">{inv.documentNumber}</TableCell>
+                            <TableCell>
+                              <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-700 border-slate-200">
+                                {inv.invoiceType || 'Service'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>{inv.invoiceDate || inv.rawDate}</TableCell>
+                            <TableCell className="text-slate-600">{inv.dueDate || inv.rawDueDate || '-'}</TableCell>
+                            <TableCell className="text-slate-600">{inv.paidDate || inv.rawPaidDate || '-'}</TableCell>
+                            <TableCell>
+                              <Badge
+                                variant="outline"
+                                className={`text-[10px] ${
+                                  inv.isPaid
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                                }`}
+                              >
+                                {inv.isPaid ? 'true' : 'false'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
+                                {inv.invoiceStatus || 'Paid In Full'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              <button
+                                type="button"
+                                onClick={() => setExpandedInvoiceIdxs((prev) => ({ ...prev, [idx]: !prev[idx] }))}
+                                className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-[11px] transition-colors"
+                                title="Toggle line items details preview"
+                              >
+                                {isExpanded ? (
+                                  <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+                                ) : (
+                                  <ChevronRight className="h-3.5 w-3.5 text-slate-500" />
+                                )}
+                                <span>{inv.items.length} line items</span>
+                              </button>
+                            </TableCell>
+                            <TableCell className="text-right font-mono">${inv.subtotalExGst?.toFixed(2)}</TableCell>
+                            <TableCell className="text-right font-mono font-bold text-slate-900">
+                              ${Number(inv.invoiceTotal).toFixed(2)}
+                            </TableCell>
+                          </TableRow>
+                          {isExpanded && (
+                            <TableRow className="bg-slate-50/70 hover:bg-slate-50/70">
+                              <TableCell colSpan={12} className="p-3">
+                                <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-2 shadow-2xs">
+                                  <div className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider flex items-center justify-between">
+                                    <span className="flex items-center gap-1.5">
+                                      <span>Service Line Items ({inv.items.length})</span>
+                                    </span>
+                                    <span className="text-[10px] text-slate-400 font-normal">Line rates & amounts ex GST</span>
+                                  </div>
+                                  <div className="rounded border border-slate-100 overflow-hidden">
+                                    <Table className="text-xs">
+                                      <TableHeader className="bg-slate-50">
+                                        <TableRow>
+                                          <TableHead className="py-1 px-2 text-slate-600 font-medium w-8">#</TableHead>
+                                          <TableHead className="py-1 px-2 text-slate-600 font-medium">Item / Service</TableHead>
+                                          <TableHead className="py-1 px-2 text-slate-600 font-medium">Service Line Item Details</TableHead>
+                                          <TableHead className="py-1 px-2 text-slate-600 font-medium text-center w-16">Qty</TableHead>
+                                          <TableHead className="py-1 px-2 text-slate-600 font-medium text-right w-24">Rate (Ex GST)</TableHead>
+                                          <TableHead className="py-1 px-2 text-slate-600 font-medium text-right w-28">Amount (Ex GST)</TableHead>
+                                        </TableRow>
+                                      </TableHeader>
+                                      <TableBody>
+                                        {inv.items.map((it, itemIdx) => (
+                                          <TableRow key={itemIdx} className="hover:bg-slate-50/80">
+                                            <TableCell className="py-1 px-2 text-slate-400 font-mono text-[11px]">{itemIdx + 1}</TableCell>
+                                            <TableCell className="py-1 px-2 font-medium text-slate-800">{it.service}</TableCell>
+                                            <TableCell className="py-1 px-2 text-slate-600">
+                                              {it.itemDetails ? (
+                                                <span className="text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded text-[11px] font-normal">
+                                                  {it.itemDetails}
+                                                </span>
+                                              ) : (
+                                                <span className="text-slate-400 italic text-[11px]">(None)</span>
+                                              )}
+                                            </TableCell>
+                                            <TableCell className="py-1 px-2 text-center text-slate-700 font-mono">{it.qty}</TableCell>
+                                            <TableCell className="py-1 px-2 text-right font-mono text-slate-700">${Number(it.rate).toFixed(2)}</TableCell>
+                                            <TableCell className="py-1 px-2 text-right font-mono font-semibold text-slate-900">${Number(it.totalAmount).toFixed(2)}</TableCell>
+                                          </TableRow>
+                                        ))}
+                                      </TableBody>
+                                    </Table>
+                                  </div>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               </div>

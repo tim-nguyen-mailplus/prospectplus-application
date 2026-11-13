@@ -111,6 +111,8 @@ const formSchema = z.object({
   shipmateContactIds: z.array(z.string()).optional(),
   localmileContactIds: z.array(z.string()).optional(),
   rates: z.record(z.coerce.number().min(0)).optional(),
+  descriptions: z.record(z.string().optional()).optional(),
+  serviceDetails: z.record(z.string().optional()).optional(),
   createLocalMileSchedules: z.record(z.boolean().optional()).optional(),
   createLocalMileAccount: z.boolean().optional(),
   createShipMateAccount: z.boolean().optional(),
@@ -845,6 +847,8 @@ export function ServiceSelectionDialog({
       selectedServices: [],
       frequencies: {},
       rates: {},
+      descriptions: {},
+      serviceDetails: {},
       createLocalMileSchedules: {},
       createLocalMileAccount: false,
       createShipMateAccount: false,
@@ -1082,6 +1086,7 @@ export function ServiceSelectionDialog({
       let initialSelectedServices: string[] = [];
       let initialFrequencies: Record<string, any> = {};
       let initialRates: Record<string, any> = {};
+      let initialDescriptions: Record<string, string> = {};
       let startDate = undefined;
 
       let candidateServices: any[] = [];
@@ -1132,6 +1137,10 @@ export function ServiceSelectionDialog({
         initialRates = candidateServices.reduce((acc: any, s: any) => {
           const sName = normalizeLpoServiceName(s.name || s.service);
           return { ...acc, [sName]: s.rate ?? s.price ?? '' };
+        }, {});
+        initialDescriptions = candidateServices.reduce((acc: any, s: any) => {
+          const sName = normalizeLpoServiceName(s.name || s.service);
+          return { ...acc, [sName]: s.description || s.details || '' };
         }, {});
         if (!startDate && candidateServices[0]?.startDate) {
           try {
@@ -1201,6 +1210,8 @@ export function ServiceSelectionDialog({
           selectedServices: initialSelectedServices,
           frequencies: initialFrequencies,
           rates: initialRates,
+          descriptions: initialDescriptions,
+          serviceDetails: initialDescriptions,
           startDate: startDate,
           accountType: defaultAccountType,
           chosenPremiumPlan: (lead as any)?.chosenPremiumPlan || 'Merchant',
@@ -1975,10 +1986,12 @@ export function ServiceSelectionDialog({
       }
 
       const serviceSelections = (values.selectedServices || []).map(serviceName => {
+        const desc = (values.descriptions?.[serviceName] || values.serviceDetails?.[serviceName] || '').trim();
         const svc: any = {
           name: serviceName as any,
           frequency: (values.frequencies[serviceName] || 'Adhoc') as "Adhoc" | ("Mon" | "Tue" | "Wed" | "Thu" | "Fri")[],
           rate: values.rates?.[serviceName] !== undefined && values.rates?.[serviceName] !== null && (values.rates?.[serviceName] as any) !== '' ? Number(values.rates[serviceName]) : 0,
+          ...(desc ? { description: desc, details: desc } : {}),
         };
         if (mode === 'Free Trial') {
           if (values.trialDateRange?.from) svc.trialStartDate = values.trialDateRange.from.toISOString();
@@ -3563,6 +3576,12 @@ export function ServiceSelectionDialog({
                                               const newName = getSuffixedName(val, field.value || []);
                                               field.onChange([...(field.value || []), newName]);
                                               form.setValue(`frequencies.${newName}`, isLpoProcessLead ? 'Adhoc' : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+                                              const matchingService = rawServices.find(rs => rs.name === val || rs.code === val || rs.netsuiteItemName === val);
+                                              const defaultDesc = matchingService?.description || matchingService?.details || '';
+                                              if (defaultDesc) {
+                                                  form.setValue(`descriptions.${newName}`, defaultDesc);
+                                                  form.setValue(`serviceDetails.${newName}`, defaultDesc);
+                                              }
                                           }}
                                       >
                                           <SelectTrigger className="w-[300px] bg-card">
@@ -3611,8 +3630,28 @@ export function ServiceSelectionDialog({
                               <TableBody>
                                 {selectedServices.map((serviceName) => (
                                   <TableRow key={serviceName}>
-                                    <TableCell className="font-medium align-top pt-4">
-                                      {serviceName}
+                                    <TableCell className="font-medium align-top pt-3 space-y-1.5 min-w-[200px]">
+                                      <div className="font-semibold text-slate-800 text-xs">{serviceName}</div>
+                                      <FormField
+                                        control={form.control}
+                                        name={`descriptions.${serviceName}`}
+                                        render={({ field }) => (
+                                          <FormItem className="space-y-0">
+                                            <FormControl>
+                                              <Input
+                                                placeholder="Description / details (optional)"
+                                                className="text-[11px] h-7 bg-slate-50/70 hover:bg-slate-50 focus:bg-white border-slate-200 placeholder:text-muted-foreground/60"
+                                                {...field}
+                                                value={field.value || ''}
+                                                onChange={(e) => {
+                                                  field.onChange(e.target.value);
+                                                  form.setValue(`serviceDetails.${serviceName}`, e.target.value);
+                                                }}
+                                              />
+                                            </FormControl>
+                                          </FormItem>
+                                        )}
+                                      />
                                     </TableCell>
                                     <TableCell className="align-top">
                                       <FormField
@@ -3754,6 +3793,14 @@ export function ServiceSelectionDialog({
                                             form.setValue('rates', rates);
                                             form.clearErrors(`rates.${serviceName}` as any);
                                             form.clearErrors(`frequencies.${serviceName}` as any);
+
+                                            const descs = { ...form.getValues('descriptions') };
+                                            delete descs[serviceName];
+                                            form.setValue('descriptions', descs);
+
+                                            const sDetails = { ...form.getValues('serviceDetails') };
+                                            delete sDetails[serviceName];
+                                            form.setValue('serviceDetails', sDetails);
                                             
                                             const schedules = { ...form.getValues('createLocalMileSchedules') };
                                             if (schedules[serviceName] !== undefined) {

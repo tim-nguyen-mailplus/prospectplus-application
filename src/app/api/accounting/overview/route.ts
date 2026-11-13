@@ -3,16 +3,10 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
   ChartOfAccountDoc,
-  FranchiseeBill,
-  GLJournalEntry,
   compareFranchiseeBillsByInvoiceDateDesc,
-  hasValidLinkedFranchiseeBill,
   parseAccountingDateMs,
 } from '@/lib/accounting-types';
-import {
-  getMergedChartOfAccounts,
-  rebuildAllFranchiseeBillsFromInvoices,
-} from '@/lib/accounting-server';
+import { getCachedOrFreshAccountingOverview } from '@/lib/accounting-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,79 +18,14 @@ export async function GET(req: NextRequest) {
     const monthFilter = (searchParams.get('month') || 'all').trim();
     const franchiseeFilter = (searchParams.get('franchiseeId') || 'all').trim();
     const statusFilter = (searchParams.get('status') || 'all').trim();
+    const includeBills = searchParams.get('includeBills') !== 'false';
+    const forceRefresh =
+      searchParams.get('refresh') === '1' || searchParams.get('refresh') === 'true';
 
-    // 1. Fetch Chart of Accounts, Franchisees, Services, Franchisee Bills, and GL Journal Entries in parallel
-    const [coaList, franSnap, servicesSnap, billsSnap, jeSnap] = await Promise.all([
-      getMergedChartOfAccounts(db),
-      db.collection('franchisees').get().catch(() => null),
-      db.collection('services').get().catch(() => null),
-      db.collection('franchisee_bills').get().catch(() => null),
-      db.collection('gl_journal_entries').get().catch(() => null),
-    ]);
-
-    const franchisees = franSnap
-      ? franSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
-      : [];
-    const servicesCatalog = servicesSnap
-      ? servicesSnap.docs.map((d) => ({ docId: d.id, ...d.data() }))
-      : [];
-
-    let allBills: FranchiseeBill[] = billsSnap
-      ? billsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))
-      : [];
-    let allJournalEntries: GLJournalEntry[] = jeSnap
-      ? jeSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))
-      : [];
-
-    // 2. If franchisee_bills is empty, contains stale/unlinked/$0 records, or is missing the target application franchisees (Waterloo, Alexandria, Byron Bay),
-    // automatically rebuild from application-created invoices and purge unlinked legacy NetSuite header-only bills.
-    const hasWaterloo = allBills.some((b) =>
-      String(b.franchiseeName || '').toLowerCase().includes('waterloo')
-    );
-    const hasAlexandria = allBills.some((b) =>
-      String(b.franchiseeName || '').toLowerCase().includes('alexandria')
-    );
-    const hasByronBay = allBills.some((b) =>
-      String(b.franchiseeName || '').toLowerCase().includes('byron bay')
-    );
-
-    const needsAutoHeal =
-      allBills.length === 0 ||
-      !hasWaterloo ||
-      !hasAlexandria ||
-      !hasByronBay ||
-      allBills.some(
-        (b) =>
-          !hasValidLinkedFranchiseeBill(b) ||
-          b.customerName === 'Customer' ||
-          String(b.paymentReference || '').startsWith('AUTO-CASCADE-INV-')
-      );
-
-    if (needsAutoHeal) {
-      try {
-        const existingBillsMap = new Map<string, Partial<FranchiseeBill>>();
-        for (const b of allBills) {
-          existingBillsMap.set(b.id, b);
-        }
-
-        const rebuilt = await rebuildAllFranchiseeBillsFromInvoices(db, {
-          franchisees,
-          servicesCatalog,
-          existingBillsMap,
-        });
-
-        allBills = rebuilt.bills;
-        allJournalEntries = rebuilt.journalEntries;
-      } catch (seedErr) {
-        console.warn('[Accounting Overview] Auto-heal warning:', seedErr);
-      }
-    }
-
-    // Strictly retain ONLY invoices that have a valid linked Franchisee Bill (> $0 and real service lines)
-    allBills = allBills.filter((b) => hasValidLinkedFranchiseeBill(b));
-    const validLinkedBillIds = new Set(allBills.map((b) => b.id));
-    allJournalEntries = allJournalEntries.filter((je) =>
-      validLinkedBillIds.has(je.linkedBillId)
+    // 1. Fetch Chart of Accounts, Franchisee Bills, and GL Journal Entries via in-memory cached helper
+    const { coaList, allBills, allJournalEntries } = await getCachedOrFreshAccountingOverview(
+      db,
+      { forceRefresh }
     );
 
     // Collect available billing months across all bills
@@ -125,8 +54,11 @@ export async function GET(req: NextRequest) {
           if (statusFilter === 'awaiting' && b.status !== 'Awaiting Customer Payment') return false;
         }
         return true;
-      })
-      .sort(compareFranchiseeBillsByInvoiceDateDesc);
+      });
+
+    if (includeBills) {
+      filteredBills.sort(compareFranchiseeBillsByInvoiceDateDesc);
+    }
 
     // Filter journal entries by month and franchisee
     const filteredJournalEntries = allJournalEntries
@@ -409,7 +341,7 @@ export async function GET(req: NextRequest) {
       ),
       monthlyTrend,
       franchiseeSummaries,
-      bills: filteredBills,
+      bills: includeBills ? filteredBills : [],
       journalEntries: filteredJournalEntries.slice(0, 300),
     });
   } catch (err: any) {

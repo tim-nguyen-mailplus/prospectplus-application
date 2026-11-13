@@ -61,6 +61,10 @@ function normalizeService(s: any): ServiceSelection {
   if (s.startDate !== undefined) normalized.startDate = String(s.startDate);
   if (s.trialStartDate !== undefined) normalized.trialStartDate = String(s.trialStartDate);
   if (s.trialEndDate !== undefined) normalized.trialEndDate = String(s.trialEndDate);
+  if (s.description !== undefined && s.description !== null) normalized.description = String(s.description).trim();
+  if (s.details !== undefined && s.details !== null) normalized.details = String(s.details).trim();
+  if (normalized.description && !normalized.details) normalized.details = normalized.description;
+  if (normalized.details && !normalized.description) normalized.description = normalized.details;
 
   return normalized;
 }

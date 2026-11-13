@@ -336,6 +336,138 @@ function runTests() {
   assert.equal(payloadOpen.paidDate, null);
   passed++;
 
+  // 16. Service line item details formatting from raw object with various column names
+  const itemWithDetails1 = formatInvoiceLineItem({
+    Item: 'Express Banking',
+    'Item Details': 'Branch deposit pickup daily at 2pm',
+    'Item Rate': '45.00',
+    Quantity: '2',
+    Amount: '90.00'
+  });
+  assert.equal(itemWithDetails1.service, 'Express Banking');
+  assert.equal(itemWithDetails1.itemDetails, 'Branch deposit pickup daily at 2pm');
+
+  const itemWithDetails2 = formatInvoiceLineItem({
+    service: 'PO Box Collection',
+    memo: 'Box 4122 Key #4',
+    rate: 15,
+    qty: 1,
+    amount: 15
+  });
+  assert.equal(itemWithDetails2.service, 'PO Box Collection');
+  assert.equal(itemWithDetails2.itemDetails, 'Box 4122 Key #4');
+
+  const itemWithDetails3 = formatInvoiceLineItem({
+    Item: 'Standard Pickup',
+    Description: 'Service Line Details from NetSuite',
+    'Item Rate': '10.00',
+    Quantity: '5',
+    Amount: '50.00'
+  });
+  assert.equal(itemWithDetails3.service, 'Standard Pickup');
+  assert.equal(itemWithDetails3.itemDetails, 'Service Line Details from NetSuite');
+  passed++;
+
+  // 17. Column auto-detection for Service Line Item Details
+  const detectedWithDetails = autoDetectColumnMappings([
+    'Customer Internal ID', 'Document Number', 'Invoice Internal ID',
+    'Last Invoice Date', 'Due Date', 'Paid Date', 'Item', 'Item Details',
+    'Item Rate', 'Quantity', 'Amount'
+  ]);
+  assert.equal(detectedWithDetails.itemColumn, 'Item');
+  assert.equal(detectedWithDetails.itemDetailsColumn, 'Item Details');
+
+  const detectedWithDesc = autoDetectColumnMappings([
+    'Customer Internal ID', 'Document Number', 'Invoice Internal ID',
+    'Last Invoice Date', 'Item', 'Description', 'Item Rate', 'Quantity', 'Amount'
+  ]);
+  assert.equal(detectedWithDesc.itemColumn, 'Item');
+  assert.equal(detectedWithDesc.itemDetailsColumn, 'Description');
+
+  const detectedWithMemo = autoDetectColumnMappings([
+    'customer id', 'invoice number', 'internal id', 'date', 'service', 'memo', 'rate', 'qty', 'amount'
+  ]);
+  assert.equal(detectedWithMemo.itemColumn, 'service');
+  assert.equal(detectedWithMemo.itemDetailsColumn, 'memo');
+  passed++;
+
+  // 18. Grouping CSV rows with Service Line Item Details
+  const detailedInvoiceRows = [
+    {
+      'Customer Internal ID': '411787',
+      'Document Number': 'INV880011',
+      'Invoice Internal ID': '660011',
+      'Last Invoice Date': '31/01/2026',
+      'Item': 'Account Admin Fee',
+      'Item Details': 'Standard monthly processing',
+      'Item Rate': '9.00',
+      'Quantity': '1',
+      'Amount': '9.00',
+      'Invoice Status': 'Paid in Full'
+    },
+    {
+      'Customer Internal ID': '411787',
+      'Document Number': 'INV880011',
+      'Invoice Internal ID': '660011',
+      'Last Invoice Date': '31/01/2026',
+      'Item': 'Express Banking',
+      'Item Details': 'Mon-Thu scheduled banking run',
+      'Item Rate': '43.50',
+      'Quantity': '4',
+      'Amount': '174.00',
+      'Invoice Status': 'Paid in Full'
+    }
+  ];
+
+  const groupedDetailed = groupCsvRowsIntoInvoices(detailedInvoiceRows, detectedWithDetails);
+  assert.equal(groupedDetailed.length, 1);
+  assert.equal(groupedDetailed[0].items.length, 2);
+
+  const adminItem = groupedDetailed[0].items.find((it) => it.service === 'Account Admin Fee')!;
+  assert.ok(adminItem);
+  assert.equal(adminItem.itemDetails, 'Standard monthly processing');
+
+  const expressItem = groupedDetailed[0].items.find((it) => it.service === 'Express Banking')!;
+  assert.ok(expressItem);
+  assert.equal(expressItem.itemDetails, 'Mon-Thu scheduled banking run');
+  passed++;
+
+  // 19. Firestore document payload includes line item details
+  const detailedDocPayload = buildInvoiceDocumentPayload(groupedDetailed[0]);
+  assert.equal(detailedDocPayload.id, '660011');
+  assert.equal(detailedDocPayload.items.length, 2);
+  const docAdminItem = detailedDocPayload.items.find((it: any) => it.service === 'Account Admin Fee');
+  assert.ok(docAdminItem);
+  assert.equal(docAdminItem.itemDetails, 'Standard monthly processing');
+
+  const docExpressItem = detailedDocPayload.items.find((it: any) => it.service === 'Express Banking');
+  assert.ok(docExpressItem);
+  assert.equal(docExpressItem.itemDetails, 'Mon-Thu scheduled banking run');
+  passed++;
+
+  // 20. Line items without details omit or handle cleanly without undefined
+  const noDetailsRows = [
+    {
+      'Customer Internal ID': '411787',
+      'Document Number': 'INV880022',
+      'Invoice Internal ID': '660022',
+      'Last Invoice Date': '31/01/2026',
+      'Item': 'Standard Pickup',
+      'Item Rate': '20.00',
+      'Quantity': '1',
+      'Amount': '20.00'
+    }
+  ];
+  const groupedNoDetails = groupCsvRowsIntoInvoices(noDetailsRows);
+  const noDetailsDocPayload = buildInvoiceDocumentPayload(groupedNoDetails[0]);
+  assert.equal(noDetailsDocPayload.items.length, 1);
+  assert.equal(noDetailsDocPayload.items[0].itemDetails, undefined); // Not undefined in firestore values
+  // Ensure no values in the payload are undefined
+  for (const [key, value] of Object.entries(noDetailsDocPayload.items[0])) {
+    assert.notEqual(value, undefined, `items[0].${key} should not be undefined`);
+  }
+  passed++;
+
   console.log(`✓ All ${passed} invoice-import-helper tests passed!`);
 }
 
