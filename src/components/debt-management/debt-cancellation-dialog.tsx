@@ -63,8 +63,8 @@ export function DebtCancellationDialog({
         `Debt collection team escalation:\nCustomer has ${account.overdueInvoicesCount} overdue invoice(s) totaling ${formatCurrency(
           account.totalOverdueBalance
         )} with max age ${account.maxDaysOverdue} days.\n` +
-          (account.lastNoteSnippet ? `Latest call note: "${account.lastNoteSnippet}"\n` : '') +
-          `Multiple payment attempts exhausted.`
+        (account.lastNoteSnippet ? `Latest call note: "${account.lastNoteSnippet}"\n` : '') +
+        `Multiple payment attempts exhausted.`
       );
     }
   }, [open, account]);

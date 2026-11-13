@@ -7,6 +7,11 @@ import {
   parseAccountingDateMs,
 } from '@/lib/accounting-types';
 import { getCachedOrFreshAccountingOverview } from '@/lib/accounting-server';
+import {
+  buildHistoricalMoMSeries,
+  buildFranchiseeLeagueRows,
+  computeMonthlyCommissionSummary,
+} from '@/components/franchisee-commission/commission-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -314,6 +319,24 @@ export async function GET(req: NextRequest) {
       (a, b) => b.totalCommissionExGst - a.totalCommissionExGst
     );
 
+    // Compute specialized Franchisee Commission summaries on the server
+    const historicalSeries = buildHistoricalMoMSeries(allBills, franchiseeFilter);
+    const leagueRows = buildFranchiseeLeagueRows(allBills, monthFilter);
+    const commissionSummary = computeMonthlyCommissionSummary(allBills, monthFilter, franchiseeFilter);
+
+    // Sanitize bills: strip heavy nested lines and lineItems arrays that inflate JSON payload by 90%
+    const MAX_BILLS_PER_RESPONSE = 6000;
+    const totalMatchingBills = filteredBills.length;
+    const isCapped = includeBills && filteredBills.length > MAX_BILLS_PER_RESPONSE;
+    const billsSlice = isCapped ? filteredBills.slice(0, MAX_BILLS_PER_RESPONSE) : filteredBills;
+
+    const sanitizedBills = includeBills
+      ? billsSlice.map((b) => {
+          const { lines, lineItems, ...rest } = b as any;
+          return rest;
+        })
+      : [];
+
     return NextResponse.json({
       success: true,
       availableMonths,
@@ -341,7 +364,12 @@ export async function GET(req: NextRequest) {
       ),
       monthlyTrend,
       franchiseeSummaries,
-      bills: includeBills ? filteredBills : [],
+      historicalSeries,
+      leagueRows,
+      commissionSummary,
+      totalMatchingBills,
+      isCapped,
+      bills: sanitizedBills,
       journalEntries: filteredJournalEntries.slice(0, 300),
     });
   } catch (err: any) {

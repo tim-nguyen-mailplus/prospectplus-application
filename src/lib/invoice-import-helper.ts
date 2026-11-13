@@ -575,6 +575,43 @@ export function normalizeInvoicePaidDate(rawPaidDate?: string): string | null {
   return isoDate || null;
 }
 
+export type InvoiceImportStatusBucket = 'paid' | 'voided' | 'open';
+
+/**
+ * Classifies an imported invoice into one of three mutually exclusive lifecycle status buckets:
+ * - 'voided': Status contains 'void' (e.g. 'Voided', 'Void')
+ * - 'paid': Not voided, and status contains 'paid' or a valid paid date is present, or isPaid is explicitly true
+ * - 'open': Not voided and not paid (e.g. 'Open', 'Pending', 'Unpaid', or empty with no paid date)
+ */
+export function classifyInvoiceStatus(
+  invoiceStatus?: string,
+  paidDate?: string | null,
+  isPaid?: boolean
+): InvoiceImportStatusBucket {
+  const statusLower = String(invoiceStatus || '').trim().toLowerCase();
+
+  // 1. Check for Voided
+  if (statusLower === 'voided' || statusLower === 'void' || statusLower.includes('void')) {
+    return 'voided';
+  }
+
+  // 2. Check for Paid
+  if (
+    isPaid === true ||
+    statusLower === 'paid in full' ||
+    statusLower === 'paid' ||
+    statusLower === 'closed - paid' ||
+    statusLower === 'fully paid' ||
+    statusLower.includes('paid in full') ||
+    Boolean(paidDate && String(paidDate).trim())
+  ) {
+    return 'paid';
+  }
+
+  // 3. Otherwise Open
+  return 'open';
+}
+
 /**
  * Determines whether an imported invoice is marked as paid (boolean true | false).
  * Business rules:

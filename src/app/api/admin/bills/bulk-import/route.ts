@@ -6,6 +6,7 @@ import { GroupedBillImportPayload, cleanInvoiceNumber } from '@/lib/bill-import-
 import { invalidateAccountingOverviewCache } from '@/lib/accounting-server';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const db = getFirestore(adminApp);
 
@@ -286,11 +287,46 @@ export async function POST(req: NextRequest) {
 
     // Tier 2: Query collectionGroup('invoices') for unresolved bills
     if (unresolvedBills.length > 0) {
+      // In-batch lookup cache for duplicate invoice references across bills
+      const invoiceGroupCache = new Map<
+        string,
+        {
+          found: boolean;
+          invDoc?: FirebaseFirestore.QueryDocumentSnapshot;
+          compDocId?: string;
+          compData?: any;
+        }
+      >();
+
       for (const bill of unresolvedBills) {
         const rawInvDocNum = String(bill.invoiceDocumentNumber || bill.invoiceInternalId || '').trim();
         const invDocNum = cleanInvoiceNumber(rawInvDocNum);
         const cleanInvId = invDocNum.replace(/^INV/i, '');
         const billDocNum = String(bill.billDocumentNumber || '').trim();
+
+        // Check in-batch cache first to eliminate duplicate Firestore queries
+        const cacheKey = invDocNum || rawInvDocNum;
+        if (cacheKey && invoiceGroupCache.has(cacheKey)) {
+          const cached = invoiceGroupCache.get(cacheKey)!;
+          if (cached.found && cached.invDoc) {
+            resolvedBills.push({
+              bill,
+              cleanInvoiceId: cleanInvId || cached.invDoc.id,
+              invoiceDocRef: cached.invDoc.ref,
+              companyDocId: cached.compDocId || '',
+              companyData: cached.compData || {},
+              invoiceData: cached.invDoc.data() || {}
+            });
+          } else {
+            unmatchedInvoices.push({
+              billDocumentNumber: billDocNum,
+              invoiceDocumentNumber: invDocNum,
+              franchiseeName: bill.franchiseeName,
+              reason: `Parent customer invoice '${invDocNum}' not found in database`
+            });
+          }
+          continue;
+        }
 
         try {
           // 1. Try querying by documentNumber across cleaned variants
@@ -347,6 +383,10 @@ export async function POST(req: NextRequest) {
               }
             }
 
+            if (cacheKey) {
+              invoiceGroupCache.set(cacheKey, { found: true, invDoc, compDocId, compData });
+            }
+
             resolvedBills.push({
               bill,
               cleanInvoiceId: cleanInvId || invDoc.id,
@@ -356,6 +396,9 @@ export async function POST(req: NextRequest) {
               invoiceData: invData
             });
           } else {
+            if (cacheKey) {
+              invoiceGroupCache.set(cacheKey, { found: false });
+            }
             unmatchedInvoices.push({
               billDocumentNumber: billDocNum,
               invoiceDocumentNumber: invDocNum,

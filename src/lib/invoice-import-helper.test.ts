@@ -4,6 +4,7 @@ import {
   normalizeInvoiceDueDate,
   normalizeInvoicePaidDate,
   resolveInvoiceIsPaid,
+  classifyInvoiceStatus,
   computeInvoiceDueDate,
   normalizeInvoiceType,
   formatInvoiceLineItem,
@@ -596,6 +597,34 @@ function runTests() {
   assert.equal(userPayload.dueDate, '2026-11-15');
   assert.equal(userPayload.items.length, 1);
   assert.equal(userPayload.items[0].itemDetails, undefined); // omitted since it was "- None -"
+  passed++;
+
+  // 26. classifyInvoiceStatus testing: Paid, Voided, and Open
+  // Paid cases
+  assert.equal(classifyInvoiceStatus('Paid In Full'), 'paid');
+  assert.equal(classifyInvoiceStatus('Paid'), 'paid');
+  assert.equal(classifyInvoiceStatus('paid in full'), 'paid');
+  assert.equal(classifyInvoiceStatus('Closed - Paid'), 'paid');
+  assert.equal(classifyInvoiceStatus('Fully Paid'), 'paid');
+  assert.equal(classifyInvoiceStatus('', '2026-05-10'), 'paid');
+  assert.equal(classifyInvoiceStatus('Open', '2026-05-10'), 'paid');
+  assert.equal(classifyInvoiceStatus(undefined, undefined, true), 'paid');
+
+  // Voided cases (must take precedence even if paid date or isPaid is set)
+  assert.equal(classifyInvoiceStatus('Voided'), 'voided');
+  assert.equal(classifyInvoiceStatus('Void'), 'voided');
+  assert.equal(classifyInvoiceStatus('voided'), 'voided');
+  assert.equal(classifyInvoiceStatus('Cancelled / Voided'), 'voided');
+  assert.equal(classifyInvoiceStatus('Voided', '2026-05-10', true), 'voided');
+
+  // Open cases
+  assert.equal(classifyInvoiceStatus('Open'), 'open');
+  assert.equal(classifyInvoiceStatus('open'), 'open');
+  assert.equal(classifyInvoiceStatus('Pending'), 'open');
+  assert.equal(classifyInvoiceStatus('Unpaid'), 'open');
+  assert.equal(classifyInvoiceStatus('Partially Paid'), 'open');
+  assert.equal(classifyInvoiceStatus(''), 'open');
+  assert.equal(classifyInvoiceStatus(undefined, null, false), 'open');
   passed++;
 
   console.log(`✓ All ${passed} invoice-import-helper tests passed!`);

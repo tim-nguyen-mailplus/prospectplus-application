@@ -12,6 +12,9 @@ import {
   CheckCircle2,
   Clock,
   Filter,
+  ChevronLeft,
+  ChevronRight,
+  AlertCircle,
 } from 'lucide-react';
 import { FranchiseeBill } from '@/lib/accounting-types';
 import { formatCurrency } from './commission-utils';
@@ -22,6 +25,8 @@ interface ItemizedBillsTableProps {
   selectedMonthLabel: string;
   franchiseeName?: string;
   isFranchiseeView: boolean;
+  isCapped?: boolean;
+  totalMatchingBills?: number;
 }
 
 export function ItemizedBillsTable({
@@ -29,9 +34,13 @@ export function ItemizedBillsTable({
   selectedMonthLabel,
   franchiseeName,
   isFranchiseeView,
+  isCapped = false,
+  totalMatchingBills,
 }: ItemizedBillsTableProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'awaiting'>('all');
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 50;
 
   const filteredBills = useMemo(() => {
     return bills.filter((b) => {
@@ -68,6 +77,17 @@ export function ItemizedBillsTable({
     });
   }, [bills, searchTerm, statusFilter]);
 
+  // Reset pagination when filters change
+  React.useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, statusFilter, bills]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredBills.length / pageSize));
+  const paginatedBills = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredBills.slice(start, start + pageSize);
+  }, [filteredBills, currentPage, pageSize]);
+
   // Aggregate totals for the filtered list
   const totals = useMemo(() => {
     let sales = 0;
@@ -99,7 +119,20 @@ export function ItemizedBillsTable({
   }, [filteredBills]);
 
   return (
-    <Card className="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden">
+    <Card className="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden space-y-0">
+      {/* Capped Warning Notice if > 6,000 bills returned */}
+      {isCapped && (
+        <div className="bg-blue-50/80 border-b border-blue-200 px-4 py-2.5 flex items-center justify-between text-xs text-blue-900">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 text-blue-600 shrink-0" />
+            <span>
+              Showing the latest <strong>{bills.length.toLocaleString()}</strong> bills out of{' '}
+              <strong>{totalMatchingBills?.toLocaleString()}</strong> cumulative records. Select a specific billing month above for targeted monthly statements.
+            </span>
+          </div>
+        </div>
+      )}
+
       <CardHeader className="pb-3 border-b border-slate-100">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
@@ -203,7 +236,7 @@ export function ItemizedBillsTable({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredBills.length === 0 ? (
+              {paginatedBills.length === 0 ? (
                 <tr>
                   <td
                     colSpan={isFranchiseeView ? 9 : 10}
@@ -213,7 +246,7 @@ export function ItemizedBillsTable({
                   </td>
                 </tr>
               ) : (
-                filteredBills.map((b) => {
+                paginatedBills.map((b) => {
                   const isPaid = b.status === 'Paid' || b.customerInvoiceStatus === 'Paid';
                   const billNum = b.billNumber || b.billDocumentNumber || b.id;
                   const custSub = Number(b.customerInvoiceSubtotalExGst || 0);
@@ -327,6 +360,49 @@ export function ItemizedBillsTable({
             )}
           </table>
         </div>
+
+        {/* Pagination Bar */}
+        {filteredBills.length > pageSize && (
+          <div className="p-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs bg-slate-50/50">
+            <span className="text-slate-600">
+              Showing{' '}
+              <strong>
+                {((currentPage - 1) * pageSize + 1).toLocaleString()}
+              </strong>{' '}
+              to{' '}
+              <strong>
+                {Math.min(currentPage * pageSize, filteredBills.length).toLocaleString()}
+              </strong>{' '}
+              of <strong>{filteredBills.length.toLocaleString()}</strong> bills
+            </span>
+
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage <= 1}
+                className="h-8 px-2.5 text-xs bg-white border-slate-200 text-slate-700 disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronLeft className="h-3.5 w-3.5 mr-1" />
+                Previous
+              </Button>
+              <span className="text-slate-600 px-1 font-medium font-mono text-[11px]">
+                Page {currentPage} of {totalPages}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage >= totalPages}
+                className="h-8 px-2.5 text-xs bg-white border-slate-200 text-slate-700 disabled:opacity-40 cursor-pointer"
+              >
+                Next
+                <ChevronRight className="h-3.5 w-3.5 ml-1" />
+              </Button>
+            </div>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

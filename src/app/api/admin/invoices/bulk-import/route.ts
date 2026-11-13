@@ -4,10 +4,12 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import {
   GroupedInvoiceImportPayload,
-  buildInvoiceDocumentPayload
+  buildInvoiceDocumentPayload,
+  classifyInvoiceStatus
 } from '@/lib/invoice-import-helper';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const db = getFirestore(adminApp);
 
@@ -92,6 +94,9 @@ export async function POST(req: NextRequest) {
         totalProcessed: 0,
         totalImported: 0,
         totalUpdated: 0,
+        totalPaid: 0,
+        totalVoided: 0,
+        totalOpen: 0,
         skippedCompanies: []
       });
     }
@@ -268,6 +273,9 @@ export async function POST(req: NextRequest) {
     // 4. Perform atomic batch commits (max 400 operations per batch)
     let totalImported = 0;
     let totalUpdated = 0;
+    let totalPaid = 0;
+    let totalVoided = 0;
+    let totalOpen = 0;
     const CHUNK_SIZE = 400;
     let currentBatch = db.batch();
     let currentBatchCount = 0;
@@ -317,6 +325,20 @@ export async function POST(req: NextRequest) {
 
       const payload = buildInvoiceDocumentPayload(inv, existingData, companyData);
 
+      // Track financial status category for summary report metrics
+      const statusCategory = classifyInvoiceStatus(
+        payload.invoiceStatus || inv.invoiceStatus,
+        payload.paidDate || inv.paidDate || inv.rawPaidDate,
+        payload.isPaid
+      );
+      if (statusCategory === 'paid') {
+        totalPaid++;
+      } else if (statusCategory === 'voided') {
+        totalVoided++;
+      } else {
+        totalOpen++;
+      }
+
       if (isUpdate) {
         payload.lastUpdatedAt = FieldValue.serverTimestamp();
         // User Requirement: If the invoice already exists, existing line items MUST be deleted/replaced,
@@ -354,6 +376,9 @@ export async function POST(req: NextRequest) {
       totalProcessed: invoices.length,
       totalImported,
       totalUpdated,
+      totalPaid,
+      totalVoided,
+      totalOpen,
       skippedCompanies
     });
   } catch (error: any) {

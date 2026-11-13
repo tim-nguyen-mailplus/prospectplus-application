@@ -41,7 +41,13 @@ import {
   Building,
   DollarSign,
   Calculator,
-  Link as LinkIcon
+  Link as LinkIcon,
+  ChevronDown,
+  ChevronUp,
+  AlertCircle,
+  RefreshCw,
+  XCircle,
+  Info
 } from 'lucide-react';
 import {
   GroupedBillImportPayload,
@@ -51,6 +57,11 @@ import {
   BillColumnMapping,
   generateSampleBillCSV
 } from '@/lib/bill-import-helper';
+import {
+  FailedBatchRecord,
+  parseResponseError,
+  parseNetworkError
+} from '@/lib/import-error-helper';
 
 interface UnmatchedInvoiceRecord {
   billDocumentNumber: string;
@@ -66,6 +77,7 @@ interface ImportSummary {
   totalUpdated: number;
   totalLinked: number;
   unmatchedInvoices: UnmatchedInvoiceRecord[];
+  failedBatches: FailedBatchRecord<GroupedBillImportPayload>[];
 }
 
 export function BulkImportBills() {
@@ -91,13 +103,28 @@ export function BulkImportBills() {
     percent: number;
     rowsParsed: number;
     billsCount: number;
+    failedBatchesCount: number;
   }>({
     currentBatch: 0,
     totalBatches: 0,
     percent: 0,
     rowsParsed: 0,
-    billsCount: 0
+    billsCount: 0,
+    failedBatchesCount: 0
   });
+
+  // Retry state for failed batches
+  const [isRetryingFailed, setIsRetryingFailed] = useState(false);
+  const [retryProgress, setRetryProgress] = useState<{
+    currentBatch: number;
+    totalBatches: number;
+    percent: number;
+  }>({
+    currentBatch: 0,
+    totalBatches: 0,
+    percent: 0
+  });
+  const [expandedFailedBatches, setExpandedFailedBatches] = useState<Record<number, boolean>>({});
 
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const abortControllerRef = useRef<boolean>(false);
@@ -165,6 +192,164 @@ export function BulkImportBills() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const downloadFailedBatchesCSV = () => {
+    if (!summary || !summary.failedBatches || summary.failedBatches.length === 0) return;
+
+    const headers = [
+      'Batch Number',
+      'HTTP Status',
+      'Error Message',
+      'Error Cause / Diagnosis',
+      'Bill Document Number',
+      'Linked Invoice Document Number',
+      'Customer ID',
+      'Franchisee Name',
+      'Bill Subtotal Ex GST',
+      'GST Total',
+      'Total Inc GST'
+    ];
+
+    const rows: string[][] = [];
+    for (const fb of summary.failedBatches) {
+      for (const bill of fb.items) {
+        rows.push([
+          `"Batch ${fb.batchNumber} of ${fb.totalBatches}"`,
+          `"${fb.statusCode || 'N/A'}"`,
+          `"${(fb.errorMessage || '').replace(/"/g, '""')}"`,
+          `"${(fb.errorCause || '').replace(/"/g, '""')}"`,
+          `"${(bill.billDocumentNumber || '').replace(/"/g, '""')}"`,
+          `"${(bill.invoiceDocumentNumber || '').replace(/"/g, '""')}"`,
+          `"${(bill.customerInternalId || '').replace(/"/g, '""')}"`,
+          `"${(bill.franchiseeName || '').replace(/"/g, '""')}"`,
+          `"${bill.subtotalExGst || 0}"`,
+          `"${bill.gstTotal || 0}"`,
+          `"${bill.totalIncGst || 0}"`
+        ]);
+      }
+    }
+
+    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', 'failed_import_bills_with_diagnostics.csv');
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleRetryFailedBatches = async () => {
+    if (!summary || !summary.failedBatches || summary.failedBatches.length === 0 || isRetryingFailed) return;
+
+    setIsRetryingFailed(true);
+    const failedToRetry = [...summary.failedBatches];
+    setRetryProgress({ currentBatch: 0, totalBatches: failedToRetry.length, percent: 0 });
+
+    let newlyImported = 0;
+    let newlyUpdated = 0;
+    let newlyLinked = 0;
+    const newUnmatched: UnmatchedInvoiceRecord[] = [];
+    const stillFailed: FailedBatchRecord<GroupedBillImportPayload>[] = [];
+
+    for (let i = 0; i < failedToRetry.length; i++) {
+      const fb = failedToRetry[i];
+      let success = false;
+      let batchResult: any = null;
+      let lastError: { message: string; cause: string; statusCode?: number } | null = null;
+
+      const MAX_ATTEMPTS = 2;
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        try {
+          const response = await fetch('/api/admin/bills/bulk-import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              bills: fb.items,
+              requestorUid: userProfile?.uid
+            })
+          });
+
+          if (response.ok) {
+            batchResult = await response.json();
+            success = true;
+            break;
+          } else {
+            lastError = await parseResponseError(response, fb.batchNumber, fb.totalBatches, 'bills');
+            if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+              break;
+            }
+            if (attempt < MAX_ATTEMPTS) {
+              await new Promise((res) => setTimeout(res, 1500));
+            }
+          }
+        } catch (err: any) {
+          lastError = parseNetworkError(err, fb.batchNumber, fb.totalBatches);
+          if (attempt < MAX_ATTEMPTS) {
+            await new Promise((res) => setTimeout(res, 1500));
+          }
+        }
+      }
+
+      if (success && batchResult) {
+        newlyImported += batchResult.totalImported || 0;
+        newlyUpdated += batchResult.totalUpdated || 0;
+        newlyLinked += batchResult.totalLinked || 0;
+        if (Array.isArray(batchResult.unmatchedInvoices)) {
+          newUnmatched.push(...batchResult.unmatchedInvoices);
+        }
+      } else {
+        stillFailed.push({
+          ...fb,
+          statusCode: lastError?.statusCode,
+          errorMessage: lastError?.message || fb.errorMessage,
+          errorCause: lastError?.cause || fb.errorCause
+        });
+      }
+
+      const currentNum = i + 1;
+      setRetryProgress({
+        currentBatch: currentNum,
+        totalBatches: failedToRetry.length,
+        percent: Math.round((currentNum / failedToRetry.length) * 100)
+      });
+    }
+
+    setSummary((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        totalImported: prev.totalImported + newlyImported,
+        totalUpdated: prev.totalUpdated + newlyUpdated,
+        totalLinked: prev.totalLinked + newlyLinked,
+        unmatchedInvoices: [...prev.unmatchedInvoices, ...newUnmatched],
+        failedBatches: stillFailed
+      };
+    });
+
+    setIsRetryingFailed(false);
+
+    const recoveredCount = failedToRetry.length - stillFailed.length;
+    if (stillFailed.length === 0) {
+      toast({
+        title: 'All Failed Batches Successfully Imported',
+        description: `Successfully re-processed and saved all ${recoveredCount} failed batch(es).`
+      });
+    } else if (recoveredCount > 0) {
+      toast({
+        title: 'Partial Retry Success',
+        description: `Imported ${recoveredCount} batch(es). ${stillFailed.length} batch(es) still encountered errors.`
+      });
+    } else {
+      toast({
+        variant: 'destructive',
+        title: 'Retry Failed',
+        description: `Unable to import the ${stillFailed.length} failed batch(es). Review diagnostic causes below.`
+      });
+    }
   };
 
   const handleCancel = () => {
@@ -313,50 +498,93 @@ export function BulkImportBills() {
             totalBatches: batches.length,
             percent: 0,
             rowsParsed: rowCount,
-            billsCount: groupedBills.length
+            billsCount: groupedBills.length,
+            failedBatchesCount: 0
           });
 
           let totalImported = 0;
           let totalUpdated = 0;
           let totalLinked = 0;
           const allUnmatched: UnmatchedInvoiceRecord[] = [];
+          const failedBatchesList: FailedBatchRecord<GroupedBillImportPayload>[] = [];
 
-          // 3. Sequentially upload batches
+          // 3. Sequentially upload batches with automatic retry & fault-tolerant continuation
           for (let b = 0; b < batches.length; b++) {
             if (abortControllerRef.current) break;
 
             const currentBatchBills = batches[b];
-            const response = await fetch('/api/admin/bills/bulk-import', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({
-                bills: currentBatchBills,
-                requestorUid: userProfile?.uid
-              })
-            });
-
-            if (!response.ok) {
-              const errData = await response.json().catch(() => ({}));
-              throw new Error(errData.message || `Failed to import batch ${b + 1} of ${batches.length}`);
-            }
-
-            const batchResult = await response.json();
-            totalImported += batchResult.totalImported || 0;
-            totalUpdated += batchResult.totalUpdated || 0;
-            totalLinked += batchResult.totalLinked || 0;
-            if (Array.isArray(batchResult.unmatchedInvoices)) {
-              allUnmatched.push(...batchResult.unmatchedInvoices);
-            }
-
             const currentBatchNum = b + 1;
+            let batchSuccess = false;
+            let batchResult: any = null;
+            let lastError: { message: string; cause: string; statusCode?: number } | null = null;
+
+            const MAX_ATTEMPTS = 2;
+            for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+              if (abortControllerRef.current) break;
+
+              try {
+                const response = await fetch('/api/admin/bills/bulk-import', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json'
+                  },
+                  body: JSON.stringify({
+                    bills: currentBatchBills,
+                    requestorUid: userProfile?.uid
+                  })
+                });
+
+                if (response.ok) {
+                  batchResult = await response.json();
+                  batchSuccess = true;
+                  break;
+                } else {
+                  lastError = await parseResponseError(response, currentBatchNum, batches.length, 'bills');
+                  // Do not retry 4xx client errors (except 429 rate limit)
+                  if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+                    break;
+                  }
+                  if (attempt < MAX_ATTEMPTS && !abortControllerRef.current) {
+                    await new Promise((res) => setTimeout(res, 1500));
+                  }
+                }
+              } catch (err: any) {
+                if (abortControllerRef.current) break;
+                lastError = parseNetworkError(err, currentBatchNum, batches.length);
+                if (attempt < MAX_ATTEMPTS && !abortControllerRef.current) {
+                  await new Promise((res) => setTimeout(res, 1500));
+                }
+              }
+            }
+
+            if (batchSuccess && batchResult) {
+              totalImported += batchResult.totalImported || 0;
+              totalUpdated += batchResult.totalUpdated || 0;
+              totalLinked += batchResult.totalLinked || 0;
+              if (Array.isArray(batchResult.unmatchedInvoices)) {
+                allUnmatched.push(...batchResult.unmatchedInvoices);
+              }
+            } else if (!abortControllerRef.current) {
+              // Record failure cause and details, continue with next batch
+              failedBatchesList.push({
+                batchNumber: currentBatchNum,
+                totalBatches: batches.length,
+                itemCount: currentBatchBills.length,
+                items: currentBatchBills,
+                statusCode: lastError?.statusCode,
+                errorMessage: lastError?.message || `Failed to import batch ${currentBatchNum} of ${batches.length}`,
+                errorCause: lastError?.cause || 'An unexpected error prevented this batch from importing.',
+                timestamp: new Date().toISOString()
+              });
+            }
+
             const progressPercent = Math.round((currentBatchNum / batches.length) * 100);
 
             setUploadProgress((prev) => ({
               ...prev,
               currentBatch: currentBatchNum,
-              percent: progressPercent
+              percent: progressPercent,
+              failedBatchesCount: failedBatchesList.length
             }));
           }
 
@@ -366,22 +594,37 @@ export function BulkImportBills() {
             totalImported,
             totalUpdated,
             totalLinked,
-            unmatchedInvoices: allUnmatched
+            unmatchedInvoices: allUnmatched,
+            failedBatches: failedBatchesList
           });
 
           setStep(4);
           setIsProcessing(false);
 
-          toast({
-            title: 'Bills Import Complete',
-            description: `Imported ${totalImported} bills and linked ${totalLinked} invoices.`
-          });
+          if (failedBatchesList.length === 0) {
+            toast({
+              title: 'Bills Import Complete',
+              description: `Successfully imported ${totalImported} bills and linked ${totalLinked} invoices.`
+            });
+          } else if (totalImported > 0 || totalUpdated > 0) {
+            toast({
+              variant: 'destructive',
+              title: 'Import Completed with Issues',
+              description: `Imported ${totalImported + totalUpdated} bills, but ${failedBatchesList.length} batch(es) failed. Review cause and details below.`
+            });
+          } else {
+            toast({
+              variant: 'destructive',
+              title: 'Import Encountered Errors',
+              description: `All ${failedBatchesList.length} batch(es) failed to import. Review diagnostic causes below.`
+            });
+          }
         } catch (err: any) {
           console.error('Import processing failed:', err);
           toast({
             variant: 'destructive',
-            title: 'Import Failed',
-            description: err.message || 'An error occurred during bulk bills import.'
+            title: 'Import Processing Error',
+            description: err.message || 'An unexpected error occurred during CSV import.'
           });
           setIsProcessing(false);
           setStep(2);
@@ -780,6 +1023,15 @@ export function BulkImportBills() {
             </div>
           </div>
 
+          {uploadProgress.failedBatchesCount > 0 && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium text-left flex items-start gap-2.5">
+              <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">Continuing through batch failures:</span> {uploadProgress.failedBatchesCount} batch(es) encountered errors and were logged. The import process is continuing with remaining batches, and full diagnostic details with retry options will be available at completion.
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3 pt-2 text-left">
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Rows Parsed</span>
@@ -820,7 +1072,7 @@ export function BulkImportBills() {
             </div>
 
             {/* KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
+            <div className={`grid grid-cols-1 sm:grid-cols-2 ${summary.failedBatches && summary.failedBatches.length > 0 ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-3 pt-2`}>
               <div className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">New Bills</span>
                 <p className="text-2xl font-black text-emerald-900">{summary.totalImported}</p>
@@ -850,6 +1102,19 @@ export function BulkImportBills() {
                 <p className="text-2xl font-black text-rose-900">{summary.unmatchedInvoices.length}</p>
                 <span className="text-[11px] text-rose-700">Invoices not found in CRM</span>
               </div>
+
+              {summary.failedBatches && summary.failedBatches.length > 0 && (
+                <div className="p-4 rounded-xl bg-rose-100/70 border-2 border-rose-300 space-y-1">
+                  <span className="text-xs font-bold uppercase tracking-wider text-rose-900 flex items-center gap-1">
+                    <XCircle className="h-3.5 w-3.5 text-rose-700" />
+                    Failed Batches
+                  </span>
+                  <p className="text-2xl font-black text-rose-900">{summary.failedBatches.length}</p>
+                  <span className="text-[11px] text-rose-800 font-semibold">
+                    {summary.failedBatches.reduce((acc, f) => acc + f.itemCount, 0)} bills affected
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
@@ -862,19 +1127,222 @@ export function BulkImportBills() {
                 Import Another Bills File
               </Button>
 
-              {summary.unmatchedInvoices.length > 0 && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={downloadUnmatchedCSV}
-                  className="bg-white border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold gap-1.5 h-9"
-                >
-                  <Download className="h-4 w-4" />
-                  Download Unmatched Invoices Report ({summary.unmatchedInvoices.length})
-                </Button>
-              )}
+              <div className="flex items-center gap-2">
+                {summary.failedBatches && summary.failedBatches.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={downloadFailedBatchesCSV}
+                    className="bg-white border-rose-300 text-rose-800 hover:bg-rose-50 text-xs font-semibold gap-1.5 h-9"
+                  >
+                    <Download className="h-4 w-4 text-rose-600" />
+                    Export Failed Bills CSV ({summary.failedBatches.reduce((acc, f) => acc + f.itemCount, 0)})
+                  </Button>
+                )}
+
+                {summary.unmatchedInvoices.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={downloadUnmatchedCSV}
+                    className="bg-white border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold gap-1.5 h-9"
+                  >
+                    <Download className="h-4 w-4" />
+                    Download Unmatched Invoices Report ({summary.unmatchedInvoices.length})
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
+
+          {/* FAILED BATCHES & ROOT CAUSE DIAGNOSIS SECTION */}
+          {summary.failedBatches && summary.failedBatches.length > 0 && (
+            <div className="bg-white p-5 rounded-2xl border-2 border-rose-200 shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-rose-100 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-rose-100 text-rose-700">
+                    <AlertTriangle className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      Failed Batches &amp; Error Diagnosis
+                      <Badge variant="destructive" className="text-[10px] font-bold">
+                        {summary.failedBatches.length} {summary.failedBatches.length === 1 ? 'Batch' : 'Batches'} Failed
+                      </Badge>
+                    </h4>
+                    <p className="text-xs text-slate-500">
+                      The import continued with subsequent batches. Review the diagnostic cause for each failure below, or retry them directly.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleRetryFailedBatches}
+                    disabled={isRetryingFailed}
+                    className="h-8 text-xs font-bold gap-1.5 bg-rose-50 border-rose-300 text-rose-800 hover:bg-rose-100 hover:text-rose-900 shadow-xs cursor-pointer"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isRetryingFailed ? 'animate-spin' : ''}`} />
+                    {isRetryingFailed
+                      ? `Retrying (${retryProgress.currentBatch}/${retryProgress.totalBatches})...`
+                      : `Retry Failed Batches (${summary.failedBatches.length})`}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={downloadFailedBatchesCSV}
+                    className="h-8 text-xs font-semibold gap-1.5 bg-white border-slate-300 text-slate-700 hover:bg-slate-50 shadow-xs"
+                  >
+                    <Download className="h-3.5 w-3.5 text-slate-600" />
+                    Download Failed Bills CSV
+                  </Button>
+                </div>
+              </div>
+
+              {/* Retry Progress Indicator */}
+              {isRetryingFailed && (
+                <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-bold text-sky-900">
+                    <span className="flex items-center gap-1.5">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-700" />
+                      Retrying Failed Batches ({retryProgress.currentBatch} of {retryProgress.totalBatches})...
+                    </span>
+                    <span>{retryProgress.percent}%</span>
+                  </div>
+                  <div className="w-full bg-sky-200 h-2 rounded-full overflow-hidden">
+                    <div
+                      className="bg-sky-600 h-full rounded-full transition-all duration-300"
+                      style={{ width: `${retryProgress.percent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Batches Accordion / Cards */}
+              <div className="space-y-3">
+                {summary.failedBatches.map((fb, idx) => {
+                  const isExpanded = expandedFailedBatches[idx] !== false;
+                  const sampleBills = fb.items.slice(0, 5);
+
+                  return (
+                    <div
+                      key={idx}
+                      className="rounded-xl border border-rose-200 bg-rose-50/20 overflow-hidden text-left"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedFailedBatches((prev) => ({
+                            ...prev,
+                            [idx]: !isExpanded
+                          }))
+                        }
+                        className="w-full p-3.5 bg-rose-50/60 hover:bg-rose-100/50 flex items-center justify-between transition-colors text-left"
+                      >
+                        <div className="flex items-center gap-3">
+                          <Badge className="bg-rose-600 text-white font-mono text-[10px] font-bold">
+                            Batch {fb.batchNumber} of {fb.totalBatches}
+                          </Badge>
+                          <span className="text-xs font-bold text-slate-900">
+                            {fb.itemCount} Bills in Batch
+                          </span>
+                          {fb.statusCode && (
+                            <Badge variant="outline" className="text-[10px] font-mono border-rose-300 text-rose-800 bg-rose-100/50">
+                              HTTP {fb.statusCode}
+                            </Badge>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 text-xs font-semibold text-rose-700">
+                          <span>{isExpanded ? 'Hide Details' : 'View Cause & Bills'}</span>
+                          {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="p-4 space-y-3 border-t border-rose-100 bg-white">
+                          {/* Diagnostic Cause (Why) */}
+                          <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200 space-y-1">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-amber-900 flex items-center gap-1">
+                              <AlertCircle className="h-3.5 w-3.5 text-amber-700" />
+                              Diagnostic Cause &amp; Why It Occurred:
+                            </span>
+                            <p className="text-xs text-amber-950 font-medium leading-relaxed">
+                              {fb.errorCause}
+                            </p>
+                          </div>
+
+                          {/* Raw Server Message */}
+                          <div className="text-xs space-y-1">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                              Server Error Message:
+                            </span>
+                            <p className="font-mono text-[11px] bg-slate-50 p-2 rounded border border-slate-200 text-slate-800 break-all">
+                              {fb.errorMessage}
+                            </p>
+                          </div>
+
+                          {/* Sample Bills Affected */}
+                          <div className="space-y-1.5 pt-1">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                                Sample Bills in this Batch ({fb.items.length} total):
+                              </span>
+                              <span className="text-[10px] text-slate-500">Showing first {sampleBills.length}</span>
+                            </div>
+
+                            <div className="overflow-x-auto rounded-lg border border-slate-200">
+                              <Table>
+                                <TableHeader className="bg-slate-50">
+                                  <TableRow>
+                                    <TableHead className="text-[10px] font-bold">Bill Document #</TableHead>
+                                    <TableHead className="text-[10px] font-bold">Linked Invoice #</TableHead>
+                                    <TableHead className="text-[10px] font-bold">Customer ID</TableHead>
+                                    <TableHead className="text-[10px] font-bold">Franchisee</TableHead>
+                                    <TableHead className="text-[10px] font-bold text-right">Amount Ex GST</TableHead>
+                                    <TableHead className="text-[10px] font-bold text-right">Total Inc GST</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {sampleBills.map((bItem, bIdx) => (
+                                    <TableRow key={bIdx}>
+                                      <TableCell className="font-mono text-xs font-bold text-slate-900">
+                                        {bItem.billDocumentNumber || '—'}
+                                      </TableCell>
+                                      <TableCell className="font-mono text-xs font-semibold text-[#095c7b]">
+                                        {bItem.invoiceDocumentNumber || '—'}
+                                      </TableCell>
+                                      <TableCell className="text-xs font-mono text-slate-600">
+                                        {bItem.customerInternalId || '—'}
+                                      </TableCell>
+                                      <TableCell className="text-xs text-slate-700 font-medium">
+                                        {bItem.franchiseeName || '—'}
+                                      </TableCell>
+                                      <TableCell className="text-xs text-right font-medium text-slate-700">
+                                        ${Number(bItem.subtotalExGst || 0).toFixed(2)}
+                                      </TableCell>
+                                      <TableCell className="text-xs text-right font-bold text-slate-900">
+                                        ${Number(bItem.totalIncGst || 0).toFixed(2)}
+                                      </TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Unmatched Invoices Reconciliation Table */}
           {summary.unmatchedInvoices.length > 0 && (
