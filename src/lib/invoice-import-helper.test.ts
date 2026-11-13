@@ -9,7 +9,9 @@ import {
   formatInvoiceLineItem,
   groupCsvRowsIntoInvoices,
   buildInvoiceDocumentPayload,
-  autoDetectColumnMappings
+  autoDetectColumnMappings,
+  createInvoiceHeaderTransformer,
+  normalizeItemDetails
 } from './invoice-import-helper';
 
 function runTests() {
@@ -466,6 +468,134 @@ function runTests() {
   for (const [key, value] of Object.entries(noDetailsDocPayload.items[0])) {
     assert.notEqual(value, undefined, `items[0].${key} should not be undefined`);
   }
+  passed++;
+
+  // 21. Header transformer preserves "Amount" column and disambiguates duplicate "Status" columns (Image 2 scenario)
+  const image2Headers = [
+    'Customer Internal ID', 'ID', 'Company Name', 'Franchisee', 'Status',
+    'Invoice Internal ID', 'Last Invoice Date', 'Document Number', 'Invoice Type',
+    'Item', 'Item Rate', 'Item Description', 'Quantity', 'Amount', 'Status', 'Due Date/Receive By'
+  ];
+  const transformer1 = createInvoiceHeaderTransformer(image2Headers);
+  const transformed1 = image2Headers.map((h, i) => transformer1(h, i));
+
+  // Verify "Amount" at index 13 was NOT renamed to "Invoice Status"!
+  assert.equal(transformed1[13], 'Amount');
+  assert.ok(transformed1.includes('Amount'), 'Transformed headers must include "Amount"');
+
+  // Verify first "Status" (index 4) became "Company Status"
+  assert.equal(transformed1[4], 'Company Status');
+
+  // Verify second "Status" (index 14) became "Invoice Status"
+  assert.equal(transformed1[14], 'Invoice Status');
+
+  // Verify "Item Description" (index 11) is preserved
+  assert.equal(transformed1[11], 'Item Description');
+
+  // Verify "Due Date/Receive By" (index 15) is preserved
+  assert.equal(transformed1[15], 'Due Date/Receive By');
+
+  // Verify auto-detection on this transformed header list maps all required & optional fields
+  const mappingImage2 = autoDetectColumnMappings(transformed1);
+  assert.equal(mappingImage2.amountColumn, 'Amount');
+  assert.equal(mappingImage2.itemDetailsColumn, 'Item Description');
+  assert.equal(mappingImage2.itemColumn, 'Item');
+  assert.equal(mappingImage2.itemRateColumn, 'Item Rate');
+  assert.equal(mappingImage2.quantityColumn, 'Quantity');
+  assert.equal(mappingImage2.invoiceStatusColumn, 'Invoice Status');
+  assert.equal(mappingImage2.dueDateColumn, 'Due Date/Receive By');
+  passed++;
+
+  // 22. Header transformer on legacy NetSuite 14-column CSV without Item Description
+  const legacyNetSuiteHeaders = [
+    'Customer Internal ID', 'ID', 'Company Name', 'Franchisee', 'Status',
+    'Invoice Internal ID', 'Last Invoice Date', 'Document Number', 'Invoice Type',
+    'Item', 'Item Rate', 'Quantity', 'Amount', 'Status'
+  ];
+  const transformer2 = createInvoiceHeaderTransformer(legacyNetSuiteHeaders);
+  const transformed2 = legacyNetSuiteHeaders.map((h, i) => transformer2(h, i));
+  assert.equal(transformed2[4], 'Company Status');
+  assert.equal(transformed2[12], 'Amount');
+  assert.equal(transformed2[13], 'Invoice Status');
+
+  const mappingLegacy = autoDetectColumnMappings(transformed2);
+  assert.equal(mappingLegacy.amountColumn, 'Amount');
+  assert.equal(mappingLegacy.invoiceStatusColumn, 'Invoice Status');
+  passed++;
+
+  // 23. Header transformer on simple CSV with single Status column
+  const singleStatusHeaders = [
+    'Customer Internal ID', 'Document Number', 'Invoice Date', 'Item', 'Item Rate', 'Quantity', 'Amount', 'Status'
+  ];
+  const transformer3 = createInvoiceHeaderTransformer(singleStatusHeaders);
+  const transformed3 = singleStatusHeaders.map((h, i) => transformer3(h, i));
+  assert.equal(transformed3[6], 'Amount');
+  assert.equal(transformed3[7], 'Invoice Status');
+  const mappingSingle = autoDetectColumnMappings(transformed3);
+  assert.equal(mappingSingle.amountColumn, 'Amount');
+  assert.equal(mappingSingle.invoiceStatusColumn, 'Invoice Status');
+  passed++;
+
+  // 24. "- None -" or variations in Item Description are treated as empty
+  assert.equal(normalizeItemDetails('- None -'), '');
+  assert.equal(normalizeItemDetails('- None- '), '');
+  assert.equal(normalizeItemDetails('- None-'), '');
+  assert.equal(normalizeItemDetails('-None-'), '');
+  assert.equal(normalizeItemDetails('- none -'), '');
+  assert.equal(normalizeItemDetails('none'), '');
+  assert.equal(normalizeItemDetails('N/A'), '');
+  assert.equal(normalizeItemDetails(''), '');
+  assert.equal(normalizeItemDetails(undefined), '');
+  assert.equal(normalizeItemDetails('Express Branch Delivery'), 'Express Branch Delivery');
+  passed++;
+
+  // 25. Complete user CSV row with "- None -" in Item Description is parsed as empty itemDetails
+  const userRowWithNone = {
+    'Customer Internal ID': '597',
+    'ID': '36486',
+    'Company Name': '1300 Rubbish',
+    'Franchisee': 'Bondi Junction',
+    'Cutomer Status': 'CUSTOMER-Signed',
+    'Invoice Internal ID': '5514435',
+    'Last Invoice Date': '31/10/2026',
+    'Document Number': 'INV1371564',
+    'Invoice Type': '- None -',
+    'Item': 'Account Admin Fee',
+    'Item Rate': '9',
+    'Item Description': '- None -',
+    'Quantity': '1',
+    'Amount': '9',
+    'Invoice Status': 'Open',
+    'Due Date/Receive By': '15/11/2026'
+  };
+
+  const detectedUserHeaders = [
+    'Customer Internal ID', 'ID', 'Company Name', 'Franchisee', 'Cutomer Status',
+    'Invoice Internal ID', 'Last Invoice Date', 'Document Number', 'Invoice Type',
+    'Item', 'Item Rate', 'Item Description', 'Quantity', 'Amount',
+    'Invoice Status', 'Due Date/Receive By'
+  ];
+  const userMapping = autoDetectColumnMappings(detectedUserHeaders);
+  const formattedUserLine = formatInvoiceLineItem(userRowWithNone, userMapping);
+
+  // Line item formatted should have empty string for itemDetails when "- None -"
+  assert.equal(formattedUserLine.itemDetails, '');
+  assert.equal(formattedUserLine.service, 'Account Admin Fee');
+  assert.equal(formattedUserLine.rate, 9);
+  assert.equal(formattedUserLine.qty, 1);
+  assert.equal(formattedUserLine.totalAmount, 9);
+
+  // When building Firestore payload, itemDetails should not be present
+  const userGrouped = groupCsvRowsIntoInvoices([userRowWithNone], userMapping);
+  assert.equal(userGrouped.length, 1);
+  assert.equal(userGrouped[0].dueDate, '2026-11-15');
+  assert.equal(userGrouped[0].invoiceDate, '2026-10-31');
+
+  const userPayload = buildInvoiceDocumentPayload(userGrouped[0]);
+  assert.equal(userPayload.id, '5514435');
+  assert.equal(userPayload.dueDate, '2026-11-15');
+  assert.equal(userPayload.items.length, 1);
+  assert.equal(userPayload.items[0].itemDetails, undefined); // omitted since it was "- None -"
   passed++;
 
   console.log(`✓ All ${passed} invoice-import-helper tests passed!`);

@@ -44,7 +44,8 @@ import {
   groupCsvRowsIntoInvoices,
   autoDetectColumnMappings,
   STANDARD_INVOICE_FIELDS,
-  InvoiceColumnMapping
+  InvoiceColumnMapping,
+  createInvoiceHeaderTransformer
 } from '@/lib/invoice-import-helper';
 
 interface SkippedRecord {
@@ -256,45 +257,56 @@ export function BulkImportInvoices() {
 
     setSelectedFile(file);
 
-    // Read first 100 rows to extract headers and preview data
-    const previewRows: any[] = [];
-    let detectedHeaders: string[] = [];
-
+    // Read first row without header: true to accurately capture all raw column headers
     Papa.parse(file, {
-      header: true,
-      preview: 100,
+      preview: 1,
+      header: false,
       skipEmptyLines: true,
-      transformHeader: (header: string, index: number) => {
-        // Disambiguate duplicate 'Status' headers in NetSuite export:
-        if (index === 4) return 'Company Status';
-        if (index === 13) return 'Invoice Status';
-        return header.trim();
-      },
-      complete: (results) => {
-        let detectedHeaders = (results.meta.fields || []).map((h) => h.trim());
-        // Fallback: extract keys from the first row if meta.fields is empty
-        if (detectedHeaders.length === 0 && Array.isArray(results.data) && results.data.length > 0) {
-          detectedHeaders = Object.keys(results.data[0] || {}).map((h) => h.trim());
-        }
-        setCsvHeaders(detectedHeaders);
-        setRawSampleRows((results.data as any[]) || []);
+      complete: (firstRowResult) => {
+        const rawHeaders = ((firstRowResult.data[0] || []) as string[]).map((h) => String(h || '').trim());
+        const headerTransformer = createInvoiceHeaderTransformer(rawHeaders);
 
-        // Auto-detect mappings based on standard aliases
-        const initialMapping = autoDetectColumnMappings(detectedHeaders);
-        setColumnMappings(initialMapping);
+        // Read first 100 rows to extract headers and preview data
+        Papa.parse(file, {
+          header: true,
+          preview: 100,
+          skipEmptyLines: true,
+          transformHeader: headerTransformer,
+          complete: (results) => {
+            let detectedHeaders = (results.meta.fields || []).map((h) => h.trim());
+            // Fallback: extract keys from the first row if meta.fields is empty
+            if (detectedHeaders.length === 0 && Array.isArray(results.data) && results.data.length > 0) {
+              detectedHeaders = Object.keys(results.data[0] || {}).map((h) => h.trim());
+            }
+            setCsvHeaders(detectedHeaders);
+            setRawSampleRows((results.data as any[]) || []);
 
-        setStep(2);
-        toast({
-          title: 'CSV File Analyzed',
-          description: `Detected ${detectedHeaders.length} columns. Review the mapping below.`
+            // Auto-detect mappings based on standard aliases
+            const initialMapping = autoDetectColumnMappings(detectedHeaders);
+            setColumnMappings(initialMapping);
+
+            setStep(2);
+            toast({
+              title: 'CSV File Analyzed',
+              description: `Detected ${detectedHeaders.length} columns. Review the mapping below.`
+            });
+          },
+          error: (err) => {
+            console.error('Failed to parse CSV preview:', err);
+            toast({
+              variant: 'destructive',
+              title: 'File Read Error',
+              description: err.message || 'Failed to read headers from the CSV file.'
+            });
+          }
         });
       },
       error: (err) => {
-        console.error('Failed to parse CSV preview:', err);
+        console.error('Failed to read CSV header row:', err);
         toast({
           variant: 'destructive',
           title: 'File Read Error',
-          description: err.message || 'Failed to read headers from the CSV file.'
+          description: err.message || 'Failed to read CSV headers.'
         });
       }
     });
@@ -336,15 +348,12 @@ export function BulkImportInvoices() {
 
     const parsedRawRows: any[] = [];
     let rowCount = 0;
+    const headerTransformer = createInvoiceHeaderTransformer(csvHeaders);
 
     Papa.parse(selectedFile, {
       header: true,
       skipEmptyLines: true,
-      transformHeader: (header: string, index: number) => {
-        if (index === 4) return 'Company Status';
-        if (index === 13) return 'Invoice Status';
-        return header.trim();
-      },
+      transformHeader: headerTransformer,
       chunk: (results) => {
         if (abortControllerRef.current) return;
         rowCount += results.data.length;
@@ -612,13 +621,12 @@ export function BulkImportInvoices() {
                 return (
                   <div
                     key={field.key}
-                    className={`p-3.5 rounded-lg border transition-colors ${
-                      isMapped
+                    className={`p-3.5 rounded-lg border transition-colors ${isMapped
                         ? 'border-slate-200 bg-white'
                         : field.required
-                        ? 'border-amber-300 bg-amber-50/20'
-                        : 'border-slate-200 bg-slate-50/30'
-                    }`}
+                          ? 'border-amber-300 bg-amber-50/20'
+                          : 'border-slate-200 bg-slate-50/30'
+                      }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-1.5">
                       <label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
@@ -716,11 +724,10 @@ export function BulkImportInvoices() {
                             <TableCell>
                               <Badge
                                 variant="outline"
-                                className={`text-[10px] ${
-                                  inv.isPaid
+                                className={`text-[10px] ${inv.isPaid
                                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold'
                                     : 'bg-slate-100 text-slate-600 border-slate-200'
-                                }`}
+                                  }`}
                               >
                                 {inv.isPaid ? 'true' : 'false'}
                               </Badge>

@@ -44,6 +44,9 @@ export interface RawInvoiceRow {
   invoiceDueDate?: string;
   'Invoice Due Date'?: string;
   'Payment Due Date'?: string;
+  'Due Date/Receive By'?: string;
+  'Due Date / Receive By'?: string;
+  'Receive By'?: string;
 
   'Paid Date'?: string;
   paidDate?: string;
@@ -220,7 +223,17 @@ export const STANDARD_INVOICE_FIELDS: StandardFieldConfig[] = [
     label: 'Due Date',
     required: false,
     description: 'Payment due date for the invoice (e.g. 15/5/2026).',
-    defaultAliases: ['due date', 'duedate', 'invoice due date', 'payment due date', 'invoice duedate', 'due_date']
+    defaultAliases: [
+      'due date',
+      'duedate',
+      'invoice due date',
+      'payment due date',
+      'invoice duedate',
+      'due_date',
+      'due date/receive by',
+      'due date / receive by',
+      'receive by'
+    ]
   },
   {
     key: 'paidDateColumn',
@@ -252,7 +265,10 @@ export const STANDARD_INVOICE_FIELDS: StandardFieldConfig[] = [
     required: false,
     description: 'Service line item details, description, memo, or notes.',
     defaultAliases: [
+      'item description',
       'item details',
+      'item descrip',
+      'iten description',
       'item detail',
       'itemdetails',
       'service details',
@@ -264,7 +280,6 @@ export const STANDARD_INVOICE_FIELDS: StandardFieldConfig[] = [
       'service line item details',
       'service line details',
       'line details',
-      'item description',
       'service description',
       'line description',
       'memo',
@@ -411,6 +426,69 @@ export function autoDetectColumnMappings(headers: string[]): Record<string, stri
 }
 
 /**
+ * Creates a header transformer for PapaParse that safely disambiguates duplicate headers
+ * (such as NetSuite exports having duplicate "Status" columns for Company Status and Invoice Status)
+ * without hardcoding fragile column indices that break when columns are added, shifted, or renamed.
+ */
+export function createInvoiceHeaderTransformer(rawHeaders?: string[]): (header: string, index: number) => string {
+  const memo = new Map<number, string>();
+  let statusSeenCount = 0;
+  const seenHeaderCounts = new Map<string, number>();
+
+  // If rawHeaders is provided, determine total count of columns literally named "Status"
+  const totalStatusCount = rawHeaders
+    ? rawHeaders.filter((h) => String(h || '').trim().toLowerCase() === 'status').length
+    : null;
+
+  return (header: string, index: number) => {
+    // PapaParse calls transformHeader for every single row parsed.
+    // Memoize the transformed header by its 0-based column index so headers are computed once on the header row
+    // and remain consistent across all data rows without appending duplicate counts.
+    if (memo.has(index)) {
+      return memo.get(index)!;
+    }
+
+    const raw = String(header || '').trim();
+    if (!raw) {
+      const fallback = `Column_${index + 1}`;
+      memo.set(index, fallback);
+      return fallback;
+    }
+
+    const lower = raw.toLowerCase();
+
+    // Specifically handle "Status" column(s)
+    if (lower === 'status') {
+      statusSeenCount++;
+      let resolved = 'Invoice Status';
+
+      // If there are 2 or more "Status" columns in the CSV (standard NetSuite search export)
+      if (totalStatusCount !== null && totalStatusCount >= 2) {
+        resolved = statusSeenCount === 1 ? 'Company Status' : 'Invoice Status';
+      } else if (totalStatusCount === null) {
+        // If totalStatusCount is unknown or not provided
+        // If at index <= 5 (early in the row next to customer/company metadata)
+        resolved = (statusSeenCount === 1 && index <= 5) ? 'Company Status' : 'Invoice Status';
+      }
+
+      memo.set(index, resolved);
+      return resolved;
+    }
+
+    // Generic disambiguation for duplicate header names within the header row (e.g. "Item", "Item (2)")
+    const seen = seenHeaderCounts.get(lower) || 0;
+    seenHeaderCounts.set(lower, seen + 1);
+    let resolvedName = raw;
+    if (seen > 0) {
+      resolvedName = `${raw} (${seen + 1})`;
+    }
+
+    memo.set(index, resolvedName);
+    return resolvedName;
+  };
+}
+
+/**
  * Normalizes an Australian or arbitrary date string into an ISO YYYY-MM-DD string.
  * Supports "DD/MM/YYYY", "D/M/YYYY", ISO timestamps, and Firestore date formats.
  */
@@ -554,6 +632,35 @@ export function normalizeInvoiceType(typeVal?: any): string {
   return raw;
 }
 
+/**
+ * Normalizes service line item details.
+ * User requirement: If the value is NetSuite's empty placeholder "- None -" (or "- None- "),
+ * it means it is empty and should be treated as empty string.
+ */
+export function normalizeItemDetails(val: any): string {
+  if (val === undefined || val === null) return '';
+  const trimmed = String(val).trim();
+  const lower = trimmed.toLowerCase();
+
+  // If value is NetSuite's empty placeholder "- None -" or variation, treat as empty
+  if (
+    !trimmed ||
+    lower === '- none -' ||
+    lower === '- none-' ||
+    lower === '-none-' ||
+    lower === '-none -' ||
+    lower === '- none' ||
+    lower === 'none' ||
+    lower === 'n/a' ||
+    lower === '-' ||
+    lower === '--'
+  ) {
+    return '';
+  }
+
+  return trimmed;
+}
+
 const parseNum = (val: any): number => {
   if (val === undefined || val === null || val === '') return 0;
   if (typeof val === 'number') return isNaN(val) ? 0 : val;
@@ -579,7 +686,7 @@ export function formatInvoiceLineItem(
     const rate = parseNum(row[10]);
     const qty = parseNum(row[11]) || 1;
     const amount = parseNum(row[12]) || Number((rate * qty).toFixed(2));
-    const itemDetails = row.length > 16 ? parseStr(row[16]) : '';
+    const itemDetails = normalizeItemDetails(row.length > 16 ? row[16] : '');
 
     return {
       service: item,
@@ -598,34 +705,36 @@ export function formatInvoiceLineItem(
 
   if (mapping) {
     const item = parseStr(mapping.itemColumn ? row[mapping.itemColumn] : row.Item || row.item || row.service);
-    const itemDetails = parseStr(
+    const rawDetails = parseStr(
       mapping.itemDetailsColumn
         ? row[mapping.itemDetailsColumn]
-        : row['Item Details'] ||
-            row['item details'] ||
-            row['Service Details'] ||
-            row['service details'] ||
-            row['Line Item Details'] ||
-            row['line item details'] ||
-            row['Service Line Item Details'] ||
-            row['service line item details'] ||
-            row['Details'] ||
-            row['details'] ||
-            row['Item Description'] ||
-            row['Service Description'] ||
-            row['Line Description'] ||
-            row['Memo'] ||
-            row['memo'] ||
-            row['Line Memo'] ||
-            row['Item Memo'] ||
-            row['Notes'] ||
-            row['notes'] ||
-            row['Description'] ||
-            row['description'] ||
-            row.itemDetails ||
-            row.serviceDetails ||
-            row.lineItemDetails
+        : row['Item Description'] ||
+        row['item description'] ||
+        row['Item Details'] ||
+        row['item details'] ||
+        row['Service Details'] ||
+        row['service details'] ||
+        row['Line Item Details'] ||
+        row['line item details'] ||
+        row['Service Line Item Details'] ||
+        row['service line item details'] ||
+        row['Details'] ||
+        row['details'] ||
+        row['Service Description'] ||
+        row['Line Description'] ||
+        row['Memo'] ||
+        row['memo'] ||
+        row['Line Memo'] ||
+        row['Item Memo'] ||
+        row['Notes'] ||
+        row['notes'] ||
+        row['Description'] ||
+        row['description'] ||
+        row.itemDetails ||
+        row.serviceDetails ||
+        row.lineItemDetails
     );
+    const itemDetails = normalizeItemDetails(rawDetails);
     const rate = parseNum(mapping.itemRateColumn ? row[mapping.itemRateColumn] : row['Item Rate'] || row.itemRate || row.rate);
     const qty = parseNum(mapping.quantityColumn ? row[mapping.quantityColumn] : row.Quantity || row.quantity || row.qty) || 1;
     const amount = parseNum(mapping.amountColumn ? row[mapping.amountColumn] : row.Amount || row.amount || row.totalAmount) || Number((rate * qty).toFixed(2));
@@ -646,32 +755,34 @@ export function formatInvoiceLineItem(
   }
 
   const item = parseStr(row.Item || row.item || row.service || row.itemName || 'Service');
-  const itemDetails = parseStr(
+  const rawDetails = parseStr(
+    row['Item Description'] ||
+    row['item description'] ||
     row['Item Details'] ||
-      row['item details'] ||
-      row['Service Details'] ||
-      row['service details'] ||
-      row['Line Item Details'] ||
-      row['line item details'] ||
-      row['Service Line Item Details'] ||
-      row['service line item details'] ||
-      row['Details'] ||
-      row['details'] ||
-      row['Item Description'] ||
-      row['Service Description'] ||
-      row['Line Description'] ||
-      row['Memo'] ||
-      row['memo'] ||
-      row['Line Memo'] ||
-      row['Item Memo'] ||
-      row['Notes'] ||
-      row['notes'] ||
-      row['Description'] ||
-      row['description'] ||
-      row.itemDetails ||
-      row.serviceDetails ||
-      row.lineItemDetails
+    row['item details'] ||
+    row['Service Details'] ||
+    row['service details'] ||
+    row['Line Item Details'] ||
+    row['line item details'] ||
+    row['Service Line Item Details'] ||
+    row['service line item details'] ||
+    row['Details'] ||
+    row['details'] ||
+    row['Service Description'] ||
+    row['Line Description'] ||
+    row['Memo'] ||
+    row['memo'] ||
+    row['Line Memo'] ||
+    row['Item Memo'] ||
+    row['Notes'] ||
+    row['notes'] ||
+    row['Description'] ||
+    row['description'] ||
+    row.itemDetails ||
+    row.serviceDetails ||
+    row.lineItemDetails
   );
+  const itemDetails = normalizeItemDetails(rawDetails);
   const rate = parseNum(row['Item Rate'] || row.itemRate || row.rate);
   const qty = parseNum(row.Quantity || row.quantity || row.qty) || 1;
   const amount = parseNum(row.Amount || row.amount || row.totalAmount) || Number((rate * qty).toFixed(2));
@@ -767,22 +878,25 @@ export function groupCsvRowsIntoInvoices(
         mapping.dueDateColumn
           ? row[mapping.dueDateColumn]
           : row['Due Date'] ||
-              row['due date'] ||
-              row.dueDate ||
-              row.invoiceDueDate ||
-              row['Invoice Due Date'] ||
-              row['Payment Due Date']
+          row['due date'] ||
+          row.dueDate ||
+          row.invoiceDueDate ||
+          row['Invoice Due Date'] ||
+          row['Payment Due Date'] ||
+          row['Due Date/Receive By'] ||
+          row['Due Date / Receive By'] ||
+          row['Receive By']
       );
       rawPaidDate = parseStr(
         mapping.paidDateColumn
           ? row[mapping.paidDateColumn]
           : row['Paid Date'] ||
-              row['paid date'] ||
-              row.paidDate ||
-              row.paidAt ||
-              row['Date Paid'] ||
-              row['Paid At'] ||
-              row['Payment Date']
+          row['paid date'] ||
+          row.paidDate ||
+          row.paidAt ||
+          row['Date Paid'] ||
+          row['Paid At'] ||
+          row['Payment Date']
       );
       invoiceType = parseStr(mapping.invoiceTypeColumn ? row[mapping.invoiceTypeColumn] : row['Invoice Type']);
       invoiceStatus = parseStr(mapping.invoiceStatusColumn ? row[mapping.invoiceStatusColumn] : row['Invoice Status'] || row.Status);
@@ -797,20 +911,23 @@ export function groupCsvRowsIntoInvoices(
       rawDate = parseStr(row['Last Invoice Date'] || row.lastInvoiceDate || row['Date'] || row.invoiceDate || row.date);
       rawDueDate = parseStr(
         row['Due Date'] ||
-          row['due date'] ||
-          row.dueDate ||
-          row.invoiceDueDate ||
-          row['Invoice Due Date'] ||
-          row['Payment Due Date']
+        row['due date'] ||
+        row.dueDate ||
+        row.invoiceDueDate ||
+        row['Invoice Due Date'] ||
+        row['Payment Due Date'] ||
+        row['Due Date/Receive By'] ||
+        row['Due Date / Receive By'] ||
+        row['Receive By']
       );
       rawPaidDate = parseStr(
         row['Paid Date'] ||
-          row['paid date'] ||
-          row.paidDate ||
-          row.paidAt ||
-          row['Date Paid'] ||
-          row['Paid At'] ||
-          row['Payment Date']
+        row['paid date'] ||
+        row.paidDate ||
+        row.paidAt ||
+        row['Date Paid'] ||
+        row['Paid At'] ||
+        row['Payment Date']
       );
       invoiceType = parseStr(row['Invoice Type'] || row.invoiceType || row['Type'] || row.type);
       invoiceStatus = parseStr(row['Invoice Status'] || row.invoiceStatus || row.status || row['Status']);
@@ -959,7 +1076,7 @@ export function buildInvoiceDocumentPayload(
   // and whatever is newly imported needs to be added as the new items.
   const items = [...(inv.items || [])]
     .map((it) => {
-      const trimmedDetails = String(it.itemDetails || '').trim();
+      const trimmedDetails = normalizeItemDetails(it.itemDetails);
       const itemObj: Record<string, any> = {
         service: it.service || 'Service',
         itemName: it.itemName || it.service || 'Service',
@@ -1022,8 +1139,8 @@ export function buildInvoiceDocumentPayload(
     typeof inv.isPaid === 'boolean'
       ? inv.isPaid
       : typeof existingData.isPaid === 'boolean'
-      ? existingData.isPaid
-      : resolveInvoiceIsPaid(resolvedInvoiceStatus, resolvedPaidDate);
+        ? existingData.isPaid
+        : resolveInvoiceIsPaid(resolvedInvoiceStatus, resolvedPaidDate);
 
   const effectivePaidAt =
     resolvedPaidDate ||

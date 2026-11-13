@@ -161,6 +161,36 @@ async function runValidatorTests() {
   assert.equal(hasValidLinkedFranchiseeBill(appBillEmptyLines), false);
   passed++;
 
+  // 12. CSV bill with empty franchiseeId but valid franchiseeName (e.g. NetSuite Bondi Junction import) -> Valid
+  const csvBillFranchiseeNameOnly: Partial<FranchiseeBill> = {
+    id: 'BILL-1371564',
+    source: 'csv_bulk_import',
+    franchiseeId: '',
+    franchiseeName: 'Bondi Junction',
+    billingMonth: '2026-10',
+    billSubtotalExGst: 89.24,
+    billGstTotal: 8.92,
+    billTotalIncGst: 98.16,
+    lines: [],
+  };
+  assert.equal(hasValidLinkedFranchiseeBill(csvBillFranchiseeNameOnly), true);
+  passed++;
+
+  // 13. CSV bill with franchiseeName UNASSIGNED -> Invalid
+  const csvBillUnassignedName: Partial<FranchiseeBill> = {
+    id: 'BILL-1371565',
+    source: 'csv_bulk_import',
+    franchiseeId: '',
+    franchiseeName: 'UNASSIGNED',
+    billingMonth: '2026-10',
+    billSubtotalExGst: 89.24,
+    billGstTotal: 8.92,
+    billTotalIncGst: 98.16,
+    lines: [],
+  };
+  assert.equal(hasValidLinkedFranchiseeBill(csvBillUnassignedName), false);
+  passed++;
+
   console.log(`✓ All ${passed} CSV and App Franchisee Bill Validator tests passed successfully!`);
 }
 

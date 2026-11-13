@@ -47,14 +47,18 @@ export function ItemizedBillsTable({
         const term = searchTerm.toLowerCase();
         const custName = (b.customerName || '').toLowerCase();
         const custId = String(b.customerId || '').toLowerCase();
+        const compId = String((b as any).linkedCompanyId || '').toLowerCase();
         const invId = String(b.linkedInvoiceId || '').toLowerCase();
+        const invDocId = String((b as any).linkedInvoiceDocumentId || '').toLowerCase();
         const billNum = String(b.billNumber || b.billDocumentNumber || b.id || '').toLowerCase();
         const franName = (b.franchiseeName || '').toLowerCase();
 
         return (
           custName.includes(term) ||
           custId.includes(term) ||
+          compId.includes(term) ||
           invId.includes(term) ||
+          invDocId.includes(term) ||
           billNum.includes(term) ||
           franName.includes(term)
         );
@@ -224,7 +228,7 @@ export function ItemizedBillsTable({
                           {b.customerName || 'Direct Customer'}
                         </div>
                         <div className="flex items-center gap-2 mt-0.5 text-[10px] font-mono text-slate-500">
-                          <span>Inv #{b.linkedInvoiceId || 'N/A'}</span>
+                          <span>Inv #{b.linkedInvoiceDocumentId || b.linkedInvoiceId || 'N/A'}</span>
                           <span>&bull;</span>
                           <span className="text-[#095c7b] font-medium">Bill #{billNum}</span>
                         </div>

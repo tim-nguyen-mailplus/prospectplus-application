@@ -759,11 +759,24 @@ export async function getCachedOrFreshAccountingOverview(
     forceRefresh ||
     Date.now() - cachedAccountingOverview.timestamp > OVERVIEW_CACHE_TTL_MS
   ) {
-    const [coaList, billsSnap, jeSnap] = await Promise.all([
+    const [coaList, billsSnap, jeSnap, franSnap] = await Promise.all([
       getMergedChartOfAccounts(db),
       db.collection('franchisee_bills').get().catch(() => null),
       db.collection('gl_journal_entries').get().catch(() => null),
+      db.collection('franchisees').get().catch(() => null),
     ]);
+
+    const franMap = new Map<string, string>();
+    if (franSnap) {
+      franSnap.docs.forEach((d) => {
+        const fData = d.data() || {};
+        const id = String(fData.internalId || fData.id || d.id).trim();
+        const name = String(fData.name || fData.franchiseeName || '').trim().toLowerCase();
+        if (name && id) {
+          franMap.set(name, id);
+        }
+      });
+    }
 
     let allBills: FranchiseeBill[] = billsSnap
       ? billsSnap.docs.map((d) => {
@@ -790,6 +803,32 @@ export async function getCachedOrFreshAccountingOverview(
               },
             ];
           }
+
+          // Self-heal missing/empty franchiseeId if franchiseeName is present
+          if (!data.franchiseeId || String(data.franchiseeId).trim() === '' || data.franchiseeId === 'UNASSIGNED') {
+            const franNameLower = String(data.franchiseeName || '').trim().toLowerCase();
+            const matchedId = franMap.get(franNameLower);
+            data.franchiseeId = matchedId || data.franchiseeName || '';
+          }
+          if (!data.franchiseeName && data.franchiseeId) {
+            data.franchiseeName = data.franchiseeId;
+          }
+
+          // Ensure linkedInvoiceDocumentId is populated for display
+          if (!data.linkedInvoiceDocumentId && data.linkedInvoiceId) {
+            data.linkedInvoiceDocumentId = `INV${String(data.linkedInvoiceId).replace(/^INV/i, '')}`;
+          }
+
+          // Ensure invoiceDate is populated for display
+          if (!data.invoiceDate && data.billDate) {
+            data.invoiceDate = data.billDate;
+          }
+
+          // Ensure billingMonth is populated
+          if (!data.billingMonth && (data.invoiceDate || data.billDate)) {
+            data.billingMonth = String(data.invoiceDate || data.billDate).slice(0, 7);
+          }
+
           return { id: d.id, ...data };
         })
       : [];

@@ -100,6 +100,12 @@ export async function POST(req: NextRequest) {
       )
     );
 
+    // Preload franchisees list for resolving franchisee IDs by territory name
+    const franchiseesSnap = await db.collection('franchisees').get().catch(() => null);
+    const franList: any[] = franchiseesSnap
+      ? franchiseesSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      : [];
+
     const companyResolveMap = new Map<string, { exists: boolean; docId: string; data: any }>();
 
     // Batch check direct document ID in chunks of 100
@@ -427,7 +433,32 @@ export async function POST(req: NextRequest) {
         invoiceData.franchisee ||
         invoiceData.franchiseeName ||
         companyData.franchisee ||
+        companyData.franchiseeName ||
         '';
+
+      let resolvedFranchiseeId =
+        bill.franchiseeId ||
+        invoiceData.franchiseeId ||
+        invoiceData.franchisee_id ||
+        invoiceData.franchiseeInternalId ||
+        companyData.franchisee_id ||
+        companyData.franchiseeId ||
+        companyData.franchiseeInternalId ||
+        existingData.franchiseeId ||
+        '';
+
+      if (!resolvedFranchiseeId && franchiseeName) {
+        const targetName = franchiseeName.trim().toLowerCase();
+        const matched = franList.find((f: any) => {
+          const fn = String(f.name || f.franchiseeName || '').trim().toLowerCase();
+          return fn && (fn === targetName || fn.includes(targetName) || targetName.includes(fn));
+        });
+        if (matched) {
+          resolvedFranchiseeId = matched.internalId || matched.id || franchiseeName;
+        } else {
+          resolvedFranchiseeId = franchiseeName;
+        }
+      }
 
       const customerName =
         bill.companyName ||
@@ -441,6 +472,23 @@ export async function POST(req: NextRequest) {
         companyData.internalid ||
         companyDocId;
 
+      const custSubtotalExGst = Number(
+        invoiceData.subtotalExGst ||
+        invoiceData.subtotal ||
+        bill.customerInvoiceSubtotalExGst ||
+        bill.subtotalExGst ||
+        0
+      );
+      const billSubtotal = Number(bill.subtotalExGst || 0);
+      const franchisorRetained =
+        bill.franchisorRetainedExGst !== undefined && bill.franchisorRetainedExGst > 0
+          ? bill.franchisorRetainedExGst
+          : Math.max(0, Number((custSubtotalExGst - billSubtotal).toFixed(2)));
+      const commissionRatePercent =
+        custSubtotalExGst > 0
+          ? Number(((billSubtotal / custSubtotalExGst) * 100).toFixed(1))
+          : 70;
+
       const billRecord: any = {
         id: billId,
         billNumber: bill.billDocumentNumber || billId,
@@ -451,14 +499,16 @@ export async function POST(req: NextRequest) {
         linkedCompanyId: companyDocId,
         customerId: String(customerId || ''),
         customerName: String(customerName || ''),
-        franchiseeId: bill.franchiseeId || invoiceData.franchiseeId || existingData.franchiseeId || '',
-        franchiseeName: String(franchiseeName || ''),
+        franchiseeId: String(resolvedFranchiseeId || franchiseeName || ''),
+        franchiseeName: String(franchiseeName || resolvedFranchiseeId || ''),
         billingMonth,
+        invoiceDate: invoiceData.invoiceDate || bill.billDate || null,
         billDate: bill.billDate || invoiceData.invoiceDate || existingData.billDate || new Date().toISOString().slice(0, 10),
         dueDate: bill.dueDate || existingData.dueDate || null,
         billSubtotalExGst: bill.subtotalExGst,
-        customerInvoiceSubtotalExGst: bill.customerInvoiceSubtotalExGst || bill.subtotalExGst,
-        franchisorRetainedExGst: bill.franchisorRetainedExGst || 0,
+        customerInvoiceSubtotalExGst: custSubtotalExGst,
+        franchisorRetainedExGst: franchisorRetained,
+        commissionRatePercent,
         billGstTotal: bill.gstTotal,
         billTotalIncGst: bill.totalIncGst,
         status: bill.billStatus || existingData.status || 'Open',
@@ -506,8 +556,8 @@ export async function POST(req: NextRequest) {
       currentBatch.set(billDocRef, billRecord, { merge: true });
       currentBatchCount++;
 
-      // Patch parent customer invoice with linked bill details
-      const invoicePatch = {
+      // Patch parent customer invoice with linked bill details and franchisee info
+      const invoicePatch: any = {
         linkedBillId: billId,
         linkedBillNumber: bill.billDocumentNumber || billId,
         linkedBillSubtotalExGst: bill.subtotalExGst,
@@ -516,6 +566,12 @@ export async function POST(req: NextRequest) {
         billStatus: billRecord.status,
         lastUpdatedAt: FieldValue.serverTimestamp()
       };
+      if (resolvedFranchiseeId && !invoiceData.franchiseeId) {
+        invoicePatch.franchiseeId = resolvedFranchiseeId;
+      }
+      if (franchiseeName && !invoiceData.franchiseeName) {
+        invoicePatch.franchiseeName = franchiseeName;
+      }
 
       currentBatch.set(invoiceDocRef, invoicePatch, { merge: true });
       currentBatchCount++;

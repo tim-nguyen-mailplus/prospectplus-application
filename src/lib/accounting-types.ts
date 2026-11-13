@@ -542,7 +542,8 @@ export function hasValidLinkedFranchiseeBill(
   if (!isCsvBill && !isAppBill) return false;
 
   // Franchisee check: must have a designated franchisee (not empty or UNASSIGNED)
-  if (!bill.franchiseeId || String(bill.franchiseeId).toUpperCase() === 'UNASSIGNED') {
+  const effectiveFranchisee = String(bill.franchiseeId || bill.franchiseeName || '').trim();
+  if (!effectiveFranchisee || effectiveFranchisee.toUpperCase() === 'UNASSIGNED') {
     return false;
   }
 
