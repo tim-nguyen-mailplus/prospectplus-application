@@ -15,6 +15,8 @@ import {
   ArrowUpRight,
   TrendingUp,
   AlertTriangle,
+  Loader2,
+  CheckCircle2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -34,6 +36,7 @@ import {
   computeMonthlyCommissionSummary,
   buildHistoricalMoMSeries,
   buildFranchiseeLeagueRows,
+  aggregateAllHistoricalSummaries,
   MonthlyCommissionSummary,
   FranchiseeLeagueRow,
 } from './commission-utils';
@@ -48,6 +51,7 @@ export default function FranchiseeCommissionClient() {
 
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isFiltering, setIsFiltering] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const retryCountRef = React.useRef(0);
   const [allBills, setAllBills] = useState<FranchiseeBill[]>([]);
@@ -57,6 +61,8 @@ export default function FranchiseeCommissionClient() {
   const [activeTab, setActiveTab] = useState<'overview' | 'bills' | 'league'>('overview');
   const [isCapped, setIsCapped] = useState<boolean>(false);
   const [totalMatchingBills, setTotalMatchingBills] = useState<number>(0);
+  const [loadingBills, setLoadingBills] = useState<boolean>(false);
+  const [billsLoadedKey, setBillsLoadedKey] = useState<string | null>(null);
   const [serverHistoricalSeries, setServerHistoricalSeries] = useState<MonthlyCommissionSummary[]>([]);
   const [serverLeagueRows, setServerLeagueRows] = useState<FranchiseeLeagueRow[]>([]);
   const [serverCommissionSummary, setServerCommissionSummary] = useState<MonthlyCommissionSummary | null>(null);
@@ -101,35 +107,49 @@ export default function FranchiseeCommissionClient() {
     return selectedFranchisee;
   }, [isFranchiseeView, userFranchiseeId, selectedFranchisee]);
 
-  // Fetch Bills from Accounting API
-  const loadBillsData = useCallback(
-    async (force = false, monthOverride?: string, franOverride?: string) => {
+  // Fetch Commission data from dedicated high-performance endpoint
+  const loadCommissionData = useCallback(
+    async (
+      force = false,
+      monthOverride?: string,
+      franOverride?: string,
+      withBills?: boolean
+    ) => {
+      const activeFran =
+        franOverride !== undefined
+          ? franOverride
+          : isFranchiseeView && userFranchiseeId
+          ? String(userFranchiseeId).trim()
+          : selectedFranchisee;
+
+      const activeMonth =
+        monthOverride !== undefined ? monthOverride : selectedMonth || 'latest';
+
+      const shouldFetchBills =
+        withBills !== undefined ? withBills : activeTab === 'bills';
+
       try {
+        if (shouldFetchBills) {
+          setLoadingBills(true);
+        }
         if (force) {
           setIsRefreshing(true);
-        } else {
+        } else if (!serverCommissionSummary) {
           setLoading(true);
+        } else {
+          setIsFiltering(true);
         }
         setLoadError(null);
-
-        const activeFran =
-          franOverride !== undefined
-            ? franOverride
-            : isFranchiseeView && userFranchiseeId
-            ? String(userFranchiseeId).trim()
-            : selectedFranchisee;
-
-        const activeMonth =
-          monthOverride !== undefined ? monthOverride : selectedMonth || 'all';
 
         const params = new URLSearchParams({
           refresh: force ? '1' : '0',
           month: activeMonth,
           franchiseeId: activeFran,
           status: 'all',
+          includeBills: shouldFetchBills ? 'true' : 'false',
         });
 
-        const res = await fetch(`/api/accounting/overview?${params.toString()}`, {
+        const res = await fetch(`/api/franchisee-commission/overview?${params.toString()}`, {
           cache: 'no-store',
         });
         if (!res.ok) {
@@ -137,12 +157,14 @@ export default function FranchiseeCommissionClient() {
         }
         const json = await res.json();
 
-        if (json.success && Array.isArray(json.bills)) {
+        if (json.success) {
           retryCountRef.current = 0;
-          const validBills: FranchiseeBill[] = json.bills;
-          setAllBills(validBills);
+          if (Array.isArray(json.bills) && shouldFetchBills) {
+            setAllBills(json.bills);
+            setBillsLoadedKey(`${json.selectedMonth || activeMonth}-${activeFran}`);
+          }
           setIsCapped(Boolean(json.isCapped));
-          setTotalMatchingBills(Number(json.totalMatchingBills || validBills.length));
+          setTotalMatchingBills(Number(json.totalMatchingBills || json.bills?.length || 0));
 
           if (Array.isArray(json.historicalSeries)) {
             setServerHistoricalSeries(json.historicalSeries);
@@ -150,42 +172,27 @@ export default function FranchiseeCommissionClient() {
           if (Array.isArray(json.leagueRows)) {
             setServerLeagueRows(json.leagueRows);
           }
-          if (json.commissionSummary) {
-            setServerCommissionSummary(json.commissionSummary);
+          const summaryData = json.currentSummary || json.commissionSummary;
+          if (summaryData) {
+            setServerCommissionSummary(summaryData);
           }
 
-          // Derive available billing months
-          let sortedMonths: string[] = [];
           if (Array.isArray(json.availableMonths) && json.availableMonths.length > 0) {
-            sortedMonths = json.availableMonths;
-          } else {
-            const monthSet = new Set<string>();
-            validBills.forEach((b) => {
-              if (b.billingMonth && /^\d{4}-\d{2}$/.test(b.billingMonth)) {
-                monthSet.add(b.billingMonth);
-              }
-            });
-            sortedMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+            setAvailableMonths(json.availableMonths);
           }
-          setAvailableMonths(sortedMonths);
 
-          // Default selected month to the latest available month if not already selected
-          setSelectedMonth((prev) => {
-            if (prev && (prev === 'all' || sortedMonths.includes(prev))) {
-              return prev;
-            }
-            return sortedMonths[0] || 'all';
-          });
+          if (json.selectedMonth && (!selectedMonth || selectedMonth === 'latest')) {
+            setSelectedMonth(json.selectedMonth);
+          }
         } else if (!json.success) {
-          throw new Error(json.error || 'Failed to retrieve bills data');
+          throw new Error(json.error || 'Failed to retrieve commission data');
         }
       } catch (err: any) {
-        console.error('[FranchiseeCommission] Error loading bills:', err);
-        // Auto-retry up to 2 times (handles dev server initial compilation / hot reload)
+        console.error('[FranchiseeCommission] Error loading commission data:', err);
         if (retryCountRef.current < 2) {
           retryCountRef.current += 1;
           setTimeout(() => {
-            loadBillsData(false, monthOverride, franOverride);
+            loadCommissionData(false, monthOverride, franOverride, withBills);
           }, 1500);
         } else {
           setLoadError(
@@ -197,16 +204,18 @@ export default function FranchiseeCommissionClient() {
       } finally {
         setLoading(false);
         setIsRefreshing(false);
+        setIsFiltering(false);
+        setLoadingBills(false);
       }
     },
-    [isFranchiseeView, userFranchiseeId, selectedFranchisee, selectedMonth]
+    [isFranchiseeView, userFranchiseeId, selectedFranchisee, selectedMonth, activeTab, serverCommissionSummary]
   );
 
   useEffect(() => {
     if (!authLoading) {
-      loadBillsData(false);
+      loadCommissionData(false);
     }
-  }, [authLoading, loadBillsData]);
+  }, [authLoading, loadCommissionData]);
 
   // If franchisee view, lock selectedFranchisee
   useEffect(() => {
@@ -215,13 +224,48 @@ export default function FranchiseeCommissionClient() {
     }
   }, [isFranchiseeView, userFranchiseeId]);
 
-  // Compute metrics for the active month and filter
+  // Compute metrics for the active month and filter instantly in memory (0ms)
   const currentSummary = useMemo(() => {
-    if (serverCommissionSummary && serverCommissionSummary.month === selectedMonth) {
+    // 1. If a specific month is selected and available in serverHistoricalSeries, return it in 0ms
+    if (selectedMonth && selectedMonth !== 'all' && serverHistoricalSeries.length > 0) {
+      const match = serverHistoricalSeries.find((s) => s.month === selectedMonth);
+      if (match) return match;
+    }
+
+    // 2. If 'all' months selected, roll up all historical series in memory (0ms)
+    if (selectedMonth === 'all' && serverHistoricalSeries.length > 0) {
+      return aggregateAllHistoricalSummaries(serverHistoricalSeries);
+    }
+
+    // 3. Fallback to serverCommissionSummary if month matches
+    if (serverCommissionSummary && (selectedMonth === 'all' || serverCommissionSummary.month === selectedMonth)) {
       return serverCommissionSummary;
     }
-    return computeMonthlyCommissionSummary(allBills, selectedMonth, effectiveFranchiseeFilter);
-  }, [serverCommissionSummary, allBills, selectedMonth, effectiveFranchiseeFilter]);
+
+    // 4. Fallback to computing from loaded bills
+    if (allBills.length > 0) {
+      return computeMonthlyCommissionSummary(allBills, selectedMonth, effectiveFranchiseeFilter);
+    }
+
+    // 5. Default safe summary
+    return (
+      serverCommissionSummary || {
+        month: selectedMonth || 'latest',
+        formattedMonth: formatBillingMonth(selectedMonth || 'latest'),
+        customerInvoicedExGst: 0,
+        totalCommissionExGst: 0,
+        totalCommissionIncGst: 0,
+        paidCommissionIncGst: 0,
+        awaitingCommissionIncGst: 0,
+        franchisorRetainedExGst: 0,
+        retainedMarginPercent: 0,
+        billsCount: 0,
+        paidBillsCount: 0,
+        awaitingBillsCount: 0,
+        averageCommissionRate: 0,
+      }
+    );
+  }, [serverCommissionSummary, serverHistoricalSeries, allBills, selectedMonth, effectiveFranchiseeFilter]);
 
   // Compute historical MoM series
   const historicalSeries = useMemo(() => {
@@ -269,7 +313,7 @@ export default function FranchiseeCommissionClient() {
   const handleSelectFranchiseeFromLeague = (franId: string) => {
     setSelectedFranchisee(franId);
     setActiveTab('bills');
-    loadBillsData(false, selectedMonth, franId);
+    loadCommissionData(false, selectedMonth, franId, true);
   };
 
   if (authLoading || loading) {
@@ -311,7 +355,7 @@ export default function FranchiseeCommissionClient() {
             size="sm"
             onClick={() => {
               retryCountRef.current = 0;
-              loadBillsData(true);
+              loadCommissionData(true, selectedMonth, effectiveFranchiseeFilter, activeTab === 'bills');
             }}
             className="h-8 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold gap-1.5 shrink-0 cursor-pointer"
           >
@@ -376,7 +420,9 @@ export default function FranchiseeCommissionClient() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => loadBillsData(true)}
+            onClick={() =>
+              loadCommissionData(true, selectedMonth, effectiveFranchiseeFilter, activeTab === 'bills')
+            }
             disabled={isRefreshing || loading}
             className="h-9 bg-white border-slate-200 text-slate-700 hover:bg-slate-50 text-xs gap-1.5 shadow-xs cursor-pointer"
           >
@@ -410,7 +456,13 @@ export default function FranchiseeCommissionClient() {
 
             <button
               type="button"
-              onClick={() => setActiveTab('bills')}
+              onClick={() => {
+                setActiveTab('bills');
+                const key = `${selectedMonth}-${effectiveFranchiseeFilter}`;
+                if (billsLoadedKey !== key) {
+                  loadCommissionData(false, selectedMonth, effectiveFranchiseeFilter, true);
+                }
+              }}
               className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
                 activeTab === 'bills'
                   ? 'bg-[#095c7b] text-white shadow-xs'
@@ -426,7 +478,7 @@ export default function FranchiseeCommissionClient() {
                     : 'bg-slate-200 text-slate-700'
                 }`}
               >
-                {filteredBills.length}
+                {totalMatchingBills > 0 ? totalMatchingBills : filteredBills.length}
               </span>
             </button>
 
@@ -455,11 +507,24 @@ export default function FranchiseeCommissionClient() {
             )}
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-500 font-mono">
-            <span>Period:</span>
-            <span className="font-bold text-slate-800">
-              {formatBillingMonth(selectedMonth)}
-            </span>
+          <div className="flex items-center gap-3 text-xs">
+            {isFiltering ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#095c7b]/10 text-[#095c7b] border border-[#095c7b]/25 animate-pulse">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Updating metrics...
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium text-slate-600 bg-slate-100/90 border border-slate-200">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                Synced
+              </span>
+            )}
+            <div className="flex items-center gap-1 text-slate-500 font-mono">
+              <span>Period:</span>
+              <span className="font-bold text-slate-800">
+                {formatBillingMonth(selectedMonth)}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -475,7 +540,9 @@ export default function FranchiseeCommissionClient() {
               value={selectedMonth}
               onValueChange={(m) => {
                 setSelectedMonth(m);
-                loadBillsData(false, m, effectiveFranchiseeFilter);
+                if (effectiveFranchiseeFilter !== 'all' || activeTab === 'bills' || activeTab === 'league') {
+                  loadCommissionData(false, m, effectiveFranchiseeFilter, activeTab === 'bills');
+                }
               }}
             >
               <SelectTrigger className="h-9 text-xs bg-slate-50/80 border-slate-200 focus:bg-white">
@@ -510,7 +577,7 @@ export default function FranchiseeCommissionClient() {
                 value={selectedFranchisee}
                 onValueChange={(f) => {
                   setSelectedFranchisee(f);
-                  loadBillsData(false, selectedMonth, f);
+                  loadCommissionData(false, selectedMonth, f, activeTab === 'bills');
                 }}
                 includeAllOption={true}
                 allOptionLabel="All Franchisees (Network-Wide)"
@@ -528,7 +595,7 @@ export default function FranchiseeCommissionClient() {
                 size="sm"
                 onClick={() => {
                   setSelectedFranchisee('all');
-                  loadBillsData(false, selectedMonth, 'all');
+                  loadCommissionData(false, selectedMonth, 'all', activeTab === 'bills');
                 }}
                 className="h-9 text-xs text-slate-600 hover:text-slate-900"
               >
@@ -545,6 +612,7 @@ export default function FranchiseeCommissionClient() {
         isFranchiseeView={isFranchiseeView}
         selectedMonth={selectedMonth}
         franchiseeName={selectedFranchiseeLabel}
+        isFiltering={isFiltering}
       />
 
       {/* Active Tab View */}
@@ -554,9 +622,12 @@ export default function FranchiseeCommissionClient() {
           selectedMonth={selectedMonth}
           onSelectMonth={(m) => {
             setSelectedMonth(m);
-            loadBillsData(false, m, effectiveFranchiseeFilter);
+            if (effectiveFranchiseeFilter !== 'all') {
+              loadCommissionData(false, m, effectiveFranchiseeFilter, false);
+            }
           }}
           isFranchiseeView={isFranchiseeView}
+          isFiltering={isFiltering}
         />
       )}
 
@@ -568,6 +639,7 @@ export default function FranchiseeCommissionClient() {
           isFranchiseeView={isFranchiseeView}
           isCapped={isCapped}
           totalMatchingBills={totalMatchingBills}
+          isLoading={loadingBills}
         />
       )}
 

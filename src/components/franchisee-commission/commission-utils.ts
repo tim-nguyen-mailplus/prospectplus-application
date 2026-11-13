@@ -433,3 +433,51 @@ export function sortFranchiseesAlphabetically<T extends { name?: string; franchi
   });
 }
 
+/**
+ * Aggregates an array of MonthlyCommissionSummary items into a single cumulative summary
+ */
+export function aggregateAllHistoricalSummaries(
+  series: MonthlyCommissionSummary[]
+): MonthlyCommissionSummary {
+  let custInvoiced = 0;
+  let commEx = 0;
+  let commInc = 0;
+  let paidInc = 0;
+  let awaitingInc = 0;
+  let retainedEx = 0;
+  let billsCount = 0;
+  let paidBillsCount = 0;
+  let awaitingBillsCount = 0;
+
+  for (const s of series) {
+    custInvoiced += s.customerInvoicedExGst || 0;
+    commEx += s.totalCommissionExGst || 0;
+    commInc += s.totalCommissionIncGst || 0;
+    paidInc += s.paidCommissionIncGst || 0;
+    awaitingInc += s.awaitingCommissionIncGst || 0;
+    retainedEx += s.franchisorRetainedExGst || 0;
+    billsCount += s.billsCount || 0;
+    paidBillsCount += s.paidBillsCount || 0;
+    awaitingBillsCount += s.awaitingBillsCount || 0;
+  }
+
+  const marginPct = custInvoiced > 0 ? Number(((retainedEx / custInvoiced) * 100).toFixed(1)) : 0;
+  const avgRate = custInvoiced > 0 ? Math.round((commEx / custInvoiced) * 100) : 70;
+
+  return {
+    month: 'all',
+    formattedMonth: 'All Historical Months',
+    customerInvoicedExGst: Number(custInvoiced.toFixed(2)),
+    totalCommissionExGst: Number(commEx.toFixed(2)),
+    totalCommissionIncGst: Number(commInc.toFixed(2)),
+    paidCommissionIncGst: Number(paidInc.toFixed(2)),
+    awaitingCommissionIncGst: Number(awaitingInc.toFixed(2)),
+    franchisorRetainedExGst: Number(retainedEx.toFixed(2)),
+    retainedMarginPercent: marginPct,
+    billsCount,
+    paidBillsCount,
+    awaitingBillsCount,
+    averageCommissionRate: avgRate,
+  };
+}
+

@@ -15,6 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
   AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { FranchiseeBill } from '@/lib/accounting-types';
 import { formatCurrency } from './commission-utils';
@@ -27,6 +28,7 @@ interface ItemizedBillsTableProps {
   isFranchiseeView: boolean;
   isCapped?: boolean;
   totalMatchingBills?: number;
+  isLoading?: boolean;
 }
 
 export function ItemizedBillsTable({
@@ -36,6 +38,7 @@ export function ItemizedBillsTable({
   isFranchiseeView,
   isCapped = false,
   totalMatchingBills,
+  isLoading = false,
 }: ItemizedBillsTableProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'awaiting'>('all');
@@ -236,7 +239,19 @@ export function ItemizedBillsTable({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {paginatedBills.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td
+                    colSpan={isFranchiseeView ? 9 : 10}
+                    className="py-16 text-center text-slate-500"
+                  >
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <RefreshCw className="h-5 w-5 text-[#095c7b] animate-spin" />
+                      <span className="font-semibold text-xs text-slate-700">Loading itemized customer bills...</span>
+                    </div>
+                  </td>
+                </tr>
+              ) : paginatedBills.length === 0 ? (
                 <tr>
                   <td
                     colSpan={isFranchiseeView ? 9 : 10}

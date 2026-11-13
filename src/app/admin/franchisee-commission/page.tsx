@@ -1,16 +1,22 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { FullScreenLoader } from '@/components/ui/loader';
 import FranchiseeCommissionClient from '@/components/franchisee-commission/franchisee-commission-client';
-import { canAccessFranchiseeCommission } from '@/lib/lead-permissions';
-import { ShieldAlert } from 'lucide-react';
+import { FranchiseeCommissionComingSoon } from '@/components/franchisee-commission/franchisee-commission-coming-soon';
+import {
+  canAccessFranchiseeCommission,
+  canAccessAccountingAndFinance,
+  isFranchiseeRole,
+} from '@/lib/lead-permissions';
+import { ShieldAlert, Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 
 export default function FranchiseeCommissionPage() {
   const { user, loading, isSuperAdmin, userProfile } = useAuth();
+  const [adminPreviewComingSoon, setAdminPreviewComingSoon] = useState(false);
 
   if (loading) {
     return <FullScreenLoader />;
@@ -39,10 +45,45 @@ export default function FranchiseeCommissionPage() {
     );
   }
 
+  // Check if the user is a Franchisee role (and not finance/superadmin staff)
+  const isFinance = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
+  const isFranchisee =
+    isFranchiseeRole(userProfile) ||
+    String(userProfile?.activeRole || userProfile?.role || '').toLowerCase() === 'franchisee' ||
+    Boolean(userProfile?.franchiseeId);
+
+  const shouldShowComingSoon =
+    (!isSuperAdmin && !isFinance && isFranchisee) || adminPreviewComingSoon;
+
+  if (shouldShowComingSoon) {
+    return (
+      <div className="flex-1 w-full bg-[#d0dfcd]">
+        <FranchiseeCommissionComingSoon
+          franchiseeName={(userProfile as any)?.franchiseeName || (userProfile as any)?.territoryName}
+          franchiseeId={userProfile?.franchiseeId || (userProfile as any)?.franchiseeInternalId}
+          userEmail={user?.email || ''}
+          canPreviewLive={isSuperAdmin || isFinance}
+          onPreviewLiveDashboard={() => setAdminPreviewComingSoon(false)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 w-full bg-[#d0dfcd]">
+      {(isSuperAdmin || isFinance) && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 flex justify-end">
+          <button
+            type="button"
+            onClick={() => setAdminPreviewComingSoon(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/90 text-slate-700 hover:text-[#095c7b] border border-slate-200/80 shadow-xs transition-colors cursor-pointer"
+          >
+            <Eye className="h-3.5 w-3.5 text-[#095c7b]" />
+            <span>Preview Franchisee Coming Soon View</span>
+          </button>
+        </div>
+      )}
       <FranchiseeCommissionClient />
     </div>
   );
 }
-

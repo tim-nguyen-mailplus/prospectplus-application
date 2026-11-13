@@ -8,6 +8,7 @@ import {
   buildHistoricalMoMSeries,
   buildFranchiseeLeagueRows,
   sortFranchiseesAlphabetically,
+  aggregateAllHistoricalSummaries,
 } from './commission-utils';
 import { FranchiseeBill } from '@/lib/accounting-types';
 
@@ -166,6 +167,52 @@ async function runTests() {
     sorted.map((s) => s.name),
     ['MailPlus Adelaide', 'MailPlus Brisbane 1', 'MailPlus Brisbane 2', 'MailPlus Brisbane 10']
   );
+  passed++;
+
+  // 8. aggregateAllHistoricalSummaries
+  const sampleSeries = [
+    {
+      month: '2026-09',
+      formattedMonth: 'Sep 2026',
+      customerInvoicedExGst: 10000,
+      totalCommissionExGst: 7000,
+      totalCommissionIncGst: 7700,
+      paidCommissionIncGst: 5000,
+      awaitingCommissionIncGst: 2700,
+      franchisorRetainedExGst: 3000,
+      retainedMarginPercent: 30,
+      billsCount: 50,
+      paidBillsCount: 30,
+      awaitingBillsCount: 20,
+      averageCommissionRate: 70,
+    },
+    {
+      month: '2026-10',
+      formattedMonth: 'Oct 2026',
+      customerInvoicedExGst: 12000,
+      totalCommissionExGst: 8400,
+      totalCommissionIncGst: 9240,
+      paidCommissionIncGst: 9240,
+      awaitingCommissionIncGst: 0,
+      franchisorRetainedExGst: 3600,
+      retainedMarginPercent: 30,
+      billsCount: 60,
+      paidBillsCount: 60,
+      awaitingBillsCount: 0,
+      averageCommissionRate: 70,
+    },
+  ];
+  const cumulative = aggregateAllHistoricalSummaries(sampleSeries);
+  assert.equal(cumulative.month, 'all');
+  assert.equal(cumulative.customerInvoicedExGst, 22000);
+  assert.equal(cumulative.totalCommissionExGst, 15400);
+  assert.equal(cumulative.totalCommissionIncGst, 16940);
+  assert.equal(cumulative.paidCommissionIncGst, 14240);
+  assert.equal(cumulative.awaitingCommissionIncGst, 2700);
+  assert.equal(cumulative.billsCount, 110);
+  assert.equal(cumulative.paidBillsCount, 90);
+  assert.equal(cumulative.awaitingBillsCount, 20);
+  assert.equal(cumulative.retainedMarginPercent, 30);
   passed++;
 
   console.log(`[PASS] All ${passed} Commission Utils unit tests passed successfully.`);

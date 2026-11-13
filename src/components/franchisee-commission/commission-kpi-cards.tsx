@@ -16,12 +16,14 @@ interface CommissionKpiCardsProps {
   isFranchiseeView: boolean;
   franchiseeName?: string;
   selectedMonth: string;
+  isFiltering?: boolean;
 }
 
 export function CommissionKpiCards({
   summary,
   isFranchiseeView,
   selectedMonth,
+  isFiltering = false,
 }: CommissionKpiCardsProps) {
   const isAllMonths = !selectedMonth || selectedMonth === 'all';
   const momComm = summary.momDeltaCommissionExGst;
@@ -37,7 +39,12 @@ export function CommissionKpiCards({
 
   if (isFranchiseeView) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div
+        className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 relative transition-all duration-200 ${
+          isFiltering ? 'opacity-60 scale-[0.995]' : 'opacity-100 scale-100'
+        }`}
+        aria-busy={isFiltering}
+      >
         {/* KPI 1: My Commission Earned */}
         <div className="rounded-2xl p-5 bg-white border border-slate-200/80 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
@@ -178,7 +185,12 @@ export function CommissionKpiCards({
 
   // Finance Manager View
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div
+      className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 relative transition-all duration-200 ${
+        isFiltering ? 'opacity-60 scale-[0.995]' : 'opacity-100 scale-100'
+      }`}
+      aria-busy={isFiltering}
+    >
       {/* KPI 1: Network Commission Liability */}
       <div className="rounded-2xl p-5 bg-white border border-slate-200/80 shadow-sm flex flex-col justify-between">
         <div className="flex items-center justify-between">
