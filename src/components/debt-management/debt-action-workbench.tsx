@@ -585,7 +585,7 @@ export function DebtActionWorkbench({
     return list;
   }, [account?.invoices, invoiceSortKey, invoiceSortDir]);
 
-  // Delinquency Risk Scoring
+  // Overdue Risk Scoring
   const getRiskLevel = () => {
     if (!account) return { label: 'Unknown Risk', color: 'bg-slate-500 text-white' };
     if (account.cancellationRequested) return { label: 'Cancellation Escalated', color: 'bg-rose-600 text-white' };
@@ -985,10 +985,10 @@ export function DebtActionWorkbench({
             </div>
           </div>
 
-          {/* Right: Total Delinquent Balance Exposure Card */}
+          {/* Right: Total Overdue Balance Exposure Card */}
           <div className="shrink-0 bg-slate-50 border border-slate-200/90 rounded-2xl p-5 shadow-xs lg:min-w-[280px] text-left lg:text-right space-y-1.5">
             <div className="text-[11px] uppercase tracking-wider text-slate-500 font-bold">
-              Total Delinquent Balance
+              Total Overdue Balance
             </div>
             <div className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-rose-600">
               ${account.totalOverdueBalance.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}

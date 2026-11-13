@@ -33,7 +33,7 @@ interface DebtCancellationDialogProps {
 }
 
 const CANCELLATION_REASONS = [
-  'Non-Payment / Long Delinquent Debt',
+  'Non-Payment / Long Overdue Debt',
   'Refusal to Pay / Disputed Contract',
   'Business Closed / Liquidation / Insolvency',
   'Switched to Competitor (Price/Service)',

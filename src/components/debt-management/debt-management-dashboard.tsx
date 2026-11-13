@@ -673,7 +673,7 @@ export default function DebtManagementDashboard() {
 
     toast({
       title: 'Report Exported',
-      description: `Downloaded CSV with ${processedAccounts.length} delinquent accounts.`,
+      description: `Downloaded CSV with ${processedAccounts.length} overdue accounts.`,
     });
   };
 
@@ -775,7 +775,7 @@ export default function DebtManagementDashboard() {
             Debt Management &amp; Call Down Workbench
           </h1>
           <p className="text-xs lg:text-sm text-slate-700 font-medium mt-0.5">
-            Systematic calling queue for delinquent accounts, promise-to-pay commitments, and concessions
+            Systematic calling queue for overdue accounts, promise-to-pay commitments, and concessions
           </p>
         </div>
 
@@ -852,7 +852,7 @@ export default function DebtManagementDashboard() {
               })}
             </div>
             <div className="text-xs text-slate-500 font-medium mt-1 flex items-center gap-1.5">
-              <span>{summary?.totalOverdueAccounts ?? 0} delinquent accounts</span>
+              <span>{summary?.totalOverdueAccounts ?? 0} overdue accounts</span>
               <span>•</span>
               <span>{summary?.totalOverdueInvoices ?? 0} invoices</span>
             </div>
@@ -1030,7 +1030,7 @@ export default function DebtManagementDashboard() {
                   : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/50'
               }`}
             >
-              {canDistribute ? 'All Delinquent Queue' : 'My Assigned Queue'}
+              {canDistribute ? 'All Overdue Queue' : 'My Assigned Queue'}
               <span className="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-slate-200 text-slate-700">
                 {tabCounts.all}
               </span>
@@ -1365,7 +1365,7 @@ export default function DebtManagementDashboard() {
                         No overdue accounts found in this view!
                       </span>
                       <span className="text-xs text-slate-500 leading-relaxed">
-                        All invoices are current or paid up. Switch tabs or clear your search filters to explore other delinquent records.
+                        All invoices are current or paid up. Switch tabs or clear your search filters to explore other overdue records.
                       </span>
                       {(search || assigneeFilter !== 'all' || agingFilter !== 'all' || statusFilter !== 'all' || activeTab !== 'all') && (
                         <Button
@@ -1726,7 +1726,7 @@ export default function DebtManagementDashboard() {
                   : (currentPage - 1) * pageSize + 1}
                 –{Math.min(currentPage * pageSize, processedAccounts.length)}
               </strong>{' '}
-              of <strong>{processedAccounts.length}</strong> delinquent accounts
+              of <strong>{processedAccounts.length}</strong> overdue accounts
               {processedAccounts.length !== visibleAccounts.length && (
                 <span className="text-slate-400 ml-1">
                   (filtered from {visibleAccounts.length})

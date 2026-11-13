@@ -488,7 +488,7 @@ export async function fetchOpenTicketsForCompany(
 }
 
 /**
- * Server-side loader to fetch and organize all overdue accounts and delinquent invoices.
+ * Server-side loader to fetch and organize all overdue accounts and overdue invoices.
  * Rule: Shows invoices strictly AFTER their due date.
  */
 export async function loadOverdueDebtAccounts(
@@ -1132,8 +1132,8 @@ export async function escalateDebtCancellationRequest(
     franchisee: compData.franchiseeName || compData.franchisee || 'Unassigned',
     cancellationTheme: 'Debt Collection Escalation',
     cancellationWhy: 'Unpaid Overdue Invoices',
-    cancellationReason: cancellationReason || 'Non-Payment / Delinquent Debt',
-    cancellationNotes: cancellationNotes || 'Escalated by Debt Management Team due to delinquent overdue balance.',
+    cancellationReason: cancellationReason || 'Non-Payment / Long Overdue Debt',
+    cancellationNotes: cancellationNotes || 'Escalated by Debt Management Team due to unpaid overdue balance.',
     cancellationDate: requestedEffectiveDate || getTodayDateString(),
     requestedBy: author.name,
     capturedBy: `Debt Team (${author.name})`,
@@ -1183,8 +1183,8 @@ export async function escalateDebtCancellationRequest(
       contactEmail: compData.email || '',
       contactPhone: compData.phone || '',
       cancellationTheme: 'Debt Collection Escalation',
-      cancellationWhy: 'Delinquent Overdue Invoices',
-      cancellationReason: cancellationReason || 'Delinquent Overdue Invoices',
+      cancellationWhy: 'Unpaid Overdue Invoices',
+      cancellationReason: cancellationReason || 'Unpaid Overdue Invoices',
       cancellationNotes: cancellationNotes || 'Escalated directly from the Debt Collection workbench by ' + author.name,
       cancellationDate: requestedEffectiveDate || getTodayDateString(),
       processedBy: `Debt Management Team (${author.name})`,
@@ -1394,7 +1394,7 @@ export async function notifyInvoicePaymentWatchers(
                 Hi <strong>${watcher.name}</strong>,
               </p>
               <p style="margin: 0 0 24px; font-size: 14px; color: #4a5568;">
-                You tagged this invoice for payment tracking. We're pleased to confirm that payment has now been received and recorded in MailPlus. This invoice has been cleared from your delinquent call down list.
+                You tagged this invoice for payment tracking. We're pleased to confirm that payment has now been received and recorded in MailPlus. This invoice has been cleared from your overdue call down list.
               </p>
 
               <!-- Payment Summary Table Card -->
