@@ -9,6 +9,10 @@ import {
   buildFranchiseeLeagueRows,
   sortFranchiseesAlphabetically,
   aggregateAllHistoricalSummaries,
+  inferFranchiseeState,
+  extractTopCustomerAccounts,
+  isBillPaid,
+  isBillVoided,
 } from './commission-utils';
 import { FranchiseeBill } from '@/lib/accounting-types';
 
@@ -213,6 +217,86 @@ async function runTests() {
   assert.equal(cumulative.paidBillsCount, 90);
   assert.equal(cumulative.awaitingBillsCount, 20);
   assert.equal(cumulative.retainedMarginPercent, 30);
+  passed++;
+
+  // 12. inferFranchiseeState
+  assert.equal(inferFranchiseeState('MailPlus Sydney Central'), 'NSW');
+  assert.equal(inferFranchiseeState('MailPlus Melbourne CBD'), 'VIC');
+  assert.equal(inferFranchiseeState('MailPlus Brisbane North'), 'QLD');
+  assert.equal(inferFranchiseeState('MailPlus Perth Central'), 'WA');
+  assert.equal(inferFranchiseeState('MailPlus Adelaide Metro'), 'SA');
+  assert.equal(inferFranchiseeState('MailPlus Hobart'), 'TAS');
+  assert.equal(inferFranchiseeState('MailPlus Darwin'), 'NT');
+  assert.equal(inferFranchiseeState('MailPlus Canberra Fyshwick'), 'ACT');
+  assert.equal(inferFranchiseeState('MailPlus Regional QLD'), 'QLD');
+  assert.equal(inferFranchiseeState('MailPlus Unknown', 'NSW'), 'NSW');
+  passed++;
+
+  // 13. extractTopCustomerAccounts
+  const customerBills: Partial<FranchiseeBill>[] = [
+    {
+      customerId: 'CUST-A',
+      customerName: 'Acme Logistics',
+      customerInvoiceSubtotalExGst: 1000,
+      billSubtotalExGst: 700,
+      billTotalIncGst: 770,
+      status: 'Paid',
+    },
+    {
+      customerId: 'CUST-A',
+      customerName: 'Acme Logistics',
+      customerInvoiceSubtotalExGst: 500,
+      billSubtotalExGst: 350,
+      billTotalIncGst: 385,
+      status: 'Paid',
+    },
+    {
+      customerId: 'CUST-B',
+      customerName: 'Beta Retail',
+      customerInvoiceSubtotalExGst: 800,
+      billSubtotalExGst: 560,
+      billTotalIncGst: 616,
+      status: 'Awaiting Customer Payment',
+    },
+  ];
+  const topAccounts = extractTopCustomerAccounts(customerBills as FranchiseeBill[]);
+  assert.equal(topAccounts.length, 2);
+  assert.equal(topAccounts[0].customerName, 'Acme Logistics');
+  assert.equal(topAccounts[0].customerInvoicedExGst, 1500);
+  assert.equal(topAccounts[0].billsCount, 2);
+  assert.equal(topAccounts[0].paymentStatus, 'Paid');
+  assert.equal(topAccounts[1].customerName, 'Beta Retail');
+  assert.equal(topAccounts[1].customerInvoicedExGst, 800);
+  assert.equal(topAccounts[1].paymentStatus, 'Awaiting');
+  passed++;
+
+  // 14. isBillPaid & isBillVoided (Resolving "Paid in Full" vs "Awaiting pay")
+  assert.equal(isBillPaid({ status: 'Paid in Full' }), true);
+  assert.equal(isBillPaid({ status: 'Paid In Full' }), true);
+  assert.equal(isBillPaid({ status: 'PAID IN FULL' }), true);
+  assert.equal(isBillPaid({ status: 'Paid' }), true);
+  assert.equal(isBillPaid({ status: 'paid' }), true);
+  assert.equal(isBillPaid({ status: 'Fully Paid' }), true);
+  assert.equal(isBillPaid({ status: 'Closed - Paid' }), true);
+  assert.equal(isBillPaid({ customerInvoiceStatus: 'Paid in Full' }), true);
+  assert.equal(isBillPaid({ customerInvoiceStatus: 'Paid' }), true);
+  assert.equal(isBillPaid({ paidAt: '2026-10-15T00:00:00Z' }), true);
+  assert.equal(isBillPaid({ paymentDate: '2026-10-15' }), true);
+  assert.equal(isBillPaid({ amountOutstandingIncGst: 0, amountPaidIncGst: 770 }), true);
+
+  // Awaiting checks
+  assert.equal(isBillPaid({ status: 'Awaiting Customer Payment' }), false);
+  assert.equal(isBillPaid({ status: 'Open' }), false);
+  assert.equal(isBillPaid({ status: 'Pending' }), false);
+  assert.equal(isBillPaid({}), false);
+
+  // Voided checks
+  assert.equal(isBillVoided({ status: 'Voided' }), true);
+  assert.equal(isBillVoided({ status: 'Void' }), true);
+  assert.equal(isBillVoided({ customerInvoiceStatus: 'Voided' }), true);
+  assert.equal(isBillVoided({ status: 'Paid' }), false);
+  assert.equal(isBillPaid({ status: 'Voided' }), false);
+  assert.equal(isBillPaid({ status: 'Paid in Full', customerInvoiceStatus: 'Voided' }), false);
   passed++;
 
   console.log(`[PASS] All ${passed} Commission Utils unit tests passed successfully.`);

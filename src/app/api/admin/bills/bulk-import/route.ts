@@ -599,14 +599,9 @@ export async function POST(req: NextRequest) {
       currentBatch.set(billDocRef, billRecord, { merge: true });
       currentBatchCount++;
 
-      // Patch parent customer invoice with linked bill details and franchisee info
+      // Decoupled Storage (Option 1): Store only lightweight foreign key pointer on invoice
       const invoicePatch: any = {
         linkedBillId: billId,
-        linkedBillNumber: bill.billDocumentNumber || billId,
-        linkedBillSubtotalExGst: bill.subtotalExGst,
-        linkedBillGstTotal: bill.gstTotal,
-        linkedBillTotalIncGst: bill.totalIncGst,
-        billStatus: billRecord.status,
         lastUpdatedAt: FieldValue.serverTimestamp()
       };
       if (resolvedFranchiseeId && !invoiceData.franchiseeId) {

@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneCall, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ShieldCheck, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu, Barcode, Receipt } from "lucide-react"
+import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneCall, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ShieldCheck, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Box, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu, Barcode, Receipt, BookOpen } from "lucide-react"
 import { useAuth } from "@/hooks/use-auth"
 import { useToast } from "@/hooks/use-toast"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -216,7 +216,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       }
       return 'finance-accounting';
     }
-    if (path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/financial-reporting')) {
+    if (path.startsWith('/admin/chart-of-accounts') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/admin/products') || path.startsWith('/financial-reporting')) {
       return 'finance-accounting';
     }
     if (path.startsWith('/admin/dashboard') || path.startsWith('/admin/mailbox')) {
@@ -515,10 +515,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/account-lookup': { label: 'Universal Lookup', category: 'Search & AI', icon: Search, href: '/account-lookup' },
     '/ask': { label: 'Ask Prospect+', category: 'Search & AI', icon: Sparkles, href: '/ask' },
 
-    // Dashboards
+    // Dashboards & Financial
     '/admin/dashboard': { label: 'Executive Dashboard', category: 'Dashboards', icon: LayoutDashboard, href: '/admin/dashboard' },
-    '/admin/financial-dashboard': { label: 'Financial & Accounting', category: 'Dashboards', icon: DollarSign, href: '/admin/financial-dashboard' },
-    '/admin/accounting': { label: 'Accounting & Franchisee Bills', category: 'Dashboards', icon: DollarSign, href: '/admin/accounting' },
+    '/admin/chart-of-accounts': { label: 'Chart of Accounts & GL', category: 'Finance & Accounting', icon: BookOpen, href: '/admin/chart-of-accounts' },
+    '/admin/financial-dashboard': { label: 'Chart of Accounts & GL', category: 'Finance & Accounting', icon: BookOpen, href: '/admin/chart-of-accounts' },
+    '/admin/accounting': { label: 'Chart of Accounts & GL', category: 'Finance & Accounting', icon: BookOpen, href: '/admin/chart-of-accounts' },
     '/admin/franchisee-commission': { label: 'Franchisee Commission', category: 'Finance & Accounting', icon: Receipt, href: '/admin/franchisee-commission' },
     '/financial-reporting': { label: 'Financial Management Report', category: 'Finance & Accounting', icon: TrendingUp, href: '/financial-reporting' },
     '/admin/debt-management': { label: 'Debt Management & Collections', category: 'Debt Management', icon: PhoneCall, href: '/admin/debt-management' },
@@ -632,7 +633,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/franchisees/operators': { label: 'Operators Directory', category: 'Network', icon: Users, href: '/admin/franchisees/operators' },
     '/admin/franchisees/territory-map': { label: 'Franchisee Territory Map', category: 'Network', icon: Map, href: '/admin/franchisees/territory-map' },
     '/admin/franchisees/suburb-mapping': { label: 'Suburb & Lodgement Mapping', category: 'Network', icon: MapPin, href: '/admin/franchisees/suburb-mapping' },
-    '/admin/services': { label: 'Service Line Items & Commissions', category: 'Settings', icon: Package, href: '/admin/services' },
+    '/admin/services': { label: 'Invoicing Services', category: 'Settings', icon: Package, href: '/admin/services' },
+    '/admin/products': { label: 'Invoicing Products', category: 'Settings', icon: Box, href: '/admin/products' },
     '/admin/settings/cancellation-reasons': { label: 'Cancellation Hierarchy', category: 'Settings', icon: ListTree, href: '/admin/settings/cancellation-reasons' },
   };
 
@@ -678,7 +680,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (pathname.startsWith('/account-manager/reports') || pathname.startsWith('/revenue-analysis') || pathname.startsWith('/customer-success/reporting') || pathname.startsWith('/field-activity-report') || pathname.startsWith('/admin/deployments')) {
         setExpandedStates(prev => ({ ...prev, 'op-reports': true }));
       }
-      if (pathname.startsWith('/admin/settings') || pathname.startsWith('/admin/services') || pathname.startsWith('/admin/login-report') || pathname.startsWith('/admin/app-tickets') || pathname.startsWith('/admin/data') || pathname.startsWith('/admin/locations/import')) {
+      if (pathname.startsWith('/admin/settings') || pathname.startsWith('/admin/services') || pathname.startsWith('/admin/products') || pathname.startsWith('/admin/login-report') || pathname.startsWith('/admin/app-tickets') || pathname.startsWith('/admin/data') || pathname.startsWith('/admin/locations/import')) {
         setExpandedStates(prev => ({ ...prev, 'admin-settings': true }));
       }
       setExpandedStates(prev => ({ ...prev, 'reporting': false }));
@@ -1207,10 +1209,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       case 'finance-accounting': {
         const financeItems: Array<{ href: string; label: string; icon: React.ElementType }> = [];
         if (canAccessAccounting) {
-          financeItems.push({ href: '/admin/financial-dashboard', label: 'Accounting & Bills', icon: DollarSign });
+          financeItems.push({ href: '/admin/chart-of-accounts', label: 'Chart of Accounts & GL', icon: BookOpen });
           financeItems.push({ href: '/admin/franchisee-commission', label: 'Franchisee Commission', icon: Receipt });
           financeItems.push({ href: '/financial-reporting', label: 'Financial Management Report', icon: TrendingUp });
-          financeItems.push({ href: '/admin/services', label: 'Service Commissions', icon: Package });
+          financeItems.push({ href: '/admin/services', label: 'Invoicing Services', icon: Package });
+          financeItems.push({ href: '/admin/products', label: 'Invoicing Products', icon: Box });
           financeItems.push({ href: '/admin/customer-invoicing', label: 'Customer Invoicing', icon: FileText });
         }
         return financeItems;
@@ -1417,7 +1420,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 isGroupActive && "bg-white/15 text-[#eaf143]"
               )}
             >
-              <IconComp className={cn("h-4 w-4", isGroupActive ? "text-[#eaf143]" : (iconClassName || "text-white/90"))} />
+              <IconComp className={cn("h-4 w-4", isGroupActive ? "text-[#eaf143]" : (iconClassName || "text-white/85"))} />
               <span>{label}</span>
               {isGroupActive && (
                 <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#eaf143] shadow-[0_0_6px_#eaf143]" />
@@ -1430,10 +1433,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             sideOffset={10}
             className="w-60 rounded-xl border border-white/15 bg-[#074760] p-1.5 text-white shadow-2xl backdrop-blur-md"
           >
-            <DropdownMenuLabel className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#eaf143]">
+            <DropdownMenuLabel className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wide text-white">
               <span className="flex items-center gap-1.5">
-                <IconComp className="h-3.5 w-3.5 text-[#eaf143]" />
-                {label}
+                <IconComp className={cn("h-3.5 w-3.5", isGroupActive ? "text-[#eaf143]" : "text-white/80")} />
+                <span>{label}</span>
               </span>
               {groupId === 'pinned' && (
                 <button
@@ -1497,7 +1500,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const renderGroupHeader = (groupId: string, label: string, IconComp: React.ElementType, isHighlighted?: boolean) => {
+  const renderGroupHeader = (groupId: string, label: string, IconComp: React.ElementType, badge?: React.ReactNode) => {
     const collapsed = isGroupCollapsed(groupId);
     const hasActivePage = activeNavGroupId === groupId;
     const itemCount = getFlyoutItemsForGroup(groupId).length;
@@ -1516,13 +1519,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         }}
         className={cn(
           "cursor-pointer transition-all flex items-center justify-between select-none group/glabel",
-          hasActivePage && collapsed && "bg-white/10 text-white ring-1 ring-[#eaf143]/40 shadow-2xs",
-          !collapsed && "bg-white/[0.05] text-white"
+          hasActivePage && collapsed && "bg-white/10 text-white shadow-[inset_3px_0_0_0_#eaf143,0_1px_2px_rgba(0,0,0,0.12)]",
+          hasActivePage && !collapsed && "bg-white/[0.08] text-white shadow-[inset_2px_0_0_0_#eaf143]",
+          !hasActivePage && !collapsed && "bg-white/[0.05] text-white"
         )}
       >
         <span className={cn(
-          "flex items-center gap-2 font-bold text-[11px] uppercase tracking-wider truncate",
-          isHighlighted || hasActivePage ? "text-[#eaf143]" : "text-white/85 group-hover/glabel:text-white"
+          "flex items-center gap-2 font-bold text-[10.5px] uppercase tracking-wide truncate",
+          hasActivePage ? "text-[#eaf143]" : "text-white/85 group-hover/glabel:text-white"
         )}>
           <span className={cn(
             "flex h-5 w-5 items-center justify-center rounded-md transition-colors shrink-0",
@@ -1530,31 +1534,39 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               ? "bg-[#eaf143]/20 text-[#eaf143]"
               : !collapsed
               ? "bg-white/12 text-white"
-              : "bg-white/[0.06] text-white/80 group-hover/glabel:bg-white/12 group-hover/glabel:text-white"
+              : "bg-white/[0.06] text-white/75 group-hover/glabel:bg-white/12 group-hover/glabel:text-white"
           )}>
-            <IconComp className={cn("h-3.5 w-3.5", (isHighlighted || hasActivePage) ? "text-[#eaf143]" : "text-current")} />
+            <IconComp className={cn("h-3.5 w-3.5", hasActivePage ? "text-[#eaf143]" : "text-current")} />
           </span>
           <span className="truncate">{label}</span>
+          {badge}
         </span>
         <div className="flex items-center gap-1.5 shrink-0">
           {hasActivePage && collapsed && (
             <span
-              title="Contains current active page"
-              className="inline-flex items-center gap-1 rounded-full bg-[#eaf143]/20 border border-[#eaf143]/40 px-1.5 py-0.5 text-[9px] font-extrabold text-[#eaf143] uppercase tracking-tight"
+              title="Contains active page"
+              className="relative flex h-2 w-2 mr-0.5"
+              aria-label="Contains active page"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#eaf143] animate-pulse" />
-              Active
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#eaf143] opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#eaf143]" />
             </span>
           )}
           {!hasActivePage && collapsed && itemCount > 0 && (
-            <span className="text-[10px] font-semibold text-white/40 group-hover/glabel:text-white/70 tabular-nums transition-colors">
+            <span className="text-[10px] font-semibold text-white/45 group-hover/glabel:text-white/80 tabular-nums transition-colors">
               {itemCount}
             </span>
           )}
           {collapsed ? (
-            <ChevronRight className={cn("h-3.5 w-3.5 transition-transform duration-200", hasActivePage ? "text-[#eaf143]" : "text-white/60 group-hover/glabel:text-white")} />
+            <ChevronRight className={cn(
+              "h-3.5 w-3.5 transition-transform duration-200",
+              hasActivePage ? "text-[#eaf143]" : "text-white/50 group-hover/glabel:text-white"
+            )} />
           ) : (
-            <ChevronDown className="h-3.5 w-3.5 text-[#eaf143] transition-transform duration-200" />
+            <ChevronDown className={cn(
+              "h-3.5 w-3.5 transition-transform duration-200",
+              hasActivePage ? "text-[#eaf143]" : "text-white/60 group-hover/glabel:text-white"
+            )} />
           )}
         </div>
       </SidebarGroupLabel>
@@ -1575,8 +1587,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           font-size: 0.6875rem !important;
           font-weight: 700 !important;
           text-transform: uppercase !important;
-          letter-spacing: 0.055em !important;
-          color: rgba(255, 255, 255, 0.82) !important;
+          letter-spacing: 0.035em !important;
+          color: rgba(255, 255, 255, 0.85) !important;
           padding: 0.375rem 0.5rem !important;
           border-radius: 0.625rem !important;
           height: auto !important;
@@ -1814,10 +1826,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           ) : state === "collapsed" && !isMobile ? (
             <SidebarMenu className="py-2 gap-1.5">
               {/* MY FRANCHISE PROFILE (Top for Franchisee Role) */}
-              {isFranchiseeRole && renderCollapsedFlyoutItem('my-franchise-group', 'My Franchise', Store, 'text-[#eaf143]')}
+              {isFranchiseeRole && renderCollapsedFlyoutItem('my-franchise-group', 'My Franchise', Store)}
 
               {/* Pinned */}
-              {renderCollapsedFlyoutItem('pinned', 'Pinned Shortcuts', Star, 'fill-[#eaf143] text-[#eaf143]')}
+              {renderCollapsedFlyoutItem('pinned', 'Pinned Shortcuts', Star, 'fill-amber-300 text-amber-300')}
 
               {/* Group 1: DASHBOARDS */}
               {(canAccessMailbox || canView('executiveDashboard') || (isSuperAdmin && userProfile?.activeRole !== 'user')) &&
@@ -1829,10 +1841,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
               {/* Group 1C: DEBT MANAGEMENT */}
               {canDebt &&
-                renderCollapsedFlyoutItem('debt-management', 'Debt Management', PhoneCall, 'text-rose-400')}
+                renderCollapsedFlyoutItem('debt-management', 'Debt Management', PhoneCall)}
 
               {/* Group 2: SEARCH & AI */}
-              {renderCollapsedFlyoutItem('search-ai', 'Search & AI', Sparkles, 'text-[#eaf143]')}
+              {renderCollapsedFlyoutItem('search-ai', 'Search & AI', Sparkles)}
 
               {/* Group 3: SALES & CRM */}
               {(canViewLeadManagementGroup || canViewAccountManagerPipeline || canViewCustomers || canViewCustomerInvoicing) &&
@@ -1879,14 +1891,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {/* MY FRANCHISE (Top for Franchisee Role) */}
               {isFranchiseeRole && (
                 <SidebarGroup className="border-b border-white/10 pb-2 mb-1">
-                  {renderGroupHeader('my-franchise-group', 'My Franchise', Store, true)}
+                  {renderGroupHeader('my-franchise-group', 'My Franchise', Store)}
                   {!isGroupCollapsed('my-franchise-group') && (
                     <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
                         <SidebarMenuItem>
                           <SidebarMenuButton asChild isActive={isActive("/franchisee-home")} tooltip="Franchisee Home" className="font-semibold text-white">
                             <Link href="/franchisee-home">
-                              <Home className="text-[#eaf143]" />
+                              <Home />
                               <span className="font-bold">Franchisee Home</span>
                             </Link>
                           </SidebarMenuButton>
@@ -1894,7 +1906,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         <SidebarMenuItem>
                           <SidebarMenuButton asChild isActive={isActive("/admin/franchisee-commission")} tooltip="Franchisee Commission & Statement" className="font-semibold text-white">
                             <Link href="/admin/franchisee-commission">
-                              <Receipt className="text-[#eaf143]" />
+                              <Receipt />
                               <span className="font-bold">Franchisee Commission</span>
                             </Link>
                           </SidebarMenuButton>
@@ -1902,7 +1914,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         <SidebarMenuItem>
                           <SidebarMenuButton asChild isActive={isActive("/my-franchise")} tooltip="My Franchise Profile" className="font-semibold text-white">
                             <Link href="/my-franchise">
-                              <Store className="text-[#eaf143]" />
+                              <Store />
                               <span className="font-bold">My Franchise Profile</span>
                             </Link>
                           </SidebarMenuButton>
@@ -1910,7 +1922,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         <SidebarMenuItem>
                           <SidebarMenuButton asChild isActive={isActive("/franchisee/operators")} tooltip="Operators Directory" className="font-semibold text-white">
                             <Link href="/franchisee/operators">
-                              <Users className="text-[#eaf143]" />
+                              <Users />
                               <span className="font-bold">Operators Directory</span>
                             </Link>
                           </SidebarMenuButton>
@@ -1918,7 +1930,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         <SidebarMenuItem>
                           <SidebarMenuButton asChild isActive={isActive("/franchisee/leave-register")} tooltip="Franchisee Leave Register" className="font-semibold text-white">
                             <Link href="/franchisee/leave-register">
-                              <CalendarOff className="text-[#eaf143]" />
+                              <CalendarOff />
                               <span className="font-bold">Leave Register</span>
                             </Link>
                           </SidebarMenuButton>
@@ -1926,7 +1938,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         <SidebarMenuItem>
                           <SidebarMenuButton asChild isActive={isActive("/franchisee/update-details")} tooltip="Contact & 2FA Settings" className="font-semibold text-white">
                             <Link href="/franchisee/update-details">
-                              <KeyRound className="text-[#eaf143]" />
+                              <KeyRound />
                               <span className="font-bold">Contact & 2FA</span>
                             </Link>
                           </SidebarMenuButton>
@@ -1955,13 +1967,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     !isGroupCollapsed('pinned') && "bg-white/[0.05] text-white"
                   )}
                 >
-                  <span className="flex items-center gap-2 text-[#eaf143] font-bold text-[11px] uppercase tracking-wider flex-1 truncate">
-                    <span className="flex h-5 w-5 items-center justify-center rounded-md bg-[#eaf143]/15 text-[#eaf143] shrink-0">
-                      <Star className="h-3 w-3 fill-[#eaf143] text-[#eaf143]" />
+                  <span className="flex items-center gap-2 text-white/85 group-hover/glabel:text-white font-bold text-[10.5px] uppercase tracking-wide flex-1 truncate">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-md bg-amber-400/15 text-amber-300 shrink-0">
+                      <Star className="h-3 w-3 fill-amber-300 text-amber-300" />
                     </span>
                     <span>Pinned</span>
                     {pinnedPaths.length > 0 && (
-                      <span className="ml-0.5 rounded-full bg-[#eaf143]/20 px-1.5 py-0.2 text-[9.5px] font-extrabold text-[#eaf143] tabular-nums">
+                      <span className="ml-0.5 rounded-full bg-white/10 border border-white/10 px-1.5 py-0.2 text-[9.5px] font-bold text-white/80 tabular-nums">
                         {pinnedPaths.length}
                       </span>
                     )}
@@ -1980,9 +1992,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     </button>
                     <div className="p-0.5">
                       {isGroupCollapsed('pinned') ? (
-                        <ChevronRight className="h-3.5 w-3.5 text-white/60 group-hover/glabel:text-white transition-transform" />
+                        <ChevronRight className="h-3.5 w-3.5 text-white/50 group-hover/glabel:text-white transition-transform" />
                       ) : (
-                        <ChevronDown className="h-3.5 w-3.5 text-[#eaf143] transition-transform" />
+                        <ChevronDown className="h-3.5 w-3.5 text-white/60 group-hover/glabel:text-white transition-transform" />
                       )}
                     </div>
                   </div>
@@ -2061,7 +2073,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         <SidebarMenuItem>
                           <SidebarMenuButton asChild isActive={isActive("/admin/mailbox")} tooltip="AI Mailbox">
                             <Link href="/admin/mailbox">
-                              <Sparkles className="text-[#eaf143] fill-[#eaf143]/20" />
+                              <Sparkles />
                               <span>AI Mailbox</span>
                             </Link>
                           </SidebarMenuButton>
@@ -2083,12 +2095,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         <SidebarMenuItem>
                           <SidebarMenuButton
                             asChild
-                            isActive={isActive("/admin/financial-dashboard") || isActive("/admin/accounting")}
-                            tooltip="Accounting & Franchisee Bills"
+                            isActive={
+                              isActive('/admin/chart-of-accounts') ||
+                              isActive('/admin/financial-dashboard') ||
+                              isActive('/admin/accounting')
+                            }
+                            tooltip="Chart of Accounts & General Ledger"
                           >
-                            <Link href="/admin/financial-dashboard">
-                              <DollarSign />
-                              <span>Accounting &amp; Bills</span>
+                            <Link href="/admin/chart-of-accounts">
+                              <BookOpen />
+                              <span>Chart of Accounts &amp; GL</span>
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -2120,11 +2136,23 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           <SidebarMenuButton
                             asChild
                             isActive={isActive("/admin/services")}
-                            tooltip="Service Commissions & GL Catalog"
+                            tooltip="Customer Invoicing Services Catalog"
                           >
                             <Link href="/admin/services">
                               <Package />
-                              <span>Service Commissions</span>
+                              <span>Invoicing Services</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton
+                            asChild
+                            isActive={isActive("/admin/products")}
+                            tooltip="Customer Invoicing Products Catalog"
+                          >
+                            <Link href="/admin/products">
+                              <Box />
+                              <span>Invoicing Products</span>
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -2149,7 +2177,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {/* Group 1C: DEBT MANAGEMENT (Dedicated Main Menu Item - Superadmins, Admins, Finance Manager, Finance) */}
               {canDebt && (
                 <SidebarGroup>
-                  {renderGroupHeader('debt-management', 'Debt Management', PhoneCall, true)}
+                  {renderGroupHeader('debt-management', 'Debt Management', PhoneCall)}
                   {!isGroupCollapsed('debt-management') && (
                     <SidebarGroupContent className="pt-1">
                       <SidebarMenu>
@@ -2160,7 +2188,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             tooltip="Debt Management & Collections"
                           >
                             <Link href="/admin/debt-management">
-                              <PhoneCall className="text-rose-400" />
+                              <PhoneCall />
                               <span>Debt Collection Queue</span>
                             </Link>
                           </SidebarMenuButton>
@@ -2173,7 +2201,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
               {/* Group 2: SEARCH & AI */}
               <SidebarGroup>
-                {renderGroupHeader('search-ai', 'Search & AI', Sparkles, true)}
+                {renderGroupHeader('search-ai', 'Search & AI', Sparkles, <span className="ml-1.5 px-1.5 py-0.2 rounded text-[10px] font-bold tracking-normal uppercase bg-white/10 text-white/70 border border-white/10">AI</span>)}
                 {!isGroupCollapsed('search-ai') && (
                   <SidebarGroupContent className="pt-1">
                     <SidebarMenu>
@@ -3300,18 +3328,57 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           Finance &amp; Catalog
                         </div>
                         <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={isActive('/admin/financial-dashboard') || isActive('/admin/accounting')}>
-                            <Link href="/admin/financial-dashboard" title="Financial & Accounting">
-                              <DollarSign className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Financial &amp; Accounting</span>
+                          <SidebarMenuSubButton
+                            asChild
+                            isActive={
+                              isActive('/admin/chart-of-accounts') ||
+                              isActive('/admin/financial-dashboard') ||
+                              isActive('/admin/accounting')
+                            }
+                          >
+                            <Link href="/admin/chart-of-accounts" title="Chart of Accounts & GL">
+                              <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Chart of Accounts &amp; GL</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton asChild isActive={isActive('/admin/franchisee-commission')}>
+                            <Link href="/admin/franchisee-commission" title="Franchisee Commission">
+                              <Receipt className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Franchisee Commission</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton asChild isActive={isActive('/financial-reporting')}>
+                            <Link href="/financial-reporting" title="Financial Management Report">
+                              <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Financial Reporting</span>
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
                         <SidebarMenuSubItem>
                           <SidebarMenuSubButton asChild isActive={isActive('/admin/services')}>
-                            <Link href="/admin/services" title="Service Line Items & Commissions">
+                            <Link href="/admin/services" title="Customer Invoicing Services">
                               <Package className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Services &amp; Commissions</span>
+                              <span>Invoicing Services</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton asChild isActive={isActive('/admin/products')}>
+                            <Link href="/admin/products" title="Customer Invoicing Products">
+                              <Box className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Invoicing Products</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton asChild isActive={isActive('/admin/customer-invoicing')}>
+                            <Link href="/admin/customer-invoicing" title="Customer Invoicing">
+                              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Customer Invoicing</span>
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
@@ -3942,14 +4009,18 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     return !canAccessLoginActivity(userProfileObj?.uid || userUid, Boolean(isSuperAdminFlag));
   }
 
-  // Strictly lock Accounting, Financial Dashboard, and Service Line Items & Commissions to Admins, SuperAdmins, and Finance Managers
+  // Strictly lock Accounting, Chart of Accounts, Financial Dashboard, and Service Line Items & Commissions to Admins, SuperAdmins, and Finance Managers
   if (
+    path === '/admin/chart-of-accounts' ||
+    path.startsWith('/admin/chart-of-accounts/') ||
     path === '/admin/financial-dashboard' ||
     path.startsWith('/admin/financial-dashboard/') ||
     path === '/admin/accounting' ||
     path.startsWith('/admin/accounting/') ||
     path === '/admin/services' ||
     path.startsWith('/admin/services/') ||
+    path === '/admin/products' ||
+    path.startsWith('/admin/products/') ||
     path === '/financial-reporting' ||
     path.startsWith('/financial-reporting/')
   ) {
@@ -4033,11 +4104,12 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/admin/mass-link-customers') return 'Mass Link Customers';
   if (path === '/admin/in-review-leads') return 'In Review Leads';
   if (path === '/admin/customer-invoicing') return 'Customer Invoicing';
-  if (path === '/admin/financial-dashboard' || path === '/admin/accounting') return 'Financial & Accounting';
+  if (path === '/admin/chart-of-accounts' || path === '/admin/financial-dashboard' || path === '/admin/accounting') return 'Chart of Accounts & GL';
   if (path === '/admin/franchisee-commission') return 'Franchisee Commission';
   if (path === '/financial-reporting') return 'Financial Management Report';
   if (path === '/admin/debt-management') return 'Debt Management & Collections';
-  if (path === '/admin/services') return 'Service Commissions & GL';
+  if (path === '/admin/services') return 'Invoicing Services Catalog';
+  if (path === '/admin/products') return 'Invoicing Products Catalog';
   if (path === '/leads/archive') return 'Archived Leads';
   if (path === '/leads/map') return 'Territory Map';
   if (path.startsWith('/leads/')) return 'Lead Profile';

@@ -15,7 +15,7 @@ interface AnimatedNumberProps {
 
 export function AnimatedNumber({
   value,
-  duration = 650,
+  duration = 150,
   prefix = "",
   suffix = "",
   decimals = 0,
@@ -28,7 +28,7 @@ export function AnimatedNumber({
   const animRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    if (duration <= 0 || (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)) {
       setDisplayValue(value);
       previousValueRef.current = value;
       return;
@@ -84,7 +84,7 @@ const METRIC_STRING_REGEX = /^([+-]?\s*\$?|\$?\s*[+-]?)\s*([0-9,]+(?:\.[0-9]+)?)
 
 export function AnimatedMetric({
   value,
-  duration = 650,
+  duration = 150,
   className,
 }: {
   value: string | number | React.ReactNode;

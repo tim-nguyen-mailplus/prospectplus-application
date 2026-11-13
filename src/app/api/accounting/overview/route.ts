@@ -11,6 +11,8 @@ import {
   buildHistoricalMoMSeries,
   buildFranchiseeLeagueRows,
   computeMonthlyCommissionSummary,
+  isBillPaid,
+  isBillVoided,
 } from '@/components/franchisee-commission/commission-utils';
 
 export const dynamic = 'force-dynamic';
@@ -24,20 +26,25 @@ export async function GET(req: NextRequest) {
     const franchiseeFilter = (searchParams.get('franchiseeId') || 'all').trim();
     const statusFilter = (searchParams.get('status') || 'all').trim();
     const includeBills = searchParams.get('includeBills') !== 'false';
+    const mode = (searchParams.get('mode') || 'standard').trim().toLowerCase();
+    const includeJournals = searchParams.get('includeJournals') !== 'false';
     const forceRefresh =
       searchParams.get('refresh') === '1' || searchParams.get('refresh') === 'true';
 
     // 1. Fetch Chart of Accounts, Franchisee Bills, and GL Journal Entries via in-memory cached helper
-    const { coaList, allBills, allJournalEntries } = await getCachedOrFreshAccountingOverview(
-      db,
-      { forceRefresh }
-    );
+    const { coaList, allBills, allJournalEntries, availableMonths: helperMonths } =
+      await getCachedOrFreshAccountingOverview(db, { forceRefresh });
 
-    // Collect available billing months across all bills
-    const availableMonthsSet = new Set<string>();
+    // Collect available billing months across all bills, journal entries, and helper cache
+    const availableMonthsSet = new Set<string>(helperMonths || []);
     allBills.forEach((b) => {
       if (b.billingMonth && /^\d{4}-\d{2}$/.test(b.billingMonth)) {
         availableMonthsSet.add(b.billingMonth);
+      }
+    });
+    allJournalEntries.forEach((je) => {
+      if (je.billingMonth && /^\d{4}-\d{2}$/.test(je.billingMonth)) {
+        availableMonthsSet.add(je.billingMonth);
       }
     });
     const availableMonths = Array.from(availableMonthsSet).sort((a, b) => b.localeCompare(a));
@@ -127,7 +134,7 @@ export async function GET(req: NextRequest) {
       totalBillsRaisedIncGst += billTot;
       totalFranchisorRetainedExGst += margin;
 
-      if (b.status === 'Paid' || b.customerInvoiceStatus === 'Paid') {
+      if (isBillPaid(b)) {
         paidBillsCount++;
         totalCustomerPaidExGst += custSub;
         totalCustomerPaidIncGst += custTot;
@@ -197,6 +204,53 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // Fast-path for Chart of Accounts & General Ledger (mode=coa):
+    // Skips heavy Money Flow Trend, Franchisee League table, historical MoM series,
+    // and bill sanitization loops, delivering balances and Trial Balance KPIs in milliseconds.
+    if (mode === 'coa') {
+      const balancesList = Array.from(accountBalancesMap.values()).sort((a, b) =>
+        a.code.localeCompare(b.code)
+      );
+
+      const sumTotalDebits = balancesList.reduce((sum, a) => sum + (a.totalDebit || 0), 0);
+      const sumTotalCredits = balancesList.reduce((sum, a) => sum + (a.totalCredit || 0), 0);
+      const trialBalanceVariance = Math.abs(sumTotalDebits - sumTotalCredits);
+
+      let totalAssets = 0;
+      let totalLiabilities = 0;
+      let totalRevenue = 0;
+      let totalExpenses = 0;
+
+      for (const a of balancesList) {
+        if (a.type === 'Asset') totalAssets += a.netBalance;
+        else if (a.type === 'Liability') totalLiabilities += a.netBalance;
+        else if (a.type === 'Revenue') totalRevenue += a.netBalance;
+        else if (a.type === 'Expense') totalExpenses += a.netBalance;
+      }
+
+      const glSummary = {
+        totalDebits: Number(sumTotalDebits.toFixed(2)),
+        totalCredits: Number(sumTotalCredits.toFixed(2)),
+        trialBalanceVariance: Number(trialBalanceVariance.toFixed(2)),
+        isBalanced: trialBalanceVariance < 0.05,
+        totalAssets: Number(totalAssets.toFixed(2)),
+        totalLiabilities: Number(totalLiabilities.toFixed(2)),
+        totalRevenue: Number(totalRevenue.toFixed(2)),
+        totalExpenses: Number(totalExpenses.toFixed(2)),
+        netOperatingIncome: Number((totalRevenue - totalExpenses).toFixed(2)),
+        totalJournalEntriesCount: filteredJournalEntries.length,
+        activeAccountsCount: balancesList.filter((a) => a.transactionCount > 0).length,
+      };
+
+      return NextResponse.json({
+        success: true,
+        availableMonths,
+        glSummary,
+        accountBalances: balancesList,
+        journalEntries: includeJournals ? filteredJournalEntries.slice(0, 50) : [],
+      });
+    }
+
     // Compute Monthly Money Flow Trend across all non-voided bills
     const monthlyMap = new Map<
       string,
@@ -237,7 +291,7 @@ export async function GET(req: NextRequest) {
       cur.franchisorMarginExGst = Number(
         (cur.franchisorMarginExGst + (b.franchisorRetainedExGst || 0)).toFixed(2)
       );
-      if (b.status === 'Paid') {
+      if (isBillPaid(b)) {
         cur.customerPaidIncGst = Number(
           (cur.customerPaidIncGst + (b.customerInvoiceTotalIncGst || 0)).toFixed(2)
         );
@@ -289,7 +343,7 @@ export async function GET(req: NextRequest) {
         franchisorRetainedExGst: 0,
       };
       cur.billsCount += 1;
-      if (b.status === 'Paid') {
+      if (isBillPaid(b)) {
         cur.paidBillsCount += 1;
         cur.paidCommissionIncGst = Number(
           (cur.paidCommissionIncGst + (b.billTotalIncGst || 0)).toFixed(2)
@@ -337,9 +391,45 @@ export async function GET(req: NextRequest) {
         })
       : [];
 
+    // Compute Authoritative General Ledger & Trial Balance telemetry
+    const balancesList = Array.from(accountBalancesMap.values()).sort((a, b) =>
+      a.code.localeCompare(b.code)
+    );
+
+    const sumTotalDebits = balancesList.reduce((sum, a) => sum + (a.totalDebit || 0), 0);
+    const sumTotalCredits = balancesList.reduce((sum, a) => sum + (a.totalCredit || 0), 0);
+    const trialBalanceVariance = Math.abs(sumTotalDebits - sumTotalCredits);
+
+    let totalAssets = 0;
+    let totalLiabilities = 0;
+    let totalRevenue = 0;
+    let totalExpenses = 0;
+
+    for (const a of balancesList) {
+      if (a.type === 'Asset') totalAssets += a.netBalance;
+      else if (a.type === 'Liability') totalLiabilities += a.netBalance;
+      else if (a.type === 'Revenue') totalRevenue += a.netBalance;
+      else if (a.type === 'Expense') totalExpenses += a.netBalance;
+    }
+
+    const glSummary = {
+      totalDebits: Number(sumTotalDebits.toFixed(2)),
+      totalCredits: Number(sumTotalCredits.toFixed(2)),
+      trialBalanceVariance: Number(trialBalanceVariance.toFixed(2)),
+      isBalanced: trialBalanceVariance < 0.05,
+      totalAssets: Number(totalAssets.toFixed(2)),
+      totalLiabilities: Number(totalLiabilities.toFixed(2)),
+      totalRevenue: Number(totalRevenue.toFixed(2)),
+      totalExpenses: Number(totalExpenses.toFixed(2)),
+      netOperatingIncome: Number((totalRevenue - totalExpenses).toFixed(2)),
+      totalJournalEntriesCount: filteredJournalEntries.length,
+      activeAccountsCount: balancesList.filter((a) => a.transactionCount > 0).length,
+    };
+
     return NextResponse.json({
       success: true,
       availableMonths,
+      glSummary,
       kpis: {
         totalInvoicesCount: filteredBills.length,
         paidBillsCount,
@@ -359,9 +449,7 @@ export async function GET(req: NextRequest) {
         totalFranchisorRetainedExGst: Number(totalFranchisorRetainedExGst.toFixed(2)),
         realizedFranchisorRetainedExGst: Number(realizedFranchisorRetainedExGst.toFixed(2)),
       },
-      accountBalances: Array.from(accountBalancesMap.values()).sort((a, b) =>
-        a.code.localeCompare(b.code)
-      ),
+      accountBalances: balancesList,
       monthlyTrend,
       franchiseeSummaries,
       historicalSeries,

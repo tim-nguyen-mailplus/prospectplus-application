@@ -258,15 +258,17 @@ async function runCliImport() {
         currentBatch.set(billDocRef, billRecord, { merge: true });
         batchOps++;
 
-        const invoicePatch = {
+        // Decoupled Storage (Option 1): Store only lightweight foreign key pointer on invoice
+        const invoicePatch: any = {
           linkedBillId: billId,
-          linkedBillNumber: bill.billDocumentNumber || billId,
-          linkedBillSubtotalExGst: bill.subtotalExGst,
-          linkedBillGstTotal: bill.gstTotal,
-          linkedBillTotalIncGst: bill.totalIncGst,
-          billStatus: billRecord.status,
           lastUpdatedAt: FieldValue.serverTimestamp()
         };
+        if (bill.franchiseeId && !invData.franchiseeId) {
+          invoicePatch.franchiseeId = bill.franchiseeId;
+        }
+        if (bill.franchiseeName && !invData.franchiseeName && !invData.franchisee) {
+          invoicePatch.franchiseeName = bill.franchiseeName;
+        }
 
         currentBatch.set(matchedDoc.ref, invoicePatch, { merge: true });
         batchOps++;

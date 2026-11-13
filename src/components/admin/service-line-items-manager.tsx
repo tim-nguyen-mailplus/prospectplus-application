@@ -30,8 +30,10 @@ import {
   FileText,
   Database,
   Store,
-  BarChart3
+  BarChart3,
+  Eye
 } from 'lucide-react';
+import { canManageInvoicingCatalog } from '@/lib/lead-permissions';
 import { Button } from '@/components/ui/button';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { Input } from '@/components/ui/input';
@@ -110,8 +112,9 @@ interface FranchiseeInfo {
 }
 
 export function ServiceLineItemsManager() {
-  const { user, userProfile } = useAuth();
+  const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
+  const canEdit = canManageInvoicingCatalog(userProfile, isSuperAdmin, user?.uid);
 
   // State for services & franchisees
   const [services, setServices] = useState<ServiceLineItemDoc[]>([]);
@@ -356,6 +359,14 @@ export function ServiceLineItemsManager() {
 
   // Save Service (Create or Update)
   const handleSaveService = async () => {
+    if (!canEdit) {
+      toast({
+        variant: 'destructive',
+        title: 'Action Restricted',
+        description: 'Only Admins and Finance Managers can create or edit service line items.'
+      });
+      return;
+    }
     if (!selectedService.code?.trim()) {
       toast({ variant: 'destructive', title: 'Code is required', description: 'Please provide a short code for the service.' });
       return;
@@ -414,6 +425,14 @@ export function ServiceLineItemsManager() {
 
   // Toggle Active / Inactive Status
   const handleToggleActive = async (service: ServiceLineItemDoc) => {
+    if (!canEdit) {
+      toast({
+        variant: 'destructive',
+        title: 'Action Restricted',
+        description: 'Only Admins and Finance Managers can toggle service status.'
+      });
+      return;
+    }
     try {
       const res = await fetch(`/api/admin/services/${service.id}?requestorUid=${user?.uid}`, {
         method: 'DELETE',
@@ -528,6 +547,14 @@ export function ServiceLineItemsManager() {
 
   // Save Franchisee Commissions Matrix
   const handleSaveFranchiseeMatrix = async () => {
+    if (!canEdit) {
+      toast({
+        variant: 'destructive',
+        title: 'Action Restricted',
+        description: 'Only Admins and Finance Managers can update franchisee commission matrix rules.'
+      });
+      return;
+    }
     if (!matrixTargetService) return;
 
     setSavingMatrix(true);
@@ -700,7 +727,7 @@ export function ServiceLineItemsManager() {
             </Link>
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-[#095c7b] shadow-xs">
               <Package className="h-3.5 w-3.5" />
-              Service Commissions
+              Invoicing Services
             </span>
           </div>
           <Link
@@ -720,15 +747,21 @@ export function ServiceLineItemsManager() {
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-                  Service Line Items & Commission Catalog
+                  Customer Invoicing Services
                 </h1>
                 <Badge variant="outline" className="bg-[#095c7b]/5 text-[#095c7b] border-[#095c7b]/20 text-xs font-semibold">
-                  {metrics.totalActive} Active Items
+                  {metrics.totalActive} Active Invoicing Services
                 </Badge>
               </div>
               <p className="text-sm text-slate-600 mt-1 max-w-3xl">
-                Manage standard MailPlus services, ancillary extras, NetSuite item mappings, and partner commission structures across Australia.
+                Master catalog of billable services, ancillary extras, and line items used for customer invoicing and franchisee commissions.
               </p>
+              {!canEdit && (
+                <div className="inline-flex items-center gap-2 px-3 py-1 mt-2.5 rounded-lg bg-amber-50 border border-amber-200/80 text-amber-800 text-xs font-medium">
+                  <Lock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                  <span>Read-Only View: Creating and editing service items is restricted to Admins and Finance Managers.</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -744,15 +777,17 @@ export function ServiceLineItemsManager() {
               Refresh
             </Button>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setIsBulkImportOpen(true)}
-              className="h-9 gap-1.5 bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-            >
-              <Upload className="h-4 w-4 text-[#095c7b]" />
-              Bulk Import CSV
-            </Button>
+            {canEdit && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsBulkImportOpen(true)}
+                className="h-9 gap-1.5 bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+              >
+                <Upload className="h-4 w-4 text-[#095c7b]" />
+                Bulk Import CSV
+              </Button>
+            )}
 
             <Button
               variant="outline"
@@ -764,14 +799,16 @@ export function ServiceLineItemsManager() {
               Export Catalog
             </Button>
 
-            <Button
-              size="sm"
-              onClick={handleOpenCreateModal}
-              className="h-9 gap-1.5 bg-[#095c7b] hover:bg-[#074760] text-white shadow-sm font-semibold px-4"
-            >
-              <Plus className="h-4 w-4" />
-              Create New Item
-            </Button>
+            {canEdit && (
+              <Button
+                size="sm"
+                onClick={handleOpenCreateModal}
+                className="h-9 gap-1.5 bg-[#095c7b] hover:bg-[#074760] text-white shadow-sm font-semibold px-4"
+              >
+                <Plus className="h-4 w-4" />
+                Create New Item
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -1058,9 +1095,16 @@ export function ServiceLineItemsManager() {
                           <div className="flex items-center gap-2">
                             <Switch
                               checked={service.isActive}
+                              disabled={!canEdit}
                               onCheckedChange={() => handleToggleActive(service)}
-                              className="data-[state=checked]:bg-emerald-600"
-                              title={service.isActive ? "Active (Click to inactivate)" : "Inactive (Click to activate)"}
+                              className="data-[state=checked]:bg-emerald-600 disabled:opacity-50"
+                              title={
+                                !canEdit
+                                  ? "Editing status requires Admin or Finance Manager permissions"
+                                  : service.isActive
+                                  ? "Active (Click to inactivate)"
+                                  : "Inactive (Click to activate)"
+                              }
                             />
                             <span className={`text-[11px] font-semibold ${service.isActive ? 'text-emerald-700' : 'text-slate-400'}`}>
                               {service.isActive ? 'Active' : 'Off'}
@@ -1166,11 +1210,24 @@ export function ServiceLineItemsManager() {
                                     onClick={() => handleOpenEditModal(service)}
                                     className="h-8 px-2.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 gap-1"
                                   >
-                                    <Edit3 className="h-3.5 w-3.5" />
-                                    Edit
+                                    {canEdit ? (
+                                      <>
+                                        <Edit3 className="h-3.5 w-3.5" />
+                                        Edit
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Eye className="h-3.5 w-3.5" />
+                                        View
+                                      </>
+                                    )}
                                   </Button>
                                 </TooltipTrigger>
-                                <TooltipContent>Edit Line Item & Commission Structure</TooltipContent>
+                                <TooltipContent>
+                                  {canEdit
+                                    ? "Edit Line Item & Commission Structure"
+                                    : "View Line Item & Commission Structure (Read-Only)"}
+                                </TooltipContent>
                               </Tooltip>
                             </TooltipProvider>
 
@@ -1187,7 +1244,9 @@ export function ServiceLineItemsManager() {
                                     <Percent className="h-4 w-4" />
                                   </Button>
                                 </TooltipTrigger>
-                                <TooltipContent>Franchisee Commission Matrix</TooltipContent>
+                                <TooltipContent>
+                                  {canEdit ? "Franchisee Commission Matrix" : "View Franchisee Commission Matrix (Read-Only)"}
+                                </TooltipContent>
                               </Tooltip>
                             </TooltipProvider>
                           </div>
@@ -1230,14 +1289,21 @@ export function ServiceLineItemsManager() {
               <div className="h-9 w-9 rounded-lg bg-[#095c7b]/10 flex items-center justify-center text-[#095c7b]">
                 <Package className="h-5 w-5" />
               </div>
-              {modalMode === 'create' ? 'Create New Catalog Line Item' : `Edit Line Item: ${selectedService.code}`}
+              {modalMode === 'create'
+                ? 'Create New Catalog Line Item'
+                : canEdit
+                ? `Edit Line Item: ${selectedService.code}`
+                : `View Line Item: ${selectedService.code}`}
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500 pt-1">
-              Configure NetSuite item identifiers, category classification, GST applicability, and partner commission structures.
+              {!canEdit
+                ? 'Viewing service line item specifications and partner commission structure (Read-Only).'
+                : 'Configure NetSuite item identifiers, category classification, GST applicability, and partner commission structures.'}
             </DialogDescription>
           </DialogHeader>
 
-          <Tabs value={activeModalTab} onValueChange={setActiveModalTab} className="p-6 pt-4 space-y-5">
+          <fieldset disabled={!canEdit} className="contents">
+            <Tabs value={activeModalTab} onValueChange={setActiveModalTab} className="p-6 pt-4 space-y-5">
             <TabsList className="grid grid-cols-2 w-full bg-slate-100 p-1 rounded-xl">
               <TabsTrigger value="general" className="text-xs font-semibold rounded-lg">General Details</TabsTrigger>
               <TabsTrigger value="commission" className="text-xs font-semibold rounded-lg">Commission Structure</TabsTrigger>
@@ -1515,6 +1581,7 @@ export function ServiceLineItemsManager() {
               </div>
             </TabsContent>
           </Tabs>
+          </fieldset>
 
           <DialogFooter className="p-4 px-6 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between">
             <Button
@@ -1523,26 +1590,28 @@ export function ServiceLineItemsManager() {
               onClick={() => setIsServiceModalOpen(false)}
               disabled={savingService}
             >
-              Cancel
+              {canEdit ? 'Cancel' : 'Close'}
             </Button>
-            <Button
-              size="sm"
-              onClick={handleSaveService}
-              disabled={savingService}
-              className="bg-[#095c7b] hover:bg-[#074760] text-white px-4 font-semibold"
-            >
-              {savingService ? (
-                <>
-                  <RefreshCw className="h-4 w-4 animate-spin mr-1.5" />
-                  Saving...
-                </>
-              ) : (
-                <>
-                  <Check className="h-4 w-4 mr-1.5" />
-                  {modalMode === 'create' ? 'Create Line Item' : 'Save Changes'}
-                </>
-              )}
-            </Button>
+            {canEdit && (
+              <Button
+                size="sm"
+                onClick={handleSaveService}
+                disabled={savingService}
+                className="bg-[#095c7b] hover:bg-[#074760] text-white px-4 font-semibold"
+              >
+                {savingService ? (
+                  <>
+                    <RefreshCw className="h-4 w-4 animate-spin mr-1.5" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-4 w-4 mr-1.5" />
+                    {modalMode === 'create' ? 'Create Line Item' : 'Save Changes'}
+                  </>
+                )}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1566,57 +1635,59 @@ export function ServiceLineItemsManager() {
               </div>
 
               {/* Bulk Quick Model Application */}
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 bg-white border-slate-200">
-                    <SlidersHorizontal className="h-3.5 w-3.5 text-[#095c7b]" />
-                    Bulk Apply Structure
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-80 p-3 space-y-2.5" align="end">
-                  <div className="space-y-0.5">
-                    <h5 className="text-xs font-bold text-slate-900">Bulk Apply to {filteredMatrixFranchisees.length} Filtered Franchisees</h5>
-                    <p className="text-[11px] text-muted-foreground">Quickly assign a specific commission model to all visible franchisees.</p>
-                  </div>
-                  <div className="grid grid-cols-1 gap-1.5 pt-1">
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      className="justify-start text-xs h-8 text-emerald-700" 
-                      onClick={() => handleBulkApplyModel('100% Franchisee Commission')}
-                    >
-                      Set to 100% Franchisee Commission
+              {canEdit && (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 bg-white border-slate-200">
+                      <SlidersHorizontal className="h-3.5 w-3.5 text-[#095c7b]" />
+                      Bulk Apply Structure
                     </Button>
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      className="justify-start text-xs h-8 text-[#095c7b]" 
-                      onClick={() => handleBulkApplyModel('Percentage of Sales - Franchisee Defined')}
-                    >
-                      Set to Franchisee Defined (%)
-                    </Button>
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      className="justify-start text-xs h-8 text-slate-700" 
-                      onClick={() => handleBulkApplyModel('No Franchisee Commission')}
-                    >
-                      Set to No Commission (0%)
-                    </Button>
-                    <Button 
-                      variant="ghost" 
-                      size="sm" 
-                      className="justify-start text-xs h-8 text-red-600 hover:text-red-700" 
-                      onClick={() => {
-                        setMatrixOverrides({});
-                        toast({ title: 'Reset Overrides', description: 'All franchisees reset to item default.' });
-                      }}
-                    >
-                      Reset All to Item Default
-                    </Button>
-                  </div>
-                </PopoverContent>
-              </Popover>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-80 p-3 space-y-2.5" align="end">
+                    <div className="space-y-0.5">
+                      <h5 className="text-xs font-bold text-slate-900">Bulk Apply to {filteredMatrixFranchisees.length} Filtered Franchisees</h5>
+                      <p className="text-[11px] text-muted-foreground">Quickly assign a specific commission model to all visible franchisees.</p>
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5 pt-1">
+                      <Button 
+                        variant="outline" 
+                        size="sm" 
+                        className="justify-start text-xs h-8 text-emerald-700" 
+                        onClick={() => handleBulkApplyModel('100% Franchisee Commission')}
+                      >
+                        Set to 100% Franchisee Commission
+                      </Button>
+                      <Button 
+                        variant="outline" 
+                        size="sm" 
+                        className="justify-start text-xs h-8 text-[#095c7b]" 
+                        onClick={() => handleBulkApplyModel('Percentage of Sales - Franchisee Defined')}
+                      >
+                        Set to Franchisee Defined (%)
+                      </Button>
+                      <Button 
+                        variant="outline" 
+                        size="sm" 
+                        className="justify-start text-xs h-8 text-slate-700" 
+                        onClick={() => handleBulkApplyModel('No Franchisee Commission')}
+                      >
+                        Set to No Commission (0%)
+                      </Button>
+                      <Button 
+                        variant="ghost" 
+                        size="sm" 
+                        className="justify-start text-xs h-8 text-red-600 hover:text-red-700" 
+                        onClick={() => {
+                          setMatrixOverrides({});
+                          toast({ title: 'Reset Overrides', description: 'All franchisees reset to item default.' });
+                        }}
+                      >
+                        Reset All to Item Default
+                      </Button>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              )}
             </div>
           </DialogHeader>
 
@@ -1706,6 +1777,7 @@ export function ServiceLineItemsManager() {
                       {/* Structure Override Select */}
                       <TableCell>
                         <Select
+                          disabled={!canEdit}
                           value={override?.commissionModel || 'DEFAULT'}
                           onValueChange={(val) => {
                             if (val === 'DEFAULT') {
@@ -1715,7 +1787,7 @@ export function ServiceLineItemsManager() {
                             }
                           }}
                         >
-                          <SelectTrigger className="h-8 text-xs bg-white">
+                          <SelectTrigger className="h-8 text-xs bg-white disabled:opacity-60">
                             <SelectValue placeholder="Use Item Default" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1741,10 +1813,11 @@ export function ServiceLineItemsManager() {
                             <Input
                               type="number"
                               step="0.01"
+                              disabled={!canEdit}
                               placeholder={effectiveModel === 'Percentage of Sales - Item Defined' ? 'e.g. 75' : 'e.g. 6.00'}
                               value={override?.commissionRate ?? ''}
                               onChange={(e) => handleUpdateFranchiseeOverride(f.internalId, f.name, 'commissionRate', parseFloat(e.target.value) || undefined)}
-                              className="h-8 pl-6 text-xs font-bold bg-white"
+                              className="h-8 pl-6 text-xs font-bold bg-white disabled:opacity-60"
                             />
                           </div>
                         ) : (
@@ -1754,7 +1827,7 @@ export function ServiceLineItemsManager() {
 
                       {/* Reset override button */}
                       <TableCell className="text-right pr-6">
-                        {isOverridden && (
+                        {isOverridden && canEdit && (
                           <Button
                             variant="ghost"
                             size="icon"
@@ -1784,26 +1857,28 @@ export function ServiceLineItemsManager() {
                 onClick={() => setIsFranchiseeMatrixOpen(false)}
                 disabled={savingMatrix}
               >
-                Cancel
+                {canEdit ? 'Cancel' : 'Close'}
               </Button>
-              <Button
-                size="sm"
-                onClick={handleSaveFranchiseeMatrix}
-                disabled={savingMatrix}
-                className="bg-[#095c7b] hover:bg-[#074760] text-white font-semibold"
-              >
-                {savingMatrix ? (
-                  <>
-                    <RefreshCw className="h-4 w-4 animate-spin mr-1.5" />
-                    Saving...
-                  </>
-                ) : (
-                  <>
-                    <Check className="h-4 w-4 mr-1.5" />
-                    Save Franchisee Rules
-                  </>
-                )}
-              </Button>
+              {canEdit && (
+                <Button
+                  size="sm"
+                  onClick={handleSaveFranchiseeMatrix}
+                  disabled={savingMatrix}
+                  className="bg-[#095c7b] hover:bg-[#074760] text-white font-semibold"
+                >
+                  {savingMatrix ? (
+                    <>
+                      <RefreshCw className="h-4 w-4 animate-spin mr-1.5" />
+                      Saving...
+                    </>
+                  ) : (
+                    <>
+                      <Check className="h-4 w-4 mr-1.5" />
+                      Save Franchisee Rules
+                    </>
+                  )}
+                </Button>
+              )}
             </div>
           </DialogFooter>
         </DialogContent>

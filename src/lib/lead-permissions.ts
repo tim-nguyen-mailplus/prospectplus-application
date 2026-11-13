@@ -1228,6 +1228,82 @@ export function canManageDebtAllocations(
   return assignedRoles.some((r) => managerRoles.includes(r));
 }
 
+/**
+ * Checks whether a user can view the Customer Invoicing Catalog (Services & Products).
+ * Restricted to Admins, SuperAdmins, Finance Managers, and Finance.
+ */
+export function canViewInvoicingCatalog(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  return canAccessAccountingAndFinance(userProfile, isSuperAdmin, fallbackUid);
+}
+
+/**
+ * Strictly checks whether a user has permission to CREATE, EDIT, or DELETE
+ * items in the Invoicing Catalog (Services & Products), update prices, or adjust commission rates.
+ * Restricted strictly to Admins, SuperAdmins, and Finance Managers.
+ * Users with only the 'finance' role have read-only visibility.
+ */
+export function canManageInvoicingCatalog(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  const uid = String(userProfile?.uid || fallbackUid || '').trim();
+  const emailLower = String(userProfile?.email || '').trim().toLowerCase();
+  if (
+    (uid && EXCLUDED_ACCOUNTING_UIDS.includes(uid)) ||
+    emailLower === 'aleyna.harnett@mailplus.com.au'
+  ) {
+    return false;
+  }
+
+  if (!userProfile && !isSuperAdmin) return false;
+
+  const catalogManagerRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super_admin',
+    'super user',
+    'finance manager',
+    'finanace manager',
+  ];
+
+  const activeRoleLower = String(
+    userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  // If user has actively switched roles, enforce active role
+  if (activeRoleLower) {
+    if (catalogManagerRoles.includes(activeRoleLower)) {
+      return true;
+    }
+    // Explicit non-manager roles (including 'finance', which is read-only)
+    return false;
+  }
+
+  if (
+    isSuperAdmin ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin) ||
+    Boolean(uid && SUPER_ADMIN_UIDS.includes(uid))
+  ) {
+    return true;
+  }
+
+  const assignedRoles = Array.isArray(userProfile?.assignedRoles)
+    ? userProfile.assignedRoles.map((r) => String(r).toLowerCase().trim())
+    : [];
+
+  return assignedRoles.some((r) => catalogManagerRoles.includes(r));
+}
+
+
 
 
 

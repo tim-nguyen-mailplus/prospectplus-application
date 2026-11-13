@@ -4,6 +4,7 @@ import React, { useState, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import {
   Search,
   Download,
@@ -11,10 +12,15 @@ import {
   TrendingUp,
   TrendingDown,
   ArrowRight,
+  ArrowUpDown,
+  Trophy,
+  MapPin,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   FranchiseeLeagueRow,
   formatCurrency,
+  AUSTRALIAN_STATES,
 } from './commission-utils';
 import { exportFranchiseeLeagueCsv } from './commission-export';
 
@@ -23,24 +29,85 @@ interface FranchiseeLeagueTableProps {
   selectedMonth: string;
   selectedMonthLabel: string;
   onSelectFranchisee: (franchiseeId: string) => void;
+  gstMode?: 'ex' | 'inc';
+  selectedState?: string;
+  onSelectState?: (state: string) => void;
 }
+
+type SortField =
+  | 'totalCommissionExGst'
+  | 'customerInvoicedExGst'
+  | 'franchisorRetainedExGst'
+  | 'retainedMarginPercent'
+  | 'clearanceRate'
+  | 'franchiseeName';
 
 export function FranchiseeLeagueTable({
   rows,
   selectedMonthLabel,
   onSelectFranchisee,
+  gstMode = 'ex',
+  selectedState = 'ALL',
+  onSelectState,
 }: FranchiseeLeagueTableProps) {
   const [searchTerm, setSearchTerm] = useState('');
+  const [sortField, setSortField] = useState<SortField>('totalCommissionExGst');
+  const [sortAsc, setSortAsc] = useState(false);
 
+  // Filter rows by search term and state
   const filteredRows = useMemo(() => {
-    if (!searchTerm.trim()) return rows;
-    const term = searchTerm.toLowerCase();
-    return rows.filter(
-      (r) =>
-        r.franchiseeName.toLowerCase().includes(term) ||
-        r.franchiseeId.toLowerCase().includes(term)
-    );
-  }, [rows, searchTerm]);
+    return rows.filter((r) => {
+      // State filter
+      if (selectedState && selectedState !== 'ALL') {
+        if (r.state && r.state.toUpperCase() !== selectedState.toUpperCase()) {
+          return false;
+        }
+      }
+
+      // Search term
+      if (searchTerm.trim()) {
+        const term = searchTerm.toLowerCase();
+        const matchesName = r.franchiseeName.toLowerCase().includes(term);
+        const matchesId = r.franchiseeId.toLowerCase().includes(term);
+        const matchesState = (r.state || '').toLowerCase().includes(term);
+        if (!matchesName && !matchesId && !matchesState) return false;
+      }
+
+      return true;
+    });
+  }, [rows, searchTerm, selectedState]);
+
+  // Sort rows
+  const sortedRows = useMemo(() => {
+    return [...filteredRows].sort((a, b) => {
+      let valA: any = a[sortField as keyof FranchiseeLeagueRow];
+      let valB: any = b[sortField as keyof FranchiseeLeagueRow];
+
+      if (sortField === 'clearanceRate') {
+        valA = a.totalCommissionIncGst > 0 ? a.paidCommissionIncGst / a.totalCommissionIncGst : 0;
+        valB = b.totalCommissionIncGst > 0 ? b.paidCommissionIncGst / b.totalCommissionIncGst : 0;
+      } else if (sortField === 'franchiseeName') {
+        valA = a.franchiseeName.toLowerCase();
+        valB = b.franchiseeName.toLowerCase();
+      } else {
+        valA = Number(valA || 0);
+        valB = Number(valB || 0);
+      }
+
+      if (valA < valB) return sortAsc ? -1 : 1;
+      if (valA > valB) return sortAsc ? 1 : -1;
+      return 0;
+    });
+  }, [filteredRows, sortField, sortAsc]);
+
+  const toggleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortAsc(!sortAsc);
+    } else {
+      setSortField(field);
+      setSortAsc(false); // default descending
+    }
+  };
 
   // Aggregate totals for the filtered league table
   const totals = useMemo(() => {
@@ -64,6 +131,9 @@ export function FranchiseeLeagueTable({
       totalBills += r.billsCount;
     }
 
+    const marginPct = sales > 0 ? Number(((margin / sales) * 100).toFixed(1)) : 0;
+    const clearancePct = commInc > 0 ? Math.round((paidInc / commInc) * 100) : 0;
+
     return {
       sales,
       commEx,
@@ -71,13 +141,15 @@ export function FranchiseeLeagueTable({
       paidInc,
       awaitingInc,
       margin,
+      marginPct,
+      clearancePct,
       paidBills,
       totalBills,
     };
   }, [filteredRows]);
 
   return (
-    <Card className="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden">
+    <Card className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
       <CardHeader className="pb-3 border-b border-slate-100">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -86,12 +158,13 @@ export function FranchiseeLeagueTable({
               Franchise Network Commission League — {selectedMonthLabel}
             </CardTitle>
             <CardDescription className="text-xs text-slate-500">
-              Comparative analysis of all operating franchisees. Click any franchisee to inspect their itemized customer statement.
+              Comparative performance across all operating franchise territories. Click any territory to inspect their itemized customer statement.
             </CardDescription>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="relative w-full sm:w-64">
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Search Input */}
+            <div className="relative w-full sm:w-60">
               <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
               <Input
                 placeholder="Search Franchisee Name or ID..."
@@ -105,10 +178,10 @@ export function FranchiseeLeagueTable({
               variant="outline"
               size="sm"
               onClick={() => exportFranchiseeLeagueCsv(filteredRows, selectedMonthLabel)}
-              className="h-8 text-xs bg-white border-slate-200 text-slate-700 hover:bg-slate-50 gap-1.5 shrink-0"
+              className="h-8 text-xs bg-white border-slate-200 text-slate-700 hover:bg-slate-50 gap-1.5 shadow-xs cursor-pointer"
             >
               <Download className="h-3.5 w-3.5 text-[#095c7b]" />
-              Export CSV
+              Export League CSV
             </Button>
           </div>
         </div>
@@ -119,101 +192,179 @@ export function FranchiseeLeagueTable({
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-600 font-semibold">
-                <th className="py-3 px-4">Franchisee</th>
+                <th className="py-3 px-3 text-center w-12">Rank</th>
+                <th
+                  onClick={() => toggleSort('franchiseeName')}
+                  className="py-3 px-4 cursor-pointer hover:text-slate-900"
+                >
+                  <div className="flex items-center gap-1">
+                    <span>Franchise Territory</span>
+                    <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                  </div>
+                </th>
+                <th className="py-3 px-2 text-center">State</th>
                 <th className="py-3 px-3 text-center">Split %</th>
-                <th className="py-3 px-3 text-center">Bills (Paid/Total)</th>
-                <th className="py-3 px-3 text-right">Customer Sales (Ex GST)</th>
-                <th className="py-3 px-3 text-right text-[#095c7b]">
-                  Commission (Ex GST)
+                <th className="py-3 px-3 text-center">Bills</th>
+                <th
+                  onClick={() => toggleSort('customerInvoicedExGst')}
+                  className="py-3 px-3 text-right cursor-pointer hover:text-slate-900"
+                >
+                  <div className="flex items-center justify-end gap-1">
+                    <span>Sales (Ex GST)</span>
+                    <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                  </div>
                 </th>
-                <th className="py-3 px-3 text-right text-emerald-700">Paid (Inc GST)</th>
-                <th className="py-3 px-3 text-right text-amber-700">Awaiting (Inc GST)</th>
-                <th className="py-3 px-3 text-right text-slate-700">
-                  MailPlus Margin
+                <th
+                  onClick={() => toggleSort('totalCommissionExGst')}
+                  className="py-3 px-3 text-right text-[#095c7b] cursor-pointer hover:text-slate-900"
+                >
+                  <div className="flex items-center justify-end gap-1">
+                    <span>Commission ({gstMode === 'inc' ? 'Inc GST' : 'Ex GST'})</span>
+                    <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                  </div>
                 </th>
-                <th className="py-3 px-3 text-right">MoM Growth</th>
-                <th className="py-3 px-4 text-center">Action</th>
+                <th
+                  onClick={() => toggleSort('franchisorRetainedExGst')}
+                  className="py-3 px-3 text-right cursor-pointer hover:text-slate-900"
+                >
+                  <div className="flex items-center justify-end gap-1">
+                    <span>Retained Margin</span>
+                    <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                  </div>
+                </th>
+                <th
+                  onClick={() => toggleSort('clearanceRate')}
+                  className="py-3 px-3 text-center cursor-pointer hover:text-slate-900"
+                >
+                  <div className="flex items-center justify-center gap-1">
+                    <span>Clearance Rate</span>
+                    <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                  </div>
+                </th>
+                <th className="py-3 px-3 text-center">MoM Growth</th>
+                <th className="py-3 px-4 text-right">Inspect</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredRows.length === 0 ? (
+              {sortedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-8 text-center text-slate-400">
-                    No franchisees found matching your search.
+                  <td colSpan={11} className="py-12 text-center text-slate-400">
+                    No franchisees found matching the filter criteria.
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((r) => {
-                  const mom = r.momCommissionDelta;
+                sortedRows.map((row, index) => {
+                  const commVal =
+                    gstMode === 'inc' ? row.totalCommissionIncGst : row.totalCommissionExGst;
+                  const clearancePct =
+                    row.totalCommissionIncGst > 0
+                      ? Math.round((row.paidCommissionIncGst / row.totalCommissionIncGst) * 100)
+                      : 0;
+
                   return (
                     <tr
-                      key={r.franchiseeId}
+                      key={row.franchiseeId}
                       className="hover:bg-slate-50/80 transition-colors group cursor-pointer"
-                      onClick={() => onSelectFranchisee(r.franchiseeId)}
+                      onClick={() => onSelectFranchisee(row.franchiseeId)}
                     >
-                      <td className="py-3 px-4 font-semibold text-slate-900">
-                        <div className="flex items-center gap-1.5">
-                          <span>{r.franchiseeName}</span>
+                      <td className="py-3 px-3 text-center font-mono font-bold">
+                        {index === 0 ? (
+                          <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">
+                            1
+                          </span>
+                        ) : index === 1 ? (
+                          <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-200 text-slate-700 text-xs font-bold">
+                            2
+                          </span>
+                        ) : index === 2 ? (
+                          <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-xs font-bold">
+                            3
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 text-xs">{index + 1}</span>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900 group-hover:text-[#095c7b] transition-colors">
+                          {row.franchiseeName}
                         </div>
                         <div className="text-[10px] font-mono text-slate-400">
-                          ID: {r.franchiseeId}
+                          {row.franchiseeId}
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-center font-mono tabular-nums text-[#095c7b] font-bold">
-                        {r.defaultCommissionRatePercent}%
-                      </td>
-                      <td className="py-3 px-3 text-center font-mono tabular-nums text-slate-600">
-                        {r.paidBillsCount} / {r.billsCount}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
-                        {formatCurrency(r.customerInvoicedExGst)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-[#095c7b] bg-[#095c7b]/5">
-                        {formatCurrency(r.totalCommissionExGst)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700 bg-emerald-50/40">
-                        {formatCurrency(r.paidCommissionIncGst)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-amber-700 bg-amber-50/40">
-                        {formatCurrency(r.awaitingCommissionIncGst)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
-                        {formatCurrency(r.franchisorRetainedExGst)}{' '}
-                        <span className="text-[10px] text-slate-400">
-                          ({r.retainedMarginPercent}%)
+
+                      <td className="py-3 px-2 text-center">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold font-mono bg-slate-100 text-slate-700">
+                          {row.state || 'NSW'}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-right">
-                        {mom.delta !== 0 ? (
+
+                      <td className="py-3 px-3 text-center font-mono tabular-nums text-slate-600">
+                        {row.defaultCommissionRatePercent}%
+                      </td>
+
+                      <td className="py-3 px-3 text-center font-mono tabular-nums text-slate-600">
+                        {row.billsCount}
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
+                        {formatCurrency(row.customerInvoicedExGst)}
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-[#095c7b] bg-[#095c7b]/5">
+                        {formatCurrency(commVal)}
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
+                        <div>{formatCurrency(row.franchisorRetainedExGst)}</div>
+                        <div className="text-[10px] text-slate-400">{row.retainedMarginPercent}% share</div>
+                      </td>
+
+                      <td className="py-3 px-3 text-center">
+                        <div className="flex items-center justify-center gap-1.5">
+                          <div className="w-12 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                            <div
+                              style={{ width: `${Math.min(100, clearancePct)}%` }}
+                              className="h-full bg-emerald-500 rounded-full"
+                            />
+                          </div>
+                          <span className="font-mono text-[10px] font-bold text-emerald-700">
+                            {clearancePct}%
+                          </span>
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 text-center">
+                        {row.momCommissionDelta && (
                           <span
-                            className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[11px] font-semibold font-mono tabular-nums ${
-                              mom.isPositive
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-amber-50 text-amber-700 border border-amber-200'
+                            className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono tabular-nums ${
+                              row.momCommissionDelta.isPositive
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-rose-50 text-rose-700'
                             }`}
                           >
-                            {mom.isPositive ? (
+                            {row.momCommissionDelta.isPositive ? (
                               <TrendingUp className="h-3 w-3" />
                             ) : (
                               <TrendingDown className="h-3 w-3" />
                             )}
-                            {mom.formattedPercent}
+                            {row.momCommissionDelta.formattedPercent}
                           </span>
-                        ) : (
-                          <span className="text-slate-400 font-mono text-[11px]">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-center">
+
+                      <td className="py-3 px-4 text-right">
                         <Button
                           variant="ghost"
                           size="sm"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onSelectFranchisee(r.franchiseeId);
+                            onSelectFranchisee(row.franchiseeId);
                           }}
-                          className="h-7 text-xs text-[#095c7b] hover:text-[#095c7b] hover:bg-[#095c7b]/10 gap-1"
+                          className="h-7 px-2 text-[11px] font-semibold text-[#095c7b] hover:text-[#07475f] hover:bg-[#095c7b]/10 gap-1 cursor-pointer"
                         >
-                          Statement
+                          <span>Statement</span>
                           <ArrowRight className="h-3 w-3" />
                         </Button>
                       </td>
@@ -223,34 +374,30 @@ export function FranchiseeLeagueTable({
               )}
             </tbody>
 
-            {/* Table Footer Totals */}
-            {filteredRows.length > 0 && (
+            {/* Table Totals Footer */}
+            {sortedRows.length > 0 && (
               <tfoot>
                 <tr className="border-t-2 border-slate-200 bg-slate-100/90 text-slate-900 font-bold text-xs">
-                  <td className="py-3 px-4">
-                    Total ({filteredRows.length} Franchisees)
+                  <td className="py-3 px-4 text-center font-mono" colSpan={4}>
+                    Network Totals ({sortedRows.length} Territories)
                   </td>
-                  <td className="py-3 px-3 text-center font-mono">—</td>
                   <td className="py-3 px-3 text-center font-mono tabular-nums">
-                    {totals.paidBills} / {totals.totalBills}
+                    {totals.totalBills}
                   </td>
                   <td className="py-3 px-3 text-right font-mono tabular-nums">
                     {formatCurrency(totals.sales)}
                   </td>
                   <td className="py-3 px-3 text-right font-mono tabular-nums text-[#095c7b]">
-                    {formatCurrency(totals.commEx)}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-700">
-                    {formatCurrency(totals.paidInc)}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-amber-700">
-                    {formatCurrency(totals.awaitingInc)}
+                    {formatCurrency(gstMode === 'inc' ? totals.commInc : totals.commEx)}
                   </td>
                   <td className="py-3 px-3 text-right font-mono tabular-nums">
                     {formatCurrency(totals.margin)}
                   </td>
-                  <td colSpan={2} className="py-3 px-4 text-center text-slate-400 font-mono">
-                    Network Rollup
+                  <td className="py-3 px-3 text-center font-mono text-emerald-700">
+                    {totals.clearancePct}% Cleared
+                  </td>
+                  <td colSpan={2} className="py-3 px-4 text-right font-mono text-slate-500 text-[11px]">
+                    {totals.marginPct}% Retained Margin
                   </td>
                 </tr>
               </tfoot>
@@ -261,4 +408,3 @@ export function FranchiseeLeagueTable({
     </Card>
   );
 }
-

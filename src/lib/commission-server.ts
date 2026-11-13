@@ -7,6 +7,8 @@ import {
   formatBillingMonth,
   buildFranchiseeLeagueRows,
   computeMonthlyCommissionSummary,
+  isBillPaid,
+  isBillVoided,
 } from '@/components/franchisee-commission/commission-utils';
 
 export interface CommissionOverviewResponse {
@@ -302,7 +304,7 @@ export async function getCommissionOverview(
 
     snap.docs.forEach((d) => {
       const b = d.data();
-      if (b.status === 'Voided') return;
+      if (isBillVoided(b)) return;
 
       // In-memory post-filter in case month and franchiseeId were both specified
       if (resolvedMonth !== 'all' && b.billingMonth !== resolvedMonth) return;
@@ -315,9 +317,9 @@ export async function getCommissionOverview(
       }
 
       if (effectiveStatusFilter !== 'all') {
-        const isPaid = b.status === 'Paid' || b.customerInvoiceStatus === 'Paid';
-        if (effectiveStatusFilter === 'paid' && !isPaid) return false;
-        if (effectiveStatusFilter === 'awaiting' && isPaid) return false;
+        const isPaid = isBillPaid(b);
+        if (effectiveStatusFilter === 'paid' && !isPaid) return;
+        if (effectiveStatusFilter === 'awaiting' && isPaid) return;
       }
 
       matching.push(sanitizeBillSummary({ id: d.id, ...b }));

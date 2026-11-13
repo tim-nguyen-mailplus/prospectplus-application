@@ -26,7 +26,8 @@ function downloadCsvBlob(content: string, filename: string) {
 export function exportItemizedBillsCsv(
   bills: FranchiseeBill[],
   monthLabel: string,
-  franchiseeName?: string
+  franchiseeName?: string,
+  isFranchiseeView = false
 ) {
   const headers = [
     'Franchisee Name',
@@ -42,7 +43,7 @@ export function exportItemizedBillsCsv(
     'Franchisee Commission (Ex GST)',
     'Commission GST (10%)',
     'Franchisee Commission (Inc GST)',
-    'MailPlus Retained (Ex GST)',
+    ...(isFranchiseeView ? [] : ['MailPlus Retained (Ex GST)']),
     'Commission Status',
     'Settlement Date',
   ];
@@ -66,7 +67,7 @@ export function exportItemizedBillsCsv(
       Number(b.billSubtotalExGst || 0).toFixed(2),
       Number(b.billGstTotal || 0).toFixed(2),
       Number(b.billTotalIncGst || 0).toFixed(2),
-      Number(b.franchisorRetainedExGst || 0).toFixed(2),
+      ...(isFranchiseeView ? [] : [Number(b.franchisorRetainedExGst || 0).toFixed(2)]),
       escapeCsvCell(b.status || 'Open'),
       escapeCsvCell(b.paidAt || b.paymentDate || ''),
     ];

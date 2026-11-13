@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import fs from 'fs';
 import path from 'path';
 import Papa from 'papaparse';
 
-async function checkAdminAuth(requestorUid?: string): Promise<boolean> {
+async function checkCatalogEditAuth(requestorUid?: string): Promise<boolean> {
   if (!requestorUid) return false;
+  if (EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) return false;
   if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
 
   const db = getFirestore(adminApp);
@@ -17,27 +19,25 @@ async function checkAdminAuth(requestorUid?: string): Promise<boolean> {
   const uData = userDoc.data() || {};
   if (uData.isSuperAdmin === true) return true;
 
-  const role = String(uData.role || uData.activeRole || uData.defaultRole || '').trim().toLowerCase();
+  const emailLower = String(uData.email || '').trim().toLowerCase();
+  if (emailLower === 'aleyna.harnett@mailplus.com.au') return false;
+
+  const role = String(uData.activeRole || uData.defaultRole || uData.role || '').trim().toLowerCase();
   const assignedRoles = Array.isArray(uData.assignedRoles)
     ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
     : [];
 
-  const allowedRoles = [
+  const allowedEditRoles = [
     'admin',
     'super_admin',
     'super admin',
     'super user',
-    'outbound admin',
-    'data admin',
-    'operations manager',
-    'operations',
-    'sales manager',
-    'finance',
+    'superadmin',
     'finance manager',
     'finanace manager'
   ];
 
-  return allowedRoles.includes(role) || assignedRoles.some((r) => allowedRoles.includes(r));
+  return allowedEditRoles.includes(role) || assignedRoles.some((r) => allowedEditRoles.includes(r));
 }
 
 function parseNumber(val: any): number {
@@ -51,10 +51,10 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { products: inputProducts, useBundledCsv, requestorUid } = body;
 
-    const isAuthorized = await checkAdminAuth(requestorUid);
+    const isAuthorized = await checkCatalogEditAuth(requestorUid);
     if (!isAuthorized) {
       return NextResponse.json(
-        { success: false, message: 'Unauthorized: Admin privileges required to import products.' },
+        { success: false, message: 'Unauthorized: Only Admins and Finance Managers can import products.' },
         { status: 403 }
       );
     }

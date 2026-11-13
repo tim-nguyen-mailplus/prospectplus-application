@@ -72,7 +72,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <Script
           src="https://www.googletagmanager.com/gtag/js?id=G-ECGD82STP1"
@@ -88,7 +88,10 @@ export default function RootLayout({
           `}
         </Script>
       </head>
-      <body className={`${inter.variable} ${fraunces.variable} font-body antialiased`}>
+      <body
+        suppressHydrationWarning
+        className={`${inter.variable} ${fraunces.variable} font-body antialiased`}
+      >
         <AuthProvider>
           <LoadingProvider>
             <SidebarProvider>

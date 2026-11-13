@@ -97,6 +97,26 @@ export default {
             opacity: '0',
           },
         },
+        'collapsible-down': {
+          from: {
+            height: '0',
+            opacity: '0',
+          },
+          to: {
+            height: 'var(--radix-collapsible-content-height)',
+            opacity: '1',
+          },
+        },
+        'collapsible-up': {
+          from: {
+            height: 'var(--radix-collapsible-content-height)',
+            opacity: '1',
+          },
+          to: {
+            height: '0',
+            opacity: '0',
+          },
+        },
         'enter-fade-up': {
           from: {
             opacity: '0',
@@ -115,6 +135,8 @@ export default {
       animation: {
         'accordion-down': 'accordion-down 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
         'accordion-up': 'accordion-up 0.18s cubic-bezier(0.22, 1, 0.36, 1)',
+        'collapsible-down': 'collapsible-down 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
+        'collapsible-up': 'collapsible-up 0.18s cubic-bezier(0.22, 1, 0.36, 1)',
         'enter-fade-up': 'enter-fade-up 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
       },
     },

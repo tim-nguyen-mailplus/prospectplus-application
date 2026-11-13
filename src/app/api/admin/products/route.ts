@@ -2,13 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import { ProductDoc } from '@/lib/products-types';
 import fs from 'fs';
 import path from 'path';
 import Papa from 'papaparse';
 
-async function checkAdminAuth(requestorUid?: string): Promise<boolean> {
+async function checkCatalogViewAuth(requestorUid?: string): Promise<boolean> {
   if (!requestorUid) return false;
+  if (EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) return false;
   if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
 
   const db = getFirestore(adminApp);
@@ -18,7 +20,10 @@ async function checkAdminAuth(requestorUid?: string): Promise<boolean> {
   const uData = userDoc.data() || {};
   if (uData.isSuperAdmin === true) return true;
 
-  const role = String(uData.role || uData.activeRole || uData.defaultRole || '').trim().toLowerCase();
+  const emailLower = String(uData.email || '').trim().toLowerCase();
+  if (emailLower === 'aleyna.harnett@mailplus.com.au') return false;
+
+  const role = String(uData.activeRole || uData.defaultRole || uData.role || '').trim().toLowerCase();
   const assignedRoles = Array.isArray(uData.assignedRoles)
     ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
     : [];
@@ -28,17 +33,47 @@ async function checkAdminAuth(requestorUid?: string): Promise<boolean> {
     'super_admin',
     'super admin',
     'super user',
-    'outbound admin',
-    'data admin',
-    'operations manager',
-    'operations',
-    'sales manager',
+    'superadmin',
     'finance',
     'finance manager',
     'finanace manager'
   ];
 
   return allowedRoles.includes(role) || assignedRoles.some((r) => allowedRoles.includes(r));
+}
+
+async function checkCatalogEditAuth(requestorUid?: string): Promise<boolean> {
+  if (!requestorUid) return false;
+  if (EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) return false;
+  if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
+
+  const db = getFirestore(adminApp);
+  const userDoc = await db.collection('users').doc(requestorUid).get();
+  if (!userDoc.exists) return false;
+
+  const uData = userDoc.data() || {};
+  if (uData.isSuperAdmin === true) return true;
+
+  const emailLower = String(uData.email || '').trim().toLowerCase();
+  if (emailLower === 'aleyna.harnett@mailplus.com.au') return false;
+
+  const role = String(uData.activeRole || uData.defaultRole || uData.role || '').trim().toLowerCase();
+  const assignedRoles = Array.isArray(uData.assignedRoles)
+    ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
+    : [];
+
+  // Strictly exclude 'finance' - only Admins, SuperAdmins, and Finance Managers can edit/create
+  const allowedEditRoles = [
+    'admin',
+    'super_admin',
+    'super admin',
+    'super user',
+    'superadmin',
+    'finance manager',
+    'finanace manager'
+  ];
+
+  return allowedEditRoles.includes(role) || assignedRoles.some((r) => allowedEditRoles.includes(r));
 }
 
 function parseNumber(val: any, fallback = 0): number {
@@ -199,10 +234,10 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { requestorUid, product } = body;
 
-    const isAuthorized = await checkAdminAuth(requestorUid);
+    const isAuthorized = await checkCatalogEditAuth(requestorUid);
     if (!isAuthorized) {
       return NextResponse.json(
-        { success: false, message: 'Unauthorized: Admin privileges required.' },
+        { success: false, message: 'Unauthorized: Only Admins and Finance Managers can create products.' },
         { status: 403 }
       );
     }

@@ -11,14 +11,14 @@ import {
   FileText,
   CheckCircle2,
   Clock,
-  Filter,
   ChevronLeft,
   ChevronRight,
   AlertCircle,
   RefreshCw,
+  ArrowUpDown,
 } from 'lucide-react';
 import { FranchiseeBill } from '@/lib/accounting-types';
-import { formatCurrency } from './commission-utils';
+import { formatCurrency, isBillPaid, isBillVoided } from './commission-utils';
 import { exportItemizedBillsCsv } from './commission-export';
 
 interface ItemizedBillsTableProps {
@@ -29,6 +29,11 @@ interface ItemizedBillsTableProps {
   isCapped?: boolean;
   totalMatchingBills?: number;
   isLoading?: boolean;
+  gstMode?: 'ex' | 'inc';
+  searchQuery?: string;
+  onSearchQueryChange?: (q: string) => void;
+  statusFilter?: 'all' | 'paid' | 'awaiting' | 'overdue';
+  onStatusFilterChange?: (s: 'all' | 'paid' | 'awaiting' | 'overdue') => void;
 }
 
 export function ItemizedBillsTable({
@@ -39,18 +44,44 @@ export function ItemizedBillsTable({
   isCapped = false,
   totalMatchingBills,
   isLoading = false,
+  gstMode = 'ex',
+  searchQuery: externalSearch,
+  onSearchQueryChange,
+  statusFilter: externalStatus,
+  onStatusFilterChange,
 }: ItemizedBillsTableProps) {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'awaiting'>('all');
+  const [internalSearch, setInternalSearch] = useState('');
+  const [internalStatus, setInternalStatus] = useState<'all' | 'paid' | 'awaiting' | 'overdue'>('all');
   const [currentPage, setCurrentPage] = useState(1);
+  const [sortField, setSortField] = useState<'customerName' | 'invoiceDate' | 'customerInvoiceSubtotalExGst' | 'billSubtotalExGst' | 'status'>('invoiceDate');
+  const [sortAsc, setSortAsc] = useState(false);
   const pageSize = 50;
+
+  const searchTerm = externalSearch !== undefined ? externalSearch : internalSearch;
+  const statusFilter = externalStatus !== undefined ? externalStatus : internalStatus;
+
+  const handleSearchChange = (val: string) => {
+    if (onSearchQueryChange) {
+      onSearchQueryChange(val);
+    } else {
+      setInternalSearch(val);
+    }
+  };
+
+  const handleStatusChange = (val: 'all' | 'paid' | 'awaiting' | 'overdue') => {
+    if (onStatusFilterChange) {
+      onStatusFilterChange(val);
+    } else {
+      setInternalStatus(val);
+    }
+  };
 
   const filteredBills = useMemo(() => {
     return bills.filter((b) => {
-      if (b.status === 'Voided') return false;
+      if (isBillVoided(b)) return false;
 
       // Status filter
-      const isPaid = b.status === 'Paid' || b.customerInvoiceStatus === 'Paid';
+      const isPaid = isBillPaid(b);
       if (statusFilter === 'paid' && !isPaid) return false;
       if (statusFilter === 'awaiting' && isPaid) return false;
 
@@ -80,16 +111,39 @@ export function ItemizedBillsTable({
     });
   }, [bills, searchTerm, statusFilter]);
 
+  // Sort bills
+  const sortedBills = useMemo(() => {
+    return [...filteredBills].sort((a, b) => {
+      let valA: any = a[sortField];
+      let valB: any = b[sortField];
+
+      if (sortField === 'customerInvoiceSubtotalExGst') {
+        valA = Number(a.customerInvoiceSubtotalExGst || 0);
+        valB = Number(b.customerInvoiceSubtotalExGst || 0);
+      } else if (sortField === 'billSubtotalExGst') {
+        valA = Number(a.billSubtotalExGst || 0);
+        valB = Number(b.billSubtotalExGst || 0);
+      } else {
+        valA = String(valA || '');
+        valB = String(valB || '');
+      }
+
+      if (valA < valB) return sortAsc ? -1 : 1;
+      if (valA > valB) return sortAsc ? 1 : -1;
+      return 0;
+    });
+  }, [filteredBills, sortField, sortAsc]);
+
   // Reset pagination when filters change
   React.useEffect(() => {
     setCurrentPage(1);
   }, [searchTerm, statusFilter, bills]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredBills.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(sortedBills.length / pageSize));
   const paginatedBills = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
-    return filteredBills.slice(start, start + pageSize);
-  }, [filteredBills, currentPage, pageSize]);
+    return sortedBills.slice(start, start + pageSize);
+  }, [sortedBills, currentPage, pageSize]);
 
   // Aggregate totals for the filtered list
   const totals = useMemo(() => {
@@ -97,6 +151,7 @@ export function ItemizedBillsTable({
     let commEx = 0;
     let commGst = 0;
     let commInc = 0;
+    let retainedEx = 0;
     let paidCount = 0;
     let awaitingCount = 0;
 
@@ -105,24 +160,35 @@ export function ItemizedBillsTable({
       const sub = Number(b.billSubtotalExGst || 0);
       const gst = Number(b.billGstTotal || 0);
       const tot = Number(b.billTotalIncGst || 0);
+      const retained = Number(b.franchisorRetainedExGst || 0);
 
       sales += custSub;
       commEx += sub;
       commGst += gst;
       commInc += tot;
+      retainedEx += retained;
 
-      if (b.status === 'Paid' || b.customerInvoiceStatus === 'Paid') {
+      if (isBillPaid(b)) {
         paidCount++;
       } else {
         awaitingCount++;
       }
     }
 
-    return { sales, commEx, commGst, commInc, paidCount, awaitingCount };
+    return { sales, commEx, commGst, commInc, retainedEx, paidCount, awaitingCount };
   }, [filteredBills]);
 
+  const toggleSort = (field: typeof sortField) => {
+    if (sortField === field) {
+      setSortAsc(!sortAsc);
+    } else {
+      setSortField(field);
+      setSortAsc(false); // default descending
+    }
+  };
+
   return (
-    <Card className="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden space-y-0">
+    <Card className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden space-y-0">
       {/* Capped Warning Notice if > 6,000 bills returned */}
       {isCapped && (
         <div className="bg-blue-50/80 border-b border-blue-200 px-4 py-2.5 flex items-center justify-between text-xs text-blue-900">
@@ -141,11 +207,11 @@ export function ItemizedBillsTable({
           <div>
             <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
               <FileText className="h-4 w-4 text-[#095c7b]" />
-              Itemized Customer Invoices &amp; Commission Bills
+              Itemized Customer Invoices &amp; Commission Statements
             </CardTitle>
             <CardDescription className="text-xs text-slate-500">
               {isFranchiseeView
-                ? `Detailed line-item statement of your customer billings and earned commissions for ${selectedMonthLabel}.`
+                ? `Line-item audit of customer billings, earned split commissions, and remittance clearing for ${selectedMonthLabel}.`
                 : `Auditable listing of all customer invoices linked to franchisee commission bills for ${selectedMonthLabel}.`}
             </CardDescription>
           </div>
@@ -155,8 +221,8 @@ export function ItemizedBillsTable({
             <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg">
               <button
                 type="button"
-                onClick={() => setStatusFilter('all')}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+                onClick={() => handleStatusChange('all')}
+                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                   statusFilter === 'all'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -166,27 +232,27 @@ export function ItemizedBillsTable({
               </button>
               <button
                 type="button"
-                onClick={() => setStatusFilter('paid')}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1 ${
+                onClick={() => handleStatusChange('paid')}
+                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${
                   statusFilter === 'paid'
                     ? 'bg-emerald-600 text-white shadow-xs'
                     : 'text-emerald-700 hover:bg-emerald-50'
                 }`}
               >
                 <CheckCircle2 className="h-3 w-3" />
-                Paid
+                Cleared ({totals.paidCount})
               </button>
               <button
                 type="button"
-                onClick={() => setStatusFilter('awaiting')}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1 ${
+                onClick={() => handleStatusChange('awaiting')}
+                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${
                   statusFilter === 'awaiting'
                     ? 'bg-amber-600 text-white shadow-xs'
                     : 'text-amber-700 hover:bg-amber-50'
                 }`}
               >
                 <Clock className="h-3 w-3" />
-                Awaiting
+                Awaiting ({totals.awaitingCount})
               </button>
             </div>
 
@@ -196,7 +262,7 @@ export function ItemizedBillsTable({
               <Input
                 placeholder="Search Customer, Inv #, Bill #..."
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => handleSearchChange(e.target.value)}
                 className="pl-8 h-8 text-xs bg-slate-50 border-slate-200 focus:bg-white"
               />
             </div>
@@ -206,12 +272,12 @@ export function ItemizedBillsTable({
               variant="outline"
               size="sm"
               onClick={() =>
-                exportItemizedBillsCsv(filteredBills, selectedMonthLabel, franchiseeName)
+                exportItemizedBillsCsv(filteredBills, selectedMonthLabel, franchiseeName, isFranchiseeView)
               }
-              className="h-8 text-xs bg-white border-slate-200 text-slate-700 hover:bg-slate-50 gap-1.5 shrink-0"
+              className="h-8 text-xs bg-white border-slate-200 text-slate-700 hover:bg-slate-50 gap-1.5 shrink-0 cursor-pointer shadow-xs"
             >
               <Download className="h-3.5 w-3.5 text-[#095c7b]" />
-              Download Statement CSV
+              Export Statement CSV
             </Button>
           </div>
         </div>
@@ -222,20 +288,50 @@ export function ItemizedBillsTable({
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-600 font-semibold">
-                <th className="py-3 px-4">Customer &amp; Reference</th>
+                <th
+                  onClick={() => toggleSort('customerName')}
+                  className="py-3 px-4 cursor-pointer hover:text-slate-900"
+                >
+                  <div className="flex items-center gap-1">
+                    <span>Customer &amp; Reference</span>
+                    <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                  </div>
+                </th>
                 {!isFranchiseeView && <th className="py-3 px-3">Franchisee</th>}
-                <th className="py-3 px-3 text-center">Invoice Date</th>
-                <th className="py-3 px-3 text-right">Customer Invoiced (Ex GST)</th>
+                <th
+                  onClick={() => toggleSort('invoiceDate')}
+                  className="py-3 px-3 text-center cursor-pointer hover:text-slate-900"
+                >
+                  <div className="flex items-center justify-center gap-1">
+                    <span>Invoice Date</span>
+                    <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                  </div>
+                </th>
+                <th
+                  onClick={() => toggleSort('customerInvoiceSubtotalExGst')}
+                  className="py-3 px-3 text-right cursor-pointer hover:text-slate-900"
+                >
+                  <div className="flex items-center justify-end gap-1">
+                    <span>Customer Invoiced (Ex GST)</span>
+                    <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                  </div>
+                </th>
                 <th className="py-3 px-3 text-center">Split %</th>
-                <th className="py-3 px-3 text-right text-[#095c7b]">
-                  Commission (Ex GST)
+                <th
+                  onClick={() => toggleSort('billSubtotalExGst')}
+                  className="py-3 px-3 text-right text-[#095c7b] cursor-pointer hover:text-slate-900"
+                >
+                  <div className="flex items-center justify-end gap-1">
+                    <span>Commission (Ex GST)</span>
+                    <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                  </div>
                 </th>
                 <th className="py-3 px-3 text-right">GST (10%)</th>
                 <th className="py-3 px-3 text-right font-bold text-slate-900">
                   Total (Inc GST)
                 </th>
-                <th className="py-3 px-3 text-center">Commission Status</th>
-                <th className="py-3 px-4 text-center">Settlement Date</th>
+                <th className="py-3 px-3 text-center">Settlement Status</th>
+                <th className="py-3 px-4 text-center">Remittance Date</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -247,7 +343,9 @@ export function ItemizedBillsTable({
                   >
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RefreshCw className="h-5 w-5 text-[#095c7b] animate-spin" />
-                      <span className="font-semibold text-xs text-slate-700">Loading itemized customer bills...</span>
+                      <span className="font-semibold text-xs text-slate-700">
+                        Loading itemized customer bills...
+                      </span>
                     </div>
                   </td>
                 </tr>
@@ -257,12 +355,12 @@ export function ItemizedBillsTable({
                     colSpan={isFranchiseeView ? 9 : 10}
                     className="py-12 text-center text-slate-400"
                   >
-                    No bills or invoices match the selected filter criteria.
+                    No customer invoices match the selected filter criteria.
                   </td>
                 </tr>
               ) : (
                 paginatedBills.map((b) => {
-                  const isPaid = b.status === 'Paid' || b.customerInvoiceStatus === 'Paid';
+                  const isPaid = isBillPaid(b);
                   const billNum = b.billNumber || b.billDocumentNumber || b.id;
                   const custSub = Number(b.customerInvoiceSubtotalExGst || 0);
                   const commSub = Number(b.billSubtotalExGst || 0);
@@ -284,7 +382,7 @@ export function ItemizedBillsTable({
 
                       {!isFranchiseeView && (
                         <td className="py-3 px-3 text-slate-700">
-                          <div>{b.franchiseeName || 'Unassigned'}</div>
+                          <div className="font-medium text-slate-800">{b.franchiseeName || 'Unassigned'}</div>
                           <div className="text-[10px] font-mono text-slate-400">
                             {b.franchiseeId}
                           </div>
@@ -295,7 +393,7 @@ export function ItemizedBillsTable({
                         {b.invoiceDate || b.billingMonth || '—'}
                       </td>
 
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 font-medium">
                         {formatCurrency(custSub)}
                       </td>
 
@@ -327,7 +425,7 @@ export function ItemizedBillsTable({
                           {isPaid ? (
                             <span className="flex items-center gap-1">
                               <CheckCircle2 className="h-3 w-3" />
-                              Paid
+                              Cleared
                             </span>
                           ) : (
                             <span className="flex items-center gap-1">
@@ -352,7 +450,7 @@ export function ItemizedBillsTable({
               <tfoot>
                 <tr className="border-t-2 border-slate-200 bg-slate-100/90 text-slate-900 font-bold text-xs">
                   <td className="py-3 px-4" colSpan={isFranchiseeView ? 2 : 3}>
-                    Total ({filteredBills.length} Bills: {totals.paidCount} Paid, {totals.awaitingCount} Awaiting)
+                    Total ({filteredBills.length} Invoices: {totals.paidCount} Cleared, {totals.awaitingCount} Awaiting)
                   </td>
                   <td className="py-3 px-3 text-right font-mono tabular-nums">
                     {formatCurrency(totals.sales)}
@@ -422,4 +520,3 @@ export function ItemizedBillsTable({
     </Card>
   );
 }
-

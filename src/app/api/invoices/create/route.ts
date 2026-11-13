@@ -815,11 +815,6 @@ export async function POST(req: NextRequest) {
               ...(linkedBillData
                 ? {
                     linkedBillId: linkedBillData.id,
-                    linkedBillNumber: linkedBillData.billNumber,
-                    linkedBillSubtotalExGst: linkedBillData.billSubtotalExGst,
-                    linkedBillTotalIncGst: linkedBillData.billTotalIncGst,
-                    linkedBillStatus: linkedBillData.status,
-                    franchisorRetainedExGst: linkedBillData.franchisorRetainedExGst,
                   }
                 : {}),
             },

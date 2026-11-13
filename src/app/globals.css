@@ -238,26 +238,8 @@ html {
 .stagger-grid > *:nth-child(7) { animation-delay: 210ms; }
 .stagger-grid > *:nth-child(8) { animation-delay: 245ms; }
 
-.stagger-rows > tr:nth-child(-n+15) {
-  animation: stagger-fade-up 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.stagger-rows > tr:nth-child(1) { animation-delay: 0ms; }
-.stagger-rows > tr:nth-child(2) { animation-delay: 12ms; }
-.stagger-rows > tr:nth-child(3) { animation-delay: 24ms; }
-.stagger-rows > tr:nth-child(4) { animation-delay: 36ms; }
-.stagger-rows > tr:nth-child(5) { animation-delay: 48ms; }
-.stagger-rows > tr:nth-child(6) { animation-delay: 60ms; }
-.stagger-rows > tr:nth-child(7) { animation-delay: 72ms; }
-.stagger-rows > tr:nth-child(8) { animation-delay: 84ms; }
-.stagger-rows > tr:nth-child(9) { animation-delay: 96ms; }
-.stagger-rows > tr:nth-child(10) { animation-delay: 108ms; }
-.stagger-rows > tr:nth-child(11) { animation-delay: 120ms; }
-.stagger-rows > tr:nth-child(12) { animation-delay: 132ms; }
-.stagger-rows > tr:nth-child(13) { animation-delay: 144ms; }
-.stagger-rows > tr:nth-child(14) { animation-delay: 156ms; }
-.stagger-rows > tr:nth-child(15) { animation-delay: 168ms; }
 
-/* Respect OS Reduced Motion Preferences */
+/* Apple Design Accessibility: Reduced Motion, Reduced Transparency & High Contrast */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -265,10 +247,45 @@ html {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
+    animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
+  }
+  /* Preserve gentle, non-vestibular opacity cross-fades for essential feedback */
+  [data-state="open"],
+  [data-state="closed"],
+  .dialog-content,
+  .sheet-content {
+    transition: opacity 150ms ease-out !important;
+    transform: none !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  header,
+  nav,
+  .backdrop-blur-md,
+  .backdrop-blur-lg,
+  .backdrop-blur-xl {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: #ffffff !important;
+  }
+  .dark header,
+  .dark nav,
+  .dark .backdrop-blur-md,
+  .dark .backdrop-blur-lg,
+  .dark .backdrop-blur-xl {
+    background-color: #0f172a !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .border,
+  .border-slate-200,
+  .border-slate-300 {
+    border-color: #475569 !important;
   }
 }
 

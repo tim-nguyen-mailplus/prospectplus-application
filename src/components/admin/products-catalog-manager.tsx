@@ -21,8 +21,11 @@ import {
   Box,
   Sparkles,
   Scale,
-  BadgeDollarSign
+  BadgeDollarSign,
+  Lock,
+  Eye
 } from 'lucide-react';
+import { canManageInvoicingCatalog } from '@/lib/lead-permissions';
 import { Button } from '@/components/ui/button';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { Input } from '@/components/ui/input';
@@ -91,8 +94,9 @@ interface FranchiseeInfo {
 }
 
 export function ProductsCatalogManager() {
-  const { user, userProfile } = useAuth();
+  const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
+  const canEdit = canManageInvoicingCatalog(userProfile, isSuperAdmin, user?.uid);
 
   const [products, setProducts] = useState<ProductDoc[]>([]);
   const [franchisees, setFranchisees] = useState<FranchiseeInfo[]>([]);
@@ -331,6 +335,14 @@ export function ProductsCatalogManager() {
   };
 
   const handleSaveProduct = async () => {
+    if (!canEdit) {
+      toast({
+        variant: 'destructive',
+        title: 'Action Restricted',
+        description: 'Only Admins and Finance Managers can create or edit products.'
+      });
+      return;
+    }
     const idVal = (selectedProduct.internalId || selectedProduct.id || '').trim();
     if (!idVal) {
       toast({ variant: 'destructive', title: 'Internal ID is required', description: 'Please provide the NetSuite Internal ID.' });
@@ -395,6 +407,14 @@ export function ProductsCatalogManager() {
   };
 
   const handleToggleActive = async (product: ProductDoc) => {
+    if (!canEdit) {
+      toast({
+        variant: 'destructive',
+        title: 'Action Restricted',
+        description: 'Only Admins and Finance Managers can toggle product status.'
+      });
+      return;
+    }
     try {
       const res = await fetch(`/api/admin/products/${product.id}?requestorUid=${user?.uid}`, {
         method: 'DELETE',
@@ -447,6 +467,14 @@ export function ProductsCatalogManager() {
   };
 
   const handleSaveFranchiseeMatrix = async () => {
+    if (!canEdit) {
+      toast({
+        variant: 'destructive',
+        title: 'Action Restricted',
+        description: 'Only Admins and Finance Managers can update franchisee product commission rules.'
+      });
+      return;
+    }
     if (!matrixTargetProduct) return;
     setSavingMatrix(true);
     try {
@@ -572,15 +600,21 @@ export function ProductsCatalogManager() {
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-                  Products & Price Plans Catalog
+                  Customer Invoicing Products
                 </h2>
                 <Badge variant="outline" className="bg-[#095c7b]/5 text-[#095c7b] border-[#095c7b]/20 text-xs font-semibold">
-                  {metrics.totalActive} Active Products
+                  {metrics.totalActive} Active Invoicing Products
                 </Badge>
               </div>
               <p className="text-sm text-slate-600 mt-1 max-w-3xl">
-                Manage MailPlus Express & Premium satchels, envelopes, parcels, price plans, carrier costs, and franchisee partner commission rates.
+                Master catalog of billable parcel products, price plans, and carrier rates used for customer invoicing and franchisee commissions.
               </p>
+              {!canEdit && (
+                <div className="inline-flex items-center gap-2 px-3 py-1 mt-2.5 rounded-lg bg-amber-50 border border-amber-200/80 text-amber-800 text-xs font-medium">
+                  <Lock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                  <span>Read-Only View: Creating and editing products is restricted to Admins and Finance Managers.</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -596,15 +630,17 @@ export function ProductsCatalogManager() {
               Refresh
             </Button>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setIsBulkImportOpen(true)}
-              className="h-9 gap-1.5 bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-            >
-              <Upload className="h-4 w-4 text-[#095c7b]" />
-              Bulk Import CSV
-            </Button>
+            {canEdit && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsBulkImportOpen(true)}
+                className="h-9 gap-1.5 bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+              >
+                <Upload className="h-4 w-4 text-[#095c7b]" />
+                Bulk Import CSV
+              </Button>
+            )}
 
             <Button
               variant="outline"
@@ -616,14 +652,16 @@ export function ProductsCatalogManager() {
               Export Catalog
             </Button>
 
-            <Button
-              size="sm"
-              onClick={handleOpenCreateModal}
-              className="h-9 gap-1.5 bg-[#095c7b] hover:bg-[#074760] text-white shadow-sm font-semibold px-4"
-            >
-              <Plus className="h-4 w-4" />
-              Create New Product
-            </Button>
+            {canEdit && (
+              <Button
+                size="sm"
+                onClick={handleOpenCreateModal}
+                className="h-9 gap-1.5 bg-[#095c7b] hover:bg-[#074760] text-white shadow-sm font-semibold px-4"
+              >
+                <Plus className="h-4 w-4" />
+                Create New Product
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -908,9 +946,16 @@ export function ProductsCatalogManager() {
                           <div className="flex items-center gap-2">
                             <Switch
                               checked={product.isActive}
+                              disabled={!canEdit}
                               onCheckedChange={() => handleToggleActive(product)}
-                              className="data-[state=checked]:bg-emerald-600"
-                              title={product.isActive ? "Active (Click to inactivate)" : "Inactive (Click to activate)"}
+                              className="data-[state=checked]:bg-emerald-600 disabled:opacity-50"
+                              title={
+                                !canEdit
+                                  ? "Editing status requires Admin or Finance Manager permissions"
+                                  : product.isActive
+                                  ? "Active (Click to inactivate)"
+                                  : "Inactive (Click to activate)"
+                              }
                             />
                             <span className={`text-[11px] font-semibold ${product.isActive ? 'text-emerald-700' : 'text-slate-400'}`}>
                               {product.isActive ? 'Active' : 'Off'}
@@ -1034,11 +1079,22 @@ export function ProductsCatalogManager() {
                                     onClick={() => handleOpenEditModal(product)}
                                     className="h-8 px-2.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 gap-1"
                                   >
-                                    <Edit3 className="h-3.5 w-3.5" />
-                                    Edit
+                                    {canEdit ? (
+                                      <>
+                                        <Edit3 className="h-3.5 w-3.5" />
+                                        Edit
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Eye className="h-3.5 w-3.5" />
+                                        View
+                                      </>
+                                    )}
                                   </Button>
                                 </TooltipTrigger>
-                                <TooltipContent>Edit Product Pricing & Commission</TooltipContent>
+                                <TooltipContent>
+                                  {canEdit ? 'Edit Product Pricing & Commission' : 'View Product Pricing & Commission (Read-Only)'}
+                                </TooltipContent>
                               </Tooltip>
                             </TooltipProvider>
 
@@ -1055,7 +1111,9 @@ export function ProductsCatalogManager() {
                                     <Users className="h-4 w-4" />
                                   </Button>
                                 </TooltipTrigger>
-                                <TooltipContent>Franchisee Commission Overrides</TooltipContent>
+                                <TooltipContent>
+                                  {canEdit ? 'Franchisee Commission Overrides' : 'View Franchisee Commission Overrides (Read-Only)'}
+                                </TooltipContent>
                               </Tooltip>
                             </TooltipProvider>
                           </div>
@@ -1098,14 +1156,21 @@ export function ProductsCatalogManager() {
               <div className="h-9 w-9 rounded-lg bg-[#095c7b]/10 flex items-center justify-center text-[#095c7b]">
                 <Box className="h-5 w-5" />
               </div>
-              {modalMode === 'create' ? 'Create New Product Item' : `Edit Product: ${selectedProduct.name}`}
+              {modalMode === 'create'
+                ? 'Create New Product Item'
+                : canEdit
+                ? `Edit Product: ${selectedProduct.name}`
+                : `View Product: ${selectedProduct.name}`}
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500 pt-1">
-              Configure NetSuite non-inventory product specifications, price plan assignment, GST pricing, and franchisee partner commission rate.
+              {!canEdit
+                ? 'Viewing product specifications, pricing, and partner commission rates (Read-Only).'
+                : 'Configure NetSuite non-inventory product specifications, price plan assignment, GST pricing, and franchisee partner commission rate.'}
             </DialogDescription>
           </DialogHeader>
 
-          <div className="p-6 space-y-5">
+          <fieldset disabled={!canEdit} className="contents">
+            <div className="p-6 space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Internal ID */}
               <div className="space-y-1.5">
@@ -1306,6 +1371,7 @@ export function ProductsCatalogManager() {
               </div>
             </div>
           </div>
+          </fieldset>
 
           <DialogFooter className="p-4 px-6 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between">
             <Button
@@ -1314,26 +1380,28 @@ export function ProductsCatalogManager() {
               onClick={() => setIsProductModalOpen(false)}
               disabled={savingProduct}
             >
-              Cancel
+              {canEdit ? 'Cancel' : 'Close'}
             </Button>
-            <Button
-              size="sm"
-              onClick={handleSaveProduct}
-              disabled={savingProduct}
-              className="bg-[#095c7b] hover:bg-[#074760] text-white px-4 font-semibold"
-            >
-              {savingProduct ? (
-                <>
-                  <RefreshCw className="h-4 w-4 animate-spin mr-1.5" />
-                  Saving...
-                </>
-              ) : (
-                <>
-                  <Check className="h-4 w-4 mr-1.5" />
-                  {modalMode === 'create' ? 'Create Product' : 'Save Changes'}
-                </>
-              )}
-            </Button>
+            {canEdit && (
+              <Button
+                size="sm"
+                onClick={handleSaveProduct}
+                disabled={savingProduct}
+                className="bg-[#095c7b] hover:bg-[#074760] text-white px-4 font-semibold"
+              >
+                {savingProduct ? (
+                  <>
+                    <RefreshCw className="h-4 w-4 animate-spin mr-1.5" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-4 w-4 mr-1.5" />
+                    {modalMode === 'create' ? 'Create Product' : 'Save Changes'}
+                  </>
+                )}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1349,11 +1417,17 @@ export function ProductsCatalogManager() {
               Franchisee Commission Overrides: {matrixTargetProduct?.name}
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500 mt-1">
-              Default Partner Commission Rate:{' '}
-              <strong className="text-emerald-700 font-mono">
-                ${Number(matrixTargetProduct?.partnerCommissionRate || 0).toFixed(2)} / unit
-              </strong>{' '}
-              • Sales Price (exc GST): <strong className="font-mono">${Number(matrixTargetProduct?.salesPriceExcGst || 0).toFixed(2)}</strong>
+              {!canEdit ? (
+                <span>Viewing franchisee commission overrides (Read-Only).</span>
+              ) : (
+                <>
+                  Default Partner Commission Rate:{' '}
+                  <strong className="text-emerald-700 font-mono">
+                    ${Number(matrixTargetProduct?.partnerCommissionRate || 0).toFixed(2)} / unit
+                  </strong>{' '}
+                  • Sales Price (exc GST): <strong className="font-mono">${Number(matrixTargetProduct?.salesPriceExcGst || 0).toFixed(2)}</strong>
+                </>
+              )}
             </DialogDescription>
           </DialogHeader>
 
@@ -1435,18 +1509,19 @@ export function ProductsCatalogManager() {
                             type="number"
                             step="0.01"
                             min="0"
+                            disabled={!canEdit}
                             placeholder={Number(matrixTargetProduct?.partnerCommissionRate || 0).toFixed(2)}
                             value={override?.commissionRate ?? ''}
                             onChange={(e) => {
                               const val = e.target.value === '' ? undefined : parseFloat(e.target.value);
                               handleUpdateFranchiseeOverride(f.internalId, f.name, val);
                             }}
-                            className="h-8 pl-6 text-xs font-mono font-bold bg-white"
+                            className="h-8 pl-6 text-xs font-mono font-bold bg-white disabled:opacity-60"
                           />
                         </div>
                       </TableCell>
                       <TableCell className="text-right pr-6">
-                        {isOverridden && (
+                        {isOverridden && canEdit && (
                           <Button
                             variant="ghost"
                             size="icon"
@@ -1470,16 +1545,18 @@ export function ProductsCatalogManager() {
             </div>
             <div className="flex items-center gap-2">
               <Button variant="ghost" size="sm" onClick={() => setIsFranchiseeMatrixOpen(false)} disabled={savingMatrix}>
-                Cancel
+                {canEdit ? 'Cancel' : 'Close'}
               </Button>
-              <Button
-                size="sm"
-                onClick={handleSaveFranchiseeMatrix}
-                disabled={savingMatrix}
-                className="bg-[#095c7b] hover:bg-[#074760] text-white font-semibold"
-              >
-                {savingMatrix ? 'Saving...' : 'Save Commission Overrides'}
-              </Button>
+              {canEdit && (
+                <Button
+                  size="sm"
+                  onClick={handleSaveFranchiseeMatrix}
+                  disabled={savingMatrix}
+                  className="bg-[#095c7b] hover:bg-[#074760] text-white font-semibold"
+                >
+                  {savingMatrix ? 'Saving...' : 'Save Commission Overrides'}
+                </Button>
+              )}
             </div>
           </DialogFooter>
         </DialogContent>

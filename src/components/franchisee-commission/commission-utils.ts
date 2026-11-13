@@ -25,9 +25,23 @@ export interface MonthlyCommissionSummary {
   momDeltaRevenueExGst?: MoMDeltaResult;
 }
 
+export interface TopCustomerAccount {
+  customerId: string;
+  customerName: string;
+  billsCount: number;
+  customerInvoicedExGst: number;
+  franchiseeCommissionExGst: number;
+  franchiseeCommissionIncGst: number;
+  shareOfTotalPercent: number;
+  paidBillsCount: number;
+  awaitingBillsCount: number;
+  paymentStatus: 'Paid' | 'Awaiting' | 'Mixed';
+}
+
 export interface FranchiseeLeagueRow {
   franchiseeId: string;
   franchiseeName: string;
+  state?: string;
   defaultCommissionRatePercent: number;
   billsCount: number;
   paidBillsCount: number;
@@ -40,6 +54,290 @@ export interface FranchiseeLeagueRow {
   franchisorRetainedExGst: number;
   retainedMarginPercent: number;
   momCommissionDelta: MoMDeltaResult;
+}
+
+export interface AustralianStateSummary {
+  state: string;
+  name: string;
+  count: number;
+}
+
+export const AUSTRALIAN_STATES: { code: string; name: string }[] = [
+  { code: 'ALL', name: 'All States & Territories' },
+  { code: 'NSW', name: 'New South Wales (NSW)' },
+  { code: 'VIC', name: 'Victoria (VIC)' },
+  { code: 'QLD', name: 'Queensland (QLD)' },
+  { code: 'WA', name: 'Western Australia (WA)' },
+  { code: 'SA', name: 'South Australia (SA)' },
+  { code: 'TAS', name: 'Tasmania (TAS)' },
+  { code: 'ACT', name: 'Australian Capital Territory (ACT)' },
+  { code: 'NT', name: 'Northern Territory (NT)' },
+];
+
+/**
+ * Determines whether a bill is marked as voided or cancelled
+ */
+export function isBillVoided(b: Partial<FranchiseeBill> | any): boolean {
+  if (!b) return false;
+  const billStatus = String(b.status || '').trim().toLowerCase();
+  const custStatus = String(b.customerInvoiceStatus || b.invoiceStatus || '').trim().toLowerCase();
+  return (
+    billStatus === 'voided' ||
+    billStatus === 'void' ||
+    billStatus === 'cancelled' ||
+    custStatus === 'voided' ||
+    custStatus === 'void' ||
+    custStatus === 'cancelled'
+  );
+}
+
+/**
+ * Canonical helper to determine if a franchisee bill is paid/settled.
+ * Accurately handles "Paid in Full", "Paid", explicit payment dates, and zero outstanding balance.
+ */
+export function isBillPaid(b: Partial<FranchiseeBill> | any): boolean {
+  if (!b) return false;
+  if (isBillVoided(b)) return false;
+
+  const billStatus = String(b.status || '').trim().toLowerCase();
+  const custStatus = String(
+    b.customerInvoiceStatus || b.invoiceStatus || ''
+  ).trim().toLowerCase();
+
+  // 1. Direct bill status match (e.g. "Paid", "Paid in Full", "Closed - Paid", "Fully Paid")
+  if (
+    billStatus === 'paid' ||
+    billStatus === 'paid in full' ||
+    billStatus === 'closed - paid' ||
+    billStatus === 'fully paid' ||
+    billStatus === 'settled'
+  ) {
+    return true;
+  }
+
+  // 2. Customer invoice status match
+  if (
+    custStatus === 'paid' ||
+    custStatus === 'paid in full' ||
+    custStatus === 'closed - paid' ||
+    custStatus === 'fully paid'
+  ) {
+    return true;
+  }
+
+  // 3. Explicit payment date or timestamp
+  if (b.paidAt || b.paymentDate) {
+    return true;
+  }
+
+  // 4. Financial balance cleared: outstanding is 0 and amountPaid is positive
+  if (
+    typeof b.amountOutstandingIncGst === 'number' &&
+    b.amountOutstandingIncGst === 0 &&
+    typeof b.amountPaidIncGst === 'number' &&
+    b.amountPaidIncGst > 0
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Infers Australian state from a franchisee territory name or string
+ */
+export function inferFranchiseeState(rawName?: string, fallback = 'NSW'): string {
+  if (!rawName) return fallback;
+  const upper = rawName.toUpperCase();
+
+  // Explicit state code match
+  if (/\bNSW\b/.test(upper)) return 'NSW';
+  if (/\bVIC\b/.test(upper)) return 'VIC';
+  if (/\bQLD\b/.test(upper)) return 'QLD';
+  if (/\bWA\b/.test(upper)) return 'WA';
+  if (/\bSA\b/.test(upper)) return 'SA';
+  if (/\bTAS\b/.test(upper)) return 'TAS';
+  if (/\bACT\b/.test(upper)) return 'ACT';
+  if (/\bNT\b/.test(upper)) return 'NT';
+
+  // Keyword lookup
+  const lower = rawName.toLowerCase();
+  if (
+    lower.includes('sydney') ||
+    lower.includes('parramatta') ||
+    lower.includes('newcastle') ||
+    lower.includes('wollongong') ||
+    lower.includes('central coast') ||
+    lower.includes('dubbo') ||
+    lower.includes('north shore') ||
+    lower.includes('alexandria') ||
+    lower.includes('brookvale') ||
+    lower.includes('mascot') ||
+    lower.includes('penrith') ||
+    lower.includes('liverpool') ||
+    lower.includes('campbelltown') ||
+    lower.includes('ryde') ||
+    lower.includes('bondi') ||
+    lower.includes('gosford')
+  ) {
+    return 'NSW';
+  }
+
+  if (
+    lower.includes('melbourne') ||
+    lower.includes('clayton') ||
+    lower.includes('dandenong') ||
+    lower.includes('richmond') ||
+    lower.includes('geelong') ||
+    lower.includes('tullamarine') ||
+    lower.includes('ballarat') ||
+    lower.includes('bendigo') ||
+    lower.includes('moorabbin') ||
+    lower.includes('frankston') ||
+    lower.includes('ringwood')
+  ) {
+    return 'VIC';
+  }
+
+  if (
+    lower.includes('brisbane') ||
+    lower.includes('gold coast') ||
+    lower.includes('sunshine coast') ||
+    lower.includes('cairns') ||
+    lower.includes('townsville') ||
+    lower.includes('toowoomba') ||
+    lower.includes('mackay') ||
+    lower.includes('logan') ||
+    lower.includes('ipswich')
+  ) {
+    return 'QLD';
+  }
+
+  if (
+    lower.includes('perth') ||
+    lower.includes('fremantle') ||
+    lower.includes('osborne') ||
+    lower.includes('canning vale') ||
+    lower.includes('welshpool') ||
+    lower.includes('mandurah')
+  ) {
+    return 'WA';
+  }
+
+  if (
+    lower.includes('adelaide') ||
+    lower.includes('mile end') ||
+    lower.includes('regency park') ||
+    lower.includes('norwood')
+  ) {
+    return 'SA';
+  }
+
+  if (lower.includes('hobart') || lower.includes('launceston')) {
+    return 'TAS';
+  }
+
+  if (lower.includes('canberra') || lower.includes('fyshwick')) {
+    return 'ACT';
+  }
+
+  if (lower.includes('darwin')) {
+    return 'NT';
+  }
+
+  return fallback;
+}
+
+/**
+ * Extracts top revenue-generating customer accounts for a franchisee or network
+ */
+export function extractTopCustomerAccounts(
+  bills: FranchiseeBill[],
+  limit = 10
+): TopCustomerAccount[] {
+  const customerMap = new Map<
+    string,
+    {
+      customerId: string;
+      customerName: string;
+      billsCount: number;
+      customerInvoicedExGst: number;
+      franchiseeCommissionExGst: number;
+      franchiseeCommissionIncGst: number;
+      paidBillsCount: number;
+      awaitingBillsCount: number;
+    }
+  >();
+
+  let totalInvoiced = 0;
+
+  for (const b of bills) {
+    if (isBillVoided(b)) continue;
+    const custId = String(b.customerId || b.customerName || 'UNKNOWN_CUSTOMER').trim();
+    const custName = String(b.customerName || 'Direct Customer').trim();
+    const custSub = Number(b.customerInvoiceSubtotalExGst || 0);
+    const commSub = Number(b.billSubtotalExGst || 0);
+    const commTot = Number(b.billTotalIncGst || 0);
+    const isPaid = isBillPaid(b);
+
+    totalInvoiced += custSub;
+
+    if (!customerMap.has(custId)) {
+      customerMap.set(custId, {
+        customerId: custId,
+        customerName: custName,
+        billsCount: 0,
+        customerInvoicedExGst: 0,
+        franchiseeCommissionExGst: 0,
+        franchiseeCommissionIncGst: 0,
+        paidBillsCount: 0,
+        awaitingBillsCount: 0,
+      });
+    }
+
+    const entry = customerMap.get(custId)!;
+    entry.billsCount += 1;
+    entry.customerInvoicedExGst += custSub;
+    entry.franchiseeCommissionExGst += commSub;
+    entry.franchiseeCommissionIncGst += commTot;
+    if (isPaid) {
+      entry.paidBillsCount += 1;
+    } else {
+      entry.awaitingBillsCount += 1;
+    }
+  }
+
+  const result: TopCustomerAccount[] = [];
+
+  customerMap.forEach((entry) => {
+    let paymentStatus: 'Paid' | 'Awaiting' | 'Mixed' = 'Mixed';
+    if (entry.paidBillsCount > 0 && entry.awaitingBillsCount === 0) {
+      paymentStatus = 'Paid';
+    } else if (entry.awaitingBillsCount > 0 && entry.paidBillsCount === 0) {
+      paymentStatus = 'Awaiting';
+    }
+
+    const share = totalInvoiced > 0
+      ? Number(((entry.customerInvoicedExGst / totalInvoiced) * 100).toFixed(1))
+      : 0;
+
+    result.push({
+      customerId: entry.customerId,
+      customerName: entry.customerName,
+      billsCount: entry.billsCount,
+      customerInvoicedExGst: Number(entry.customerInvoicedExGst.toFixed(2)),
+      franchiseeCommissionExGst: Number(entry.franchiseeCommissionExGst.toFixed(2)),
+      franchiseeCommissionIncGst: Number(entry.franchiseeCommissionIncGst.toFixed(2)),
+      shareOfTotalPercent: share,
+      paidBillsCount: entry.paidBillsCount,
+      awaitingBillsCount: entry.awaitingBillsCount,
+      paymentStatus,
+    });
+  });
+
+  return result
+    .sort((a, b) => b.customerInvoicedExGst - a.customerInvoicedExGst)
+    .slice(0, limit);
 }
 
 /**
@@ -138,7 +436,7 @@ export function computeMonthlyCommissionSummary(
   let priorCommEx = 0;
 
   for (const b of bills) {
-    if (b.status === 'Voided') continue;
+    if (isBillVoided(b)) continue;
 
     if (franchiseeIdFilter && franchiseeIdFilter !== 'all') {
       const matchId =
@@ -154,7 +452,7 @@ export function computeMonthlyCommissionSummary(
     const commTot = Number(b.billTotalIncGst || 0);
     const margin = Number(b.franchisorRetainedExGst || 0);
     const rate = Number(b.commissionRatePercent || 0);
-    const isPaid = b.status === 'Paid' || b.customerInvoiceStatus === 'Paid';
+    const isPaid = isBillPaid(b);
 
     if (isAllMonths || bMonth === targetMonth) {
       currInvoiced += custSub;
@@ -237,7 +535,7 @@ export function buildHistoricalMoMSeries(
     let priorInvoiced = 0;
 
     for (const b of bills) {
-      if (b.status === 'Voided') continue;
+      if (isBillVoided(b)) continue;
 
       if (franchiseeIdFilter && franchiseeIdFilter !== 'all') {
         const match =
@@ -253,7 +551,7 @@ export function buildHistoricalMoMSeries(
       const commTot = Number(b.billTotalIncGst || 0);
       const margin = Number(b.franchisorRetainedExGst || 0);
       const rate = Number(b.commissionRatePercent || 0);
-      const isPaid = b.status === 'Paid' || b.customerInvoiceStatus === 'Paid';
+      const isPaid = isBillPaid(b);
 
       if (bMonth === m) {
         invoiced += custSub;
@@ -330,7 +628,7 @@ export function buildFranchiseeLeagueRows(
   >();
 
   for (const b of bills) {
-    if (b.status === 'Voided') continue;
+    if (isBillVoided(b)) continue;
 
     const franId = String(b.franchiseeId || b.franchiseeName || 'UNKNOWN').trim();
     const franName = String(b.franchiseeName || b.franchiseeId || 'Unassigned').trim();
@@ -360,7 +658,7 @@ export function buildFranchiseeLeagueRows(
     const commTot = Number(b.billTotalIncGst || 0);
     const margin = Number(b.franchisorRetainedExGst || 0);
     const rate = Number(b.commissionRatePercent || 0);
-    const isPaid = b.status === 'Paid' || b.customerInvoiceStatus === 'Paid';
+    const isPaid = isBillPaid(b);
 
     if (isAllMonths || bMonth === targetMonth) {
       row.billsCount += 1;
@@ -401,6 +699,7 @@ export function buildFranchiseeLeagueRows(
     leagueRows.push({
       franchiseeId: entry.franchiseeId,
       franchiseeName: entry.franchiseeName,
+      state: inferFranchiseeState(entry.franchiseeName),
       defaultCommissionRatePercent: avgRate,
       billsCount: entry.billsCount,
       paidBillsCount: entry.paidBillsCount,

@@ -1176,7 +1176,7 @@ export default function FranchiseeLeadsClientPage() {
 
         <CardContent className="p-0">
           {sortedLeads.length === 0 ? (
-            <div className="flex flex-col items-center justify-center p-12 text-center space-y-3">
+            <div className="flex flex-col items-center justify-center p-12 text-center space-y-3 animate-in fade-in-0 zoom-in-95 duration-150">
               <div className="h-12 w-12 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400">
                 <Search className="h-6 w-6" />
               </div>

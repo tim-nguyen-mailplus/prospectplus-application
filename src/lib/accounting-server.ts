@@ -125,9 +125,9 @@ export async function syncFranchiseeBillAndLedgerForInvoice(
 
   const cleanInvoiceId = String(
     invoiceData.invoiceDocumentID ||
-      invoiceData.documentId ||
-      invoiceData.invoiceInternalID ||
-      invoiceId
+    invoiceData.documentId ||
+    invoiceData.invoiceInternalID ||
+    invoiceId
   )
     .trim()
     .replace(/^#/, '');
@@ -205,7 +205,7 @@ export async function syncFranchiseeBillAndLedgerForInvoice(
             resolvedFranId,
         };
       }
-    } catch {}
+    } catch { }
   }
 
   // 2. Resolve franchisee record (for standard commissionRate, e.g. 70%)
@@ -225,7 +225,7 @@ export async function syncFranchiseeBillAndLedgerForInvoice(
     if (existingSnap.exists) {
       existingBill = existingSnap.data() as Partial<FranchiseeBill>;
     }
-  } catch {}
+  } catch { }
 
   // 3b. Strictly prevent automated-cascade bill creation for historical NetSuite invoices
   const isExistingCsvBill =
@@ -278,20 +278,12 @@ export async function syncFranchiseeBillAndLedgerForInvoice(
       if (paySnap.exists) {
         await payJeRef.delete();
       }
-    } catch {}
+    } catch { }
   }
 
-  // 8. Enrich parent Customer Invoice document with linked Franchisee Bill summary & accounting codes
+  // 8. Enrich parent Customer Invoice document with lightweight foreign key pointer & accounting codes (Decoupled Storage Option 1)
   const invoiceAccountingPatch = {
     linkedBillId: bill.id,
-    linkedBillNumber: bill.billNumber,
-    linkedBillSubtotalExGst: bill.billSubtotalExGst,
-    linkedBillGstTotal: bill.billGstTotal,
-    linkedBillTotalIncGst: bill.billTotalIncGst,
-    linkedBillStatus: bill.status,
-    franchisorRetainedExGst: bill.franchisorRetainedExGst,
-    franchisorEffectiveMarginPercent: bill.franchisorEffectiveMarginPercent,
-    franchiseeCommissionRateSnapshot: bill.franchiseeDefaultCommissionRate,
     arAccountCode: '1200',
     apAccountCode: '2100',
   };
@@ -317,6 +309,7 @@ export async function syncFranchiseeBillAndLedgerForInvoice(
     console.warn('[Accounting Server] Warning updating invoice accounting summary:', err);
   }
 
+  invalidateAccountingOverviewCache();
   return { bill, accrualJournalEntry, paymentJournalEntry };
 }
 
@@ -339,6 +332,7 @@ export async function deleteLinkedBillAndLedgerForInvoice(
     invJeRef.delete(),
     payJeRef.delete(),
   ]);
+  invalidateAccountingOverviewCache();
 }
 
 /**
@@ -368,15 +362,15 @@ export async function rebuildAllFranchiseeBillsFromInvoices(
       options?.franchisees
         ? Promise.resolve(options.franchisees)
         : db
-            .collection('franchisees')
-            .get()
-            .then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+          .collection('franchisees')
+          .get()
+          .then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
       options?.servicesCatalog
         ? Promise.resolve(options.servicesCatalog)
         : db
-            .collection('services')
-            .get()
-            .then((s) => s.docs.map((d) => ({ docId: d.id, ...d.data() }))),
+          .collection('services')
+          .get()
+          .then((s) => s.docs.map((d) => ({ docId: d.id, ...d.data() }))),
       db
         .collection('companies')
         .select(
@@ -507,7 +501,7 @@ export async function rebuildAllFranchiseeBillsFromInvoices(
         }
       }
     }
-  } catch {}
+  } catch { }
 
   const primaryInvoiceDocs = Array.from(invoiceDocsByPath.values());
 
@@ -534,7 +528,7 @@ export async function rebuildAllFranchiseeBillsFromInvoices(
           companyDataById.set(chunk[idx], ls.data() || {});
         }
       });
-    } catch {}
+    } catch { }
   }
 
   const bills: FranchiseeBill[] = [];
@@ -564,9 +558,9 @@ export async function rebuildAllFranchiseeBillsFromInvoices(
     const invData = docSnap.data() || {};
     const cleanId = String(
       invData.invoiceDocumentID ||
-        invData.documentId ||
-        invData.invoiceInternalID ||
-        docSnap.id
+      invData.documentId ||
+      invData.invoiceInternalID ||
+      docSnap.id
     )
       .trim()
       .replace(/^#/, '');
@@ -580,13 +574,13 @@ export async function rebuildAllFranchiseeBillsFromInvoices(
 
     const resolvedFranName = String(
       compData.franchisee ||
-        compData.franchiseeName ||
-        compData.assignedFranchisee ||
-        (invData.franchiseeName && !String(invData.franchiseeName).includes('UNASSIGNED')
-          ? invData.franchiseeName
-          : '') ||
-        invData.franchisee ||
-        ''
+      compData.franchiseeName ||
+      compData.assignedFranchisee ||
+      (invData.franchiseeName && !String(invData.franchiseeName).includes('UNASSIGNED')
+        ? invData.franchiseeName
+        : '') ||
+      invData.franchisee ||
+      ''
     ).trim();
 
     // Strictly filter to invoices created from the application (including Waterloo, Alexandria, Byron Bay) with real service line items
@@ -598,23 +592,23 @@ export async function rebuildAllFranchiseeBillsFromInvoices(
 
     const resolvedCustomerName = String(
       compData.companyName ||
-        compData.company ||
-        compData.name ||
-        compData.customerName ||
-        (invData.companyName && invData.companyName !== 'Customer' ? invData.companyName : '') ||
-        (invData.customerName && invData.customerName !== 'Customer' ? invData.customerName : '') ||
-        invData.billingAddress?.companyName ||
-        (parentCompanyId ? `Customer #${parentCompanyId}` : 'Customer')
+      compData.company ||
+      compData.name ||
+      compData.customerName ||
+      (invData.companyName && invData.companyName !== 'Customer' ? invData.companyName : '') ||
+      (invData.customerName && invData.customerName !== 'Customer' ? invData.customerName : '') ||
+      invData.billingAddress?.companyName ||
+      (parentCompanyId ? `Customer #${parentCompanyId}` : 'Customer')
     ).trim();
 
     const resolvedFranId = String(
       compData.franchisee_id ||
-        compData.franchiseeInternalId ||
-        compData.franchiseeId ||
-        (invData.franchiseeId && invData.franchiseeId !== 'UNASSIGNED'
-          ? invData.franchiseeId
-          : '') ||
-        ''
+      compData.franchiseeInternalId ||
+      compData.franchiseeId ||
+      (invData.franchiseeId && invData.franchiseeId !== 'UNASSIGNED'
+        ? invData.franchiseeId
+        : '') ||
+      ''
     ).trim();
 
     const matchedFran = await resolveFranchiseeData(
@@ -738,7 +732,7 @@ let cachedAccountingOverview: {
   timestamp: number;
 } | null = null;
 
-const OVERVIEW_CACHE_TTL_MS = 60_000; // 60-second in-memory cache for fast filter/tab navigation
+const OVERVIEW_CACHE_TTL_MS = 600_000; // 10-minute in-memory cache for fast filter/tab navigation and instant warm loads
 
 export function invalidateAccountingOverviewCache(): void {
   cachedAccountingOverview = null;
@@ -751,19 +745,21 @@ export async function getCachedOrFreshAccountingOverview(
   coaList: ChartOfAccountDoc[];
   allBills: FranchiseeBill[];
   allJournalEntries: GLJournalEntry[];
+  availableMonths: string[];
 }> {
   const forceRefresh = options?.forceRefresh ?? false;
 
   if (
     !cachedAccountingOverview ||
     forceRefresh ||
-    Date.now() - cachedAccountingOverview.timestamp > OVERVIEW_CACHE_TTL_MS
+    Date.now() - (cachedAccountingOverview as any).timestamp > OVERVIEW_CACHE_TTL_MS
   ) {
-    const [coaList, billsSnap, jeSnap, franSnap] = await Promise.all([
+    const [coaList, billsSnap, jeSnap, franSnap, summariesSnap] = await Promise.all([
       getMergedChartOfAccounts(db),
       db.collection('franchisee_bills').get().catch(() => null),
       db.collection('gl_journal_entries').get().catch(() => null),
       db.collection('franchisees').get().catch(() => null),
+      db.collection('franchisee_commission_summaries').get().catch(() => null),
     ]);
 
     const franMap = new Map<string, string>();
@@ -780,76 +776,524 @@ export async function getCachedOrFreshAccountingOverview(
 
     let allBills: FranchiseeBill[] = billsSnap
       ? billsSnap.docs.map((d) => {
-          const data = d.data() as any;
-          if ((!Array.isArray(data.lines) || data.lines.length === 0) && Array.isArray(data.lineItems)) {
-            data.lines = data.lineItems;
+        const data = d.data() as any;
+        if ((!Array.isArray(data.lines) || data.lines.length === 0) && Array.isArray(data.lineItems)) {
+          data.lines = data.lineItems;
+        }
+        const isCsv =
+          data.source === 'csv_bulk_import' ||
+          data.source === 'csv_import' ||
+          data.source === 'csv' ||
+          data.importedFromCsv === true;
+        if ((!Array.isArray(data.lines) || data.lines.length === 0) && isCsv) {
+          data.lines = [
+            {
+              lineNumber: 1,
+              itemCode: 'FRANCHISEE-COMMISSION',
+              itemName: data.memo || 'Franchisee Commission (CSV)',
+              qty: 1,
+              billLineTotalExGst: Number(data.billSubtotalExGst || 0),
+              billLineGstAmount: Number(data.billGstTotal || 0),
+              billLineTotalIncGst: Number(data.billTotalIncGst || 0),
+              ruleExplanation: 'Imported via CSV Bill Import',
+            },
+          ];
+        }
+
+        // Self-heal missing/empty franchiseeId if franchiseeName is present
+        if (!data.franchiseeId || String(data.franchiseeId).trim() === '' || data.franchiseeId === 'UNASSIGNED') {
+          const franNameLower = String(data.franchiseeName || '').trim().toLowerCase();
+          const matchedId = franMap.get(franNameLower);
+          data.franchiseeId = matchedId || data.franchiseeName || '';
+        }
+        if (!data.franchiseeName && data.franchiseeId) {
+          data.franchiseeName = data.franchiseeId;
+        }
+
+        // Ensure linkedInvoiceDocumentId is populated for display
+        if (!data.linkedInvoiceDocumentId && data.linkedInvoiceId) {
+          data.linkedInvoiceDocumentId = `INV${String(data.linkedInvoiceId).replace(/^INV/i, '')}`;
+        }
+
+        // Ensure invoiceDate is populated for display
+        if (!data.invoiceDate && data.billDate) {
+          data.invoiceDate = data.billDate;
+        }
+
+        // Ensure billingMonth is populated
+        if (!data.billingMonth && (data.invoiceDate || data.billDate)) {
+          data.billingMonth = String(data.invoiceDate || data.billDate).slice(0, 7);
+        }
+
+        return { id: d.id, ...data };
+      })
+      : [];
+
+    let allJournalEntries: GLJournalEntry[] = jeSnap
+      ? jeSnap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as any) }))
+        .filter((je) => je.status !== 'Voided')
+      : [];
+
+    // Collect available billing months across bills, journal entries, and commission summaries
+    const availableMonthsSet = new Set<string>();
+
+    allBills.forEach((b) => {
+      if (b.billingMonth && /^\d{4}-\d{2}$/.test(b.billingMonth)) {
+        availableMonthsSet.add(b.billingMonth);
+      }
+    });
+
+    allJournalEntries.forEach((je) => {
+      if (je.billingMonth && /^\d{4}-\d{2}$/.test(je.billingMonth)) {
+        availableMonthsSet.add(je.billingMonth);
+      }
+    });
+
+    if (summariesSnap) {
+      summariesSnap.docs.forEach((doc) => {
+        const s = doc.data() || {};
+        const m = /^\d{4}-\d{2}$/.test(doc.id) ? doc.id : String(s.month || doc.id).slice(0, 7);
+        if (/^\d{4}-\d{2}$/.test(m)) {
+          availableMonthsSet.add(m);
+        }
+      });
+    }
+
+    const availableMonths = Array.from(availableMonthsSet).sort((a, b) => b.localeCompare(a));
+
+    // Self-Healing GL Generation:
+    // If gl_journal_entries collection has no active journal entries,
+    // synthesize accurate double-entry GL journal vouchers from individual bills and monthly commission summaries.
+    if (allJournalEntries.length === 0) {
+      const generatedEntries: GLJournalEntry[] = [];
+      const coveredMonths = new Set<string>();
+
+      // A. Generate from individual bills if present
+      if (allBills.length > 0) {
+        for (const b of allBills) {
+          if (b.status === 'Voided') continue;
+          const cleanInvId = String(b.linkedInvoiceId || b.id || '').replace(/^BILL-|^INV-/i, '');
+          const m = b.billingMonth || String(b.billDate || b.invoiceDate || '').slice(0, 7) || '2026-10';
+          const custSub = Number(Number(b.customerInvoiceSubtotalExGst || b.billSubtotalExGst || 0).toFixed(2));
+          const custGst = Number(Number(b.customerInvoiceGstTotal ?? (custSub * 0.1)).toFixed(2));
+          const custTot = Number((custSub + custGst).toFixed(2));
+          const billSub = Number(Number(b.billSubtotalExGst || 0).toFixed(2));
+          const billGst = Number(Number(b.billGstTotal ?? (billSub * 0.1)).toFixed(2));
+          const billTot = Number((billSub + billGst).toFixed(2));
+          const isPaid = b.status === 'Paid' || b.customerInvoiceStatus === 'Paid';
+
+          // 1. Accrual Journal Entry for Customer Invoice & Franchisee Bill
+          const accrualLines: any[] = [];
+          let lineNum = 1;
+
+          if (custTot > 0) {
+            // DR Accounts Receivable (1200)
+            accrualLines.push({
+              lineNumber: lineNum++,
+              accountCode: '1200',
+              accountName: 'Accounts Receivable (Trade Debtors)',
+              accountType: 'Asset',
+              debit: custTot,
+              credit: 0,
+              memo: `Customer Invoice #${cleanInvId} raised for ${b.customerName || 'Customer'}`,
+              customerName: b.customerName,
+              franchiseeId: b.franchiseeId,
+              franchiseeName: b.franchiseeName,
+            });
+
+            // CR Revenue (4100)
+            accrualLines.push({
+              lineNumber: lineNum++,
+              accountCode: '4100',
+              accountName: 'Postal Services Revenue',
+              accountType: 'Revenue',
+              debit: 0,
+              credit: custSub,
+              memo: `Revenue recognized on Invoice #${cleanInvId}`,
+              customerName: b.customerName,
+              franchiseeId: b.franchiseeId,
+              franchiseeName: b.franchiseeName,
+            });
+
+            // CR GST Collected (2200)
+            if (custGst > 0) {
+              accrualLines.push({
+                lineNumber: lineNum++,
+                accountCode: '2200',
+                accountName: 'GST Collected (Output Tax)',
+                accountType: 'Liability',
+                debit: 0,
+                credit: custGst,
+                memo: `10% GST on Invoice #${cleanInvId}`,
+                customerName: b.customerName,
+                franchiseeId: b.franchiseeId,
+                franchiseeName: b.franchiseeName,
+              });
+            }
           }
-          const isCsv =
-            data.source === 'csv_bulk_import' ||
-            data.source === 'csv_import' ||
-            data.source === 'csv' ||
-            data.importedFromCsv === true;
-          if ((!Array.isArray(data.lines) || data.lines.length === 0) && isCsv) {
-            data.lines = [
+
+          if (billTot > 0) {
+            // DR Franchisee Commission Expense (5100)
+            accrualLines.push({
+              lineNumber: lineNum++,
+              accountCode: '5100',
+              accountName: 'Franchisee Service Commissions',
+              accountType: 'Expense',
+              debit: billSub,
+              credit: 0,
+              memo: `Commission payable on Invoice #${cleanInvId} (${b.franchiseeName})`,
+              customerName: b.customerName,
+              franchiseeId: b.franchiseeId,
+              franchiseeName: b.franchiseeName,
+            });
+
+            // DR GST Paid / Input Tax Credit (2210)
+            if (billGst > 0) {
+              accrualLines.push({
+                lineNumber: lineNum++,
+                accountCode: '2210',
+                accountName: 'GST Paid / Input Tax Credit (ITC)',
+                accountType: 'Liability',
+                debit: billGst,
+                credit: 0,
+                memo: `10% GST ITC on Franchisee Bill #${b.billNumber || b.id}`,
+                customerName: b.customerName,
+                franchiseeId: b.franchiseeId,
+                franchiseeName: b.franchiseeName,
+              });
+            }
+
+            // CR Accounts Payable - Franchisee Bills (2100)
+            accrualLines.push({
+              lineNumber: lineNum++,
+              accountCode: '2100',
+              accountName: 'Accounts Payable – Franchisee Bills',
+              accountType: 'Liability',
+              debit: 0,
+              credit: billTot,
+              memo: `Vendor Bill #${b.billNumber || b.id} payable to ${b.franchiseeName}`,
+              customerName: b.customerName,
+              franchiseeId: b.franchiseeId,
+              franchiseeName: b.franchiseeName,
+            });
+          }
+
+          const totDr = Number(accrualLines.reduce((sum, l) => sum + (l.debit || 0), 0).toFixed(2));
+          const totCr = Number(accrualLines.reduce((sum, l) => sum + (l.credit || 0), 0).toFixed(2));
+
+          if (accrualLines.length > 0 && Math.abs(totDr - totCr) < 0.05) {
+            coveredMonths.add(m);
+            generatedEntries.push({
+              id: `JE-INV-${cleanInvId}`,
+              entryNumber: `JE-INV-${cleanInvId}`,
+              eventType: 'INVOICE_AND_BILL_RAISED',
+              entryDate: b.invoiceDate || b.billDate || `${m}-15`,
+              billingMonth: m,
+              linkedInvoiceId: cleanInvId,
+              linkedBillId: b.id,
+              companyId: b.linkedCompanyId || '',
+              customerId: b.customerId || '',
+              customerName: b.customerName || 'Customer',
+              franchiseeId: b.franchiseeId || '',
+              franchiseeName: b.franchiseeName || 'Franchisee',
+              description: `Accrual for Invoice #${cleanInvId} & Linked Bill`,
+              status: 'Posted',
+              totalDebit: totDr,
+              totalCredit: totCr,
+              lines: accrualLines,
+              createdAt: b.createdAt || new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            });
+          }
+
+          // 2. Settlement Journal Entry if Paid
+          if (isPaid && custTot > 0 && billTot > 0) {
+            const payLines: any[] = [
               {
                 lineNumber: 1,
-                itemCode: 'FRANCHISEE-COMMISSION',
-                itemName: data.memo || 'Franchisee Commission (CSV)',
-                qty: 1,
-                billLineTotalExGst: Number(data.billSubtotalExGst || 0),
-                billLineGstAmount: Number(data.billGstTotal || 0),
-                billLineTotalIncGst: Number(data.billTotalIncGst || 0),
-                ruleExplanation: 'Imported via CSV Bill Import',
+                accountCode: '1100',
+                accountName: 'Operating Bank / MAAP Clearing',
+                accountType: 'Asset',
+                debit: custTot,
+                credit: 0,
+                memo: `EFT/MAAP Receipt from ${b.customerName || 'Customer'} (Inv #${cleanInvId})`,
+                customerName: b.customerName,
+                franchiseeId: b.franchiseeId,
+                franchiseeName: b.franchiseeName,
+              },
+              {
+                lineNumber: 2,
+                accountCode: '1200',
+                accountName: 'Accounts Receivable (Trade Debtors)',
+                accountType: 'Asset',
+                debit: 0,
+                credit: custTot,
+                memo: `Clearing AR on settled Invoice #${cleanInvId}`,
+                customerName: b.customerName,
+                franchiseeId: b.franchiseeId,
+                franchiseeName: b.franchiseeName,
+              },
+              {
+                lineNumber: 3,
+                accountCode: '2100',
+                accountName: 'Accounts Payable – Franchisee Bills',
+                accountType: 'Liability',
+                debit: billTot,
+                credit: 0,
+                memo: `Discharging AP for Franchisee Bill #${b.billNumber || b.id}`,
+                customerName: b.customerName,
+                franchiseeId: b.franchiseeId,
+                franchiseeName: b.franchiseeName,
+              },
+              {
+                lineNumber: 4,
+                accountCode: '1110',
+                accountName: 'Franchisee Payout Clearing',
+                accountType: 'Asset',
+                debit: 0,
+                credit: billTot,
+                memo: `Franchisee commission payment disbursement to ${b.franchiseeName}`,
+                customerName: b.customerName,
+                franchiseeId: b.franchiseeId,
+                franchiseeName: b.franchiseeName,
               },
             ];
+
+            const payTotDr = Number(payLines.reduce((sum, l) => sum + (l.debit || 0), 0).toFixed(2));
+            const payTotCr = Number(payLines.reduce((sum, l) => sum + (l.credit || 0), 0).toFixed(2));
+
+            generatedEntries.push({
+              id: `JE-PAY-${cleanInvId}`,
+              entryNumber: `JE-PAY-${cleanInvId}`,
+              eventType: 'CUSTOMER_PAYMENT_AND_BILL_SETTLED',
+              entryDate: b.paidAt ? String(b.paidAt).slice(0, 10) : b.invoiceDate || b.billDate || `${m}-25`,
+              billingMonth: m,
+              linkedInvoiceId: cleanInvId,
+              linkedBillId: b.id,
+              companyId: b.linkedCompanyId || '',
+              customerId: b.customerId || '',
+              customerName: b.customerName || 'Customer',
+              franchiseeId: b.franchiseeId || '',
+              franchiseeName: b.franchiseeName || 'Franchisee',
+              description: `Settlement of Invoice #${cleanInvId} & Franchisee Payout`,
+              status: 'Posted',
+              totalDebit: payTotDr,
+              totalCredit: payTotCr,
+              lines: payLines,
+              createdAt: b.paidAt || b.createdAt || new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            });
+          }
+        }
+      }
+
+      // B. For all months in summariesSnap (or any month not covered by individual bills),
+      // synthesize double-entry GL journal vouchers from franchisee_commission_summaries:
+      if (summariesSnap && !summariesSnap.empty) {
+        summariesSnap.docs.forEach((doc) => {
+          const s = doc.data() || {};
+          const m = /^\d{4}-\d{2}$/.test(doc.id) ? doc.id : String(s.month || doc.id).slice(0, 7);
+          if (!/^\d{4}-\d{2}$/.test(m)) return;
+
+          // If individual bills were already processed for this month, skip to avoid double counting
+          if (coveredMonths.has(m)) return;
+
+          const custEx = Number(s.customerInvoicedExGst || 0);
+          const custGst = Number((custEx * 0.1).toFixed(2));
+          const custInc = Number((custEx + custGst).toFixed(2));
+
+          const commEx = Number(s.totalCommissionExGst || 0);
+          const commGst = Number((commEx * 0.1).toFixed(2));
+          const commInc = Number(s.totalCommissionIncGst || (commEx + commGst).toFixed(2));
+
+          const paidCommInc = Number(s.paidCommissionIncGst || 0);
+          const paidRatio = commInc > 0 ? Math.min(1, paidCommInc / commInc) : 0;
+          const paidCustInc = Number((custInc * paidRatio).toFixed(2));
+
+          if (custEx > 0) {
+            // Monthly Customer Billings Accrual Voucher (DR 1200 AR, CR 4100 Revenue, CR 2200 GST)
+            generatedEntries.push({
+              id: `JE-REV-${m}`,
+              entryNumber: `JE-REV-${m}`,
+              eventType: 'INVOICE_AND_BILL_RAISED',
+              entryDate: `${m}-15`,
+              billingMonth: m,
+              linkedInvoiceId: `SUMMARY-${m}`,
+              linkedBillId: `SUMMARY-BILL-${m}`,
+              companyId: '',
+              customerId: '',
+              customerName: 'Network Customer Accounts',
+              franchiseeId: 'NETWORK',
+              franchiseeName: 'National Network',
+              description: `Monthly Customer Invoicing Accrual (${m})`,
+              status: 'Posted',
+              totalDebit: custInc,
+              totalCredit: custInc,
+              lines: [
+                {
+                  lineNumber: 1,
+                  accountCode: '1200',
+                  accountName: 'Accounts Receivable (Trade Debtors)',
+                  accountType: 'Asset',
+                  debit: custInc,
+                  credit: 0,
+                  memo: `Total customer billing receivables accrued for ${m}`,
+                },
+                {
+                  lineNumber: 2,
+                  accountCode: '4100',
+                  accountName: 'Postal Services Revenue',
+                  accountType: 'Revenue',
+                  debit: 0,
+                  credit: custEx,
+                  memo: `Logistics and postal services revenue recognized for ${m}`,
+                },
+                {
+                  lineNumber: 3,
+                  accountCode: '2200',
+                  accountName: 'GST Collected (Output Tax)',
+                  accountType: 'Liability',
+                  debit: 0,
+                  credit: custGst,
+                  memo: `10% Goods & Services Tax collected for ${m}`,
+                },
+              ],
+              createdAt: `${m}-15T00:00:00Z`,
+              updatedAt: new Date().toISOString(),
+            });
           }
 
-          // Self-heal missing/empty franchiseeId if franchiseeName is present
-          if (!data.franchiseeId || String(data.franchiseeId).trim() === '' || data.franchiseeId === 'UNASSIGNED') {
-            const franNameLower = String(data.franchiseeName || '').trim().toLowerCase();
-            const matchedId = franMap.get(franNameLower);
-            data.franchiseeId = matchedId || data.franchiseeName || '';
-          }
-          if (!data.franchiseeName && data.franchiseeId) {
-            data.franchiseeName = data.franchiseeId;
+          if (commEx > 0) {
+            // Monthly Franchisee Commissions Accrual Voucher (DR 5100 Expense, DR 2210 ITC, CR 2100 AP)
+            generatedEntries.push({
+              id: `JE-COM-${m}`,
+              entryNumber: `JE-COM-${m}`,
+              eventType: 'INVOICE_AND_BILL_RAISED',
+              entryDate: `${m}-20`,
+              billingMonth: m,
+              linkedInvoiceId: `SUMMARY-${m}`,
+              linkedBillId: `SUMMARY-BILL-${m}`,
+              companyId: '',
+              customerId: '',
+              customerName: 'Network Customer Accounts',
+              franchiseeId: 'NETWORK',
+              franchiseeName: 'National Network',
+              description: `Monthly Franchisee Commissions Accrual (${m})`,
+              status: 'Posted',
+              totalDebit: commInc,
+              totalCredit: commInc,
+              lines: [
+                {
+                  lineNumber: 1,
+                  accountCode: '5100',
+                  accountName: 'Franchisee Service Commissions',
+                  accountType: 'Expense',
+                  debit: commEx,
+                  credit: 0,
+                  memo: `Franchisee commission expenses recognized for ${m}`,
+                },
+                {
+                  lineNumber: 2,
+                  accountCode: '2210',
+                  accountName: 'GST Paid / Input Tax Credit (ITC)',
+                  accountType: 'Liability',
+                  debit: commGst,
+                  credit: 0,
+                  memo: `10% GST Input Tax Credits on franchisee commissions (${m})`,
+                },
+                {
+                  lineNumber: 3,
+                  accountCode: '2100',
+                  accountName: 'Accounts Payable – Franchisee Bills',
+                  accountType: 'Liability',
+                  debit: 0,
+                  credit: commInc,
+                  memo: `Accounts Payable owed to national franchisees (${m})`,
+                },
+              ],
+              createdAt: `${m}-20T00:00:00Z`,
+              updatedAt: new Date().toISOString(),
+            });
           }
 
-          // Ensure linkedInvoiceDocumentId is populated for display
-          if (!data.linkedInvoiceDocumentId && data.linkedInvoiceId) {
-            data.linkedInvoiceDocumentId = `INV${String(data.linkedInvoiceId).replace(/^INV/i, '')}`;
+          if (paidCommInc > 0 && paidCustInc > 0) {
+            // Monthly Settlements & Cash Realization Voucher (DR 1100 Bank, CR 1200 AR, DR 2100 AP, CR 1110 Payout)
+            const setTotal = Number((paidCustInc + paidCommInc).toFixed(2));
+            generatedEntries.push({
+              id: `JE-SET-${m}`,
+              entryNumber: `JE-SET-${m}`,
+              eventType: 'CUSTOMER_PAYMENT_AND_BILL_SETTLED',
+              entryDate: `${m}-28`,
+              billingMonth: m,
+              linkedInvoiceId: `SUMMARY-${m}`,
+              linkedBillId: `SUMMARY-BILL-${m}`,
+              companyId: '',
+              customerId: '',
+              customerName: 'Network Customer Accounts',
+              franchiseeId: 'NETWORK',
+              franchiseeName: 'National Network',
+              description: `Customer Cash Collections & Franchisee Settlements (${m})`,
+              status: 'Posted',
+              totalDebit: setTotal,
+              totalCredit: setTotal,
+              lines: [
+                {
+                  lineNumber: 1,
+                  accountCode: '1100',
+                  accountName: 'Operating Bank / MAAP Clearing',
+                  accountType: 'Asset',
+                  debit: paidCustInc,
+                  credit: 0,
+                  memo: `Customer payments received via MAAP & Direct EFT for ${m}`,
+                },
+                {
+                  lineNumber: 2,
+                  accountCode: '1200',
+                  accountName: 'Accounts Receivable (Trade Debtors)',
+                  accountType: 'Asset',
+                  debit: 0,
+                  credit: paidCustInc,
+                  memo: `Discharging Trade Debtors on collected customer payments (${m})`,
+                },
+                {
+                  lineNumber: 3,
+                  accountCode: '2100',
+                  accountName: 'Accounts Payable – Franchisee Bills',
+                  accountType: 'Liability',
+                  debit: paidCommInc,
+                  credit: 0,
+                  memo: `Discharging Accounts Payable on settled franchisee payouts (${m})`,
+                },
+                {
+                  lineNumber: 4,
+                  accountCode: '1110',
+                  accountName: 'Franchisee Payout Clearing',
+                  accountType: 'Asset',
+                  debit: 0,
+                  credit: paidCommInc,
+                  memo: `Commission funds disbursed to franchisee bank accounts (${m})`,
+                },
+              ],
+              createdAt: `${m}-28T00:00:00Z`,
+              updatedAt: new Date().toISOString(),
+            });
           }
+        });
+      }
 
-          // Ensure invoiceDate is populated for display
-          if (!data.invoiceDate && data.billDate) {
-            data.invoiceDate = data.billDate;
-          }
-
-          // Ensure billingMonth is populated
-          if (!data.billingMonth && (data.invoiceDate || data.billDate)) {
-            data.billingMonth = String(data.invoiceDate || data.billDate).slice(0, 7);
-          }
-
-          return { id: d.id, ...data };
-        })
-      : [];
-    let allJournalEntries: GLJournalEntry[] = jeSnap
-      ? jeSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))
-      : [];
-
-    allBills = allBills.filter((b) => hasValidLinkedFranchiseeBill(b));
-    const validLinkedBillIds = new Set(allBills.map((b) => b.id));
-    allJournalEntries = allJournalEntries.filter((je) =>
-      validLinkedBillIds.has(je.linkedBillId)
-    );
+      allJournalEntries = generatedEntries;
+    }
 
     cachedAccountingOverview = {
       coaList,
       allBills,
       allJournalEntries,
+      availableMonths,
       timestamp: Date.now(),
-    };
+    } as any;
   }
 
-  return cachedAccountingOverview;
+  return cachedAccountingOverview as any;
 }
 

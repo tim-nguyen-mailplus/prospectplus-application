@@ -182,12 +182,14 @@ export function MonthOnMonthTrend({
                 {formatCurrency(data.totalCommEx)}
               </span>
             </div>
-            <div className="flex justify-between items-center text-emerald-700 pt-1 border-t border-slate-100">
-              <span>MailPlus Margin (Ex GST):</span>
-              <span className="font-mono font-bold">
-                {formatCurrency(data.retainedEx)} ({data.retainedMarginPercent}%)
-              </span>
-            </div>
+            {!isFranchiseeView && (
+              <div className="flex justify-between items-center text-emerald-700 pt-1 border-t border-slate-100">
+                <span>MailPlus Margin (Ex GST):</span>
+                <span className="font-mono font-bold">
+                  {formatCurrency(data.retainedEx)} ({data.retainedMarginPercent}%)
+                </span>
+              </div>
+            )}
           </>
         )}
 
@@ -357,7 +359,10 @@ export function MonthOnMonthTrend({
               <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <BarChart2 className="h-4 w-4 text-[#095c7b]" />
                 {viewMode === 'trajectory' && 'Commission Earnings Trajectory'}
-                {viewMode === 'split' && 'Gross Customer Sales vs Franchisee Commission & Retained Margin'}
+                {viewMode === 'split' &&
+                  (isFranchiseeView
+                    ? 'Customer Sales Billed vs Franchisee Commission'
+                    : 'Gross Customer Sales vs Franchisee Commission & Retained Margin')}
                 {viewMode === 'cashflow' && 'Settlement Realization & Cashflow Velocity'}
               </CardTitle>
               <CardDescription className="text-xs text-slate-500">
@@ -392,7 +397,7 @@ export function MonthOnMonthTrend({
                 }`}
               >
                 <Layers className="h-3.5 w-3.5" />
-                <span>Sales & Margin</span>
+                <span>{isFranchiseeView ? 'Sales vs Commission' : 'Sales & Margin'}</span>
               </button>
 
               <button
@@ -439,10 +444,12 @@ export function MonthOnMonthTrend({
                   <span className="h-2.5 w-2.5 rounded-sm bg-[#095c7b]" />
                   <span>Franchisee Commission (Ex GST)</span>
                 </div>
-                <div className="flex items-center gap-1.5 text-emerald-700 font-medium">
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                  <span>Retained Margin % (Right Axis)</span>
-                </div>
+                {!isFranchiseeView && (
+                  <div className="flex items-center gap-1.5 text-emerald-700 font-medium">
+                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                    <span>Retained Margin % (Right Axis)</span>
+                  </div>
+                )}
               </>
             )}
 
@@ -564,15 +571,17 @@ export function MonthOnMonthTrend({
                     axisLine={{ stroke: '#e2e8f0' }}
                     tickFormatter={(val) => `$${(val / 1000).toFixed(0)}k`}
                   />
-                  <YAxis
-                    yAxisId="right"
-                    orientation="right"
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={{ stroke: '#e2e8f0' }}
-                    tickFormatter={(val) => `${val}%`}
-                    domain={[0, 100]}
-                  />
+                  {!isFranchiseeView && (
+                    <YAxis
+                      yAxisId="right"
+                      orientation="right"
+                      fontSize={11}
+                      tickLine={false}
+                      axisLine={{ stroke: '#e2e8f0' }}
+                      tickFormatter={(val) => `${val}%`}
+                      domain={[0, 100]}
+                    />
+                  )}
                   <Tooltip content={customTooltip} />
                   <Bar
                     yAxisId="left"
@@ -588,15 +597,17 @@ export function MonthOnMonthTrend({
                     fill="#095c7b"
                     radius={[4, 4, 0, 0]}
                   />
-                  <Line
-                    yAxisId="right"
-                    type="monotone"
-                    dataKey="retainedMarginPercent"
-                    name="Retained Margin %"
-                    stroke="#10b981"
-                    strokeWidth={2.5}
-                    dot={{ fill: '#10b981', r: 3 }}
-                  />
+                  {!isFranchiseeView && (
+                    <Line
+                      yAxisId="right"
+                      type="monotone"
+                      dataKey="retainedMarginPercent"
+                      name="Retained Margin %"
+                      stroke="#10b981"
+                      strokeWidth={2.5}
+                      dot={{ fill: '#10b981', r: 3 }}
+                    />
+                  )}
                 </ComposedChart>
               </ResponsiveContainer>
             ) : (
