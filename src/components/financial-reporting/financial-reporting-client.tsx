@@ -1174,7 +1174,7 @@ export default function FinancialReportingClient() {
       ) : data ? (
         <>
           {/* Executive KPI Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${isFranchiseeView ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
             {/* KPI 1: Gross Invoiced Revenue */}
             <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
               <CardHeader className="pb-3">
@@ -1233,7 +1233,7 @@ export default function FinancialReportingClient() {
               <CardHeader className="pb-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                    Franchisee Payouts
+                    Franchisee Commissions
                   </span>
                   <div className="flex items-center gap-1.5">
                     {data.periodComparison && (
@@ -1267,7 +1267,7 @@ export default function FinancialReportingClient() {
                   </span>
                 </div>
                 <div className="flex justify-between items-center text-[11px] text-slate-500">
-                  <span>Daily Payout / Work Day:</span>
+                  <span>Daily Commission / Work Day:</span>
                   <span className="font-semibold text-slate-700 tabular-nums">
                     ${(data.dailyRevenueSummary?.averageDailyCommissionExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
                   </span>
@@ -1276,6 +1276,7 @@ export default function FinancialReportingClient() {
             </Card>
 
             {/* KPI 3: Franchisor Retained Revenue (Margin) */}
+            {!isFranchiseeView && (
             <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
               <CardHeader className="pb-3">
                 <div className="flex items-center justify-between">
@@ -1329,6 +1330,7 @@ export default function FinancialReportingClient() {
                 )}
               </CardContent>
             </Card>
+            )}
 
             {/* KPI 4: Working-Day Revenue Pacing */}
             <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
@@ -1514,12 +1516,14 @@ export default function FinancialReportingClient() {
                       <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
                         <span className="flex items-center gap-1.5 text-amber-800">
                           <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" />
-                          Franchisee Operators ({data.kpis.totalInvoicedExGst > 0 ? ((data.kpis.totalCommissionExGst / data.kpis.totalInvoicedExGst) * 100).toFixed(1) : 0}%)
+                          Franchisee Commissions ({data.kpis.totalInvoicedExGst > 0 ? ((data.kpis.totalCommissionExGst / data.kpis.totalInvoicedExGst) * 100).toFixed(1) : 0}%)
                         </span>
-                        <span className="flex items-center gap-1.5 text-emerald-800">
-                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block" />
-                          MailPlus Retained ({data.kpis.franchisorEffectiveMarginPercent}%)
-                        </span>
+                        {!isFranchiseeView && (
+                          <span className="flex items-center gap-1.5 text-emerald-800">
+                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block" />
+                            MailPlus Retained ({data.kpis.franchisorEffectiveMarginPercent}%)
+                          </span>
+                        )}
                       </div>
                       <div className="h-3 w-full bg-slate-100 rounded-full overflow-hidden flex shadow-inner">
                         <div
@@ -1527,20 +1531,22 @@ export default function FinancialReportingClient() {
                           style={{
                             width: `${data.kpis.totalInvoicedExGst > 0 ? Math.min(100, (data.kpis.totalCommissionExGst / data.kpis.totalInvoicedExGst) * 100) : 0}%`,
                           }}
-                          title={`Franchisee Payouts: $${data.kpis.totalCommissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2 })}`}
+                          title={`Franchisee Commissions: $${data.kpis.totalCommissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2 })}`}
                         />
-                        <div
-                          className="bg-emerald-600 h-full transition-all duration-500"
-                          style={{
-                            width: `${Math.min(100, data.kpis.franchisorEffectiveMarginPercent)}%`,
-                          }}
-                          title={`Retained Margin: $${data.kpis.franchisorRetainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2 })}`}
-                        />
+                        {!isFranchiseeView && (
+                          <div
+                            className="bg-emerald-600 h-full transition-all duration-500"
+                            style={{
+                              width: `${Math.min(100, data.kpis.franchisorEffectiveMarginPercent)}%`,
+                            }}
+                            title={`Retained Margin: $${data.kpis.franchisorRetainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2 })}`}
+                          />
+                        )}
                       </div>
                     </div>
 
                     {/* Numeric Grid */}
-                    <div className="grid grid-cols-3 gap-3 pt-2">
+                    <div className={`grid gap-3 pt-2 ${isFranchiseeView ? 'grid-cols-2' : 'grid-cols-3'}`}>
                       <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-1">
                         <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
                           Gross Billed
@@ -1554,7 +1560,7 @@ export default function FinancialReportingClient() {
                       </div>
                       <div className="p-3 rounded-xl bg-amber-50/60 border border-amber-100 space-y-1">
                         <span className="text-[11px] font-semibold text-amber-800 uppercase tracking-wider block">
-                          Operator Payout
+                          Franchisee Commissions
                         </span>
                         <span className="text-lg font-extrabold text-amber-900 tracking-tight tabular-nums block">
                           ${(useGstInc ? data.kpis.totalCommissionIncGst : data.kpis.totalCommissionExGst).toLocaleString('en-AU', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
@@ -1563,17 +1569,19 @@ export default function FinancialReportingClient() {
                           {data.byFranchisee.length} active routes
                         </span>
                       </div>
-                      <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-100 space-y-1">
-                        <span className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wider block">
-                          Net Retained
-                        </span>
-                        <span className="text-lg font-extrabold text-emerald-900 tracking-tight tabular-nums block">
-                          ${(useGstInc ? Math.round(data.kpis.franchisorRetainedExGst * 1.1) : data.kpis.franchisorRetainedExGst).toLocaleString('en-AU', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-                        </span>
-                        <span className="text-[11px] text-emerald-700 font-semibold block truncate">
-                          {data.kpis.franchisorEffectiveMarginPercent}% margin
-                        </span>
-                      </div>
+                      {!isFranchiseeView && (
+                        <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-100 space-y-1">
+                          <span className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wider block">
+                            Net Retained
+                          </span>
+                          <span className="text-lg font-extrabold text-emerald-900 tracking-tight tabular-nums block">
+                            ${(useGstInc ? Math.round(data.kpis.franchisorRetainedExGst * 1.1) : data.kpis.franchisorRetainedExGst).toLocaleString('en-AU', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                          </span>
+                          <span className="text-[11px] text-emerald-700 font-semibold block truncate">
+                            {data.kpis.franchisorEffectiveMarginPercent}% margin
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -1658,14 +1666,16 @@ export default function FinancialReportingClient() {
                       <div>
                         <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
                           <BarChart3 className="w-4 h-4 text-[#095c7b]" />
-                          Revenue, Payouts &amp; Net Profit
+                          {isFranchiseeView ? 'Revenue & Franchisee Commissions' : 'Revenue, Commissions & Net Profit'}
                         </CardTitle>
                         <CardDescription className="text-xs text-slate-500">
-                          Monthly customer billing compared to franchisee commissions and what MailPlus retains.
+                          {isFranchiseeView
+                            ? 'Monthly customer billing compared to your franchisee commissions.'
+                            : 'Monthly customer billing compared to franchisee commissions and what MailPlus retains.'}
                         </CardDescription>
                       </div>
                       <Badge className="bg-slate-100 text-slate-800 text-[11px] font-semibold border-slate-200 self-start sm:self-auto">
-                        Monthly Trend
+                        Last 12 Months
                       </Badge>
                     </div>
                   </CardHeader>
@@ -1673,7 +1683,7 @@ export default function FinancialReportingClient() {
                     <div className="h-80 w-full">
                       <ResponsiveContainer width="100%" height="100%">
                         <ComposedChart
-                          data={monthlyTrendsChartData.slice(-6)}
+                          data={monthlyTrendsChartData.slice(-12)}
                           margin={{ top: 15, right: 20, left: 10, bottom: 20 }}
                         >
                           <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
@@ -1690,15 +1700,17 @@ export default function FinancialReportingClient() {
                             axisLine={{ stroke: '#e2e8f0' }}
                             tickFormatter={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`}
                           />
-                          <YAxis
-                            yAxisId="right"
-                            orientation="right"
-                            domain={[0, 100]}
-                            tick={{ fill: '#64748b', fontSize: 11 }}
-                            tickLine={false}
-                            axisLine={{ stroke: '#e2e8f0' }}
-                            tickFormatter={(v) => `${v}%`}
-                          />
+                          {!isFranchiseeView && (
+                            <YAxis
+                              yAxisId="right"
+                              orientation="right"
+                              domain={[0, 100]}
+                              tick={{ fill: '#64748b', fontSize: 11 }}
+                              tickLine={false}
+                              axisLine={{ stroke: '#e2e8f0' }}
+                              tickFormatter={(v) => `${v}%`}
+                            />
+                          )}
                           <Tooltip content={renderFinancialTooltip} />
                           <Legend
                             verticalAlign="top"
@@ -1713,55 +1725,70 @@ export default function FinancialReportingClient() {
                             radius={[4, 4, 0, 0]}
                             maxBarSize={36}
                           />
-                          <Bar
-                            yAxisId="left"
-                            dataKey="retainedExGst"
-                            fill="#10b981"
-                            name="Net Retained Profit"
-                            radius={[4, 4, 0, 0]}
-                            maxBarSize={36}
-                          />
+                          {!isFranchiseeView && (
+                            <Bar
+                              yAxisId="left"
+                              dataKey="retainedExGst"
+                              fill="#10b981"
+                              name="Net Retained Profit"
+                              radius={[4, 4, 0, 0]}
+                              maxBarSize={36}
+                            />
+                          )}
                           <Bar
                             yAxisId="left"
                             dataKey="commissionExGst"
-                            fill="#cbd5e1"
-                            name="Franchisee Payouts"
+                            fill={isFranchiseeView ? '#10b981' : '#cbd5e1'}
+                            name="Franchisee Commissions"
                             radius={[4, 4, 0, 0]}
                             maxBarSize={36}
                           />
-                          <Line
-                            yAxisId="right"
-                            type="monotone"
-                            dataKey="marginPercent"
-                            stroke="#f59e0b"
-                            strokeWidth={3}
-                            name="Retained Margin %"
-                            dot={{ fill: '#f59e0b', strokeWidth: 2, r: 4 }}
-                          />
+                          {!isFranchiseeView && (
+                            <Line
+                              yAxisId="right"
+                              type="monotone"
+                              dataKey="marginPercent"
+                              stroke="#f59e0b"
+                              strokeWidth={3}
+                              name="Retained Margin %"
+                              dot={{ fill: '#f59e0b', strokeWidth: 2, r: 4 }}
+                            />
+                          )}
                         </ComposedChart>
                       </ResponsiveContainer>
                     </div>
 
                     {/* Chart Insight Footer */}
-                    <div className="grid grid-cols-3 gap-3 pt-3 mt-2 border-t border-slate-100 text-center text-xs">
+                    <div className={`grid gap-3 pt-3 mt-2 border-t border-slate-100 text-center text-xs ${isFranchiseeView ? 'grid-cols-2' : 'grid-cols-3'}`}>
                       <div className="p-2 rounded-lg bg-blue-50/60">
                         <span className="text-[10px] uppercase font-bold text-blue-800 tracking-wider">Total Invoiced</span>
                         <p className="text-sm font-black text-slate-900 mt-0.5">
                           ${data.kpis.totalInvoicedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </p>
                       </div>
-                      <div className="p-2 rounded-lg bg-emerald-50/60">
-                        <span className="text-[10px] uppercase font-bold text-emerald-800 tracking-wider">Net Retained Profit</span>
-                        <p className="text-sm font-black text-emerald-700 mt-0.5">
-                          ${data.kpis.franchisorRetainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </p>
-                      </div>
-                      <div className="p-2 rounded-lg bg-amber-50/60">
-                        <span className="text-[10px] uppercase font-bold text-amber-800 tracking-wider">Retained Margin</span>
-                        <p className="text-sm font-black text-amber-900 mt-0.5">
-                          {data.kpis.franchisorEffectiveMarginPercent}%
-                        </p>
-                      </div>
+                      {isFranchiseeView ? (
+                        <div className="p-2 rounded-lg bg-emerald-50/60">
+                          <span className="text-[10px] uppercase font-bold text-emerald-800 tracking-wider">Franchisee Commissions</span>
+                          <p className="text-sm font-black text-emerald-700 mt-0.5">
+                            ${data.kpis.totalCommissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </p>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="p-2 rounded-lg bg-emerald-50/60">
+                            <span className="text-[10px] uppercase font-bold text-emerald-800 tracking-wider">Net Retained Profit</span>
+                            <p className="text-sm font-black text-emerald-700 mt-0.5">
+                              ${data.kpis.franchisorRetainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </p>
+                          </div>
+                          <div className="p-2 rounded-lg bg-amber-50/60">
+                            <span className="text-[10px] uppercase font-bold text-amber-800 tracking-wider">Retained Margin</span>
+                            <p className="text-sm font-black text-amber-900 mt-0.5">
+                              {data.kpis.franchisorEffectiveMarginPercent}%
+                            </p>
+                          </div>
+                        </>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -1846,10 +1873,12 @@ export default function FinancialReportingClient() {
                   <CardHeader className="p-5 border-b border-slate-100">
                     <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
                       <TrendingUp className="w-4 h-4 text-[#095c7b]" />
-                      12-Month Revenue &amp; Retained Margin
+                      {isFranchiseeView ? '12-Month Revenue & Franchisee Commissions' : '12-Month Revenue & Retained Margin'}
                     </CardTitle>
                     <CardDescription className="text-xs text-slate-500">
-                      Monthly customer billing and net retained profit over the past year.
+                      {isFranchiseeView
+                        ? 'Monthly customer billing and franchisee commissions over the past year.'
+                        : 'Monthly customer billing and net retained profit over the past year.'}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="p-5">
@@ -1894,11 +1923,11 @@ export default function FinancialReportingClient() {
                           />
                           <Area
                             type="monotone"
-                            dataKey="retainedExGst"
+                            dataKey={isFranchiseeView ? 'commissionExGst' : 'retainedExGst'}
                             stroke="#10b981"
                             strokeWidth={2.5}
                             fill="url(#execRetainedGrad)"
-                            name="Net Retained Profit"
+                            name={isFranchiseeView ? 'Franchisee Commissions' : 'Net Retained Profit'}
                           />
                         </AreaChart>
                       </ResponsiveContainer>
@@ -1914,7 +1943,9 @@ export default function FinancialReportingClient() {
                       Revenue by State &amp; Territory
                     </CardTitle>
                     <CardDescription className="text-xs text-slate-500">
-                      State-by-state billing volume and retained profit across our national network.
+                      {isFranchiseeView
+                        ? 'State-by-state billing volume and franchisee commissions.'
+                        : 'State-by-state billing volume and retained profit across our national network.'}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="p-5">
@@ -1950,9 +1981,9 @@ export default function FinancialReportingClient() {
                             maxBarSize={16}
                           />
                           <Bar
-                            dataKey="retainedMargin"
+                            dataKey={isFranchiseeView ? 'commissionExGst' : 'retainedMargin'}
                             fill="#10b981"
-                            name="Net Retained Profit"
+                            name={isFranchiseeView ? 'Franchisee Commissions' : 'Net Retained Profit'}
                             radius={[0, 4, 4, 0]}
                             maxBarSize={16}
                           />
@@ -2088,22 +2119,24 @@ export default function FinancialReportingClient() {
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="p-5 space-y-3.5 text-xs text-slate-700">
-                    <div className="flex items-start gap-3 p-3 rounded-lg bg-emerald-50/60 border border-emerald-200/70">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                      <div>
-                        <strong className="text-slate-900 block font-bold">1. Solid Retained Margin ({data.kpis.franchisorEffectiveMarginPercent}%)</strong>
-                        <p className="text-slate-600 mt-0.5">
-                          MailPlus retains ${data.kpis.franchisorRetainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2 })} ex GST ({data.kpis.franchisorEffectiveMarginPercent}% of customer invoicing). This ensures strong, dependable cash flow to support our operations and ongoing growth.
-                        </p>
+                    {!isFranchiseeView && (
+                      <div className="flex items-start gap-3 p-3 rounded-lg bg-emerald-50/60 border border-emerald-200/70">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                        <div>
+                          <strong className="text-slate-900 block font-bold">1. Solid Retained Margin ({data.kpis.franchisorEffectiveMarginPercent}%)</strong>
+                          <p className="text-slate-600 mt-0.5">
+                            MailPlus retains ${data.kpis.franchisorRetainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2 })} ex GST ({data.kpis.franchisorEffectiveMarginPercent}% of customer invoicing). This ensures strong, dependable cash flow to support our operations and ongoing growth.
+                          </p>
+                        </div>
                       </div>
-                    </div>
+                    )}
 
                     <div className="flex items-start gap-3 p-3 rounded-lg bg-blue-50/60 border border-blue-200/70">
                       <CheckCircle2 className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-slate-900 block font-bold">2. Variable Payout Model Protects Cash Flow</strong>
+                        <strong className="text-slate-900 block font-bold">{isFranchiseeView ? '1. Commission Earnings' : '2. Variable Commission Model Protects Cash Flow'}</strong>
                         <p className="text-slate-600 mt-0.5">
-                          Franchisee payouts (${data.kpis.totalCommissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2 })} ex GST) adjust directly with delivery volumes. Because payout costs align naturally with invoiced work, margins stay resilient through any seasonal shifts.
+                          Franchisee commissions (${data.kpis.totalCommissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2 })} ex GST) adjust directly with delivery volumes. Because commission earnings align naturally with invoiced work, cash flow stays resilient through any seasonal shifts.
                         </p>
                       </div>
                     </div>
@@ -2111,7 +2144,7 @@ export default function FinancialReportingClient() {
                     <div className="flex items-start gap-3 p-3 rounded-lg bg-purple-50/60 border border-purple-200/70">
                       <CheckCircle2 className="w-4 h-4 text-purple-700 shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-slate-900 block font-bold">3. Well-Balanced Customer &amp; Channel Base</strong>
+                        <strong className="text-slate-900 block font-bold">{isFranchiseeView ? '2. Well-Balanced Customer & Channel Base' : '3. Well-Balanced Customer & Channel Base'}</strong>
                         <p className="text-slate-600 mt-0.5">
                           Revenue is spread across standard courier deliveries, national partner channels ({data.byPartnerChannel?.map(p => `${p.channel}: $${p.totalInvoicedExGst.toLocaleString('en-AU', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`).join(' • ')}), and hundreds of regular businesses, keeping the company stable and resilient.
                         </p>
@@ -2494,12 +2527,12 @@ export default function FinancialReportingClient() {
                   </CardContent>
                 </Card>
 
-                {/* KPI 3: Average Franchisee Payout / Day */}
+                {/* KPI 3: Average Franchisee Commission / Day */}
                 <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
                   <CardHeader className="pb-3">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                        Franchisee Payout / Day
+                        Franchisee Commission / Day
                       </span>
                       <span className="p-2 rounded-xl bg-amber-50 text-amber-700">
                         <Store className="w-4 h-4" />
@@ -2513,7 +2546,7 @@ export default function FinancialReportingClient() {
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 flex justify-between items-center">
-                    <span className="text-slate-500 font-medium">Daily Payout Ratio:</span>
+                    <span className="text-slate-500 font-medium">Daily Commission Ratio:</span>
                     <span className="font-bold text-amber-800 tabular-nums">
                       {data.kpis.totalInvoicedExGst > 0
                         ? ((data.dailyRevenueSummary?.averageDailyCommissionExGst || 0) / (data.dailyRevenueSummary?.averageDailyRevenueExGst || 1) * 100).toFixed(1)
@@ -2523,6 +2556,7 @@ export default function FinancialReportingClient() {
                 </Card>
 
                 {/* KPI 4: Average Retained Profit / Day */}
+                {!isFranchiseeView && (
                 <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
                   <CardHeader className="pb-3">
                     <div className="flex items-center justify-between">
@@ -2547,6 +2581,7 @@ export default function FinancialReportingClient() {
                     </Badge>
                   </CardContent>
                 </Card>
+                )}
               </div>
 
               {/* State-by-State Working Days & Daily Revenue Breakdown Table */}

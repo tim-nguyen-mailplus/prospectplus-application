@@ -6,9 +6,7 @@ import {
   type FilterOptions,
 } from '@/lib/financial-reporting-helper';
 import {
-  getCachedMasterLookups,
-  getCachedFranchiseeBills,
-  getCachedInvoicesForMonths,
+  loadFinancialReportData,
   getOffsetMonth,
 } from '@/lib/financial-reporting-server';
 import {
@@ -23,7 +21,13 @@ export const dynamic = 'force-dynamic';
 
 const db = getFirestore(adminApp);
 
-const ROLLING_MONTHS = ['2026-11', '2026-10', '2026-09', '2026-08', '2026-07', '2026-06'];
+function getRollingMonths(anchorMonth: string, count = 12): string[] {
+  const months: string[] = [];
+  for (let i = count - 1; i >= 0; i--) {
+    months.push(getOffsetMonth(anchorMonth, -i));
+  }
+  return months;
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -146,6 +150,29 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // Determine exact 12-month rolling window + any comparison baseline month
+    const anchorMonth =
+      month && month !== 'all' && /^\d{4}-\d{2}$/.test(month)
+        ? month
+        : new Date().toISOString().slice(0, 7);
+    const rolling12Months = getRollingMonths(anchorMonth, 12);
+    const targetMonthsSet = new Set<string>(rolling12Months);
+
+    if (month && month !== 'all' && /^\d{4}-\d{2}$/.test(month)) {
+      let baselineMonth = '';
+      if (comparisonMode === 'mom') {
+        baselineMonth = getOffsetMonth(month, -1);
+      } else if (comparisonMode === 'qoq') {
+        baselineMonth = getOffsetMonth(month, -3);
+      } else if (comparisonMode === 'yoy') {
+        baselineMonth = getOffsetMonth(month, -12);
+      }
+      if (baselineMonth && baselineMonth !== month) {
+        targetMonthsSet.add(baselineMonth);
+      }
+    }
+    const targetMonths = Array.from(targetMonthsSet);
+
     const filters: FilterOptions = {
       month,
       state: effectiveState,
@@ -156,38 +183,13 @@ export async function GET(req: NextRequest) {
       partnerChannel,
       comparisonMode,
       fuelSurchargeMode,
+      trendMonths: rolling12Months,
     };
 
-    // Determine exact months required for this report
-    const targetMonths: string[] = [];
-    if (month && month !== 'all' && /^\d{4}-\d{2}$/.test(month)) {
-      targetMonths.push(month);
-      let baselineMonth = '';
-      if (comparisonMode === 'mom') {
-        baselineMonth = getOffsetMonth(month, -1);
-      } else if (comparisonMode === 'qoq') {
-        baselineMonth = getOffsetMonth(month, -3);
-      } else if (comparisonMode === 'yoy') {
-        baselineMonth = getOffsetMonth(month, -12);
-      }
-      if (baselineMonth && baselineMonth !== month) {
-        targetMonths.push(baselineMonth);
-      }
-    } else {
-      targetMonths.push(...ROLLING_MONTHS);
-    }
-
-    // 1. Fetch cached master lookups & franchisee bills in parallel
-    const [lookups, rawBills] = await Promise.all([
-      getCachedMasterLookups(db, forceRefresh),
-      getCachedFranchiseeBills(db, forceRefresh),
-    ]);
-
-    // 2. Fetch cached per-month invoices (only hits Firestore for uncached months or refresh=1)
-    const rawInvoices = await getCachedInvoicesForMonths(
+    // 1. Fetch cached master lookups, franchisee bills, and uncached invoice months concurrently
+    const { lookups, rawBills, rawInvoices } = await loadFinancialReportData(
       db,
       targetMonths,
-      lookups,
       forceRefresh
     );
 

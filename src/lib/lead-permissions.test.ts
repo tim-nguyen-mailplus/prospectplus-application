@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { canAccessAskProspectPlus } from '@/lib/lead-permissions';
+import { canAccessAskProspectPlus, canAccessDebtReporting } from '@/lib/lead-permissions';
 import { buildSearchDiagnostic } from '@/lib/ask/query-spec';
 
 function runTests() {
@@ -74,6 +74,17 @@ function runTests() {
   assert.equal(diag.appliedFiltersSummary.length, 2);
   assert.equal(diag.zeroResultReasons.length > 0, true);
   assert.equal(diag.alternativeQueries.length > 0, true);
+  passed++;
+
+  // 6. canAccessDebtReporting strictly allows Admins, SuperAdmins, and Finance Managers only
+  assert.equal(canAccessDebtReporting(null), false);
+  assert.equal(canAccessDebtReporting({ uid: 'u-fin', activeRole: 'Finance' as any }), false, 'Regular Finance (debtor) must be denied');
+  assert.equal(canAccessDebtReporting({ uid: 'u-fran', activeRole: 'Franchisee' as any }), false, 'Franchisee must be denied');
+  assert.equal(canAccessDebtReporting({ uid: 'u-am', activeRole: 'Account Manager' as any }), false, 'Account Manager must be denied');
+  assert.equal(canAccessDebtReporting({ uid: 'u-dialer', activeRole: 'Dialer' as any }), false, 'Dialer must be denied');
+  assert.equal(canAccessDebtReporting({ uid: 'u-fm', activeRole: 'Finance Manager' as any }), true, 'Finance Manager must be allowed');
+  assert.equal(canAccessDebtReporting({ uid: 'u-admin', activeRole: 'admin' as any }), true, 'Admin must be allowed');
+  assert.equal(canAccessDebtReporting({ uid: 'u-sa', activeRole: 'superadmin' as any }, true), true, 'SuperAdmin must be allowed');
   passed++;
 
   console.log(`All ${passed} test suites in lead-permissions.test.ts PASSED!`);

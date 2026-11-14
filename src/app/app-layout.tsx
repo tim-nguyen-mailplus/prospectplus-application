@@ -57,7 +57,7 @@ import { AskChatbot } from "@/components/ask/ask-chatbot"
 import { useDialingSession } from "@/hooks/use-dialing-session"
 import { usePerformance } from "@/hooks/use-performance"
 import { cn } from "@/lib/utils"
-import { canAccessCustomerInvoicing, canManageRunSchedules, canAccessAccountingAndFinance, canAccessFranchiseeCommission, canAccessFinancialReporting, canAccessAskProspectPlus, canAccessDebtManagement } from "@/lib/lead-permissions"
+import { canAccessCustomerInvoicing, canManageRunSchedules, canAccessAccountingAndFinance, canAccessFranchiseeCommission, canAccessFinancialReporting, canAccessAskProspectPlus, canAccessDebtManagement, canAccessDebtReporting } from "@/lib/lead-permissions"
 
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
@@ -213,7 +213,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (path.startsWith('/admin/franchisee-commission')) {
       return 'finance-accounting';
     }
-    if (path.startsWith('/admin/chart-of-accounts') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/admin/products') || path.startsWith('/financial-reporting')) {
+    if (path.startsWith('/admin/chart-of-accounts') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/admin/products') || path.startsWith('/financial-reporting') || path.startsWith('/admin/debt-reporting')) {
       return 'finance-accounting';
     }
     if (path.startsWith('/admin/dashboard') || path.startsWith('/admin/mailbox')) {
@@ -519,6 +519,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/accounting': { label: 'Chart of Accounts & GL', category: 'Finance & Accounting', icon: BookOpen, href: '/admin/chart-of-accounts' },
     '/admin/franchisee-commission': { label: 'Franchisee Commission', category: 'Finance & Accounting', icon: Receipt, href: '/admin/franchisee-commission' },
     '/financial-reporting': { label: 'Financial Management Report', category: 'Finance & Accounting', icon: TrendingUp, href: '/financial-reporting' },
+    '/admin/debt-reporting': { label: 'Debt Collections Report', category: 'Finance & Accounting', icon: BarChart3, href: '/admin/debt-reporting' },
     '/admin/debt-management': { label: 'Debt Management & Collections', category: 'Debt Management', icon: PhoneCall, href: '/admin/debt-management' },
     '/admin/mailbox': { label: 'AI Mailbox', category: 'Dashboards', icon: Sparkles, href: '/admin/mailbox' },
 
@@ -1125,6 +1126,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canAccessCommission = canAccessFranchiseeCommission(userProfile, isSuperAdmin, user?.uid);
   const canAccessFinReporting = canAccessFinancialReporting(userProfile, isSuperAdmin, user?.uid);
   const canDebt = canAccessDebtManagement(userProfile, isSuperAdmin, user?.uid);
+  const canAccessDebtReport = canAccessDebtReporting(userProfile, isSuperAdmin, user?.uid);
   const canViewRunSchedules = canManageRunSchedules(userProfile, isSuperAdmin) || canView('runSchedules');
   const canViewFranchiseeLeaveRegister =
     isSuperAdmin ||
@@ -1214,6 +1216,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         }
         if (canAccessAccounting || canAccessFinReporting) {
           financeItems.push({ href: '/financial-reporting', label: 'Financial Management Report', icon: TrendingUp });
+        }
+        if (canAccessDebtReport) {
+          financeItems.push({ href: '/admin/debt-reporting', label: 'Debt Collections Report', icon: BarChart3 });
         }
         if (canAccessAccounting) {
           financeItems.push({ href: '/admin/services', label: 'Invoicing Services', icon: Package });
@@ -1837,7 +1842,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 renderCollapsedFlyoutItem('dashboards', 'Dashboards', LayoutDashboard)}
 
               {/* Group 1B: FINANCE & ACCOUNTING */}
-              {(canAccessAccounting || canAccessCommission || canAccessFinReporting) &&
+              {(canAccessAccounting || canAccessCommission || canAccessFinReporting || canAccessDebtReport) &&
                 renderCollapsedFlyoutItem('finance-accounting', 'Finance & Accounting', DollarSign)}
 
               {/* Group 1C: DEBT MANAGEMENT */}
@@ -2079,7 +2084,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               )}
 
               {/* Group 1B: FINANCE & ACCOUNTING (Accounting items for Admins/Finance; Franchisee Commission & Financial Reporting for authorized roles) */}
-              {(canAccessAccounting || canAccessCommission || canAccessFinReporting) && (
+              {(canAccessAccounting || canAccessCommission || canAccessFinReporting || canAccessDebtReport) && (
                 <SidebarGroup>
                   {renderGroupHeader('finance-accounting', 'Finance & Accounting', DollarSign)}
                   {!isGroupCollapsed('finance-accounting') && (
@@ -2127,6 +2132,20 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                               <Link href="/financial-reporting">
                                 <TrendingUp />
                                 <span>Financial Reporting</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )}
+                        {canAccessDebtReport && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton
+                              asChild
+                              isActive={isActive("/admin/debt-reporting")}
+                              tooltip="Debt & Collections Executive Report"
+                            >
+                              <Link href="/admin/debt-reporting">
+                                <BarChart3 />
+                                <span>Debt Collections Report</span>
                               </Link>
                             </SidebarMenuButton>
                           </SidebarMenuItem>
@@ -4019,6 +4038,11 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     return !canAccessDebtManagement(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
 
+  // Strictly lock Debt Collections Report to Admins, SuperAdmins, and Finance Managers only
+  if (path === '/admin/debt-reporting' || path.startsWith('/admin/debt-reporting/')) {
+    return !canAccessDebtReporting(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+
   const isFranchisee = role === 'Franchisee' || role?.toLowerCase() === 'franchisee';
   if (!isFranchisee && (path === '/my-franchise' || path.startsWith('/my-franchise/'))) {
     return true;
@@ -4088,6 +4112,7 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/admin/chart-of-accounts' || path === '/admin/financial-dashboard' || path === '/admin/accounting') return 'Chart of Accounts & GL';
   if (path === '/admin/franchisee-commission') return 'Franchisee Commission';
   if (path === '/financial-reporting') return 'Financial Management Report';
+  if (path === '/admin/debt-reporting') return 'Debt Collections Report';
   if (path === '/admin/debt-management') return 'Debt Management & Collections';
   if (path === '/admin/services') return 'Invoicing Services Catalog';
   if (path === '/admin/products') return 'Invoicing Products Catalog';

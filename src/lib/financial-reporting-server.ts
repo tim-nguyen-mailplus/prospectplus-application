@@ -1,5 +1,6 @@
 import type { Firestore, QueryDocumentSnapshot, QuerySnapshot } from 'firebase-admin/firestore';
 import {
+  extractBillingMonth,
   normalizeState,
   resolveCustomerPartnerChannel,
   type RawInvoiceData,
@@ -87,7 +88,6 @@ const BILL_FIELDS = [
   'franchisorEffectiveMarginPercent',
   'status',
   'customerInvoiceStatus',
-  'lines',
 ] as const;
 
 const INVOICE_FIELDS = [
@@ -500,4 +500,123 @@ export async function getCachedInvoicesForMonths(
     }
   }
   return merged;
+}
+
+function enumerateMonthRange(minMonth: string, maxMonth: string): string[] {
+  const result: string[] = [];
+  let cursor = minMonth;
+  let guard = 0;
+  while (cursor <= maxMonth && guard < 36) {
+    result.push(cursor);
+    cursor = getOffsetMonth(cursor, 1);
+    guard++;
+  }
+  return result;
+}
+
+/**
+ * Fetches master lookups, franchisee bills, and all uncached invoice months in parallel
+ * using a single Firestore date-range query for uncached months, eliminating the
+ * sequential lookups -> invoices waterfall and N-month query fanout.
+ */
+export async function loadFinancialReportData(
+  db: Firestore,
+  months: string[],
+  forceRefresh = false
+): Promise<{
+  lookups: MasterLookups;
+  rawBills: RawFranchiseeBillData[];
+  rawInvoices: RawInvoiceData[];
+}> {
+  const uniqueMonths = Array.from(new Set(months.filter((m) => /^\d{4}-\d{2}$/.test(m)))).sort();
+  const now = Date.now();
+
+  const uncachedMonths = uniqueMonths.filter((m) => {
+    if (forceRefresh) return true;
+    const existing = monthInvoicesCache.get(m);
+    return !existing || now - existing.timestamp >= DATA_CACHE_TTL_MS;
+  });
+
+  // Start lookups + bills + raw uncached invoice range query concurrently
+  const lookupsPromise = getCachedMasterLookups(db, forceRefresh);
+  const billsPromise = getCachedFranchiseeBills(db, forceRefresh);
+
+  let rangeSnapPromise: Promise<QuerySnapshot | null> = Promise.resolve(null);
+  let rangeMonthsToCache: string[] = [];
+
+  if (uncachedMonths.length === 1) {
+    const m = uncachedMonths[0];
+    rangeMonthsToCache = [m];
+    rangeSnapPromise = db
+      .collectionGroup('invoices')
+      .where('invoiceDate', '>=', `${m}-01`)
+      .where('invoiceDate', '<=', `${m}-31`)
+      .select(...INVOICE_FIELDS)
+      .get()
+      .catch((err) => {
+        console.warn(`Month query for ${m} failed:`, err);
+        return null;
+      });
+  } else if (uncachedMonths.length >= 2) {
+    const minMonth = uncachedMonths[0];
+    const maxMonth = uncachedMonths[uncachedMonths.length - 1];
+    rangeMonthsToCache = enumerateMonthRange(minMonth, maxMonth);
+    rangeSnapPromise = db
+      .collectionGroup('invoices')
+      .where('invoiceDate', '>=', `${minMonth}-01`)
+      .where('invoiceDate', '<=', `${maxMonth}-31`)
+      .select(...INVOICE_FIELDS)
+      .get()
+      .catch((err) => {
+        console.warn(`Range query for ${minMonth}..${maxMonth} failed:`, err);
+        return null;
+      });
+  }
+
+  const [lookups, rawBills, rangeSnap] = await Promise.all([
+    lookupsPromise,
+    billsPromise,
+    rangeSnapPromise,
+  ]);
+
+  if (rangeMonthsToCache.length > 0) {
+    const buckets = new Map<string, RawInvoiceData[]>();
+    for (const m of rangeMonthsToCache) {
+      buckets.set(m, []);
+    }
+
+    if (rangeSnap && !rangeSnap.empty) {
+      const seenPaths = new Set<string>();
+      for (const doc of rangeSnap.docs) {
+        if (seenPaths.has(doc.ref.path)) continue;
+        seenPaths.add(doc.ref.path);
+        const mapped = mapInvoiceDoc(doc, lookups);
+        if (!mapped) continue;
+        const m = extractBillingMonth(mapped.invoiceDate);
+        if (m && buckets.has(m)) {
+          buckets.get(m)!.push(mapped);
+        }
+      }
+    }
+
+    const cacheTs = Date.now();
+    for (const [m, list] of buckets.entries()) {
+      monthInvoicesCache.set(m, { value: list, timestamp: cacheTs });
+    }
+  }
+
+  // Assemble all requested months from cache
+  const merged: RawInvoiceData[] = [];
+  const seenIds = new Set<string>();
+  for (const m of uniqueMonths) {
+    const list = monthInvoicesCache.get(m)?.value || [];
+    for (const inv of list) {
+      const dedupeKey = `${inv.companyId || ''}:${inv.id}`;
+      if (seenIds.has(dedupeKey)) continue;
+      seenIds.add(dedupeKey);
+      merged.push(inv);
+    }
+  }
+
+  return { lookups, rawBills, rawInvoices: merged };
 }

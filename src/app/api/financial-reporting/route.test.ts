@@ -858,6 +858,89 @@ async function runTests() {
   assert.equal(momReportWithoutFuel.periodComparison?.revenueExGst.current, 1500);
   passed++;
 
+  // 28. Monthly, quarterly, and yearly trends respect franchiseeId and non-month filters
+  const trendFilterInvoices: RawInvoiceData[] = [
+    {
+      id: 'INV-SEP-A',
+      invoiceDate: '2026-09-10',
+      invoiceTotal: 1100, // 1000 ex GST
+      invoiceType: 'Service',
+      invoiceStatus: 'Paid',
+      customerId: 'CUST-A1',
+      customerName: 'Alpha Co',
+      franchiseeId: 'FRAN-ALEX',
+      franchiseeName: 'MailPlus Alexandria',
+      billingAddress: { state: 'NSW' },
+    },
+    {
+      id: 'INV-SEP-B',
+      invoiceDate: '2026-09-15',
+      invoiceTotal: 5500, // 5000 ex GST (other franchisee)
+      invoiceType: 'Service',
+      invoiceStatus: 'Paid',
+      customerId: 'CUST-B1',
+      customerName: 'Other Co',
+      franchiseeId: 'FRAN-WAT',
+      franchiseeName: 'MailPlus Waterloo',
+      billingAddress: { state: 'NSW' },
+    },
+    {
+      id: 'INV-OCT-A',
+      invoiceDate: '2026-10-10',
+      invoiceTotal: 2200, // 2000 ex GST
+      invoiceType: 'Service',
+      invoiceStatus: 'Paid',
+      customerId: 'CUST-A1',
+      customerName: 'Alpha Co',
+      franchiseeId: 'FRAN-ALEX',
+      franchiseeName: 'MailPlus Alexandria',
+      billingAddress: { state: 'NSW' },
+    },
+  ];
+
+  const franFilteredAllMonths = computeFinancialReport(trendFilterInvoices, [], stateMap, {
+    month: 'all',
+    franchiseeId: 'FRAN-ALEX',
+  });
+  assert.equal(franFilteredAllMonths.kpis.totalInvoicedExGst, 3000);
+  assert.equal(franFilteredAllMonths.monthlyTrends.length, 2);
+  assert.equal(franFilteredAllMonths.monthlyTrends[0].month, '2026-09');
+  assert.equal(franFilteredAllMonths.monthlyTrends[0].invoicedExGst, 1000);
+  assert.equal(franFilteredAllMonths.monthlyTrends[0].invoicesCount, 1);
+  assert.equal(franFilteredAllMonths.monthlyTrends[1].month, '2026-10');
+  assert.equal(franFilteredAllMonths.monthlyTrends[1].invoicedExGst, 2000);
+  assert.equal(franFilteredAllMonths.yearlyTrends[0].invoicedExGst, 3000);
+
+  // When a specific month is selected, KPIs are scoped to that month while monthlyTrends keeps historical context for that franchisee
+  const franFilteredOctOnly = computeFinancialReport(trendFilterInvoices, [], stateMap, {
+    month: '2026-10',
+    franchiseeId: 'FRAN-ALEX',
+  });
+  assert.equal(franFilteredOctOnly.kpis.totalInvoicedExGst, 2000);
+  assert.equal(franFilteredOctOnly.monthlyTrends.length, 2);
+  assert.equal(franFilteredOctOnly.monthlyTrends[0].invoicedExGst, 1000);
+  assert.equal(franFilteredOctOnly.monthlyTrends[1].invoicedExGst, 2000);
+  passed++;
+
+  // 29. Explicit 12-month trendMonths zero-fills inactive months and trims to 12
+  const rolling12 = [
+    '2025-11', '2025-12', '2026-01', '2026-02', '2026-03', '2026-04',
+    '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10',
+  ];
+  const zeroFilled12 = computeFinancialReport(trendFilterInvoices, [], stateMap, {
+    month: '2026-10',
+    franchiseeId: 'FRAN-ALEX',
+    trendMonths: rolling12,
+  });
+  assert.equal(zeroFilled12.monthlyTrends.length, 12);
+  assert.equal(zeroFilled12.monthlyTrends[0].month, '2025-11');
+  assert.equal(zeroFilled12.monthlyTrends[0].invoicedExGst, 0);
+  assert.equal(zeroFilled12.monthlyTrends[10].month, '2026-09');
+  assert.equal(zeroFilled12.monthlyTrends[10].invoicedExGst, 1000);
+  assert.equal(zeroFilled12.monthlyTrends[11].month, '2026-10');
+  assert.equal(zeroFilled12.monthlyTrends[11].invoicedExGst, 2000);
+  passed++;
+
   console.log(`✓ All ${passed} financial reporting helper and aggregation tests passed!`);
 }
 

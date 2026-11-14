@@ -1244,6 +1244,28 @@ export function canManageDebtAllocations(
 }
 
 /**
+ * Checks whether a user is authorized to access the Debt & Collections Executive Reporting page.
+ * Restricted strictly to Admins, SuperAdmins, and Finance Managers (excludes regular Finance/debtor staff and all other roles).
+ */
+export function canAccessDebtReporting(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  const uid = String(userProfile?.uid || fallbackUid || '').trim();
+  const emailLower = String(userProfile?.email || '').trim().toLowerCase();
+
+  if (
+    (uid && EXCLUDED_ACCOUNTING_UIDS.includes(uid)) ||
+    emailLower === 'aleyna.harnett@mailplus.com.au'
+  ) {
+    return false;
+  }
+
+  return canManageDebtAllocations(userProfile, isSuperAdmin, fallbackUid);
+}
+
+/**
  * Checks whether a user can view the Customer Invoicing Catalog (Services & Products).
  * Restricted to Admins, SuperAdmins, Finance Managers, and Finance.
  */

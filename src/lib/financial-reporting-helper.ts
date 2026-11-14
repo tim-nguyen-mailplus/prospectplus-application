@@ -412,6 +412,7 @@ export interface FilterOptions {
   partnerChannel?: string; // 'all' or 'Secure Cash', 'NeoPost', 'Iron Mountain', 'Standard (BAU)'
   comparisonMode?: 'none' | 'mom' | 'qoq' | 'yoy'; // comparison mode for variance analysis
   fuelSurchargeMode?: 'with_fuel' | 'without_fuel';
+  trendMonths?: string[]; // optional explicit list of YYYY-MM months to zero-fill in monthlyTrends
 }
 
 /**
@@ -1734,7 +1735,10 @@ export function computeFinancialReport(
     }
   }
 
-  // 2. Compute 12-month rolling trends first (unfiltered by selectedMonth to show historical context)
+  // 2. Filter invoices & compute 12-month rolling trends (unfiltered by selectedMonth for historical context,
+  //    but filtered by franchisee, state, invoiceType, partnerChannel, customer, status, and fuelSurchargeMode)
+  const fuelSurchargeMode = options.fuelSurchargeMode === 'without_fuel' ? 'without_fuel' : 'with_fuel';
+
   const trendsMap = new Map<string, {
     invoicedExGst: number;
     commissionExGst: number;
@@ -1742,48 +1746,13 @@ export function computeFinancialReport(
     invoicesCount: number;
   }>();
 
-  for (const inv of invoices) {
-    const m = extractBillingMonth(inv.invoiceDate);
-    if (!m) continue;
-    const invTotal = Number(inv.invoiceTotal || 0);
-    const linkedBill = inv.id ? billsByInvoiceId.get(inv.id) : undefined;
-    const invSubtotalEx = invTotal > 0 ? (invTotal / 1.1) : 0;
-    let commEx = 0;
-    if (linkedBill?.billSubtotalExGst !== undefined && linkedBill.billSubtotalExGst > 0) {
-      commEx = Number(linkedBill.billSubtotalExGst);
-    } else if (inv.linkedBillSubtotalExGst !== undefined && inv.linkedBillSubtotalExGst > 0) {
-      commEx = Number(inv.linkedBillSubtotalExGst);
-    } else {
-      const rate = inv.commissionRate !== undefined && inv.commissionRate > 0
-        ? (inv.commissionRate > 1 ? inv.commissionRate / 100 : inv.commissionRate)
-        : 0.70;
-      commEx = Math.round(invSubtotalEx * rate * 100) / 100;
+  if (Array.isArray(options.trendMonths)) {
+    for (const tm of options.trendMonths) {
+      if (tm && /^\d{4}-\d{2}$/.test(tm) && !trendsMap.has(tm)) {
+        trendsMap.set(tm, { invoicedExGst: 0, commissionExGst: 0, retainedExGst: 0, invoicesCount: 0 });
+      }
     }
-    const retainedEx = linkedBill ? Number(linkedBill.franchisorRetainedExGst || 0) : Math.max(0, invSubtotalEx - commEx);
-
-    const curr = trendsMap.get(m) || { invoicedExGst: 0, commissionExGst: 0, retainedExGst: 0, invoicesCount: 0 };
-    curr.invoicedExGst += invSubtotalEx;
-    curr.commissionExGst += commEx;
-    curr.retainedExGst += retainedEx;
-    curr.invoicesCount += 1;
-    trendsMap.set(m, curr);
   }
-
-  const monthlyTrends: MonthlyTrendRow[] = Array.from(trendsMap.entries())
-    .sort((a, b) => a[0].localeCompare(b[0]))
-    .slice(-12) // Last 12 months
-    .map(([m, data]) => ({
-      month: m,
-      label: formatMonthLabel(m),
-      invoicedExGst: Math.round(data.invoicedExGst * 100) / 100,
-      commissionExGst: Math.round(data.commissionExGst * 100) / 100,
-      retainedExGst: Math.round(data.retainedExGst * 100) / 100,
-      marginPercent: data.invoicedExGst > 0 ? Math.round((data.retainedExGst / data.invoicedExGst) * 1000) / 10 : 0,
-      invoicesCount: data.invoicesCount,
-    }));
-
-  // 3. Filter invoices and linked bills for the active reporting period & filters
-  const fuelSurchargeMode = options.fuelSurchargeMode === 'without_fuel' ? 'without_fuel' : 'with_fuel';
 
   let totalFuelSurchargeExGst = 0;
   let totalFuelSurchargeGst = 0;
@@ -1812,7 +1781,6 @@ export function computeFinancialReport(
 
   for (const inv of invoices) {
     const m = extractBillingMonth(inv.invoiceDate);
-    if (activeMonth !== 'all' && m !== activeMonth) continue;
 
     const franId = String(inv.franchiseeId || '').trim();
     const franName = String(inv.franchiseeName || '').trim();
@@ -1872,8 +1840,36 @@ export function computeFinancialReport(
     const commInc = linkedBill?.billTotalIncGst ?? (commEx * 1.1);
     const retainedEx = linkedBill?.franchisorRetainedExGst ?? Math.max(0, subtotalEx - commEx);
 
-    // Fuel surcharge extraction and accounting for service invoices
     const fuel = extractInvoiceFuelSurcharge(inv);
+
+    let effectiveSubtotalEx = subtotalEx;
+    let effectiveTotalInc = totalInc;
+    let effectiveGstAmt = gstAmt;
+    let effectiveCommEx = commEx;
+    let effectiveCommInc = commInc;
+    let effectiveRetainedEx = retainedEx;
+
+    if (fuelSurchargeMode === 'without_fuel' && fuel.hasFuelSurcharge) {
+      effectiveSubtotalEx = Math.max(0, subtotalEx - fuel.fuelSurchargeExGst);
+      effectiveTotalInc = Math.max(0, totalInc - fuel.fuelSurchargeIncGst);
+      effectiveGstAmt = Math.max(0, effectiveTotalInc - effectiveSubtotalEx);
+      effectiveCommEx = subtotalEx > 0 ? Math.round(commEx * (effectiveSubtotalEx / subtotalEx) * 100) / 100 : commEx;
+      effectiveCommInc = Math.round(effectiveCommEx * 1.1 * 100) / 100;
+      effectiveRetainedEx = Math.max(0, effectiveSubtotalEx - effectiveCommEx);
+    }
+
+    if (m) {
+      const curr = trendsMap.get(m) || { invoicedExGst: 0, commissionExGst: 0, retainedExGst: 0, invoicesCount: 0 };
+      curr.invoicedExGst += effectiveSubtotalEx;
+      curr.commissionExGst += effectiveCommEx;
+      curr.retainedExGst += effectiveRetainedEx;
+      curr.invoicesCount += 1;
+      trendsMap.set(m, curr);
+    }
+
+    if (activeMonth !== 'all' && m !== activeMonth) continue;
+
+    // Fuel surcharge extraction and accounting for service invoices in the active period
     const isService = normType === 'Service' || fuel.hasFuelSurcharge;
 
     if (isService) {
@@ -1897,22 +1893,6 @@ export function computeFinancialReport(
       }
     }
 
-    let effectiveSubtotalEx = subtotalEx;
-    let effectiveTotalInc = totalInc;
-    let effectiveGstAmt = gstAmt;
-    let effectiveCommEx = commEx;
-    let effectiveCommInc = commInc;
-    let effectiveRetainedEx = retainedEx;
-
-    if (fuelSurchargeMode === 'without_fuel' && fuel.hasFuelSurcharge) {
-      effectiveSubtotalEx = Math.max(0, subtotalEx - fuel.fuelSurchargeExGst);
-      effectiveTotalInc = Math.max(0, totalInc - fuel.fuelSurchargeIncGst);
-      effectiveGstAmt = Math.max(0, effectiveTotalInc - effectiveSubtotalEx);
-      effectiveCommEx = subtotalEx > 0 ? Math.round(commEx * (effectiveSubtotalEx / subtotalEx) * 100) / 100 : commEx;
-      effectiveCommInc = Math.round(effectiveCommEx * 1.1 * 100) / 100;
-      effectiveRetainedEx = Math.max(0, effectiveSubtotalEx - effectiveCommEx);
-    }
-
     filteredInvoices.push({
       inv,
       bill: linkedBill,
@@ -1928,6 +1908,19 @@ export function computeFinancialReport(
       isPaid,
     });
   }
+
+  const monthlyTrends: MonthlyTrendRow[] = Array.from(trendsMap.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .slice(-12) // Last 12 months
+    .map(([m, data]) => ({
+      month: m,
+      label: formatMonthLabel(m),
+      invoicedExGst: Math.round(data.invoicedExGst * 100) / 100,
+      commissionExGst: Math.round(data.commissionExGst * 100) / 100,
+      retainedExGst: Math.round(data.retainedExGst * 100) / 100,
+      marginPercent: data.invoicedExGst > 0 ? Math.round((data.retainedExGst / data.invoicedExGst) * 1000) / 10 : 0,
+      invoicesCount: data.invoicesCount,
+    }));
 
   // 4. Compute Executive KPIs
   let totalInvoicedExGst = 0;
